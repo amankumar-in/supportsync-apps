@@ -178,9 +178,9 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
   let taken = 0;
   for (const id of taskIds) {
     const task = await getRecord(ctx, 'task', id).catch(ifMissing(null));
-    if (!task) { skipped.push({ id, reason: 'Not found or not yours to see.' }); continue; }
-    if (task.assignee_id) { skipped.push({ id, reason: 'Someone already has it.' }); continue; }
-    if (['done', 'cancelled'].includes(String(task.status))) { skipped.push({ id, reason: 'It is already closed.' }); continue; }
+    if (!task) { skipped.push({ id, reason: 'This task wasn’t found, or you don’t have access to it.' }); continue; }
+    if (task.assignee_id) { skipped.push({ id, reason: 'This task is already assigned.' }); continue; }
+    if (['done', 'cancelled'].includes(String(task.status))) { skipped.push({ id, reason: 'This task is already closed.' }); continue; }
     const closed = await closedLink(ctx.agency.id, ctx.user.id, task);
     if (closed) { skipped.push({ id, reason: `You cannot open this ${closed.noun}.` }); continue; }
     if (task.queue_id) {
@@ -198,13 +198,13 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 // ---------- Task settings ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** How many days before its end a consent or an authorization shows on My Work. */ consentDays?: number; authDays?: number; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
+export interface TodoSettings { /** The usual priority of a type of task, for a task that names none. */ priorities: Record<string, 'urgent' | 'high' | 'normal' | 'low'>; statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** How many days before its end a consent or an authorization shows on My Work. */ consentDays?: number; authDays?: number; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
 
 /** Until an agency sets its own days: the backup hears after one day, the supervisor after three (PROG-085). An empty list turns it off. */
 export const ESCALATE: TodoSettings['escalation'] = { '*': { backup: 1, supervisor: 3 } };
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : ESCALATE, consentDays: raw.consentDays, authDays: raw.authDays, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
+  return { priorities: raw.priorities && typeof raw.priorities === 'object' ? raw.priorities : {}, statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : ESCALATE, consentDays: raw.consentDays, authDays: raw.authDays, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
 }
 
 export async function saveTodoSettings(ctx: Ctx, input: Pick<TodoSettings, 'statuses' | 'memberRequired'> & Partial<TodoSettings>): Promise<TodoSettings> {

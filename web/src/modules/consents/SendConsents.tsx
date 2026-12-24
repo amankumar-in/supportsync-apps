@@ -94,7 +94,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
       footer={<div className="cn-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!open.length} onClick={() => form.submit()}>{delivery === 'send' ? 'Send for signature' : delivery === 'in_person' ? 'Start signing' : 'Prepare paper forms'}</Button></div>}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form form={form} layout="vertical" initialValues={start} onFinish={(v) => void send(v)} scrollToFirstError>
-        <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Consent forms is required.' }]}>
+        <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Select at least one consent form.' }]}>
           <Checkbox.Group className="cn-forms">
             {forms.map((f) => (
               <Checkbox key={f.key} value={f.key} disabled={(Boolean(f.waiting) && !severalAtOnce(f)) || !usable(f)}>
@@ -111,16 +111,16 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           : <Form.Item name="child_treatment" label="Does this child get substance use treatment?" rules={[{ required: true, message: 'Answer this question.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>)}
         <Form.Item name="signers" label="Signed by" rules={[{ required: true, type: 'array', min: 1, message: 'Signed by is required.' }]}
           normalize={(value: string[], before: string[] | undefined) => (both || value.length < 2 ? value : value.filter((k) => !before?.includes(k)).slice(-1))}
-          extra={options.nobody ?? (options.safety_hold && options.member_only ? 'Safety hold: only the member may sign.' : both ? 'Both must sign: the child gets substance use treatment, so the child and a parent or guardian both permit sharing it.' : options.signers.filter((s) => !s.blocked).length > 1 ? 'One person is enough.' : undefined)}>
+          extra={options.nobody ?? (options.safety_hold && options.member_only ? 'Safety hold: only the member may sign.' : both ? 'Both must sign. Because the child gets substance use treatment, sharing it needs permission from the child and a parent or guardian.' : options.signers.filter((s) => !s.blocked).length > 1 ? 'One person is enough.' : undefined)}>
           <Checkbox.Group className="cn-delivery">
-            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !childSigns(s) && !mayAlone(s)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{!s.blocked && s.basis && <Typography.Text type="secondary" className="cn-sub">{s.basis}</Typography.Text>}{mayAlone(s) ? <Typography.Text type="secondary" className="cn-sub">For the member’s own permission to share substance use information.</Typography.Text> : childSigns(s) ? <Typography.Text type="secondary" className="cn-sub">Signs too, beside the parent.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
+            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !childSigns(s) && !mayAlone(s)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{!s.blocked && s.basis && <Typography.Text type="secondary" className="cn-sub">{s.basis}</Typography.Text>}{mayAlone(s) ? <Typography.Text type="secondary" className="cn-sub">For the member’s own permission to share substance use information.</Typography.Text> : childSigns(s) ? <Typography.Text type="secondary" className="cn-sub">Also signs, with the parent.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
           </Checkbox.Group>
         </Form.Item>
         <Form.Item name="language" label="Language" rules={[{ required: true }]}><Radio.Group options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>
         {(options.member.other_language || options.member.interpreter_needed) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.member.other_language ? 'The member reads another language. Arrange an interpreter before the member signs.' : 'The member needs an interpreter.'} />}
         {missing.length > 0 && (
           <Alert type="warning" showIcon className="ss-gap-bottom" title={`Not available in ${LANGUAGE_NAME[language]}`}
-            description={<><ul className="cn-problems">{missing.map((f) => <li key={f.key}>{f.languages[language].problem}</li>)}</ul>{canFallBack && <Form.Item name="english_if_missing" valuePropName="checked" noStyle><Checkbox>Give these in English</Checkbox></Form.Item>}</>} />
+            description={<><ul className="cn-problems">{missing.map((f) => <li key={f.key}>{f.languages[language].problem}</li>)}</ul>{canFallBack && <Form.Item name="english_if_missing" valuePropName="checked" noStyle><Checkbox>Use English for these</Checkbox></Form.Item>}</>} />
         )}
         {ascmi && (
           <div className="cn-block">
@@ -137,12 +137,12 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
             <Form.Item name={['release', 'purpose']} label="Purpose"><Input maxLength={250} placeholder="At the member’s request" /></Form.Item>
             <div className="cn-two">
               <Form.Item name={['release', 'expires_on']} required={!endEvent?.trim()} label="End date"><DateInput /></Form.Item>
-              <Form.Item name={['release', 'expiry_event']} label="Or end event"><Input maxLength={200} /></Form.Item>
+              <Form.Item name={['release', 'expiry_event']} label="Or event that ends it"><Input maxLength={200} /></Form.Item>
             </div>
             <Form.Item noStyle shouldUpdate>{() => { const end = form.getFieldValue(['release', 'expires_on']) as string | null | undefined; return end && dayjs(end).isAfter(dayjs().add(1, 'year'), 'day') ? <Form.Item name={['release', 'longer_asked']} valuePropName="checked" rules={[{ validator: (_, on) => (on ? Promise.resolve() : Promise.reject(new Error('Choose an end date within one year, or confirm that the member asked for this one.'))) }]}><Checkbox>The member asked for an end date more than one year away</Checkbox></Form.Item> : null; }}</Form.Item>
           </div>
         )}
-        <Form.Item name="delivery" label="How to sign" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
+        <Form.Item name="delivery" label="Signature method" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
           <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: (options.agreement.state === 'withdrawn' && options.signers.length < 2) || (alone && Boolean(options.own_contact?.problem)) }, { value: 'in_person', label: 'In person, on this device', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper' }]} />
         </Form.Item>
         {alone && (options.own_contact?.problem || options.own_contact?.note) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.own_contact.problem ?? options.own_contact.note} />}

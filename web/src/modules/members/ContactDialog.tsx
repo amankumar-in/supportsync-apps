@@ -144,7 +144,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.quiet_start && d.member.quiet_end && <><dt>Quiet hours</dt><dd>{formatTime(d.member.quiet_start)} to {formatTime(d.member.quiet_end)}</dd></>}
               {(d.member.no_fixed_address || d.member.location_notes) && <><dt>Location notes</dt><dd>{d.member.location_notes || 'No fixed address'}</dd></>}
               {d.member.mail_returned_on && <><dt>Mail returned</dt><dd>{formatDate(d.member.mail_returned_on)}</dd></>}
-              {d.member.location_times && <><dt>Usually there</dt><dd>{d.member.location_times}</dd></>}
+              {d.member.location_times && <><dt>Usual days and times</dt><dd>{d.member.location_times}</dd></>}
               {d.member.location_ask_for && <><dt>Ask for</dt><dd>{d.member.location_ask_for}</dd></>}
             </dl>
             <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
@@ -167,7 +167,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   : d.unableToReach.eligible || proposing ? (
                     <>
                       {d.unableToReach.review?.status === 'returned' && <Typography.Paragraph type="secondary">Supervisor returned for more outreach{d.unableToReach.review.comment ? `: ${d.unableToReach.review.comment}` : ''}</Typography.Paragraph>}
-                      <Typography.Paragraph type="secondary">{d.unableToReach.eligible ? 'Minimum outreach is met. The supervisor decides before the case closes.' : `Still missing: ${d.unableToReach.needs.join('; ')}. Say why it cannot wait; the supervisor sees both.`}</Typography.Paragraph>
+                      <Typography.Paragraph type="secondary">{d.unableToReach.eligible ? 'Minimum outreach is met. The supervisor decides before the case closes.' : `Still missing: ${d.unableToReach.needs.join('; ')}. Explain why it can’t wait. Your supervisor sees both.`}</Typography.Paragraph>
                       {proposing ? (
                         <>
                           <Input.TextArea value={why} onChange={(e) => setWhy(e.target.value)} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Reason" aria-label="Reason" />
@@ -195,7 +195,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               <Form.Item name="method" label="Contact method" extra={!happened && Object.keys(unavailable).length ? Object.values(unavailable).join(' ') : undefined} rules={[{ required: true, message: 'Contact method is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
-              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="How it took place" rules={[{ required: true, message: 'How it took place is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
@@ -207,15 +207,15 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {gap && (
                 <>
                   <Alert type="warning" showIcon title={`${gap.why} ${gap.counts ? 'The call counts; the reason for the message is kept with it.' : 'It is kept on record and does not count as an outreach attempt or toward billing.'}`} />
-                  <Form.Item name="consentException" label="Why it took place" rules={[{ required: true, whitespace: true, message: 'Why it took place is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={2000} placeholder="For example, the member texted first" /></Form.Item>
+                  <Form.Item name="consentException" label="Reason for contact" rules={[{ required: true, whitespace: true, message: 'Reason for contact is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={2000} placeholder="For example, the member texted first" /></Form.Item>
                 </>
               )}
               {outcome === 'declined' && (
                 <>
-                  <Form.Item name="declinedBy" label="Who decided" initialValue="member">
+                  <Form.Item name="declinedBy" label="Decision made by" initialValue="member">
                     <Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }]} />
                   </Form.Item>
-                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only somebody whose legal authority has been checked."><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
+                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only people whose legal authority has been verified"><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
                   <Form.Item name="wantsOtherPrograms" valuePropName="checked"><Checkbox>Wants to hear about other programs</Checkbox></Form.Item>
                 </>
               )}
@@ -225,7 +225,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 </Form.Item>
               )}
               {askAgreed && agreed === 'yes' && (
-                <Form.Item name="consentBasis" label="Who agreed" extra="Left empty, an adult member agreed for themselves.">
+                <Form.Item name="consentBasis" label="Agreed by" extra="If blank, an adult member is recorded as having agreed.">
                   <Select allowClear placeholder="The adult member" options={(picklist('participation_basis')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
               )}

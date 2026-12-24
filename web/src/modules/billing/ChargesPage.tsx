@@ -20,7 +20,8 @@ import { NewChargeDrawer } from './ChargeForm';
 import { ChargeGrid } from './ChargeGrid';
 import { ChargeDrawer } from './ChargePanel';
 import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
-import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
+import { ChargeRules } from './BillingRules';
+import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
@@ -41,7 +42,7 @@ function stateFilters(tab: Tab, warnDays: number, approval: boolean): Filter[] {
     case 'ready': return [{ field: 'status', op: 'eq', value: 'ready' }, unclaimed, ...(approval ? [{ field: 'approved_at', op: 'is_not_empty' as const }] : [])];
     case 'held': return [{ field: 'status', op: 'eq', value: 'held' }];
     case 'encounter_only': return [{ field: 'status', op: 'eq', value: 'encounter_only' }, unclaimed];
-    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, unclaimed, { field: 'filing_deadline', op: 'lte', value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }];
+    case 'deadline': return [{ field: 'status', op: 'in', value: ['ready', 'held', 'encounter_only'] }, unclaimed, { field: 'filing_near', op: 'in', value: [String(warnDays)] }];
     case 'on_claim': return [{ field: 'status', op: 'eq', value: 'on_claim' }];
     case 'billed': return [{ field: 'status', op: 'in', value: ['paid', 'denied', 'written_off'] }];
     default: return [];
@@ -112,7 +113,7 @@ function ChargeList() {
   const pickOne = (key: 'program' | 'staff' | 'state' | 'hold' | 'position', name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
   const holdOptions = tab === 'held' ? (queue.data?.holds ?? []).map((h) => ({ value: h.reason, label: `${pick('hold_reason', h.reason) ?? h.reason} (${h.charges})` })) : (picklist('hold_reason')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const main = [tab === 'held' ? pickOne('hold', 'Hold reason', holdOptions) : <PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />, pickOne('program', 'Program', nameOf(programs))];
-  const rest = [...(tab === 'held' ? [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />] : tab === 'all' ? [pickOne('state', 'Status', (picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))), pickOne('position', 'Where it stands', STANDS)] : []), pickOne('staff', 'Rendering provider', people),
+  const rest = [...(tab === 'held' ? [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />] : tab === 'all' ? [pickOne('state', 'Status', (picklist('line_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))), pickOne('position', 'Status', STANDS)] : []), pickOne('staff', 'Rendering provider', people),
     <DatePicker.RangePicker key="dates" aria-label="Date of service" format={DATE_FORMATS} placeholder={['Service from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
   const restOn = [tab === 'held' ? p.payer : tab === 'all' ? p.state : null, tab === 'all' ? p.position : null, p.staff, p.from].filter(Boolean).length; const mainOn = [tab === 'held' ? p.hold : p.payer, p.program].filter(Boolean).length;
   const about = p.member ? `Member ${named ? label(named, 'member_id', '') : ''}` : p.authorization ? `Authorization ${named ? label(named, 'authorization_id', '') : ''}` : p.batch ? `Batch ${named ? label(named, 'charge_batch_id', '') : ''}` : null;
@@ -128,7 +129,7 @@ function ChargeList() {
     <Page className="ss-list">
       <Head title="Charges" actions={<>
         <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
-          ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
+          ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
       </>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[...(approval || tab === 'approve' ? [label2('approve', 'To approve', c?.to_approve)] : []), label2('ready', 'Ready to bill', c?.ready), label2('held', 'On hold', c?.held), label2('missing', 'Missing'), label2('deadline', 'Filing deadline', c?.deadline_risk, true), ...(c?.encounter_only || tab === 'encounter_only' ? [label2('encounter_only', 'Reported only', c?.encounter_only)] : []), label2('on_claim', 'On claim'), label2('billed', 'Finished'), label2('non_billable', 'Not billable'), label2('all', 'All')]} />
@@ -141,7 +142,7 @@ function ChargeList() {
             {filtered && <Button type="text" onClick={() => { setText(''); narrow({ state: null, position: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, batch: null, from: null, to: null }); }}>Clear</Button>}
           </div>
           {chosen.length > 0 && (
-            <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen charges">
+            <div className="ss-bulk-bar" role="region" aria-label="Actions for selected charges">
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>
               {toApprove.length > 0 && mayDecide && <Button size="small" loading={busy === 'approve_charges'} onClick={() => void many('approve_charges', toApprove, 'approved')}>Approve{toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}</Button>}
               {canBuild && billable.length > 0 && <Button size="small" loading={busy === 'build'} onClick={() => void build({ lineIds: billable.map((r) => r.id) })}>Create {billable.length === 1 ? 'claim' : 'claims'}{billable.length < chosen.length ? ` from ${billable.length}` : ''}</Button>}

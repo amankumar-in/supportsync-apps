@@ -8,10 +8,10 @@
 //
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
-// opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
+// opens nothing. A table without rows has no heads: it is only its `emptyText`. Ant's own Table is not to be imported anywhere else (eslint.config.js).
 import { w } from '../lib/own-words';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
-import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
 import { Icon } from '../ui/Icon';
@@ -160,13 +160,27 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const sortBy = (title: string) => { const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
   // A list still on its way is not an empty list: "No claims" appears only once the answer is there.
   const waiting = Boolean(typeof props.loading === 'object' ? props.loading.spinning !== false : props.loading) && !props.dataSource?.length;
+  // Without rows there is nothing the column names could name: no heads, only the words of the empty list. While a list is on its way it shows gray lines, also without heads, so that none appear and vanish.
+  const bare = !props.dataSource?.length; const paged = typeof props.pagination === 'object' ? props.pagination : undefined; const busy = Boolean(props.loading);
+  // The last row of the last page is gone: the page before it is shown.
+  const behind = bare && !busy && (paged?.total ?? 0) > 0 && (paged?.current ?? 1) > 1; const last = Math.max(1, Math.ceil((paged?.total ?? 0) / (paged?.pageSize ?? 10))); const turn = paged?.onChange;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once per empty page, not per new function
+  useEffect(() => { if (behind) turn?.(last, paged?.pageSize ?? 10); }, [behind, last]);
+  if (bare) {
+    const words = typeof props.locale?.emptyText === 'function' ? props.locale.emptyText() : props.locale?.emptyText ?? 'None';
+    return (
+      <div className={[waiting ? 'dt-wait' : 'dt-empty', props.className].filter(Boolean).join(' ')}>
+        {waiting ? <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> : typeof words === 'string' ? <p>{words}</p> : words}
+        {!waiting && props.footer?.([])}
+      </div>
+    );
+  }
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
       {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
         {...props} ref={table} className={[props.className, stack && 'ss-stack', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
-        {...(waiting ? { loading: false, locale: { ...props.locale, emptyText: <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> } } : {})}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

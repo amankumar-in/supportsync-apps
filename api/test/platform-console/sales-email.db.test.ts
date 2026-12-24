@@ -24,6 +24,8 @@ describe.skipIf(!url)('email of the sales workspace', () => {
     vi.unstubAllGlobals(); for (const k of ['ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM']) delete process.env[k];
     if (was.env === undefined) delete process.env.ENVIRONMENT; else process.env.ENVIRONMENT = was.env;
     if (was.sales === undefined) delete process.env.SALES_EMAIL; else process.env.SALES_EMAIL = was.sales;
+    // The two made-up sales workspaces stop being one, or the next test would take them for ours.
+    for (const id of [agency.sales, agency.demoSales]) await db.query(`update agency set settings = settings #- '{platform,company}' where id = $1`, [id]).catch(() => undefined);
     await db?.pool.end().catch(() => undefined);
   });
 

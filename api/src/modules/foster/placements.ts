@@ -87,10 +87,10 @@ export const offersOf = (ctx: Ctx, requestId: string) => query<{ id: string; hom
 const workable = (ctx: Ctx) => { if (!ctx.can('foster_request.edit')) throw forbidden('Your role cannot work on placement requests.'); };
 /** Asks a home. A stop refuses whoever asks; a conflict needs a supervisor and a reason. */
 export async function askHome(ctx: Ctx, requestId: string, homeId: string, reason: string | null): Promise<void> {
-  workable(ctx); const r = await getRecord(ctx, REQUEST, requestId); if (r.status !== 'open') throw conflict('This request is not open.');
+  workable(ctx); const r = await getRecord(ctx, REQUEST, requestId); if (r.status !== 'open') throw conflict('This request is closed.');
   const [m] = await matchesFor(ctx, r, homeId); if (!m) throw badRequest('Choose a home of this agency.');
   if (m.stops.length) throw badRequest(`This home cannot take the child: ${m.stops.join('; ')}.`);
-  if (m.conflicts.length && !manages(ctx)) throw forbidden(`A supervisor decides on this home: ${m.conflicts.join('; ')}.`);
+  if (m.conflicts.length && !manages(ctx)) throw forbidden(`A supervisor must decide on this home: ${m.conflicts.join('; ')}.`);
   if (m.conflicts.length && !reason) throw badRequest('Reason is required.');
   if ((await offersOf(ctx, requestId)).some((o) => o.home_id === homeId && ['asked', 'accepted'].includes(o.status))) throw conflict('This home was already asked.');
   await sysCreate(ctx, OFFER, { request_id: requestId, member_id: r.member_id, home_id: homeId, status: 'asked', asked_at: now().toISOString(), asked_by: ctx.user.id, conflicts: m.conflicts.join('\n') || null, override_reason: reason });
@@ -215,7 +215,7 @@ export const placementSteps: FosterStep[] = [
     run: async (ctx, r, v) => {
       if (v.end_reason === 'moved') throw badRequest('Choose “Move to another home” so the next placement starts on the same day.');
       if (String(v.end_on) < day(r.start_on)!) throw badRequest('End date cannot be before the start date.');
-      const [q] = await query<{ number: string }>(`select number from o_foster_request where agency_id = $1 and from_placement_id = $2 and deleted_at is null and status in ('open','accepted')`, [ctx.agency.id, r.id]); if (q) throw badRequest(`Close ${q.number} first. It is looking for the next home.`);
+      const [q] = await query<{ number: string }>(`select number from o_foster_request where agency_id = $1 and from_placement_id = $2 and deleted_at is null and status in ('open','accepted')`, [ctx.agency.id, r.id]); if (q) throw badRequest(`Close ${q.number} first. It is searching for the next home.`);
       await afterEnd(ctx, r, String(v.end_on));
       const boss = await supervisorOf(ctx, String(r.worker_id), r.episode_id as string | null);
       await task(ctx, PLACEMENT, r, 'state_end', `Enter the end of placement ${r.number} in the state system`, r.worker_id, await nextBusinessDay(ctx));

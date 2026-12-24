@@ -32,7 +32,7 @@ const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.mes
 export const words = (def: ObjectDef, n: number) => `${n.toLocaleString('en-US')} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
-export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can('data.export') || tasks || GROUPED.includes(def.key); }
+export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
 
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
@@ -127,7 +127,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
-  const shown = items.filter((x) => x !== false); const files = can('data.export') ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
+  const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
   const front = phone ? shown.slice(0, 1) : shown;
   return (
     <>

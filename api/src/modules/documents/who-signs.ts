@@ -13,15 +13,25 @@ const PARENT = /parent|guardian|conservator|court|foster/i;
 const REPRESENTATIVE = /guardian|conservator|court|attorney|\bpoa\b|health ?care agent|representative|surrogate/i;
 /** The one place the fact is read. Until a record holds it the answer is no: nobody is assumed to be safe. */
 const outsideHold = (helper: HelperFacts) => helper.outside_safety_hold === true;
-export const HOLD_WHY = 'There is a safety hold. Only a person named by a court or the county, recorded as outside the hold, may sign.';
+export const HOLD_WHY = 'Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign.';
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
+
+const BY: Record<string, [string, string]> = { marriage: ['married', 'por matrimonio'], active_duty: ['military duty', 'servicio militar'], court: ['declared by a court', 'declarado por un tribunal'] };
+/** A minor the record shows as emancipated (Family Code 7002): consents as an adult does, and a parent no longer counts. */
+export const emancipatedOf = (record: object, today: string): Emancipated | null => {
+  const member = record as { emancipated_basis?: unknown; emancipated_on?: unknown };
+  const words = BY[String(member.emancipated_basis ?? '')]; const on = member.emancipated_on ? day(member.emancipated_on) : '';
+  return words && on && on <= today ? { basis: words[0], basis_es: words[1], on } : null;
+};
 
 export function authorityFor(member: MemberFacts, today: string): Authority {
   const age = member.date_of_birth ? yearsBetween(day(member.date_of_birth), today) : null; const minor = isMinorAge(age);
   // The hold and a child with no right of their own to consent (minor consent keeps the child's own).
-  if (member.safety_hold && minor && !member.is_minor_consent) return { memberOnly: false, minor, held: true, short: 'Court or county', why: HOLD_WHY };
+  const free = minor && !member.is_minor_consent && emancipatedOf(member, today) !== null;
+  if (member.safety_hold && minor && !member.is_minor_consent && !free) return { memberOnly: false, minor, held: true, short: 'Court or county', why: HOLD_WHY };
   if (member.safety_hold) return { memberOnly: true, minor, short: 'Member only', why: 'Safety hold: only the member may sign.' };
   if (member.is_minor_consent) return { memberOnly: true, minor, short: 'Member only', why: 'The member consented to this care as a minor. Only the member signs, and no parent is told.' };
+  if (free) return { memberOnly: false, minor: false, short: 'Member', why: 'The member is an emancipated minor and signs. A conservator or court-named person with checked authority may sign instead.' };
   if (minor) return { memberOnly: false, minor, short: 'Parent or guardian', why: `The member is under ${rules.adultAge}. A parent or guardian with checked authority signs.` };
   return { memberOnly: false, minor, short: 'Member', why: 'The member is an adult and signs. A conservator or court-named person with checked authority may sign instead.' };
 }
@@ -58,25 +68,25 @@ export const BASIS_KEYS = ['own_adult', 'own_minor', 'own_emancipated', 'parent_
 export type BasisKey = (typeof BASIS_KEYS)[number];
 export interface Basis { key: BasisKey; /** Who and why, for staff. */ words: string; /** The same, where a Spanish-speaking member reads it. */ words_es: string }
 /** A court or the law has made this minor able to decide for themselves. The member record has no place for it yet. */
-export interface Emancipated { basis: string; on: string }
+export interface Emancipated { basis: string; on: string; basis_es?: string }
 export interface BasisHelper extends HelperFacts { name: string; /** The relationship as words, not the stored value. */ relationship?: string | null; relationship_es?: string | null }
 
 const onDay = (value: unknown, locale: 'en-US' | 'es-US') => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(value)}T12:00:00Z`));
 const say = (key: BasisKey, words: string, words_es: string): Basis => ({ key, words, words_es });
 
-export function basisOf(member: MemberFacts, helper: BasisHelper | null, today: string, emancipated: Emancipated | null = null): Basis {
+export function basisOf(member: MemberFacts, helper: BasisHelper | null, today: string, emancipated: Emancipated | null = emancipatedOf(member, today)): Basis {
   const authority = authorityFor(member, today);
   if (!helper) {
+    if (emancipated && !member.is_minor_consent) return say('own_emancipated', `Own consent: emancipated minor (${emancipated.basis}, ${onDay(emancipated.on, 'en-US')})`, `Consentimiento propio: menor emancipado (${emancipated.basis_es ?? emancipated.basis}, ${onDay(emancipated.on, 'es-US')})`);
     if (!authority.minor) return say('own_adult', 'Own consent, adult', 'Consentimiento propio, persona adulta');
     if (member.is_minor_consent) return say('own_minor', 'Own consent: a service a minor may consent to alone', 'Consentimiento propio: un servicio que una persona menor puede aceptar sola');
-    if (emancipated) return say('own_emancipated', `Own consent: emancipated minor (${emancipated.basis}, ${onDay(emancipated.on, 'en-US')})`, `Consentimiento propio: menor emancipado (${emancipated.basis}, ${onDay(emancipated.on, 'es-US')})`);
     return member.safety_hold
       ? say('none', `The member may not sign alone: under ${rules.adultAge}, and there is a safety hold.`, 'Todavía no puede firmar a solas.')
       : say('none', `The member may not sign alone: under ${rules.adultAge}. A parent or guardian with checked authority signs.`, `Todavía no puede firmar a solas: es menor de ${rules.adultAge} años.`);
   }
   // Under a safety hold and for a minor's own consent, no parent or other person is named.
-  if (member.safety_hold && !authority.held) return say('none', 'Nobody else may sign: safety hold.', 'Solo el miembro puede firmar.');
-  if (member.is_minor_consent) return say('none', 'Nobody else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
+  if (member.safety_hold && !authority.held) return say('none', 'No one else may sign: safety hold.', 'Solo el miembro puede firmar.');
+  if (member.is_minor_consent) return say('none', 'No one else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
   const problem = helperProblem(helper, today, authority);
   // Under a hold nobody who may not sign is named.
   if (problem) return authority.held ? say('none', HOLD_WHY, 'Todavía nadie puede firmar.') : say('none', `${helper.name} may not sign yet. ${problem}`, `${helper.name} todavía no puede firmar.`);

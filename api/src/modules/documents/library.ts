@@ -137,7 +137,7 @@ export async function loadPdf(ctx: Ctx, doc: DocumentRow): Promise<PDFDocument> 
     // Filled boxes become part of the page, so that taking a page elsewhere keeps what it shows.
     if (pdf.getForm().getFields().length) pdf.getForm().flatten();
     return pdf;
-  } catch (error) { if ((error as { statusCode?: number }).statusCode) throw error; throw badRequest('This PDF is password protected or damaged, so its pages cannot be worked on.'); }
+  } catch (error) { if ((error as { statusCode?: number }).statusCode) throw error; throw badRequest('This PDF is password-protected or damaged, so you can’t edit its pages.'); }
 }
 
 /** Page numbers from 1; a link or note on a page can carry another page with it, so copied pages lose their annotations. */
@@ -176,7 +176,7 @@ export async function combineDocuments(ctx: Ctx, ids: string[], name: string): P
   if (ids.length < 2) throw badRequest('Choose at least two documents.');
   const docs: DocumentRow[] = [];
   for (const id of ids) docs.push(await getDocument(ctx, id));
-  if (new Set(docs.map((d) => d.member_id).filter(Boolean)).size > 1) throw badRequest('These documents belong to different members, so they are not put into one file.');
+  if (new Set(docs.map((d) => d.member_id).filter(Boolean)).size > 1) throw badRequest('You can’t combine documents that belong to different members.');
   const out = await PDFDocument.create();
   for (const doc of docs) {
     if (doc.mime === 'application/pdf') { const from = await loadPdf(ctx, doc); await addPages(out, from, from.getPageIndices().map((i) => ({ page: i + 1 }))); }

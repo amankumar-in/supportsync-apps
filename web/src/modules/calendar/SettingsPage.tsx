@@ -405,7 +405,7 @@ function AgencyRules() {
         <Row label="Sync connected calendars every" htmlFor="ag-sync"><SaveOnBlurNumber id="ag-sync" value={d.sync_minutes ?? 2} min={2} max={60} suffix="min" onSave={(v) => void save({ sync_minutes: v ?? 2 })} /></Row>
         <Row label="Appointment search" help="For people without a scheduling role." htmlFor="ag-search"><Select id="ag-search" className="ss-full" value={d.search_scope ?? 'own'} onChange={(v) => void save({ search_scope: v })} options={[{ value: 'own', label: 'Own appointments' }, { value: 'team', label: 'Team appointments' }, { value: 'agency', label: 'Every calendar they can see' }]} /></Row>
         <Row label={<span>Members can be messaged {unconfirmed('contact_from')}</span>} help="A member’s own quiet hours come first." htmlFor="ag-contact"><Space wrap><TimeSelect id="ag-contact" label="From" format="12h" value={hm(d.contact_from ?? '09:00')} onChange={(m) => void save({ contact_from: toHm(m) })} /><span>to</span><TimeSelect label="To" format="12h" value={hm(d.contact_to ?? '19:00')} onChange={(m) => void save({ contact_to: toHm(m) })} /></Space></Row>
-        <Row label="Waitlist offers expire after" help="Empty: when the time starts." htmlFor="ag-offer"><SaveOnBlurNumber id="ag-offer" allowEmpty value={d.offer_expires_hours} min={1} max={720} suffix="hours" onSave={(v) => void save({ offer_expires_hours: v })} /></Row>
+        <Row label="Waitlist offers expire after" help="Leave blank to expire at the appointment start time." htmlFor="ag-offer"><SaveOnBlurNumber id="ag-offer" allowEmpty value={d.offer_expires_hours} min={1} max={720} suffix="hours" onSave={(v) => void save({ offer_expires_hours: v })} /></Row>
       </Section>
       <CheckInPoints />
       <Section title="Maps">

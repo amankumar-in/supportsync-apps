@@ -32,7 +32,7 @@ export async function forwardMessage(ctx: Ctx, input: ForwardInput): Promise<Sen
   const { message, thread } = await messageFor(ctx, input.messageId, 'edit');
   if (thread.sensitive) throw badRequest('This conversation is marked as sensitive. It is not forwarded by email.');
   const { copies, problems } = await findCopies(ctx, [input.to]); const to = copies[0]; if (!to) throw fieldError('to', problems[0] ?? 'Recipient is required.');
-  if (to.userId) throw fieldError('to', `${to.name} works here. Assign the conversation or mention them in a note instead: nothing leaves the inbox that way.`);
+  if (to.userId) throw fieldError('to', `${to.name} is a staff member. Assign the conversation or mention them in a note so it stays in the inbox.`);
   const everyone = await participantsOf(thread.id); const main = everyone.find((p) => p.kind !== 'staff' && p.is_primary) ?? everyone.find((p) => p.kind !== 'staff');
   const about = thread.member_id ?? main?.about_member_id ?? null;
   const person = await loadPerson(ctx.agency.id, to.object!, to.id!);
@@ -44,7 +44,7 @@ export async function forwardMessage(ctx: Ctx, input: ForwardInput): Promise<Sen
     if (!input.dryRun && !input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.dryRun && !input.categories?.length) throw fieldError('categories', 'Information shared is required.');
   }
-  const kept = new Set(message.attachments.map((f) => f.id)); const attachments: MessageFile[] = (input.fileIds ?? []).map((id) => { const f = message.attachments.find((x) => x.id === id); if (!f || !kept.has(id)) throw badRequest('Choose files of the message.'); return f; });
+  const kept = new Set(message.attachments.map((f) => f.id)); const attachments: MessageFile[] = (input.fileIds ?? []).map((id) => { const f = message.attachments.find((x) => x.id === id); if (!f || !kept.has(id)) throw badRequest('Choose files from the message.'); return f; });
   const note = cleanDoc(input.doc) ?? (input.body?.trim() ? textDoc(input.body.trim()) : null); const doc = input.asAttachment ? note ?? textDoc('The email is attached.') : forwardWords(ctx, message, note);
   // As a file: the email itself goes along unchanged, and only the note is in the new message.
   if (input.asAttachment && !input.dryRun) {
@@ -88,7 +88,7 @@ const encoded = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buff
 const wrapped = (b: Buffer) => b.toString('base64').replace(/(.{76})/g, '$1\r\n');
 /** The message as a mail file (.eml) that other mail programs open. */
 export async function mailFile(ctx: Ctx, messageId: string): Promise<{ name: string; data: Buffer }> {
-  const { message: m, thread } = await messageFor(ctx, messageId, 'view'); if (m.channel !== 'email') throw badRequest('Only an email can be saved as a mail file.');
+  const { message: m, thread } = await messageFor(ctx, messageId, 'view'); if (m.channel !== 'email') throw badRequest('Only an email can be saved as an .eml file.');
   const line = (name: string, value: string | null | undefined) => (value ? `${name}: ${value.replace(/[\r\n]+/g, ' ')}\r\n` : '');
   const list = (people: Array<{ name: string | null; address: string }>) => people.map((p) => (p.name && p.name !== p.address ? `${encoded(p.name.replace(/["<>]/g, ''))} <${p.address}>` : p.address)).join(', ');
   const edge = `=_${m.id.replaceAll('-', '')}`; const files = await filesById(ctx.agency.id, m.attachments.map((a) => a.id));
@@ -96,6 +96,6 @@ export async function mailFile(ctx: Ctx, messageId: string): Promise<{ name: str
   let out = line('From', m.direction === 'in' ? list([{ name: m.author_name, address: m.from_address ?? '' }]) : `${encoded(ctx.agency.name.replace(/["<>]/g, ''))} <not-shown@invalid>`) + line('To', [m.to_address, list(m.cc.filter((c) => c.to))].filter(Boolean).join(', ')) + line('Cc', list(m.cc.filter((c) => !c.to))) + line('Subject', encoded(m.subject ?? thread.subject)) + line('Date', new Date(m.created_at).toUTCString().replace('GMT', '+0000'))
     + line('Message-ID', typeof m.meta.provider_id === 'string' && m.meta.provider_id.startsWith('<') ? m.meta.provider_id : null) + `MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="${edge}"\r\n\r\n--${edge}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrapped(Buffer.from(words, 'utf8'))}\r\n`;
   for (const f of files) out += `--${edge}\r\nContent-Type: ${f.mime.replace(/[\r\n"]/g, '')}\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename*=UTF-8''${encodeURIComponent(f.name)}\r\n\r\n${wrapped(await fileBytes(f))}\r\n`;
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'conversation', recordId: thread.id, recordLabel: thread.subject, summary: 'Downloaded an email as a mail file', ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'conversation', recordId: thread.id, recordLabel: thread.subject, summary: 'Downloaded an email as an .eml file', ip: ctx.ip, userAgent: ctx.userAgent });
   return { name: `${(m.subject ?? 'Email').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || 'Email'}.eml`, data: Buffer.from(`${out}--${edge}--\r\n`, 'utf8') };
 }

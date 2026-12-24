@@ -19,7 +19,7 @@ import { ChangeOwner } from './ChangeOwner';
 import { FieldValue, recordPath } from './FieldValue';
 import { completeSets, countFilters, FilterBuilder, filterIsComplete } from './FilterBuilder';
 import { Chosen, useMayChoose } from './list/Chosen';
-import { ViewDialog } from './list/Views';
+import { sharesWithAll, ViewDialog } from './list/Views';
 import { askedIn, GroupedRow, groupMarks, keepsWords, listWords, QuickFilters, summed, SumLine } from './list/parts';
 import { Preview } from './list/Preview';
 import { Split } from '../ui/Split';
@@ -116,7 +116,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const seen = useRecent(object, urlState, 50).data; const [seenIds, setSeenIds] = useState<string[]>([]); useEffect(() => { if (seen) setSeenIds(seen.map((r) => r.id)); }, [seen]);
   const allViews = useMemo(() => [...(linked ? [{ id: 'linked', name: linked.name, config: {} as ViewConfig, shared: true, position: 0, standard: true }] : []), ...standardViews(def, Boolean(meta.membership.team_id)).map((v) => ({ ...v, shared: true, position: 0, standard: true })), ...(viewsQuery.data?.views ?? []).map((v) => ({ ...v, standard: false })), ...(seenIds.length ? [{ id: 'viewed', name: 'Recently viewed', config: { pageSize: 50 } as ViewConfig, shared: true, position: 0, standard: true }] : [])], [def, viewsQuery.data, linked, seenIds.length, meta.membership.team_id]);
   // The view this person starts with, kept with their account. A link to part of the list, or to a view, comes first.
-  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const agencyFirst = viewsQuery.data?.views.find((v) => v.shared && v.config.forEveryone)?.id; const firstView = (urlState && (firstViews[object] || agencyFirst)) || 'all';
+  const [firstViews = {}, setFirstViews] = usePreference<Record<string, string>>('default_views'); const agencyFirst = (viewsQuery.data?.views.find((v) => v.shared && v.config.forRoles?.includes(meta.role.key)) ?? viewsQuery.data?.views.find((v) => v.shared && v.config.forEveryone))?.id; const firstView = (urlState && (firstViews[object] || agencyFirst)) || 'all';
   const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && (urlParams.get('view') || (urlParams.has('f') || urlParams.has('q') ? 'all' : firstView))) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
@@ -215,7 +215,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? []], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, w: completeWithin, g: group, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], w: activeView.config.within ?? [], g: activeView.config.group ?? null, m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
-  const currentConfig = (): ViewConfig => ({ ...(saved?.config.forEveryone && viewDialog !== 'copy' ? { forEveryone: true } : {}), filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
+  const currentConfig = (): ViewConfig => ({ ...(saved && viewDialog === null ? { ...(saved.config.forEveryone ? { forEveryone: true } : {}), ...(saved.config.forRoles?.length ? { forRoles: saved.config.forRoles } : {}) } : {}), filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}), sort, columns, layout, pageSize, ...(group ? { group } : {}), ...(layout === 'board' ? { boardField } : {}) });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
@@ -350,15 +350,15 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
   };
 
-  const isStandard = 'standard' in activeView && activeView.standard; const saved = isStandard ? null : (activeView as SavedView); const mayChange = Boolean(saved && (saved.mine || (saved.shared && can('setup.customize'))));
+  const isStandard = 'standard' in activeView && activeView.standard; const saved = isStandard ? null : (activeView as SavedView); const mayChange = Boolean(saved && (saved.mine || (saved.shared && sharesWithAll(can, def))));
 
   const items = [
-    { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
+    { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
-    ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }, { key: 'print', icon: <Icon name="print" />, label: 'Print list', onClick: () => void printList() }] : []),
+    ...(can(`data.export&${object}.export`) ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }, { key: 'print', icon: <Icon name="print" />, label: 'Print list', onClick: () => void printList() }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(can('data.bulk_edit') && !embedded ? [{ key: 'bulk', icon: <Icon name="history" />, label: 'Bulk changes', onClick: () => navigate('/bulk-changes') }] : []),
-            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
+            ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', disabled: Boolean(saved?.config.locked), onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
@@ -369,7 +369,11 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
   const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
-  const few = plain && total <= pageSize; const none = plain && Boolean(data) && total === 0 && !error;
+  // A list that never had a record: no view holds one, and nothing is searched or filtered. Then there is nothing to search, sort or switch between.
+  const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && counts.every((c) => c.data === 0);
+  const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
+  // The last record of the last page is gone: the page before it is shown.
+  useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
       {/* A handful of rows needs no search. */}
@@ -383,8 +387,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!inRecord && wide && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}</>}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
-          {mayChange && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
-          <Button icon={mayChange ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayChange ? 'Save as new view' : 'Save as view'}</Button>
+          {mayChange && !saved?.config.locked && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
+          <Button icon={mayChange && !saved?.config.locked ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayChange && !saved?.config.locked ? 'Save as new view' : 'Save as view'}</Button>
         </Space.Compact>
       )}
       <span className="ss-toolbar-spacer" />
@@ -411,7 +415,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const body = (
     <>
       {!embedded && <Head title={title ?? def.plural} actions={<>{more}{create}</>} />}
-      {urlState && (
+      {urlState && !never && (
         <Tabs
           className="ss-view-tabs"
           activeKey={activeView.id}
@@ -424,7 +428,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
+        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (

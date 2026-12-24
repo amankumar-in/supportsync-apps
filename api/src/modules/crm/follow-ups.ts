@@ -34,7 +34,7 @@ const cancel = async (ctx: Ctx, tasks: OpenTask[], why: string) => { for (const 
 export async function syncFollowUp(ctx: Ctx, object: string, record: RecordRow, gone = false): Promise<void> {
   const source = FOLLOW[object]; if (!source) return;
   const key = keyOf(object, record.id); const due = day(record[source.date]); const open = await openTasks(ctx.agency.id, key);
-  if (gone || source.over(record)) return cancel(ctx, open, gone ? 'The record was deleted.' : 'No follow-up is needed any more.');
+  if (gone || source.over(record)) return cancel(ctx, open, gone ? 'The record was deleted.' : 'No follow-up is needed.');
   if (!due) return cancel(ctx, open, 'The follow-up date was removed.');
   const subject = source.subject(record).slice(0, 250); const owner = (record.owner_id as string | null) ?? null; const [task] = open;
   if (!task) { await createTask(ctx, { subject, due_date: due, assignee_id: owner, source: 'crm', source_key: key, links: { [source.link]: record.id } }); return; }

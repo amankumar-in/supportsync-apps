@@ -16,7 +16,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, openReview, todayOf } from '../clinical/common.js';
+import { closeReview, closeTask, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
@@ -83,7 +83,7 @@ const set = async (ctx: Ctx, id: string, patch: Record<string, unknown>) => {
 };
 /** The case carries the closing's main facts as they are recorded, so the case screen, the workflow and its clocks read the same thing. */
 const mirror = (ctx: Ctx, row: ClosingRow, patch: Record<string, unknown>, reason: string) => updateRecord(ctx, 'episode', row.episode_id, patch, { system: true, reason });
-const editable = (row: ClosingRow) => { if (!['in_progress', 'approved'].includes(row.status) && !(row.status === 'awaiting_approval')) throw conflict(row.status === 'closed' ? 'This case is closed.' : 'Decide the graduation review first.'); if (row.status === 'awaiting_approval') throw conflict('The closure is with the reviewer. Ask them to return it before changing it.'); };
+const editable = (row: ClosingRow) => { if (!['in_progress', 'approved'].includes(row.status) && !(row.status === 'awaiting_approval')) throw conflict(row.status === 'closed' ? 'This case is closed.' : 'Decide the graduation review first.'); if (row.status === 'awaiting_approval') throw conflict('The closure is in review. Ask the reviewer to return it before making changes.'); };
 
 /** The approval was for what the reviewer read. A later change of the reasons, the discussion or the end date needs it again. */
 const again = (row: ClosingRow): Record<string, unknown> => (row.review_status === 'approved' ? { review_status: null, status: 'in_progress' } : {});
@@ -169,13 +169,13 @@ function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form:
   if (row.discussed !== true && !(row.no_discussion_reason ?? '').trim()) first('discussion', 'record the discussion with the member, or why there was none');
   if (!row.end_date) first('handoff', 'enter the date services are to end');
   const tasksLeft = work.tasks.filter((t) => !row.task_outcomes[t.id]);
-  if (tasksLeft.length) first('work', `give ${tasksLeft.length} open ${tasksLeft.length === 1 ? 'task' : 'tasks'} an outcome`);
+  if (tasksLeft.length) first('work', `record an outcome for ${tasksLeft.length} open ${tasksLeft.length === 1 ? 'task' : 'tasks'}`);
   const referralsLeft = work.referrals.filter((r) => !row.referral_outcomes[r.id]);
-  if (referralsLeft.length) first('work', `give ${referralsLeft.length} open ${referralsLeft.length === 1 ? 'referral' : 'referrals'} an outcome`);
+  if (referralsLeft.length) first('work', `record an outcome for ${referralsLeft.length} open ${referralsLeft.length === 1 ? 'referral' : 'referrals'}`);
   const unticked = steps.filter((s) => !row.checklist?.[s]); if (unticked.length) first('checklist', `confirm the closing checklist: ${unticked.join('; ')}`);
   if (row.review_status !== 'approved') then('approval', 'a second person approves the closure');
   if (form.required && !(form.form && ['sent', 'acknowledged'].includes(form.form.status))) then('request', `the plan’s discontinuation request is sent to ${form.plan ?? 'the plan'}`);
-  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) then('request', `say why the request went with less than ${count(n.days, 'day')}’ notice`);
+  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) then('request', `explain why the request was sent with less than ${count(n.days, 'day')}’ notice`);
   if (form.required && row.plan_response !== 'accepted' && !(row.no_response_reason ?? '').trim()) then('response', row.plan_response === 'asked_for_more' ? 'send the plan what it asked for, and record its next response' : row.plan_response === 'not_accepted' ? 'the plan did not accept the request: send it again and record the response, or say why the case closes without it' : 'record the plan’s response, or why the case closes without it');
   const texts = (before: 'approval' | 'close') => todo.filter((t) => t.before === before).map((t) => t.text); return { forApproval: texts('approval'), forClose: texts('close'), todo };
 }
@@ -204,7 +204,7 @@ export async function closingView(ctx: Ctx, episodeId: string) {
     episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, disposition: episode.disposition ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
     closing: row ? { ...row, ...(hiddenFrom(ctx, row) ? { dhcs_detail: 'Restricted' } : {}) } : null, history,
     reasons: { dhcs: own.list, dhcsSource: own.source, loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
-      suggestedLoop: row?.dhcs_reason ? reasonByCode(row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
+      suggestedLoop: row?.dhcs_reason ? reasonByCode(row.dhcs_reason)?.loop ?? null : null, formNote: 'A person writes the reasons on the plan’s own form. Nothing is copied from here.' },
     restricted: Boolean(row && hiddenFrom(ctx, row)), contradictions: against, checklist: steps.map((s) => ({ step: s, done: row?.checklist?.[s] ?? null })), handover: await handover(ctx, episode, row ?? null), amendments: await amendmentsOf(ctx.agency.id, String(episode.id)),
     plan_notice: { learned_on: episode.plan_notice_learned_on ?? null, sender: form.plan },
     goals: { total: goals.length, met: goals.filter((g) => g.status === 'met').length, list: goals.slice(0, 20) },
@@ -265,7 +265,7 @@ export async function decide(ctx: Ctx, id: string, input: { decision: 'continue'
   need(ctx, 'edit');
   const row = await load(ctx, id);
   if (row.status !== 'review') throw conflict('This review was already decided.');
-  if (input.reason.trim().length < 10) throw badRequest('Say why, in a sentence: what the goals, the member’s wishes and the contact record show.');
+  if (input.reason.trim().length < 10) throw badRequest('Explain in one sentence, based on the goals, the member’s wishes, and the contact record.');
   const base = { decision: input.decision, decision_reason: input.reason.trim(), decided_by: ctx.user.id, decided_by_name: ctx.user.name, decided_at: now() };
   if (input.decision === 'continue') return set(ctx, id, { ...base, status: 'continued' });
   const saved = await set(ctx, id, { ...base, status: 'in_progress' });
@@ -281,7 +281,7 @@ export async function saveReasons(ctx: Ctx, id: string, input: { dhcsReason: str
   const { type } = await rulesFor(query, ctx.agency.id, (await episodeOf(ctx, row.episode_id)).program_id); const own = reasonsOf(type);
   if (!own.list.some((r) => r.code === input.dhcsReason)) throw badRequest(own.source ? 'Choose one of the state’s discontinuation reasons for this program.' : 'Choose a reason from the list.');
   if (input.loopReason && !LOOP_REASONS.some((r) => r.code === input.loopReason)) throw badRequest('Choose a closed-loop referral reason from the list. “Authorization Denied” is the plan’s own and cannot be reported by a provider.');
-  if (reasonByCode(input.dhcsReason)?.means === 'other' && !(input.detail ?? '').trim()) throw badRequest('“Other” needs a few words that say what the reason is.');
+  if (reasonByCode(input.dhcsReason)?.means === 'other' && !(input.detail ?? '').trim()) throw badRequest('Describe the reason when you choose “Other”.');
   await mirror(ctx, row, { closure_reason: input.dhcsReason }, 'Reason services end recorded on the closing page');
   return set(ctx, id, { dhcs_reason: input.dhcsReason, dhcs_detail: input.detail?.trim() || null, loop_reason: input.loopReason ?? null, reasons_by: ctx.user.id, reasons_by_name: ctx.user.name, reasons_at: now(), ...again(row) });
 }
@@ -297,7 +297,7 @@ export async function saveDiscussion(ctx: Ctx, id: string, input: { discussed: b
     await mirror(ctx, row, { closure_discussion: 'held', closure_discussed_on: input.on }, 'Discussion with the member about ending recorded');
     return set(ctx, id, { discussed: true, discussed_on: input.on, discussion_note: input.note!.trim(), no_discussion_reason: null, ...again(row) });
   }
-  if ((input.whyNot ?? '').trim().length < 10) throw badRequest('Say why the member could not be part of the decision.');
+  if ((input.whyNot ?? '').trim().length < 10) throw badRequest('Explain why the member couldn’t take part in the decision.');
   await mirror(ctx, row, { closure_discussion: 'not_possible', closure_discussed_on: null }, 'Recorded why the member could not be part of the decision');
   return set(ctx, id, { discussed: false, discussed_on: null, discussion_note: null, no_discussion_reason: input.whyNot!.trim(), ...again(row) });
 }
@@ -309,14 +309,14 @@ export async function saveHandoff(ctx: Ctx, id: string, input: { disposition?: s
   if (input.receivingService !== undefined) patch.receiving_service = input.receivingService?.trim() || null;
   if (input.levelOfCare !== undefined) patch.level_of_care = input.levelOfCare?.trim() || null;
   if (input.note !== undefined) patch.handoff_note = input.note?.trim() || null;
-  if (input.shortNoticeReason !== undefined) patch.short_notice_reason = input.shortNoticeReason?.trim() || null;
   if (input.disposition !== undefined) await mirror(ctx, row, { disposition: input.disposition || null }, 'Disposition recorded');
+  if (input.shortNoticeReason !== undefined) { patch.short_notice_reason = input.shortNoticeReason?.trim() || null; if (patch.short_notice_reason) await closeTask(ctx, `short_notice:${row.episode_id}`); }
   if (input.endDate !== undefined) {
     const episode = await episodeOf(ctx, row.episode_id);
     const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null;
     if (input.endDate && enrolled && input.endDate < enrolled) throw badRequest('Services cannot end before the member was enrolled.');
     patch.end_date = input.endDate || null; if (patch.end_date !== row.end_date) Object.assign(patch, again(row));
-    await mirror(ctx, row, { planned_end_date: input.endDate || null }, 'Date services are to end recorded');
+    await mirror(ctx, row, { planned_end_date: input.endDate || null }, 'Service end date recorded');
   }
   if (!Object.keys(patch).length) return row;
   return set(ctx, id, patch);
@@ -328,8 +328,8 @@ export async function resolveTask(ctx: Ctx, id: string, taskId: string, input: {
   const row = await load(ctx, id); editable(row);
   const task = await getRecord(ctx, 'task', taskId);
   if (task.episode_id !== row.episode_id) throw badRequest('That task is not on this case.');
-  if (input.action === 'reassign' && !input.to) throw badRequest('Choose who takes the task.');
-  if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Say why the task is canceled.');
+  if (input.action === 'reassign' && !input.to) throw badRequest('Choose who takes over the task.');
+  if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Cancellation reason is required.');
   if (input.action === 'done') await updateRecord(ctx, 'task', taskId, { status: 'done' }, { reason: 'Done while closing the case' });
   else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: input.reason!.trim().slice(0, 250) }, { reason: 'Canceled while closing the case' });
   else await updateRecord(ctx, 'task', taskId, { assignee_id: input.to, episode_id: null }, { reason: 'Moved to another person while closing the case' });
@@ -341,12 +341,12 @@ export async function resolveReferral(ctx: Ctx, id: string, referralId: string, 
   need(ctx, 'edit');
   const row = await load(ctx, id); editable(row);
   if (input.action === 'close') {
-    if (!input.reason) throw badRequest('Choose the reason the referral’s loop closes.');
+    if (!input.reason) throw badRequest('Choose the closed-loop referral reason.');
     const { addReferralStatus, recordReferralOutcome } = await import('../clinical/referrals.js'); const note = (input.note ?? 'Closed while closing the case').trim();
     // One the plan tracks closes with the state's reason, any other with the agency's own outcome.
     if ((await getRecord(ctx, 'referral_out', referralId)).plan_tracked === true) await addReferralStatus(ctx, referralId, { status: 'loop_closed', on: todayOf(ctx), closureReason: input.reason, note });
     else await recordReferralOutcome(ctx, referralId, { outcome: input.reason, date: todayOf(ctx), notes: note });
-  } else if ((input.note ?? '').trim().length < 10) throw badRequest('Say who follows this referral after the case closes.');
+  } else if ((input.note ?? '').trim().length < 10) throw badRequest('Enter who will follow this referral after the case closes.');
   return set(ctx, id, { referral_outcomes: { ...row.referral_outcomes, [referralId]: { action: input.action, reason: input.reason ?? input.note?.trim() ?? null, by: ctx.user.name, at: now().toISOString() } } });
 }
 
@@ -372,7 +372,7 @@ export async function decideApproval(ctx: Ctx, id: string, decision: 'approved' 
   const row = await load(ctx, id);
   if (row.review_status !== 'pending') throw badRequest('This closure is not waiting for review.');
   if (row.review_requested_by === ctx.user.id) throw forbidden('You cannot approve your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await set(ctx, id, { status: decision === 'approved' ? 'approved' : 'in_progress', review_status: decision, reviewed_by: ctx.user.id, reviewed_by_name: ctx.user.name, reviewed_at: now(), review_comment: comment?.trim() || null });
   await closeReview(ctx, 'case_closing', id, 'closure_request', decision, comment);
   if (decision === 'returned' && row.review_requested_by) await createRecord(ctx, 'task', { subject: 'Closure returned for changes', description: comment ?? null, assignee_id: row.review_requested_by, member_id: row.member_id, episode_id: row.episode_id, type: 'review', priority: 'high', status: 'open', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}:${Date.now()}` }, { system: true });
@@ -386,7 +386,7 @@ export async function recordPlanResponse(ctx: Ctx, id: string, input: { response
   if (!['in_progress', 'approved', 'awaiting_approval'].includes(row.status)) throw conflict('This closing is not open.');
   if (input.on > todayOf(ctx)) throw badRequest('The date of the plan’s response cannot be in the future.');
   const sentOn = (await formState(ctx, row, await episodeOf(ctx, row.episode_id))).sentOn; if (sentOn && input.on < sentOn) throw badRequest('The plan’s response cannot be before the request was sent.');
-  if (input.source.trim().length < 3) throw badRequest('Say where the response came from: the portal, a letter, a call with a named person.');
+  if (input.source.trim().length < 3) throw badRequest('Enter the response source, such as the portal, a letter, or a call with a named person.');
   await mirror(ctx, row, { closure_plan_response_on: input.on }, 'The plan’s response to the discontinuation request recorded');
   const saved = await set(ctx, id, { plan_response: input.response, plan_response_on: input.on, plan_response_source: input.source.trim(), plan_response_note: input.note?.trim() || null, plan_response_by: ctx.user.id, plan_response_by_name: ctx.user.name, no_response_reason: null });
   await answerOnForm(ctx, row, input); return saved;
@@ -412,7 +412,7 @@ export async function closeWithoutResponse(ctx: Ctx, id: string, reason: string)
   need(ctx, 'edit');
   const row = await load(ctx, id);
   if (!['in_progress', 'approved'].includes(row.status)) throw conflict('This closing is not open.');
-  if (reason.trim().length < 10) throw badRequest('Say why the case closes without the plan’s response.');
+  if (reason.trim().length < 10) throw badRequest('Explain why the case is closing without the plan’s response.');
   return set(ctx, id, { no_response_reason: reason.trim() });
 }
 
@@ -456,7 +456,7 @@ export async function cancel(ctx: Ctx, id: string, reason: string): Promise<Clos
   need(ctx, 'edit');
   const row = await load(ctx, id);
   if (!OPEN.includes(row.status)) throw conflict('This closing is not open.');
-  if (reason.trim().length < 10) throw badRequest('Say why the closing stops.');
+  if (reason.trim().length < 10) throw badRequest('Enter why you’re stopping the closure.');
   if (row.review_status === 'pending') await closeReview(ctx, 'case_closing', id, 'closure_request', 'cancelled', reason);
   const episode = await episodeOf(ctx, row.episode_id);
   if (episode.stage === 'closing') await updateRecord(ctx, 'episode', row.episode_id, { stage: episode.enrolled_on ? 'enrolled' : 'outreach', closure_reason: null, planned_end_date: null, closure_discussion: null, closure_discussed_on: null, closure_plan_response_on: null }, { system: true, reason: `Closing stopped: ${reason.trim()}`.slice(0, 250) });

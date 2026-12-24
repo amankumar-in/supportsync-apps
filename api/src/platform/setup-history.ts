@@ -87,11 +87,11 @@ export async function restoreSetup(ctx: Ctx, changeId: string, which: 'before' |
   if (!row) throw notFound('Change');
   assertCan(ctx, permissionOfKind(row.kind));
   const item = items.get(row.kind);
-  if (!item?.apply || !item.read) throw badRequest(`${item?.label ?? 'This'} is put back on its own page.`);
+  if (!item?.apply || !item.read) throw badRequest(`Restore ${item?.label ?? 'This'} from its own page.`);
   const state = which === 'before' ? row.before : row.after;
-  if (/"\(secret(, changed)?\)"/.test(JSON.stringify(state))) throw badRequest('This state holds a password or key, which the history does not keep. Change the item on its own page.');
-  if (sameState(await item.read(ctx, row.item), state)) throw badRequest('This is how it is set up now.');
-  await item.apply(ctx, row.item, state, { source: 'restore', note: which === 'before' ? `Took back change ${row.number}` : `Put back version ${row.number}` });
+  if (/"\(secret(, changed)?\)"/.test(JSON.stringify(state))) throw badRequest('This version contains a password or key, which history doesn’t store. Change the item on its own page.');
+  if (sameState(await item.read(ctx, row.item), state)) throw badRequest('This is the current setup.');
+  await item.apply(ctx, row.item, state, { source: 'restore', note: which === 'before' ? `Reverted change ${row.number}` : `Restored version ${row.number}` });
   return { kind: row.kind, item: row.item, label: row.label };
 }
 
@@ -118,7 +118,7 @@ export async function discardDraftOf(ctx: Ctx, kind: string, item: string): Prom
 }
 /** Puts a draft in place. Refused when the live item moved on since the draft was started, unless the person has seen that and says so. */
 export async function publishDraftOf(ctx: Ctx, kind: string, item: string, options: { note?: string | null; anyway?: boolean } = {}): Promise<void> {
-  const def = items.get(kind); if (!def?.apply) throw badRequest('This has no drafts.');
+  const def = items.get(kind); if (!def?.apply) throw badRequest('This item has no drafts.');
   assertCan(ctx, def.permission);
   const draft = await draftOf(ctx, kind, item); if (!draft) throw badRequest('There is no draft to publish.');
   const live = await latestNumber(ctx.agency.id, kind, item);

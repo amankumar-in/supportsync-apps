@@ -72,7 +72,7 @@ export async function import834(ctx: Ctx, payerId: string, text: string, fileNam
     let memberId: string;
     if (found) { await updateRecord(ctx, 'member', found.id, clean, { system: true, reason }); memberId = found.id; updated++; }
     else {
-      if (m.maintenance === '024') { review.push({ name, reason: 'Ended by the plan, but not on file here: nothing was created.' }); continue; }
+      if (m.maintenance === '024') { review.push({ name, reason: 'Plan reported termination; no matching coverage. No record created.' }); continue; }
       const made = await createRecord(ctx, 'member', { ...clean, status: 'prospect' }, { system: true, reason }); memberId = made.id; created++;
     }
     const [coverage] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null order by effective_date desc nulls last limit 1`, [ctx.agency.id, memberId, payerId]);
@@ -83,6 +83,6 @@ export async function import834(ctx: Ctx, payerId: string, text: string, fileNam
     if (m.maintenance === '024') ended++;
   }
   await query(`insert into edi_transfer (agency_id, payer_id, transaction, direction, route, file_name, sha256, ok, message, at) values ($1,$2,'834','in','import',$3,$4,true,$5,now())`,
-    [ctx.agency.id, payerId, fileName, sha, `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person`]);
-  return { summary: `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} for a person.`, created, updated, ended, review };
+    [ctx.agency.id, payerId, fileName, sha, `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} to review`]);
+  return { summary: `${count(members.length, 'member')}: ${created} new, ${updated} updated, ${ended} ended, ${review.length} to review.`, created, updated, ended, review };
 }

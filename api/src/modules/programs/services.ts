@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
 import type { HookContext } from '../../platform/types.js';
+import { NO_COVERAGE } from '../casework/program-rules.js';
 import { CONTRACTED, planService, servicesOf } from './services-list.js';
 
 type Q = HookContext['query'];
@@ -22,6 +23,8 @@ const COLUMNS = `s.id, s.service, s.payer_id, s.counties, s.site_id, s.product, 
 export async function serviceAnswer(q: Q, agencyId: string, ask: ServiceAsk): Promise<ServiceAnswer> {
   const no = (why: string): ServiceAnswer => ({ ok: false, line: null, why });
   const choices = servicesOf(ask.programType); if (!choices.length || !CONTRACTED.includes(String(ask.programType))) return { ok: true, line: null, why: null };
+  // What the member, a grant or the county pays for needs no contract with a health plan.
+  if (ask.payer_id && (await q(`select 1 from o_payer where id = $1 and agency_id = $2 and type = any($3)`, [ask.payer_id, agencyId, NO_COVERAGE])).length) return { ok: true, line: null, why: null };
   const service = ask.service ?? (choices.length === 1 ? choices[0]!.key : null); if (!service) return no('no service is chosen on the case'); const name = planService(service)?.label ?? service;
   if (!ask.payer_id) return no('the case has no health plan');
   const lines = await q<ServiceLine & { contract_ok: boolean }>(

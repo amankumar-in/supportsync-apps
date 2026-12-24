@@ -84,14 +84,14 @@ export interface Handler {
 const ok = (): ItemCheck => ({ problems: [], warnings: [], mapping: [] });
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const norm = (v: unknown) => text(v).trim().toLowerCase();
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
+const CUSTOM_TYPES = ['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
 
 /** Keeps the items that are safe to carry and lists the rest with the reason. */
 function sift(section: SectionKey, items: PackItem[], extra: LeftOut[] = []): { items: PackItem[]; leftOut: LeftOut[] } {
   const kept: PackItem[] = []; const leftOut = [...extra];
   for (const item of items) {
     const found = scanValue({ data: item.data, refs: item.refs ?? {} });
-    if (found.length) leftOut.push({ section, label: item.label, reason: `It refers to ${found[0]!.reason}, which cannot travel to another agency.` });
+    if (found.length) leftOut.push({ section, label: item.label, reason: `It refers to ${found[0]!.reason}, which can’t be copied to another agency.` });
     else kept.push(item);
   }
   kept.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -124,16 +124,17 @@ function checkRefs(item: PackItem, env: Env, out: ItemCheck, pack?: PackContent)
 
 // ---------- Dropdown lists ----------
 
+/** Who may move a record to a stage is not carried: an agency's own roles do not exist in another one, and a stage nobody may enter would stop its work. */
 const picklists: Handler = {
   key: 'picklists', about: 'The agency’s own values, names, colors and order for dropdown lists.',
   async read(env) {
     const rows = await query<{ key: string; options: Row[] }>(`select key, options from picklist_override where agency_id = $1 order by key`, [env.agencyId]);
-    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed'])) } })));
+    return sift('picklists', rows.map((r) => ({ key: r.key, label: getPicklist(r.key)?.label ?? r.key.replace(/^custom\./, 'Custom list: '), data: { options: (r.options ?? []).map((o) => pick(o, ['value', 'label', 'color', 'active', 'closed', 'outcome', 'pipelines', 'probability', 'forecast', 'stale_days', 'guidance', 'required', 'moves_to', 'in_stage', 'start_date', 'end_date', 'counts_as', 'reverse', 'forward_only'])) } })));
   },
   check(item) {
     const out = ok(); const base = getPicklist(item.key);
     if (!base && !item.key.startsWith('custom.')) out.problems.push('This version of SupportSync has no dropdown list with this key.');
-    if (base?.locked) out.problems.push('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
+    if (base?.locked) out.problems.push('This list follows an outside standard or controls how the software works, so its values are fixed.');
     const options = Array.isArray(item.data.options) ? (item.data.options as Row[]) : [];
     if (!options.length || options.some((o) => !text(o.value) || !text(o.label))) out.problems.push('Every value needs a stored value and a name.');
     if (new Set(options.map((o) => o.value)).size !== options.length) out.problems.push('The same value is listed twice.');
@@ -151,7 +152,7 @@ const picklists: Handler = {
 // ---------- Custom fields ----------
 
 const customFields: Handler = {
-  key: 'custom_fields', about: 'Fields the agency added to record types. Only the field definitions travel, never the values saved in them.',
+  key: 'custom_fields', about: 'Custom fields on record types. Only field definitions are copied, never saved values.',
   async read(env) {
     const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 and deleted_at is null order by object, key`, [env.agencyId]);
     return sift('custom_fields', rows.map((r) => ({
@@ -197,7 +198,7 @@ const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFie
 const SYSTEM_FIELDS = ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'];
 
 const recordTypes: Handler = {
-  key: 'record_types', about: 'What the agency calls each record type and its fields, which fields are hidden or required, the page layout and the default list columns.',
+  key: 'record_types', about: 'Your names for record types and fields, hidden and required fields, page layouts, and default list columns.',
   async read(env) {
     const rows = await query<{ object: string; config: Row }>(`select object, config from object_override where agency_id = $1 order by object`, [env.agencyId]);
     return sift('record_types', rows.filter((r) => Object.keys(pick(r.config ?? {}, OVERRIDE_KEYS)).length).map((r) => ({ key: r.object, label: getObject(r.object)?.plural ?? r.object, data: pick(r.config ?? {}, OVERRIDE_KEYS) })));
@@ -353,7 +354,7 @@ const ruleKey = (r: Pick<RuleLite, 'seed_key' | 'name'>) => r.seed_key ?? slug(r
 const liveRules = (agencyId: string) => query<RuleLite>(`select id, name, description, object, category, enabled, body, seed_key from auto_rule where agency_id = $1 and deleted_at is null order by created_at`, [agencyId]);
 
 const automationRules: Handler = {
-  key: 'automation_rules', about: 'Automation rules: what sets each one off, its conditions and its actions. Whether a rule is switched on stays each agency’s own choice.',
+  key: 'automation_rules', about: 'Automation rules: triggers, conditions, and actions. Each agency chooses whether a rule is on.',
   async read(env) {
     const rows = await liveRules(env.agencyId);
     return sift('automation_rules', rows.map((r) => ({ key: ruleKey(r), label: r.name, data: { name: r.name, ...(r.description ? { description: r.description } : {}), object: r.object, category: r.category, body: r.body } })));
@@ -365,7 +366,7 @@ const automationRules: Handler = {
     if (existing && existing.data.object !== d.object) out.problems.push('This agency has a rule with the same key on a different record type.');
     const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
     const wanted = [...JSON.stringify(d.body).matchAll(/"roleKey":"([^"]+)"/g)].map((m) => m[1]!).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
-    if (wanted.length) out.warnings.push(`It gives work to ${wanted.length === 1 ? 'a role' : 'roles'} this agency does not have (${[...new Set(wanted)].join(', ')}). Until the role exists the rule has nobody to give it to.`);
+    if (wanted.length) out.warnings.push(`It assigns work to ${wanted.length === 1 ? 'a role' : 'roles'} this agency doesn’t have (${[...new Set(wanted)].join(', ')}). The rule has no assignee until the role exists.`);
     if (!existing) out.warnings.push('A new rule arrives switched off. The agency switches it on in Setup when it is ready.');
     return out;
   },
@@ -386,14 +387,14 @@ const automationRules: Handler = {
 // ---------- Forms ----------
 
 const forms: Handler = {
-  key: 'forms', about: 'The agency’s own forms (note templates, assessments, intake forms). Standard forms that ship with SupportSync and completed forms are never copied.',
+  key: 'forms', about: 'The agency’s own forms (note templates, assessments, intake forms). Built-in SupportSync forms and completed forms are never copied.',
   async read(env) {
     const rows = await query<Row>(`select key, name, category, description, note_types, draft, license_status, program_id from o_form_definition where agency_id = $1 and deleted_at is null and standard is not true order by key`, [env.agencyId]);
     const items: PackItem[] = []; const leftOut: LeftOut[] = [];
     for (const r of rows) {
       if (r.license_status === 'permission_needed') { leftOut.push({ section: 'forms', label: String(r.name), reason: 'Its owner requires permission for each use, so it cannot be copied to another agency.' }); continue; }
       if (!r.draft) { leftOut.push({ section: 'forms', label: String(r.name), reason: 'It has no content yet.' }); continue; }
-      if (r.program_id) leftOut.push({ section: 'forms', label: String(r.name), reason: 'The form is copied, but its “only for this program” limit is not. Set it again in the target agency.' });
+      if (r.program_id) leftOut.push({ section: 'forms', label: String(r.name), reason: 'The form is copied without its “only for this program” limit. Set it again in the target agency.' });
       items.push({ key: String(r.key), label: String(r.name), data: { name: r.name, category: r.category ?? 'other', ...(r.description ? { description: r.description } : {}), note_types: (r.note_types ?? []) as string[], definition: r.draft as Row } });
     }
     return sift('forms', items, leftOut);
@@ -418,7 +419,7 @@ const forms: Handler = {
     const existing = await currentForm(env, key);
     if (!existing) return;
     if (!before) {
-      if (existing.published) throw badRequest('The agency has published this form since the install. A published form is kept; retire it in the agency’s Forms screen instead.');
+      if (existing.published) throw badRequest('The agency published this form after the install, so it’s kept. Retire it on the agency’s Forms page instead.');
       await deleteRecord(env.ctx, 'form_definition', existing.id, { system: true });
       env.forms.delete(key);
       return;
@@ -456,7 +457,7 @@ const reports: Handler = {
     return sift('reports', rows.filter((r) => !stays.includes(r)).map((r) => {
       const definition = r.kind === 'pack' ? { ...r.definition, items: named(r.definition?.items), ...(r.definition?.yearItems ? { yearItems: named(r.definition.yearItems) } : {}) } : r.preset ? { object: r.definition?.object } : r.definition ?? {};
       return { key: r.key, label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition, sharedRoles: [...(r.shared_roles ?? [])].sort(), ...(r.preset ? { view: { of: keys.get(r.view_of!), like: keys.get(r.preset_of!), filters: r.preset } } : {}) } };
-    }), stays.map((r) => ({ section: 'reports', label: r.name, reason: 'It is a view of named people or of a report that is not shared.' })));
+    }), stays.map((r) => ({ section: 'reports', label: r.name, reason: 'This view uses named people or a report that isn’t shared.' })));
   },
   check(item, _existing, env, pack) {
     const out = ok(); const d = item.data;
@@ -520,7 +521,7 @@ function recordSection(options: { key: SectionKey; about: string; object: string
       if (!def()) { out.problems.push('This version of SupportSync does not have this kind of template.'); return out; }
       const known = new Set(options.fields);
       const extra = Object.keys(item.data).filter((k) => !known.has(k));
-      if (extra.length) out.problems.push(`It carries ${extra.length === 1 ? 'a part' : 'parts'} a template pack may not carry (${extra.slice(0, 5).join(', ')}).`);
+      if (extra.length) out.problems.push(`It contains ${extra.length === 1 ? 'a part' : 'parts'} that a template pack can’t include (${extra.slice(0, 5).join(', ')}).`);
       if (!text(item.data.name) && !text(item.data.title)) out.problems.push('It has no name.');
       if (options.note) out.warnings.push(options.note);
       return out;
@@ -545,7 +546,7 @@ const documentTemplates = recordSection({
   about: 'Letter, packet and signing templates: the wording, merge fields and signing questions. Filled-in documents are never copied.',
   fields: ['name', 'kind', 'category', 'language', 'description', 'body', 'font_size', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_allowed', 'verbal_script', 'signer_roles', 'flatten_on_finalize'],
   keyOf: (r) => `${r.kind ?? 'letter'}:${slug(String(r.name))}`,
-  skip: (r) => (r.blank_document_id ? 'It fills in a PDF form stored in the agency’s documents. The PDF file and its mapping do not travel in a pack.' : null),
+  skip: (r) => (r.blank_document_id ? 'It fills a PDF form stored in the agency’s documents. The PDF and its field mapping aren’t included in a pack.' : null),
   note: 'A new template arrives as a draft. The agency publishes it in Documents.',
 });
 
@@ -562,7 +563,7 @@ const programs = recordSection({ key: 'programs', object: 'program', about: 'Pro
 const appointmentTypes = recordSection({ key: 'appointment_types', object: 'appointment_type', about: 'Appointment types with their length, codes, reminders and booking rules.', before: async () => { const { ensureStarterAppointmentTypes } = await import('../../scheduling/starter.js'); await ensureStarterAppointmentTypes(); },
   fields: ['name', 'color', 'description', 'default_duration', 'modalities', 'default_location_type', 'place_of_service', 'service_code', 'note_type', 'buffer_before', 'buffer_after', 'interpreter_task', 'ride_task', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'default_reminders', 'follow_up_on_no_show', 'status', 'position'], keyOf: (r) => slug(String(r.name)),
   dropped: { required_credentials: 'required credentials', note_template_id: 'note template', allowed_staff: 'staff', allowed_programs: 'programs', allowed_sites: 'sites', allowed_rooms: 'rooms', intake_form: 'intake form', required_forms: 'required forms', required_consents: 'required consents', consent_documents: 'consent documents', member_messages: 'messages to the member' } });
-const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'subtask_list', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
+const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'subtask_list', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue', program_ids: 'programs' } });
 const holidays = recordSection({ key: 'holidays', object: 'agency_holiday', about: 'Days the agency is closed.', fields: ['name', 'date', 'repeats_yearly', 'closed', 'notes'], keyOf: (r) => `${r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10)}:${slug(String(r.name))}`, dropped: { site_id: 'site' } });
 const careGoals = recordSection({ key: 'care_goals', object: 'care_plan_template', about: 'Goals, interventions and actions the agency wrote or changed.', before: async (env) => { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); }, standard: 'library_key is not null and updated_at = created_at',
   fields: ['kind', 'title', 'domain', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'objectives', 'interventions', 'core_services', 'status', 'source', 'library_key'], keyOf: (r) => (r.library_key ? String(r.library_key) : `${r.kind ?? 'goal'}:${slug(String(r.title))}`), dropped: { program_id: 'program' } });

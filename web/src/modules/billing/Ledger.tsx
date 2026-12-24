@@ -22,7 +22,7 @@ export function useReverseWriteOff(entries: LedgerEntry[]) {
   const may = (e: LedgerEntry) => can('billing.write_off') && e.type === 'write_off' && e.status === 'posted' && !e.reverses_id && !undone.has(e.id);
   return {
     any: entries.some(may),
-    menu: (e: LedgerEntry) => may(e) && <MoreActions label={`More for entry ${e.number}`} items={[{ key: 'r', label: 'Reverse write-off', onClick: () => setAsked(e) }]} />,
+    menu: (e: LedgerEntry) => may(e) && <MoreActions label={`More actions for entry ${e.number}`} items={[{ key: 'r', label: 'Reverse write-off', onClick: () => setAsked(e) }]} />,
     dialog: asked && <FormDialog<{ reason: string }> title={`Reverse write-off ${asked.number}?`} ok="Reverse write-off" about={`${money(asked.amount)} is owed again from today, and the follow-up item it closed opens again.`} onClose={() => setAsked(null)} onSave={async (v) => { await billingPost(`/write-offs/${asked.id}/reverse`, { reason: v.reason.trim() }); refresh(); message.success('Write-off reversed'); }}><ReasonField /></FormDialog>,
   };
 }

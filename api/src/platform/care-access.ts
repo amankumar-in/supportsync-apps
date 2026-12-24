@@ -63,12 +63,8 @@ export function programOfReferralSql(alias: string, me: string): string {
     or exists (select 1 from o_staff_profile sp where sp.agency_id = ${alias}.agency_id and sp.user_id = ${me} and sp.deleted_at is null and coalesce(sp.program_ids, '[]'::jsonb) ? ${alias}.program_id::text))`;
 }
 
-/** A trainee does not reach a member with a safety hold, whoever put them on the care team, unless a named person let this trainee in (clinical/trainees.ts) or their supervisor granted it until a day (workforce/trainee-grants.ts). */
-export function traineeHoldClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, me: string, todayParam: string): string | null {
-  const field = def.key === 'member' ? 'id' : def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom) ? 'member_id' : null;
-  return field && `(${alias}.${field} is null or not exists (select 1 from o_member hm where hm.agency_id = ${agencyParam} and hm.id = ${alias}.${field} and hm.safety_hold and not exists (select 1 from trainee_hold_access th where th.agency_id = hm.agency_id and th.member_id = hm.id and th.user_id = ${me} and th.ended_at is null)
-    and not exists (select 1 from trainee_grant tg where tg.agency_id = hm.agency_id and tg.trainee_id = ${me} and tg.member_id = hm.id and 'safety_hold' = any(tg.tags) and tg.ended_at is null and tg.starts_on <= ${todayParam}::date and tg.ends_on >= ${todayParam}::date)))`;
-}
+/** A trainee does not reach a member with a safety hold, whoever put them on the care team, unless a named person let this trainee in (clinical/trainees.ts). */
+export { heldFromTraineeSql as traineeHoldClause } from './trainee-grants.js';
 
 /** An extra "or" clause for the access filter: the record is about a member on the user's care team. Null when the object is not about a member. */
 export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, usersSql: string): string | null {

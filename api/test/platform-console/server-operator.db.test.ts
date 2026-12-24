@@ -18,10 +18,20 @@ describe.skipIf(!url)('an Operator from the server setting', () => {
   });
   it('gives the named permissions and nothing more, and writes who and from where', async () => {
     expect(await m.grantFromServer(` ${email.toUpperCase()} = readiness.manage `)).toBe('added'); expect(await operator()).toEqual({ role: 'operator', keys: ['readiness.manage'] });
-    expect(await log()).toEqual([{ user_id: null, user_name: 'System', summary: `Operator ${email} was added from the server’s configuration, with: Work onboarding questionnaires, health plan readiness and go-live checklists.` }]);
+    expect(await log()).toEqual([{ user_id: null, user_name: 'System', summary: `Operator ${email} was added from the server’s configuration, with: Manage onboarding questionnaires, health plan readiness, and go-live checklists.` }]);
   });
-  it('does nothing the second time, also after the Operator was removed, and never changes one who is there', async () => {
-    expect(await m.grantFromServer(`${email}=readiness.manage`)).toBe('done_before'); expect(await m.grantFromServer(`${email}=readiness.manage,operators.manage`)).toBe('is_operator'); expect((await operator())!.keys).toEqual(['readiness.manage']);
+  it('does nothing the second time, also after the Operator was removed', async () => {
+    expect(await m.grantFromServer(`${email}=readiness.manage`)).toBe('done_before');
     await db.query(`delete from platform_admin where user_id = $1`, [id]); expect(await m.grantFromServer(`${email}=readiness.manage`)).toBe('done_before'); expect(await operator()).toBeUndefined(); expect(await log()).toHaveLength(1);
+  });
+  it('widens one who is there, once, and never takes anything away', async () => {
+    await db.query(`insert into platform_admin (user_id, role) values ($1, 'operator')`, [id]); await db.query(`update pc_operator set keys = '{audit.view}', ends_on = '2020-01-01' where user_id = $1`, [id]);
+    expect(await m.grantFromServer(`${email}=operators.manage`)).toBe('widened'); expect((await operator())!.keys.sort()).toEqual(['audit.view', 'operators.manage']);
+    expect((await db.query(`select ends_on from pc_operator where user_id = $1`, [id]))).toEqual([{ ends_on: null }]);
+    expect((await log()).at(-1)!.summary).toContain('was widened from the server’s configuration, with: ');
+    // Taken away on the Operators page, it stays away.
+    await db.query(`update pc_operator set keys = '{audit.view}' where user_id = $1`, [id]); expect(await m.grantFromServer(`${email}=operators.manage`)).toBe('done_before'); expect((await operator())!.keys).toEqual(['audit.view']);
+    // An administrator has everything and is left as they are.
+    await db.query(`update platform_admin set role = 'admin' where user_id = $1`, [id]); expect(await m.grantFromServer(`${email}=sales.work`)).toBe('is_operator'); expect((await operator())!.keys).toEqual(['audit.view']);
   });
 });

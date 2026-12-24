@@ -8,6 +8,7 @@ import { refusePaper, traineesOn } from '../modules/clinical/trainees.js';
 import { forgetConfirmed } from '../modules/clinical/setting-confirm.js';
 import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
+import '../modules/members/address-reveal.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/chart-view.js';
 import '../modules/members/addresses.js';
@@ -88,7 +89,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
       noteFreezeDays: z.number().int().min(1).max(365).nullable(), requireNoteTimes: z.boolean(), templatesNeedApproval: z.boolean(), logNoteTimes: z.boolean(), skipNoteStartScreen: z.boolean(), riskTaskLevel: z.enum(['low', 'moderate', 'high', 'imminent']).nullable(),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80).nullish(), role_id: z.uuid().nullish() }).refine((l) => Boolean(l.user_id) !== Boolean(l.role_id), 'Choose a person or a role.')).max(60),
       reviewChecklists: z.record(z.string().max(60), z.array(z.string().trim().min(3).max(200)).max(30)), traineesOn: z.boolean(), traineeDisclosure: z.string().trim().max(2000),
-      carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
+      carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan must have goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan must have actions.') }), carePlanRequiresAssessment: z.boolean(),
       consentReminderDays: z.number().int().min(1).max(180), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),

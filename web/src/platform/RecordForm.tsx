@@ -10,7 +10,7 @@ import { agencyToday, formatDateTime, youngerThan, zoned } from '../lib/format';
 import { useFormDraft } from '../lib/form-draft';
 import { useChosen } from '../lib/lookup';
 import { useSaveRecord } from '../lib/records';
-import { resultOf } from '../lib/pipeline';
+import { inStage, resultOf } from '../lib/pipeline';
 import type { FieldDef, Filter, ObjectDef, RecordRow } from '../lib/types';
 import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
@@ -47,7 +47,7 @@ export const isNeeded = (field: FieldDef, values: Record<string, unknown> | unde
 export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
-    if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || (field.ownControl && !creating)) continue;
+    if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || field.locked || (field.ownControl && !creating)) continue;
     map.set(field.key, field);
   }
   map.set('owner_id', SYSTEM_FIELDS.owner_id!);
@@ -100,7 +100,7 @@ function Both({ field, theirs, mine, picked, onPick }: { field: FieldDef; theirs
 const CHECKED = ['text', 'email', 'phone', 'url', 'number', 'currency', 'percent'];
 
 function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
-  const { object: getObject, meta, option } = useMeta();
+  const { object: getObject, meta, option, picklist } = useMeta();
   const def = getObject(object)!;
   const { message } = App.useApp();
   const [form] = Form.useForm();
@@ -235,7 +235,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
   const goesWith = (field: FieldDef): { among?: string[] | null; first?: string; filters?: Filter[] } => {
     if (field.offers) return { filters: [{ field: field.offers.key, op: 'eq', value: valueOf(field.offers.from) }] };
-    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
+    const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) { const fits = field.picklist ? inStage(picklist(field.picklist)?.options, values?.stage ?? record?.stage) : null; return fits ? { among: fits } : {}; }
     const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   };
   /** The day of the record: some values of a list belong to a time. */
@@ -278,7 +278,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
             rules={needed(field) ? [{ required: true, message: isRequired(field.label) }] : undefined}
-            extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
+            extra={record?._masked?.includes(field.key) && field.apart ? 'Confidential. It is changed on the member’s page.' : record?._masked?.includes(field.key) ? (field.kind || field.display === 'masked' ? 'Not shown here. Blank keeps the current value.' : 'Hidden for your role. Blank keeps the current value.') : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>

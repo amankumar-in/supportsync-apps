@@ -28,7 +28,7 @@ describe.skipIf(!url)('claim batches', () => {
     // Free again: it can be corrected and go in a new batch.
     await t.claims.returnToDraft(t.ctx, claim!.id, 'ZZTEST change'); await t.claims.approveClaim(t.approver, claim!.id, again); const next = await t.claims.createBatch(t.approver, { claimIds: [claim!.id] }); expect(next.id).not.toBe(batch.id);
     expect((await t.claims.transmitBatch(t.approver, next.id)).batch.status).toBe('transmitted'); expect(await state(next.id)).toMatchObject({ waiting: 0, can_send: false, can_cancel: false });
-    await expect(t.act(t.approver, 'cancel_batch', { batch_id: next.id, reason: 'ZZTEST late' })).rejects.toThrow('Nothing in this batch waits');
+    await expect(t.act(t.approver, 'cancel_batch', { batch_id: next.id, reason: 'ZZTEST late' })).rejects.toThrow('Nothing in this batch is waiting');
   });
 
   it('never sends a claim that changed after the file was made', async () => {
@@ -70,7 +70,7 @@ describe.skipIf(!url)('claim batches', () => {
   });
 
   it('goes another way as a new batch, and only one that is set up', async () => {
-    const { claims: [claim], batch } = await make(1, 'stedi'); await expect(t.act(t.approver, 'send_batch_another_way', { batch_id: batch.id, transport: 'stedi' })).rejects.toThrow('already goes that way'); await expect(t.act(t.approver, 'send_batch_another_way', { batch_id: batch.id, transport: 'partner' })).rejects.toThrow('not set up');
+    const { claims: [claim], batch } = await make(1, 'stedi'); await expect(t.act(t.approver, 'send_batch_another_way', { batch_id: batch.id, transport: 'stedi' })).rejects.toThrow('already uses that submission method'); await expect(t.act(t.approver, 'send_batch_another_way', { batch_id: batch.id, transport: 'partner' })).rejects.toThrow('isn\'t set up');
     expect(await t.read('billing_batch', batch.id)).toMatchObject({ status: 'prepared' });
     const { batch: next } = await t.act(t.approver, 'send_batch_another_way', { batch_id: batch.id, transport: 'download' }); expect(next).toMatchObject({ status: 'prepared', transport: 'download', claim_count: 1 }); expect(await t.read('billing_batch', batch.id)).toMatchObject({ status: 'cancelled' }); expect((await t.read('claim', claim!.id)).batch_id).toBe(next.number);
   });

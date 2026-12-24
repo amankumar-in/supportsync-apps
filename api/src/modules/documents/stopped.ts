@@ -8,7 +8,6 @@ import type { AgencyRow } from '../../lib/context.js';
 import { todayIn } from './files.js';
 import { contactProblem, type ContactFacts } from '../portal/access.js';
 import { authorityFor, basisOf, helperProblem } from './who-signs.js';
-import { emancipatedOf } from './basis.js';
 
 export interface Held { kind: string; role: string; member_id: string | null; contact_id: string | null }
 
@@ -19,10 +18,10 @@ export async function stoppedWhy(agency: Pick<AgencyRow, 'id' | 'timezone'>, req
   if (!memberId || signer.kind === 'staff') return null;
   const own = signer.kind === 'member' && (signer.member_id ?? memberId) === memberId;
   const [member] = await query<{ id: string; date_of_birth: string | null; safety_hold: boolean; is_minor_consent: boolean }>(
-    `select id, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, agency.id]);
+    `select id, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on from o_member where id = $1 and agency_id = $2`, [memberId, agency.id]);
   if (!member) return null;
   if (own) {
-    const basis = basisOf(member, null, todayIn(agency.timezone), emancipatedOf(member));
+    const basis = basisOf(member, null, todayIn(agency.timezone));
     return member.safety_hold && basis.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? basis.words : null;
   }
   const held = authorityFor(member, todayIn(agency.timezone)).held && signer.kind === 'helper' && signer.role !== 'copy' && signer.role !== 'viewer';

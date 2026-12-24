@@ -24,7 +24,7 @@ export async function noteOf(ctx: Ctx, visit: VisitRow): Promise<{ id: string; n
 export async function saveStaffNotes(ctx: Ctx, id: string, text: string): Promise<{ at: string }> {
   const { visit } = await staffVisit(ctx, id);
   if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to write notes.');
-  if ((visit as CareVisit).note_id) throw badRequest('The note for this visit has been started. Write in the note.');
+  if ((visit as CareVisit).note_id) throw badRequest('This visit already has a note. Continue in the note.');
   const at = now();
   await query(`update video_visit set staff_notes = $2, staff_notes_at = $3, staff_notes_by = $4 where id = $1`, [visit.id, text.slice(0, 20000), at, ctx.user.id]);
   return { at: at.toISOString() };
@@ -162,7 +162,7 @@ export async function inviteStaff(ctx: Ctx, id: string, userId: string, purpose:
   await query(`insert into visit_staff_invite (visit_id, agency_id, user_id, invited_by, invited_at, purpose) values ($1,$2,$3,$4,$5,$6) on conflict (visit_id, user_id) do update set invited_by = excluded.invited_by, invited_at = excluded.invited_at, purpose = excluded.purpose`, [visit.id, ctx.agency.id, userId, ctx.user.id, now(), purpose]);
   const { notify } = await import('../messaging/notify.js');
   // The notice names no member: it says who asked and opens the visit.
-  await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to ${purpose === 'observe' ? 'observe' : 'join'} a video visit`, body: 'Open the visit to join. You wait to be let in.', link: `/visits/${visit.id}` });
+  await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to ${purpose === 'observe' ? 'observe' : 'join'} a video visit`, body: 'Open the visit to join the waiting room.', link: `/visits/${visit.id}` });
   await writeLog(visit, { kind: 'staff_invited', label: ctx.user.name, userId: ctx.user.id, detail: { invited: person.name, purpose } });
   return { invited: person.name };
 }

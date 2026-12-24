@@ -70,7 +70,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
 
   const nextWords: ReactNode = status === 'cancelled' ? null : main?.key === 'sign' ? 'Read the order and sign it.' : status === 'unsigned' ? `Waiting for ${String(r.ordering_name)} to sign.`
     : main?.key === 'review' ? (d.signs ? 'Read the results and record your review.' : 'Record what the ordering provider said about the results.') : DONE.includes(status) && !reviewed && HAS_RESULT.includes(type) ? 'Waiting for a provider to review the results.'
-      : main?.key === 'collect' ? 'Collect the specimen.' : main?.key === 'send' ? 'Print the requisition, send it, and record how it went.' : main?.key === 'complete' ? 'Mark it when it is delivered or done.' : main?.key === 'result' ? 'Enter the result when it arrives.' : status === 'completed' ? null : 'Waiting for the result.';
+      : main?.key === 'collect' ? 'Collect the specimen.' : main?.key === 'send' ? 'Print the requisition, send it, and record how you sent it.' : main?.key === 'complete' ? 'Mark it when it is delivered or done.' : main?.key === 'result' ? 'Enter the result when it arrives.' : status === 'completed' ? null : 'Waiting for the result.';
   const todo = useNext(nextWords);
   const paper = !['unsigned', 'cancelled'].includes(status);
   const reviews = current.filter((x) => x.review === 'reviewed'); const one = reviews[0]; const shared = current.filter((x) => x.released_at);
@@ -91,7 +91,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
             { title: 'Date', render: (_, x) => formatDate(x.collected_on ?? x.resulted_on) },
             { title: 'Status', render: (_, x) => (x.replaced_by_id ? <MedStatus list="" value="Replaced" /> : <MedStatus list="result_status" value={x.result_status} />) },
           ]} />}
-          {current[0]?.lab_name && <p className="md-quiet">{type === 'point_of_care' ? 'Test done by' : 'Lab'} {current[0].lab_name}{current[0].lot_number ? ` · Test kit lot ${current[0].lot_number}` : ''}</p>}
+          {current[0]?.lab_name && <p className="md-quiet">{type === 'point_of_care' ? 'Performed by' : 'Lab'} {current[0].lab_name}{current[0].lot_number ? ` · Test kit lot ${current[0].lot_number}` : ''}</p>}
         </Section>}
         {current.length > 0 && <Section title="Review and signature">
           {one ? <Facts items={[
@@ -122,7 +122,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
           {d.next_orders.map((x) => <li key={x.id}><Link to={`/orders/${x.id}`}>{x.number}</Link><span>{formatDate(x.ordered_on)} · {option('order_status', x.status)?.label}</span></li>)}
         </ul></Side>}
       </>}>
-        {status !== 'cancelled' && <Stages label="Where the order stands" at={at < 0 ? stages.length : at} items={stages.map((s) => ({ key: s.key, label: s.label, note: s.note }))} />}
+        {status !== 'cancelled' && <Stages label="Order status" at={at < 0 ? stages.length : at} items={stages.map((s) => ({ key: s.key, label: s.label, note: s.note }))} />}
         {results.length > 0 && outcome}
         <Section title="Order">
           <Facts items={[

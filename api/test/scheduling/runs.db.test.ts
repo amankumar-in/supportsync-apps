@@ -149,7 +149,7 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     const hidden = await member('Hazel', { street: '2 Quiet Way', city: 'Santa Maria', state: 'CA', zip: '93454', confidential_address: true, confidential_reason: 'Asked by the member', care_manager_id: ana.user.id });
     await visit(17, 9, open, { location_type: 'member_home' }); await visit(17, 15, open, { location_type: 'phone' }); await visit(17, 13, hidden, { location_type: 'member_home', travel_minutes_before: 45, start_at: at(17, 10, 30), end_at: at(17, 11, 30), staff_id: ana.user.id }, admin);
     const mine = await route.dayRoute(ana, { date: '2027-05-17' });
-    expect(mine.stops.map((s) => s.address)).toEqual(['1 Test Lane, Santa Maria, CA 93454', '2 Quiet Way, Santa Maria, CA 93454']);
+    expect(mine.stops.map((s) => s.address)).toEqual(['1 Test Lane, Santa Maria, CA 93454', null]);
     expect(mine.stops[1]).toMatchObject({ gap_minutes: 30, drive_minutes: 45, drive_source: 'entered', short_by: 15 }); expect(mine.map_connected).toBe(false);
     // A front desk person with the calendar but no sensitive access sees the stop, not where it is.
     const desk = { ...admin, can: (p: string) => p !== 'phi.sensitive' && admin.can(p) } as Ctx;

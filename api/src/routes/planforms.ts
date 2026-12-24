@@ -21,7 +21,7 @@ export async function planFormRoutes(app: FastifyInstance) {
     const tick = () => {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
       // The stored files of the form library are still the bytes that were stored.
-      import('../modules/planforms/library/watch.js').then((m) => m.verifyFiles()).then((r) => { if (r.wrong.length) app.log.error({ forms: r.wrong }, 'A stored plan form does not match its fingerprint'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Check of the stored plan forms failed'));
+      import('../modules/planforms/library/watch.js').then((m) => m.verifyFiles()).then((r) => { if (r.wrong.length) app.log.error({ forms: r.wrong }, 'A stored plan form has changed since it was saved'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Check of the stored plan forms failed'));
       lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await (await import('../modules/casework/auth-actions.js')).resendUnopened(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       import('../modules/clinical/assessment-tasks.js').then((m) => m.syncAllAssessmentTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Assessment task check failed'));
@@ -60,7 +60,7 @@ export async function planFormRoutes(app: FastifyInstance) {
   app.get('/api/plan-forms/statement', async (request) => { await requireMember(request); return { statement: forms.finalStatement() }; });
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id', async (request) => forms.view(await requireMember(request), id.parse(request.params).id));
   app.put<{ Params: { id: string } }>('/api/plan-forms/:id/entries', async (request) => forms.save(await requireMember(request), id.parse(request.params).id,
-    z.object({ text: z.record(z.string().max(200), z.string().max(20_000)).optional(), checks: z.record(z.string().max(200), z.string().max(200)).optional() }).parse(request.body)));
+    z.object({ text: z.record(z.string().max(200), z.string().max(20_000)).optional(), checks: z.record(z.string().max(200), z.string().max(200)).optional(), answers: z.record(z.string().max(200), z.enum(['no', 'unsure', ''])).optional() }).parse(request.body)));
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id/blank', async (request, reply) => {
     const bytes = await forms.blankFor(await requireMember(request), id.parse(request.params).id);
     return reply.header('content-type', 'application/pdf').header('cache-control', 'private, max-age=3600').send(Buffer.from(bytes));

@@ -17,7 +17,7 @@ describe.skipIf(!url)('claim status over a connection', () => {
   afterEach(() => { vi.unstubAllGlobals(); }); afterAll(async () => { (await import('../../src/modules/exchange/sftp.js')).setSftpConnector(null); await t?.end(); });
 
   it('sends no production request without an approved route', async () => {
-    const claim = await sentClaim(); await t.sql(`update o_billing_route set status = 'draft' where payer_id = $1`, [payerId]); await expect(status.inquireStatus(ctx, [claim.id])).rejects.toThrow('No approved route'); await t.sql(`update o_billing_route set status = 'approved' where payer_id = $1`, [payerId]); expect(sent).toHaveLength(0); expect((await t.read('claim', claim.id)).last_status ?? null).toBeNull();
+    const claim = await sentClaim(); await t.sql(`update o_billing_route set status = 'draft' where payer_id = $1`, [payerId]); await expect(status.inquireStatus(ctx, [claim.id])).rejects.toThrow('no approved route'); await t.sql(`update o_billing_route set status = 'approved' where payer_id = $1`, [payerId]); expect(sent).toHaveLength(0); expect((await t.read('claim', claim.id)).last_status ?? null).toBeNull();
     await (await engine()).updateRecord(ctx, 'exchange_connection', connection.id, { usage: 'T' }, { system: true }); expect((await (await engine()).getRecord(ctx, 'exchange_connection', connection.id)).port).toBe(21);
   });
   it('sends one file, waits, and puts the answer on the request', async () => {

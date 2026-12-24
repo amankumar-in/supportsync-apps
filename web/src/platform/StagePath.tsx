@@ -4,7 +4,7 @@ import { Button, Dropdown, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../lib/api';
 import { formatDate } from '../lib/format';
-import { inProcess } from '../lib/pipeline';
+import { inProcess, mayGo } from '../lib/pipeline';
 import type { ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { Nothing, Stages } from '../ui/Page';
@@ -19,7 +19,7 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
   const history = useQuery({ queryKey: ['stage-history', def.key, record.id, record[def.stageField!]], enabled: Boolean(field && !field.readOnly), queryFn: () => api<{ steps: Step[] }>('/api/actions/get_stage_history', { json: { object: def.key, record_id: record.id } }) });
   if (!field || field.readOnly) return null;
   const process = def.processField ? record[def.processField] : null; const here = all.find((o) => o.value === record[field.key]);
-  const options = stagesFor(process, record[field.key]).filter((o) => o === here || inProcess(o, process)); const going = options.filter((o) => !o.closed); const closed = options.filter((o) => o.closed);
+  const options = stagesFor(process, record[field.key]).filter((o) => o === here || inProcess(o, process)); const going = options.filter((o) => !o.closed); const closed = options.filter((o) => o.closed && (o === here || mayGo(here, o)));
   const isClosed = Boolean(here?.closed); const may = canEdit && !(def.key === 'lead' && record.status === 'converted');
   const steps = isClosed ? [...going, here!] : [...going, ...(closed.length ? [{ value: '__closed', label: closed.length === 1 ? closed[0]!.label : 'Close' }] : [])];
   const at = isClosed ? steps.length : Math.max(0, going.findIndex((o) => o.value === here?.value)); const now = history.data?.steps[0];
@@ -32,15 +32,15 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
           label: step.value === '__closed' && closed.length > 1 && may
             ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
             : step.label,
-          onPick: may && step.value !== here?.value && (step.value !== '__closed' || closed.length === 1) ? () => move(record, step.value === '__closed' ? closed[0]! : step) : undefined,
+          onPick: may && step.value !== here?.value && (step.value === '__closed' || mayGo(here, step)) && (step.value !== '__closed' || closed.length === 1) ? () => move(record, step.value === '__closed' ? closed[0]! : step) : undefined,
         }))}
       />
       {/* On a phone the stages are a bar, so moving to one is a list. */}
       {(now || here?.guidance) && (
         <div className="sp-line">
           {here?.guidance && !isClosed && <p>{here.guidance}</p>}
-          {now && <button type="button" onClick={() => setOpen(true)}>{now.days === 0 ? `In ${here?.label ?? 'this stage'} since today` : `${span(now.days)} in ${here?.label ?? 'this stage'}`}<Icon name="right" size={12} /></button>}
-          {may && !isClosed && <Dropdown trigger={['click']} menu={{ items: options.filter((o) => o !== here).map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><Button className="sp-move">Move to<Icon name="down" size={12} /></Button></Dropdown>}
+          {now && <button type="button" onClick={() => setOpen(true)}>{now.days === 0 ? `${here?.label ?? 'This stage'} since today` : `${span(now.days)} in ${here?.label ?? 'this stage'}`}<Icon name="right" size={12} /></button>}
+          {may && !isClosed && <Dropdown trigger={['click']} menu={{ items: options.filter((o) => o !== here && mayGo(here, o)).map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><Button className="sp-move">Move to<Icon name="down" size={12} /></Button></Dropdown>}
         </div>
       )}
       <Modal title="Stage history" open={open} width={640} onCancel={() => setOpen(false)} footer={<Button onClick={() => setOpen(false)}>Close</Button>} destroyOnHidden>

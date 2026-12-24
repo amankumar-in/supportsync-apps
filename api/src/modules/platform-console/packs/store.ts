@@ -132,7 +132,7 @@ export async function saveVersion(operator: Operator | null, input: { packId?: s
   let pack: PackRow;
   if (input.packId) {
     pack = await getPack(input.packId);
-    if (pack.kind === 'starter' && operator) throw badRequest('Starter packs ship with SupportSync and are not edited here. Save a pack of your own instead.');
+    if (pack.kind === 'starter' && operator) throw badRequest('Starter packs are built in and can’t be edited. Save your own pack instead.');
   } else {
     if (!input.name?.trim()) throw badRequest('Give the pack a name.');
     const key = input.key ?? (await uniquePackKey(input.name));
@@ -194,7 +194,7 @@ export async function packFile(operator: Operator, packId: string, version?: num
 
 export async function updatePack(operator: Operator, id: string, patch: { name?: string; description?: string | null; archived?: boolean }) {
   const pack = await getPack(id);
-  if (pack.kind === 'starter') throw badRequest('Starter packs ship with SupportSync and cannot be renamed or archived.');
+  if (pack.kind === 'starter') throw badRequest('Built-in starter packs can’t be renamed or archived.');
   await query(`update pc_pack set name = $2, description = $3, archived = $4, updated_at = $5 where id = $1`, [pack.id, patch.name?.trim() || pack.name, patch.description === undefined ? pack.description : patch.description?.trim() || null, patch.archived ?? pack.archived, now()]);
   await consoleAudit(operator, { action: 'pack.update', area: 'packs', target: pack.key, summary: patch.archived ? `Archived the pack “${pack.name}”.` : `Changed the name or description of the pack “${pack.name}”.`, before: { name: pack.name, description: pack.description }, after: patch });
   return getPack(pack.id);
@@ -225,7 +225,7 @@ export async function previewInstall(operator: Operator, packId: string, input: 
   return {
     pack: { id: pack.id, key: pack.key, name: pack.name }, version: version.version, agency: { id: agency.id, name: agency.name, kind: platformInfo(agency).kind },
     sections: diffs, totals, token: previewToken(diffs), nothingToDo: totals.added + totals.changed === 0,
-    removalNote: totals.wouldRemove ? 'Items this agency has that the pack does not are listed for information. An install never removes anything.' : null,
+    removalNote: totals.wouldRemove ? 'Items only this agency has are shown for reference. Installing never removes anything.' : null,
   };
 }
 
@@ -234,14 +234,14 @@ export async function previewInstall(operator: Operator, packId: string, input: 
 export interface InstallResult { agencyId: string; agencyName: string; ok: boolean; installId?: string; applied?: number; skipped?: Array<{ section: string; label: string; reason: string }>; message?: string }
 
 export async function installIntoAgency(operator: Operator, packId: string, input: { version?: number | null; agencyId: string; sections?: SectionKey[]; token?: string | null; confirm: boolean; /** Only for an agency made a moment ago: starter items its source does not have are taken out. */ exact?: boolean }): Promise<InstallResult> {
-  if (!input.confirm) throw badRequest('Look at the differences and confirm before installing.');
+  if (!input.confirm) throw badRequest('Review the differences and confirm before installing.');
   assertAgencyScope(operator, input.agencyId);
   const pack = await getPack(packId); const version = await getVersionRow(pack.id, input.version);
   const agency = await loadAgency(input.agencyId);
   const env = await loadEnv(agency, operator);
   const sections = input.sections?.length ? input.sections : sectionsIn(version.content);
   const { diffs, current } = await buildPreview(env, version.content, sections);
-  if (input.token && input.token !== previewToken(diffs)) throw conflict(`${agency.name} has changed since you looked at the differences. Look at them again before installing.`);
+  if (input.token && input.token !== previewToken(diffs)) throw conflict(`${agency.name} changed after you reviewed the differences. Review them again before installing.`);
   const snapshot: SnapshotEntry[] = []; const skipped: NonNullable<InstallResult['skipped']> = [];
   for (const diff of diffs) {
     if (diff.section !== 'programs' && snapshot.some((s) => s.section === 'programs')) env.programs = await query(`select id, name, code, type from o_program where agency_id = $1 and deleted_at is null`, [agency.id]);
@@ -259,7 +259,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
       }
     }
   }
-  if (input.exact) for (const diff of diffs) for (const extra of diff.wouldRemove) await HANDLERS[diff.section].restore(env, extra.key, null).catch((e: Error) => skipped.push({ section: diff.label, label: extra.label, reason: `It is not in the source and stays here: ${e.message}` }));
+  if (input.exact) for (const diff of diffs) for (const extra of diff.wouldRemove) await HANDLERS[diff.section].restore(env, extra.key, null).catch((e: Error) => skipped.push({ section: diff.label, label: extra.label, reason: `Not in the source, so it’s kept here: ${e.message}` }));
   invalidateAgencySetup(agency.id); forgetAgencyWorkflows(agency.id);
   // The fingerprint of what the install left behind, read back from the agency, is what a later rollback checks against.
   for (const section of new Set(snapshot.map((s) => s.section))) {
@@ -284,7 +284,7 @@ export async function installIntoAgency(operator: Operator, packId: string, inpu
 
 /** The same pack into several agencies. Each agency succeeds or fails on its own; one failure does not stop the others. */
 export async function installIntoMany(operator: Operator, packId: string, input: { version?: number | null; agencyIds: string[]; sections?: SectionKey[]; confirm: boolean; tokens?: Record<string, string> }): Promise<InstallResult[]> {
-  if (!input.confirm) throw badRequest('Look at the differences and confirm before installing.');
+  if (!input.confirm) throw badRequest('Review the differences and confirm before installing.');
   const results: InstallResult[] = [];
   for (const agencyId of [...new Set(input.agencyIds)]) {
     try { results.push(await installIntoAgency(operator, packId, { version: input.version, agencyId, sections: input.sections, token: input.tokens?.[agencyId] ?? null, confirm: true })); } catch (error) {
@@ -332,7 +332,7 @@ export async function rollbackPreview(operator: Operator, installId: string) {
 
 export async function rollbackInstall(operator: Operator, installId: string, input: { confirm: boolean; reason: string }) {
   if (!input.confirm) throw badRequest('Confirm the rollback.');
-  if (input.reason.trim().length < 5) throw badRequest('Say why this install is being rolled back.');
+  if (input.reason.trim().length < 5) throw badRequest('Reason for rolling back is required.');
   const install = await loadInstall(operator, installId);
   if (install.status !== 'applied') throw badRequest('This install has already been rolled back.');
   const agency = await loadAgency(install.agency_id); const pack = await getPack(install.pack_id);
@@ -357,9 +357,9 @@ export async function rollbackInstall(operator: Operator, installId: string, inp
   await query(`update pc_pack_install set status = $2, rolled_back_at = $3, rolled_back_by = $4, rolled_back_by_name = $5, rollback_result = $6 where id = $1`, [install.id, status, now(), operator.user.id, operator.user.name, JSON.stringify({ restored, kept, reason: input.reason.trim() })]);
   await consoleAudit(operator, {
     action: 'pack.rollback', area: 'packs', agencyId: agency.id, target: `${pack.key}@${install.version}`, reason: input.reason.trim(),
-    summary: `Rolled back the install of “${pack.name}” version ${install.version} in ${agency.name}: ${restored.length} restored, ${kept.length} left as they are because they changed since.`,
+    summary: `Rolled back the install of “${pack.name}” version ${install.version} in ${agency.name}: ${restored.length} restored, ${kept.length} kept because they changed since.`,
     after: { installId: install.id, restored: restored.length, kept },
-    agencySummary: `SupportSync rolled back the configuration pack “${pack.name}” (version ${install.version}): ${restored.length} item${restored.length === 1 ? '' : 's'} put back as before${kept.length ? `, ${kept.length} left alone because they were changed after the install` : ''}.`,
+    agencySummary: `SupportSync rolled back the configuration pack “${pack.name}” (version ${install.version}): ${restored.length} item${restored.length === 1 ? '' : 's'} put back as before${kept.length ? `, ${kept.length} kept because they changed after the install` : ''}.`,
   });
   return { status, restored, kept };
 }
@@ -390,8 +390,8 @@ export function starterPackContents(): Array<{ key: string; name: string; descri
     return { key, name, description, content };
   };
   return [
-    make('starter_ecm', 'ECM starter', 'The program with its words, closing checklist and task templates, the Enhanced Care Management workflow from the SupportSync template library, the general referral-to-enrollment workflow and the referral follow-up rules. Steps and deadlines that are not confirmed stay marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
-    make('starter_community_supports', 'Community Supports starter', 'The program with its words, closing checklist and task templates, the housing transition navigation outline, the general referral-to-enrollment workflow and the referral follow-up rules. It is an outline: every step is marked “to verify” until the agency confirms it against its own contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
+    make('starter_ecm', 'ECM starter', 'The program with its words, closing checklist and task templates, the Enhanced Care Management workflow, referral-to-enrollment workflow, and referral follow-up rules from the SupportSync template library. Unconfirmed steps and deadlines are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
+    make('starter_community_supports', 'Community Supports starter', 'The program with its words, closing checklist and task templates, the housing transition navigation outline, referral-to-enrollment workflow and the referral follow-up rules. Every step is marked “to verify” until the agency checks it against its contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
     ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, 'The program with its words, closing checklist and task templates, the general referral-to-enrollment workflow and the referral follow-up rules. Every answer that belongs to a health plan is empty.', ['referral_to_enrollment'], s.type)),
   ].filter((p) => Object.keys(p.content.sections).length > 0);
 }
@@ -401,7 +401,7 @@ let starters: Promise<void> | null = null;
 export const ensureStarterPacks = (): Promise<void> => (starters ??= (async () => {
   for (const starter of starterPackContents()) {
     const [existing] = await query<PackRow>(`select * from pc_pack where key = $1`, [starter.key]);
-    await saveVersion(null, { packId: existing?.id ?? null, key: starter.key, name: starter.name, description: starter.description, kind: 'starter', content: starter.content, notes: existing ? 'The templates that ship with SupportSync changed.' : 'Shipped with SupportSync.', source: 'Shipped with SupportSync' });
+    await saveVersion(null, { packId: existing?.id ?? null, key: starter.key, name: starter.name, description: starter.description, kind: 'starter', content: starter.content, notes: existing ? 'SupportSync’s built-in templates changed.' : 'Shipped with SupportSync.', source: 'Shipped with SupportSync' });
     if (existing && (existing.description !== starter.description || existing.name !== starter.name)) await query(`update pc_pack set name = $2, description = $3 where id = $1`, [existing.id, starter.name, starter.description]);
   }
 })().catch((error) => { starters = null; throw error; }));
@@ -446,7 +446,7 @@ export async function agencyConfiguration(operator: Operator, agencyId: string) 
   const c = counts[0]!;
   const top = perType[0];
   const usage = [
-    { key: 'customFieldsPerRecordType', label: LIMIT_LABELS.customFieldsPerRecordType, used: top?.n ?? 0, limit: limits.customFieldsPerRecordType, detail: top ? `Most on ${getObject(top.object)?.plural ?? top.object}. ${c.custom_fields} custom fields in all, on ${perType.length} of ${allObjects().length} record types.` : 'No custom fields yet.' },
+    { key: 'customFieldsPerRecordType', label: LIMIT_LABELS.customFieldsPerRecordType, used: top?.n ?? 0, limit: limits.customFieldsPerRecordType, detail: top ? `Most on ${getObject(top.object)?.plural ?? top.object}. ${c.custom_fields} custom fields total, on ${perType.length} of ${allObjects().length} record types.` : 'No custom fields yet.' },
     { key: 'activeAutomations', label: LIMIT_LABELS.activeAutomations, used: c.active_automations ?? 0, limit: limits.activeAutomations, detail: `${c.automation_rules} rules in all.` },
     { key: 'activeWorkflows', label: LIMIT_LABELS.activeWorkflows, used: c.workflows ?? 0, limit: limits.activeWorkflows, detail: null },
     { key: 'roles', label: LIMIT_LABELS.roles, used: c.roles ?? 0, limit: limits.roles, detail: null },

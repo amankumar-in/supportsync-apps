@@ -28,7 +28,7 @@ import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
 registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 'A reminder I set is due', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.arrival', group: 'Calendar', label: 'A member arrives for my appointment', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.booking', group: 'Calendar', label: 'Someone books, confirms, moves or cancels online', defaults: { push: true } });
-registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an entry I am on', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an event I’m on', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'My outside calendar needs attention', defaults: { push: true } });
 const EVENT_OF: Record<string, string> = { reminder: 'calendar.reminder', arrival: 'calendar.arrival', booking: 'calendar.booking', cancellation: 'calendar.booking', calendar: 'calendar.change' };
 
@@ -85,7 +85,8 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   ];
   if (!people.length) return 0;
   const tz = row.time_zone || agency.timezone;
-  const when = formatWhen(row.start_at, tz, row.all_day === true);
+  // A time kept in another zone than the agency's is said with the zone's name.
+  const when = formatWhen(row.start_at, tz, row.all_day === true, 'en', tz !== agency.timezone);
   const subjectFor = (title: string) => (what === 'cancelled' ? `Canceled: ${title} (${when.text})` : what === 'updated' ? `Updated: ${title} (${when.text})` : `Invitation: ${title} (${when.text})`);
   // An appointment with a member leaves the agency as "Appointment" and its time: no member, program or service name and no notes,
   // unless the agency has recorded the agreement that allows fuller detail.
@@ -207,10 +208,10 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const hours = schedulingSettings(agency);
   const sendAfter = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.contact_to, quiet_end: hours.contact_from }, at, agency.timezone);
   if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { ok: false, reason: 'quiet_hours' };
-  const tz = agency.timezone;
+  const tz = (row.time_zone as string | null) || agency.timezone;
   const start = options.start ?? row.start_at;
   const lang = messageLanguage(member.written_language);
-  const when = formatWhen(start, tz, row.all_day === true, lang);
+  const when = formatWhen(start, tz, row.all_day === true, lang, tz !== agency.timezone);
   const to = channel === 'sms' ? phone! : member.email!;
   // A visit of a case tagged sensitive, substance use or minor consent is told the same way (PORT-183). The answer is only used to choose the words.
   const taggedCase = (row.sensitive_tags as string[] | null | undefined)?.length ? true : row.episode_id ? (await openTags('case privacy', () => query(`select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agency.id, row.episode_id]))).length > 0 : false;

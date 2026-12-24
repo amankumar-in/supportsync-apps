@@ -96,7 +96,7 @@ export async function addPart(ctx: Ctx, id: string, offset: number, data: Buffer
   const upload = await ownUpload(ctx, id);
   // A part sent again after a lost answer, or out of order, is told where to go on from.
   if (offset !== upload.received) return { id, received: upload.received };
-  if (offset + data.length > upload.size) throw badRequest('More arrived than the file holds. Cancel and upload it again.');
+  if (offset + data.length > upload.size) throw badRequest('The upload failed. Cancel and upload the file again.');
   await appendFile(partPath(id), data);
   return { id, received: offset + data.length };
 }

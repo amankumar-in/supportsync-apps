@@ -22,7 +22,7 @@ const REFUSED = 'This participant can’t be added to this group. Check their co
 /** Asked on every save of a calendar entry, so that no way onto a roster goes around it. Marking attendance is never refused: a referral may have ended since. */
 export async function checkGroup(ctx: HookContext, next: Row, existing: Row | null): Promise<void> {
   const v = { ...(existing ?? {}), ...next }; const service = (v.group_service as string | null | undefined) ?? null;
-  if (isDvService(service) && v.is_group !== true) throw badRequest('This service is given in a group session.');
+  if (isDvService(service) && v.is_group !== true) throw badRequest('This service is provided only in group sessions.');
   if (isDvService(service) && v.open_registration === true) throw badRequest('Members can’t sign up for this group themselves.');
   if (!['roster', 'member_ids', 'member_id', 'group_service', 'program_id'].some((k) => next[k] !== undefined)) return;
   const people = peopleOf(v); if (!people.length) return;

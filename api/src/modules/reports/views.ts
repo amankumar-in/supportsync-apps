@@ -27,14 +27,14 @@ export async function saveView(ctx: Ctx, reportId: string, input: ViewInput): Pr
   const from = await getReport(ctx, reportId); const report = from.preset_of ? await getReport(ctx, from.preset_of) : from;
   if (report.kind === 'pack') throw badRequest('A report pack has no views.');
   if (report.audience !== 'internal') throw badRequest('This report shows totals only, so it has no filters to keep.');
-  if (input.shared && !canChange(ctx, { ...report, preset: null })) throw forbidden('Your role can save a view for yourself, not for everybody.');
+  if (input.shared && !canChange(ctx, { ...report, preset: null })) throw forbidden('Your role can save a view for yourself, not for everyone.');
   const lead = report.view_of ?? report.id; const name = input.name.trim(); const visibility = input.shared ? 'shared' : 'private';
   const [same] = await query(`select 1 from report where agency_id = $1 and (view_of = $2 or id = $2) and deleted_at is null and lower(coalesce(view_name, name)) = lower($3) and (owner_id = $4 or visibility = 'shared') and id is distinct from $5`, [ctx.agency.id, lead, name, ctx.user.id, input.viewId ?? null]);
-  if (same) throw fieldError('name', 'There is a view with this name.');
+  if (same) throw fieldError('name', 'A view with this name already exists.');
   if (input.viewId) {
     const old = await getReport(ctx, input.viewId);
     if (!old.preset || old.view_of !== lead) throw badRequest('Only a view with filters of its own can be changed here.');
-    if (!canChange(ctx, old)) throw forbidden('This view belongs to somebody else. Save your own.');
+    if (!canChange(ctx, old)) throw forbidden('This view belongs to someone else. Save your own.');
     await query(`update report set name = $3, preset = $4, visibility = $5, updated_by = $6, updated_at = $7 where id = $1 and agency_id = $2`, [old.id, ctx.agency.id, name, JSON.stringify(input.filters), visibility, ctx.user.id, now()]);
     return getReport(ctx, old.id);
   }

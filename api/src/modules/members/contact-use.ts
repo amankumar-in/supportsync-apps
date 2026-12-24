@@ -17,7 +17,7 @@ export interface MemberReach {
 type Fields = Record<string, unknown>;
 const text = (v: unknown) => String(v ?? '').trim();
 
-export const SAFETY_HOLD_WHY = 'A safety hold is on this member, so contact details are not printed. Write them by hand only if it is safe.';
+export const SAFETY_HOLD_WHY = 'This member has a safety hold, so contact details aren’t printed. Write them by hand only if it’s safe.';
 export const CONFIDENTIAL_ADDRESS_WHY = 'The address is marked confidential, so it is not printed.';
 export const CONFIDENTIAL_PHONE_WHY = 'The phone numbers are marked confidential, so they are not printed.';
 
@@ -29,7 +29,8 @@ function addressFrom(m: Fields, prefix: '' | 'mailing_'): PostalAddress | null {
 export function memberReach(member: Fields, use: ContactUse): MemberReach {
   const phone = text(member.phone) || null; const phoneAlt = text(member.phone_alt) || null;
   const home = member.no_fixed_address === true ? null : addressFrom(member, '');
-  if (use === 'screen') return { address: home ?? addressFrom(member, 'mailing_'), phone, phoneAlt };
+  // On screen the address that stands for a confidential one is shown; the real one has its own step (address-reveal.ts).
+  if (use === 'screen') return { address: (member.confidential_address === true ? null : home) ?? addressFrom(member, 'mailing_'), phone, phoneAlt };
   const hold = member.safety_hold === true;
   const mailing = addressFrom(member, 'mailing_');
   // An envelope needs a street or box and a place: a city alone is no address.

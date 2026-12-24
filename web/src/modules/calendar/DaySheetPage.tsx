@@ -140,11 +140,11 @@ function DaySheet() {
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
-        {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
+        {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
       </>}
     >
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
-      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'cancelled', 'cancelled']] as const).map(([key, label, f]) => ({
+      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
@@ -179,7 +179,7 @@ function DaySheet() {
           ))}
         </div>
       ) : (
-        <DataTable opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
+        <DataTable locale={{ emptyText: 'No appointments' }} opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
       )}
       {reschedule.dialog}
     </CalPage>

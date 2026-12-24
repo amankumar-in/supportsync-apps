@@ -143,7 +143,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
   const shownTz = v.time_zone ?? tz;
   const startAt = instantAt(v.start_day, v.start_min, shownTz);
-  const endAt = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz);
+  // On the night clocks go back an end such as 1:30 AM comes twice: the one after the start is meant.
+  const firstEnd = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz); const secondEnd = new Date(firstEnd.getTime() + 3_600_000);
+  const endAt = firstEnd <= startAt && minuteOf(secondEnd, v.end_time_zone ?? shownTz) === v.end_min ? secondEnd : firstEnd;
   const backwards = !v.all_day ? endAt.getTime() <= startAt.getTime() : v.end_day < v.start_day;
   const type = v.appointment_type_id ? typeById.get(v.appointment_type_id) : undefined;
   const { hidden, named, needed } = fields;
@@ -297,11 +299,11 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           </Space>
           {backwards && <Typography.Text type="danger">End must be after start.</Typography.Text>}
           {!v.all_day && clockNote(v.start_day, v.start_min, startAt, shownTz, format) && <Typography.Text type="warning" className="cal-note">{clockNote(v.start_day, v.start_min, startAt, shownTz, format)}</Typography.Text>}
+          {!v.all_day && (v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">Times are in {zoneLabel(shownTz, startAt)}. Your time: {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
           {zones && !v.all_day && (
             <div className="cal-editor-zones">
               <label className="cal-editor-zone"><span>Start time zone</span><ZoneSelect value={v.time_zone ?? tz} onChange={(z) => patch({ time_zone: z === tz ? null : z })} /></label>
               <label className="cal-editor-zone"><span>End time zone</span><ZoneSelect value={v.end_time_zone ?? v.time_zone ?? tz} onChange={(z) => patch({ end_time_zone: z === (v.time_zone ?? tz) ? null : z })} /></label>
-              {(v.time_zone ?? tz) !== tz && <Typography.Text type="secondary" className="cal-note">In your calendar ({zoneLabel(tz, startAt)}): {shortDate(dayOf(startAt, tz))}, {timeRange(startAt, endAt, tz, format)}</Typography.Text>}
             </div>
           )}
           {v.rrule && (
@@ -553,7 +555,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 function clockNote(day: Day, minutes: number, at: Date, tz: string, format: '12h' | '24h'): string | null {
   if (minuteOf(at, tz) !== minutes % 1440) return `Clocks go forward that night, so ${clock(minutes, format)} doesn’t exist. ${clock(minuteOf(at, tz), format)} is used.`;
   const later = new Date(at.getTime() + 3_600_000); const earlier = new Date(at.getTime() - 3_600_000);
-  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The first one is used (${zoneLabel(tz, at)}).`;
+  if (minuteOf(later, tz) === minutes % 1440 && dayOf(later, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} occurs twice. The first one is used (${zoneLabel(tz, at)}).`;
   if (minuteOf(earlier, tz) === minutes % 1440 && dayOf(earlier, tz) === day) return `Clocks go back that night, so ${clock(minutes, format)} comes twice. The second one is used (${zoneLabel(tz, at)}).`;
   return null;
 }
@@ -716,7 +718,7 @@ function FindTime({ day, startAt, endAt, staffIds, optional, resourceIds, appoin
           </div>
         ))}
       </div>
-      <Typography.Text type="secondary" className="cal-note">Select a free spot to use that time. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
+      <Typography.Text type="secondary" className="cal-note">Select an open slot. Gray is outside working hours, dark is busy, striped is time off.</Typography.Text>
       <Typography.Title level={5} className="ss-gap-top">Suggested times</Typography.Title>
       {!required.length ? <Typography.Text type="secondary">Mark at least one guest as required.</Typography.Text> : suggestions.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : suggestions.isError ? <Alert type="error" showIcon title={errorText(suggestions.error)} /> : suggestions.data?.suggestions.length ? (
         <div className="cal-ft-suggestions">

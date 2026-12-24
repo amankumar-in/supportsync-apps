@@ -19,7 +19,7 @@ import { createRecord, mayPutMembers, updateRecord } from '../../platform/engine
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
-import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow } from './events.js';
+import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow, expandRows } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent, videoLink } from './notify.js';
@@ -455,12 +455,17 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   enterAgency(row.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]);
   const [page] = row.booking_page_id ? await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, row.agency_id]) : [];
+  if (row.rrule) {
+    const from = now(); const { instances } = await expandRows(row.agency_id, [row], from, new Date(from.getTime() + 370 * 86_400_000), agency!.timezone, { perSeriesLimit: 1 });
+    if (instances[0]) Object.assign(row, { start_at: instances[0].start, end_at: instances[0].end });
+  }
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
 }
 
 async function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
   const at = now().getTime();
-  const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
+  // A repeating entry's link is for no one day, so nothing is changed from it: it shows the next date and the office's number.
+  const open = !row.rrule && ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
   const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
   const beforeCutoff = row.start_at.getTime() - at >= cutoff;
   // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.
@@ -517,7 +522,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
   const facts = await callFacts(agency.id, memberId);
   const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
-    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one appointment that was reminded, or a repeating one, so nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
+    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one reminded appointment, or a repeating one. Nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
     assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
   });
   if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
@@ -529,7 +534,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
     }
   }
   if (kind === 'confirm') {
-    await task('Text reply: the member replied 1 (confirm), and it could not be applied by itself', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
+    await task('Member replied 1 (confirm). Confirm the appointment manually.', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
     return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
   }
   await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
@@ -629,7 +634,7 @@ export async function bookingAnalytics(ctx: Ctx, pageId: string, days = 90) {
 export interface OfferSlot { start_at: string; end_at: string; staff_id: string; appointment_type_id?: string | null; calendar_id?: string | null; site_id?: string | null; location_type?: string | null }
 
 export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, channel?: 'sms' | 'email') {
-  if (!ctx.can('waitlist_entry.edit')) throw forbidden('Your role does not allow you to work the waitlist.');
+  if (!ctx.can('waitlist_entry.edit')) throw forbidden('You don’t have permission to manage the waitlist.');
   await ensureSchedulingTables();
   const start = new Date(slot.start_at); const end = new Date(slot.end_at);
   if (Number.isNaN(start.getTime()) || end <= start || start <= now()) throw badRequest('Choose an open time in the future.');

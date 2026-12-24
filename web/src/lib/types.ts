@@ -8,6 +8,8 @@ export interface FieldDef {
   /** Also asked on the short form of a new record. */
   quickAdd?: boolean;
   offFilters?: boolean;
+  /** Part of an address that is confidential for some records. */
+  apart?: string;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */
@@ -15,12 +17,12 @@ export interface FieldDef {
   /** For a person field: only these people are offered. */
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
-  sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
+  sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; /** Read-only on the agency's page. */ locked?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
   /** Settings of the agency's own fields (api/src/platform/types.ts says what each means). */
-  decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; offers?: { key: string; from: string }; display?: 'rating' | 'duration'; formula?: string; rollup?: object; problem?: string;
+  decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; offers?: { key: string; from: string }; display?: 'rating' | 'duration' | 'masked' | 'address' | 'file'; patternMessage?: string; kind?: string; formula?: string; rollup?: object; problem?: string;
 }
-export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
+export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean; /** Fields a person must fill in, or only reads, on this page. */ required?: string[]; locked?: string[] }
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
 export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
@@ -28,13 +30,14 @@ export interface ObjectDef {
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
   numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
-export interface PicklistOption { value: string; label: string; color?: string; icon?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
+export interface PicklistOption { /** Left out of the lists people choose from, still valid. */ hidden?: boolean; /** What a hold reason means and what to do. */ tells?: string; /** Stages a record may go to from here; none means any. */ moves_to?: string[]; /** For a case sub-status: the stage of the case it belongs to. */ in_stage?: string | null; value: string; label: string; color?: string; icon?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean; /** Cannot be given members yet (staff clearance). */ not_cleared?: boolean; /** May review and co-sign other people’s work. */ cosigns?: boolean }
 export interface Meta {
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
-  agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
+  agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; iconUrl?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
+  /** Every record of this agency is made up. */ fictional?: boolean;
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; based_on?: string | null; name: string; record_access: string; /** Supervised: never prints, downloads or exports. */ trainee?: boolean };
@@ -56,5 +59,5 @@ export interface Filter { field: string; op: FilterOp; value?: unknown }
 export interface FilterSet { filters: Filter[]; match?: 'and' | 'or'; within?: FilterSet[] }
 export interface Sort { field: string; dir: 'asc' | 'desc' }
 export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
-export interface ViewConfig { /** The view everyone starts with who has not chosen one. */ forEveryone?: boolean; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
+export interface ViewConfig { /** Roles that start with this view. */ forRoles?: string[]; /** Can be copied and not changed. */ locked?: boolean; /** The view everyone starts with who has not chosen one. */ forEveryone?: boolean; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
 export interface SavedView { id: string; name: string; config: ViewConfig; /** Everyone at the agency sees it. */ shared: boolean; /** These teams see it. */ team_ids?: string[] | null; mine?: boolean; by_name?: string | null; position: number }

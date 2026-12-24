@@ -68,7 +68,7 @@ export async function saveMessagingSettings(ctx: Ctx, patch: Partial<MessagingSe
 export async function clearAutoClose(): Promise<void> {
   for (const a of await query<{ id: string; days: string }>(`select id, settings->'messaging'->>'autoCloseDays' as days from agency where settings->'messaging'->>'autoCloseDays' is not null`)) {
     await write(a.id, { autoCloseDays: null });
-    await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close by themselves. They used to close after ${count(Number(a.days), 'day')} without an answer.` });
+    await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close automatically. Before, they closed after ${count(Number(a.days), 'day')} without a reply.` });
   }
 }
 /** Once: staff may write their own texts unless an administrator turns that off (COMM-110). An agency that never chose gets the setting's new start. */
@@ -87,7 +87,7 @@ export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
 
 // ----- Per person -----
 
-export type EmailPref = 'off' | 'instant' | 'hourly' | 'daily' | 'weekly';
+export type EmailPref = 'off' | 'instant' | 'hourly' | 'hourly' | 'daily' | 'weekly';
 export type TextPref = 'off' | 'instant' | 'hourly' | 'daily';
 export interface EventPref { in_app: boolean; email: EmailPref; push: boolean; text: TextPref }
 /** The person's own mobile number for notifications. Only a number that answered with its code gets any. */

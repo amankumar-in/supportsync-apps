@@ -1,4 +1,3 @@
-import { isTrainee } from '../../platform/staff-roles.js';
 // Supervisors and the restricted work of their trainees: a grant to one member's restricted records or safety hold (WORK-156), and sending what a trainee prepared
 // (WORK-139). Precedent: MedTrainer and CredentialStream, where a preceptor opens one case to a student for a set time; Epic, where a student's order waits for release.
 import { z } from 'zod';
@@ -13,6 +12,7 @@ import { audit } from '../../platform/audit.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import { approvedTags, SENSITIVE_TAGS, TAG_KEYS, type SensitiveTag } from '../../platform/sensitive.js';
 import { HOLD, TRAINEE_SQL } from '../../platform/trainee-grants.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { systemCtxFor } from '../workflow/store.js';
@@ -22,7 +22,7 @@ const KINDS = [...TAG_KEYS, HOLD] as string[] as [string, ...string[]]; const la
 interface Placement { supervisors: string[]; end: string | null }
 
 /** Who supervises this trainee today, and the day the placement ends: the earliest of the dates on file. */
-async function placementOf(agencyId: string, traineeId: string, today: string): Promise<Placement> {
+export async function placementOf(agencyId: string, traineeId: string, today: string): Promise<Placement> {
   const rows = await query<{ supervisor_id: string; is_substitute: boolean | null; end_date: string | null; agreement_end: string | null; last_day: string | null }>(
     `select a.supervisor_id, a.is_substitute, a.end_date::text, a.agreement_end::text, p.end_date::text as last_day from o_supervision_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.supervisee_id and p.deleted_at is null
       where a.agency_id = $1 and a.supervisee_id = $2 and a.deleted_at is null and a.start_date <= $3::date and coalesce(a.end_date, 'infinity'::date) >= $3::date order by a.is_substitute nulls first, a.is_primary desc nulls last`, [agencyId, traineeId, today]);

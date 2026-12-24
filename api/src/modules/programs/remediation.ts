@@ -13,7 +13,7 @@ export async function checkRemediation(_ctx: HookContext, next: Record<string, u
   if (done > all) throw badRequest('Delivered can’t be more than Quantity.');
   if (done > 0 || v.status === 'delivered' || v.status === 'partial') {
     if (!v.delivered_on) throw badRequest('Delivered on is required.'); const on = day(v.delivered_on)!; if (on < day(v.approved_from)! || on > day(v.approved_to)!) throw badRequest('The delivery is outside the approved dates.');
-    if (v.permanent === true && (!v.owner_notice_on || !v.member_notice_on || day(v.owner_notice_on)! > on || day(v.member_notice_on)! > on)) throw badRequest('Permanent work needs written notice to the owner and the member before it is installed.');
+    if (v.permanent === true && (!v.owner_notice_on || !v.member_notice_on || day(v.owner_notice_on)! > on || day(v.member_notice_on)! > on)) throw badRequest('Permanent modifications require written notice to the owner and the member before installation.');
     if (v.status !== 'cancelled') next.status = done >= all ? 'delivered' : 'partial';
   }
 }

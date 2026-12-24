@@ -6,6 +6,7 @@ import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { addDays } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
@@ -20,8 +21,10 @@ import { fromLocal, localDate, localKey, parseDate, parseTime, startOfDay, toLoc
 
 const MAX_RANGE_DAYS = 400;
 
-export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS): { from: Date; to: Date } {
-  const a = new Date(String(from)); const b = new Date(String(to));
+/** A day without a time is the agency's own day, from its first moment to its last: read as a time it would be midnight in Greenwich, and the last day would be missing. */
+const edge = (value: unknown, zone: string | undefined, end: boolean): Date => { const s = String(value); return zone && /^\d{4}-\d{2}-\d{2}$/.test(s) ? startOfDay(end ? addDays(s, 1) : s, zone) : new Date(s); };
+export function parseRange(from: unknown, to: unknown, maxDays = MAX_RANGE_DAYS, zone?: string): { from: Date; to: Date } {
+  const a = edge(from, zone, false); const b = edge(to, zone, true);
   if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime()) || b <= a) throw badRequest('Choose a start and an end for the date range.');
   if (b.getTime() - a.getTime() > maxDays * 86_400_000) throw badRequest(`Choose a range of ${count(maxDays, 'day')} or less.`);
   return { from: a, to: b };
@@ -148,7 +151,8 @@ async function seriesExceptions(ctx: Ctx, master: EventRow): Promise<Array<{ occ
  *  consent for this kind of visit is on file. Only for a person who may see the member. */
 /** The charge this visit led to, for people who see charges. */
 async function chargeOf(ctx: Ctx, row: EventRow) {
-  if (!ctx.can('service_line.view')) return null;
+  // A series itself is charged for no day: each day's charge is on that day's own row.
+  if (!ctx.can('service_line.view') || row.rrule) return null;
   const [line] = await query<{ id: string; number: string; status: string }>(`select id, number, status from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null and (calendar_event_id = $2 or note_id = $3) order by created_at limit 1`, [ctx.agency.id, row.id, row.note_id]);
   return line ?? null;
 }
@@ -207,8 +211,8 @@ export interface SearchInput { q?: string; member_id?: string; staff_id?: string
 
 export async function searchEvents(ctx: Ctx, input: SearchInput) {
   const at = now();
-  const from = input.from ? new Date(input.from) : new Date(at.getTime() - 365 * 86_400_000);
-  const to = input.to ? new Date(input.to) : new Date(at.getTime() + 365 * 86_400_000);
+  const from = input.from ? edge(input.from, ctx.agency.timezone, false) : new Date(at.getTime() - 365 * 86_400_000);
+  const to = input.to ? edge(input.to, ctx.agency.timezone, true) : new Date(at.getTime() + 365 * 86_400_000);
   if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) throw badRequest('Choose a valid date range.');
   if (to.getTime() - from.getTime() > 3 * 366 * 86_400_000) throw badRequest('Search three years or less at a time.');
   const calendars = (await calendarsWithLevels(ctx)).filter((c) => !input.calendar_ids?.length || input.calendar_ids.includes(c.id));
@@ -358,7 +362,7 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
   const languageMatched = !language || speakers.length > 0;
   const matching = languageMatched ? speakers : people;
   staffIds = matching.map((p) => p.user_id).slice(0, 40);
-  const from = input.from ? new Date(input.from) : now();
+  const from = input.from ? new Date(Math.max(edge(input.from, ctx.agency.timezone, false).getTime(), now().getTime())) : now();
   const to = new Date(from.getTime() + Math.min(Math.max(1, input.days ?? 30), 120) * 86_400_000);
   const duration = input.duration_minutes ?? Number(type?.default_duration ?? 60);
   const results = [];

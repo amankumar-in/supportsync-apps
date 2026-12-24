@@ -61,7 +61,7 @@ export async function unsafeAddress(agencyId: string, memberId: string | null, a
 }
 
 const ASK: Record<Why, string> = {
-  never: 'Nobody has asked the participant yet which contact details are safe to use.', expired: `The last check is more than ${SAFE_DAYS} days old.`,
+  never: 'No one has asked the participant which contact details are safe to use.', expired: `The last check is more than ${SAFE_DAYS} days old.`,
   changed: 'A phone number, email or address was added or changed after the last check. Ask the participant whether it is safe to use.', none_safe: 'None of the contact details on file is safe to use. Ask the participant for one that is.',
 };
 /** Who makes the check: the person holding the referral, else whoever made the last one, else somebody who may see these groups. */
@@ -72,7 +72,7 @@ async function checkerOf(agencyId: string, s: Standing, fallback: string | null)
 /** Asks for the check when it is needed. One task per referral, closed by the check. */
 export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null = null): Promise<void> {
   const s = await standing(ctx.agency.id, memberId, agencyToday(ctx)); if (!s?.why) return;
-  await createTask(ctx, { subject: 'Check how to reach the participant safely', description: `${ASK[s.why]} No message goes out before the check.`, priority: 'high', assignee_id: await checkerOf(ctx.agency.id, s, fallback), member_id: memberId, episode_id: s.episode_id, due_date: agencyToday(ctx), source: 'County referral', source_key: `county:${s.referral_id}:safe_contact` });
+  await createTask(ctx, { subject: 'Check how to reach the participant safely', description: `${ASK[s.why]} No messages are sent until the check is done.`, priority: 'high', assignee_id: await checkerOf(ctx.agency.id, s, fallback), member_id: memberId, episode_id: s.episode_id, due_date: agencyToday(ctx), source: 'County referral', source_key: `county:${s.referral_id}:safe_contact` });
 }
 /** The same from a place that knows only the agency, such as a message that was stopped. */
 export async function askSafeContactFor(agencyId: string, memberId: string): Promise<void> { const { systemCtx } = await import('../workflow/store.js'); await askSafeContact(await systemCtx(agencyId), memberId); }

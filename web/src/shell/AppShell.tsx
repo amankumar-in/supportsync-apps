@@ -1,5 +1,7 @@
 import { choosePlace, usePlaces } from '../lib/sign-in';
 import { useUnsavedNotice } from '../lib/unsaved';
+import { lockScreen } from '../lib/lock';
+import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
@@ -7,7 +9,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { lockScreen } from '../lib/lock';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
@@ -31,7 +32,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -179,7 +180,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -191,6 +192,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
+          {!phone && where.kind === 'app' && shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
@@ -207,6 +209,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <TitleMark value={mark}>
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
           <TraineeMark name={meta.role.trainee ? meta.user.name : null}>
+          <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>

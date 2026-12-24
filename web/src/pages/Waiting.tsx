@@ -10,7 +10,7 @@ interface Line { key: string; label: string; count: number; late: number; to: st
 export function Waiting() {
   const q = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => act<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
   if (q.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
-  if (q.error || !q.data) return <Nothing title="What waits for you could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
+  if (q.error || !q.data) return <Nothing title="Couldn’t load your pending items" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   // A role without any of these lists has its schedule and its tasks above.
   if (!q.data.lines.length) return null;
   return (

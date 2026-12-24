@@ -59,7 +59,7 @@ export function parseTemplate(source: string): Node[] {
       if (!open || open.node.type !== inner.slice(1)) throw new TemplateError(`Line ${line}: {{${inner}}} does not match an opening {{#${inner.slice(1)}}}.`);
       target = open.target;
     } else if (inner.startsWith('#') || inner.startsWith('/')) {
-      throw new TemplateError(`Line ${line}: {{${inner}}} is not something the template language knows. Use #if or #each.`);
+      throw new TemplateError(`Line ${line}: {{${inner}}} isn’t a supported tag. Use #if or #each.`);
     } else {
       const [path, ...rest] = splitPipes(inner);
       if (!path || !PATH.test(path.trim())) throw new TemplateError(`Line ${line}: “${inner}” is not a merge field. A merge field looks like {{member.first_name}}.`);
@@ -139,7 +139,7 @@ function tokenize(condition: string): Token[] {
   while (index < condition.length) {
     pattern.lastIndex = index;
     const match = pattern.exec(condition);
-    if (!match) throw new Error(`“${condition}” is not a condition the template language understands.`);
+    if (!match) throw new Error(`“${condition}” isn’t a supported condition.`);
     if (match[1] !== undefined) tokens.push({ kind: 'string', value: match[1].slice(1, -1) });
     else if (match[2] !== undefined) tokens.push({ kind: 'number', value: match[2] });
     else if (match[3] !== undefined) tokens.push({ kind: 'op', value: match[3] });
@@ -165,7 +165,7 @@ export function evaluateCondition(condition: string, scope: Scope): boolean {
   const peek = () => tokens[position];
   const operand = (): unknown => {
     const token = tokens[position++];
-    if (!token || token.kind === 'op') throw new Error(`“${condition}” is not a condition the template language understands.`);
+    if (!token || token.kind === 'op') throw new Error(`“${condition}” isn’t a supported condition.`);
     if (token.kind === 'string') return token.value;
     if (token.kind === 'number') return Number(token.value);
     if (token.value === 'true') return true;
@@ -200,7 +200,7 @@ export function evaluateCondition(condition: string, scope: Scope): boolean {
   };
   let value = conjunction();
   while (peek()?.kind === 'op' && peek()!.value === 'or') { position++; const right = conjunction(); value = value || right; }
-  if (position < tokens.length) throw new Error(`“${condition}” is not a condition the template language understands.`);
+  if (position < tokens.length) throw new Error(`“${condition}” isn’t a supported condition.`);
   return value;
 }
 
@@ -255,7 +255,8 @@ export function renderNodes(nodes: Node[], data: Record<string, unknown>, today:
     for (const node of list) {
       if (node.type === 'text') emit(node.text);
       else if (node.type === 'value') {
-        let value = lookup(scope, node.path);
+        // A value of a list is printed in the letter's language (merge.ts). Conditions compare with the English word.
+        let value = lookup(scope, `${node.path}__said`) ?? lookup(scope, node.path);
         if (isEmpty(value) && value !== false && !node.filters.some((f) => f.name === 'default' || f.name === 'yesno' || f.name === 'count')) missing.add(node.path);
         for (const filter of node.filters) value = FILTERS[filter.name]!(value, filter.arg, today);
         emit(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : text(value));

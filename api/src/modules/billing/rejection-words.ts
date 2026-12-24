@@ -65,7 +65,7 @@ export function reasonsOf999(errors: Ack999Error[], fileText: string | null, set
   return errors.flatMap((e) => {
     const technical = describe999Error(e); const at = segments.findIndex((s) => s.position === e.position); const found = at >= 0 && segments[at]!.id === e.segmentId ? segments[at]! : null;
     // A segment that is missing has nothing to quote: the position says where it should have stood.
-    if (!found) return [{ text: e.code === '3' || e.code === 'I6' ? 'The payer says a required part of the claim is missing.' : 'The payer could not read a part of the claim.', place: null, detail: `${technical}${segments.length && at >= 0 && e.code !== '3' && e.code !== 'I6' ? ` The file we sent has another segment (${segments[at]!.id}) at that place, so ask the payer which one is meant.` : ''}` }];
+    if (!found) return [{ text: e.code === '3' || e.code === 'I6' ? 'The payer says a required part of the claim is missing.' : 'The payer could not read a part of the claim.', place: null, detail: `${technical}${segments.length && at >= 0 && e.code !== '3' && e.code !== 'I6' ? `The file we sent has more than one segment (${segments[at]!.id}) there. Ask the payer which one it means.` : ''}` }];
     const detail = `${technical} The segment reads “${found.el.join('*').slice(0, 80)}”.`; const before = segments.slice(0, at + 1);
     const named = e.elements.map((x) => { const part = partOf(found, x.position, before); return part ? asReason(part, wrong(x.code), detail) : null; }).filter((x) => x !== null);
     if (named.length) return named;

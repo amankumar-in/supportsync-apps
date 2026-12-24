@@ -23,7 +23,7 @@ export const DHCS_ELEMENTS: string[] = cells(invoicePayload(NO_CLAIM, { number: 
 
 export interface InvoiceTemplate { name: string; confirmed_on: string; reference: string; columns: Array<{ element?: string; label: string; value?: string }> }
 export const invoiceTemplate = z.object({
-  name: z.string().trim().min(2).max(120), confirmed_on: z.iso.date('Enter the date the plan confirmed it.'), reference: z.string().trim().min(3, 'Say where the plan’s confirmation is kept.').max(300),
+  name: z.string().trim().min(2).max(120), confirmed_on: z.iso.date('Enter the date the plan confirmed it.'), reference: z.string().trim().min(3, 'Enter where the plan’s confirmation is filed.').max(300),
   columns: z.array(z.object({ element: z.string().max(120).optional(), label: z.string().trim().min(1).max(120), value: z.string().max(200).optional() }).strict()).min(1).max(80),
 }).strict();
 /** A plan's template keeps every DHCS element once; what it adds has a fixed value. */

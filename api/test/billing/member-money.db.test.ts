@@ -68,7 +68,7 @@ describe.skipIf(!url)('a member’s money', () => {
     await expect(t.act(t.ctx, 'record_member_refund', { member_refund_id: r.id, method: 'cash', sent_on: today, proof: 'ZZTEST twice' })).rejects.toThrow('already recorded');
     // Returned and withdrawn refunds are credit again. A receipt whose credit went back cannot be voided as if it were still there.
     const back = await t.act(t.ctx, 'request_member_refund', { member_id: m.id, amount: 10, method: 'check', reason: 'ZZTEST the rest' }); await expect(t.act(boss, 'decide_member_refund', { member_refund_id: back.id, approve: false })).rejects.toThrow('Reason is required'); await t.act(boss, 'decide_member_refund', { member_refund_id: back.id, approve: false, note: 'ZZTEST keep it' }); expect((await account(m.id)).unapplied_credit).toBe(10);
-    const [receipt] = (await mb.listReceipts(t.ctx, { memberId: m.id })).receipts; await expect(mb.voidReceipt(t.ctx, (receipt as unknown as { id: string }).id, 'ZZTEST')).rejects.toThrow('already used'); expect((await account(m.id)).unapplied_credit).toBe(10);
+    const [receipt] = (await mb.listReceipts(t.ctx, { memberId: m.id })).receipts; await expect(mb.voidReceipt(t.ctx, (receipt as unknown as { id: string }).id, 'ZZTEST')).rejects.toThrow('has been used'); expect((await account(m.id)).unapplied_credit).toBe(10);
     // A copay that the plan paid after all: off the charge and into credit, no more than was paid.
     await expect(mb.detachPayment(t.ctx, line.id, 51, 'ZZTEST')).rejects.toThrow('$50.00'); expect((await mb.detachPayment(t.ctx, line.id, 15, 'ZZTEST the plan paid')).credit).toBe(25);
     expect((await t.act(t.ctx, 'list_member_refunds', { member_id: m.id })).refunds.map((x: any) => x.status).sort()).toEqual(['returned', 'sent']);

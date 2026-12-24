@@ -415,7 +415,7 @@ export function SettingsPage({ me }: { me: Me }) {
           <Card>
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
-          <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
+          <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: (l.own ? null : LANGUAGE_NAMES[l.value]) ?? l.label }))} />
           <span className="pt-label" id="pt-quiet-label">{t.quiet}</span>
           <div className="pt-quiet-hours" role="group" aria-labelledby="pt-quiet-label">
             {(['quiet_start', 'quiet_end'] as const).map((key, i) => <Select key={key} size="large" allowClear placeholder={t.quietNone} aria-label={`${t.quiet} ${i + 1}`} value={p[key] ?? undefined} onChange={(v?: string) => void save(v ? { [key]: v } : { quiet_start: null, quiet_end: null })} options={HALF_HOURS.map((h) => ({ value: h, label: clockTime(`2020-01-01T${h}:00`, lang) }))} />)}

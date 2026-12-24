@@ -75,7 +75,7 @@ describe.skipIf(!url)('transitional care, worked through', () => {
     expect((await step(cm, 'transition_event', id, 'screen', all(CRITERIA, 'no', { pregnancy: 'no', ecm_ccm: 'yes' }))).detail).toMatchObject({ path: 'high' }); expect(await steps(`transition:${id}:screen`)).toEqual([]);
     await expect(step(cm, 'transition_event', id, 'screen', all(CRITERIA, 'no', { pregnancy: 'no' }))).rejects.toThrow('Note is required');
     // Attempts are kept and change nothing.
-    await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02' })).rejects.toThrow('has not agreed to voicemail');
+    await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02' })).rejects.toThrow('hasn’t agreed to voicemail');
     let d = (await step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02', details: 'ZZTEST asked for one on the last call.' })).detail; expect(d.clocks[0]).toMatchObject({ state: 'due', due: '2026-12-08' }); expect(d.contacts).toHaveLength(1);
     await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'member', method: 'text', happened_on: '2026-12-02' })).rejects.toThrow('in person, phone or video'); await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'completed', method: 'phone', happened_on: '2026-12-02' })).rejects.toThrow('choose one of the options');
     d = (await step(cm, 'transition_event', id, 'contact', { outcome: 'member', method: 'phone', happened_on: '2026-12-02' })).detail; expect(d.clocks[0]).toMatchObject({ state: 'met', done: '2026-12-02' }); expect(await steps(`transition:${id}:follow_up`)).toEqual([]);
@@ -91,7 +91,7 @@ describe.skipIf(!url)('transitional care, worked through', () => {
     const support = { record_type: 'transition_event', record_id: id, support: 'transport' }; await expect(act(cm, 'update_transition_support', { ...support, status: 'received' })).rejects.toThrow('Details is required'); await act(cm, 'update_transition_support', { ...support, status: 'needed' });
     // No automatic closing: day 30 opens the review, and what is open needs a supervisor.
     expect((await tcs.careDetail(cm, 'transition_event', id)).steps.map((x) => x.key)).not.toContain('close'); at('2026-12-31'); expect(await read('transition_event', id)).toMatchObject({ status: 'open' });
-    expect((await tcs.careDetail(cm, 'transition_event', id)).steps.map((x) => x.key)).not.toContain('close'); await expect(step(admin, 'transition_event', id, 'close', {})).rejects.toThrow('Why it can close with these open is required');
+    expect((await tcs.careDetail(cm, 'transition_event', id)).steps.map((x) => x.key)).not.toContain('close'); await expect(step(admin, 'transition_event', id, 'close', {})).rejects.toThrow('Why it can close with these items open is required');
     await act(cm, 'update_transition_support', { ...support, status: 'received', detail: 'Rides arranged and used' }); expect((await step(cm, 'transition_event', id, 'close', {})).detail.record).toMatchObject({ status: 'closed', closed_on: '2026-12-31' }); expect(await steps(`transition:${id}:`)).toEqual([]);
     await expect(act(cm, 'update_transition_support', { ...support, status: 'needed' })).rejects.toThrow('closed'); expect((await step(cm, 'transition_event', id, 'reopen', { why: 'New need' })).detail.record.status).toBe('open');
   });

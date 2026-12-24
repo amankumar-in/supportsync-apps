@@ -1,4 +1,3 @@
-import { isTrainee } from './staff-roles.js';
 // Sensitive tags: which there are, who may open them, and what is open for a request. One tagging system for three rule sets: substance use treatment
 // records (42 CFR Part 2), California sensitive services (Civil Code 56.05, 56.101), and what a minor consented to alone (Health and Safety Code 123115).
 // The database itself keeps a tagged record back and seals its words (db/tags.ts). Everything about access is decided here, so that the contents can
@@ -17,6 +16,7 @@ import { audit } from './audit.js';
 import { registerDdl, tableOf } from './ddl.js';
 import { definePicklist, getObject } from './registry.js';
 import { grantedTags, TRAINEE_SQL } from './trainee-grants.js';
+import { isTrainee } from './staff-roles.js';
 
 export const SENSITIVE_TAGS = { sensitive_service: 'Sensitive service', abortion: 'Abortion', part2: 'Substance use treatment (Part 2)', minor_consent: 'Minor consent', hiv: 'HIV', mental_health: 'Mental health' } as const;
 export type SensitiveTag = keyof typeof SENSITIVE_TAGS;
@@ -47,7 +47,8 @@ export async function approvedTags(ctx: Ctx, /** Whom it is about: a trainee is 
   if (assistantScope()) return []; if (ctx.support) return ctx.support.tags;
   if (isTrainee(ctx)) { const has = memberId ? await grantedTags(ctx.agency.id, ctx.user.id, memberId, agencyToday(ctx)) : []; return TAG_KEYS.filter((t) => has.includes(t)); }
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
-  return TAG_KEYS.filter((t) => { const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
+  // Substance use treatment records need the confirmation of a lawyer besides (modules/compliance/auditors.ts).
+  return TAG_KEYS.filter((t) => { if (t === 'part2' && ctx.auditor && !ctx.auditor.part2) return false; const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
 }
 
 /** The staff who may open a record with all these tags, by the same rules as `approvedTags`. For choosing who works on it and who hears of it, never for showing. */

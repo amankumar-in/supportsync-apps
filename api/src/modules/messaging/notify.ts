@@ -31,12 +31,12 @@ registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', lab
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
 registerNotificationEvent({ key: 'message.sla', group: 'Conversations', label: 'A reply is nearly due or overdue', defaults: { push: true } });
-registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload waits past the reply target', urgent: true, defaults: { push: true } });
+registerNotificationEvent({ key: 'message.escalated', group: 'Conversations', label: 'A member of my team’s caseload is waiting past the reply target', urgent: true, defaults: { push: true } });
 registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label: 'A message I sent could not be delivered or was stopped' });
-registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'A person on my caseload stopped texts', defaults: { push: true } });
+registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'Someone on my caseload opted out of texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
-registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording waits for my approval' });
+registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording awaiting my approval' });
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
@@ -151,7 +151,7 @@ export async function sendDigests(): Promise<number> {
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
+      `Waiting for you in SupportSync: ${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')} Open your notifications: ${appUrl()}/notifications Details are left out for privacy.`, 'digest');
     sent += 1;
   });
   return sent;

@@ -15,7 +15,7 @@ export interface Agreement {
   id: string; channel: 'sms' | 'email'; address: string; basis: 'number_given' | 'written'; topics: string[]; how: string; document_id: string | null; consent_id: string | null; note: string | null; agreed_on: string;
   by_name: string | null; created_at: string; ended_at: string | null; ended_why: string | null; ended_by_name: string | null;
 }
-const HOW: Record<string, string> = { record: 'Recorded on the member', told: 'Told to staff', paper: 'Signed on paper', consent_form: 'Signed form', website: 'Chosen on the member website' };
+const HOW: Record<string, string> = { record: 'Recorded on the member', told: 'Told staff verbally', paper: 'Signed on paper', consent_form: 'Signed form', website: 'Chosen on the member website' };
 export const shownAddress = (channel: string, address: string) => (channel === 'sms' ? formatPhone(address) : address);
 const names = (log: CommunicationLog, keys: string[]) => log.topics.filter((t) => keys.includes(t.value)).map((t) => t.label).join(', ');
 /** What texts may be about today for this entry: its own topics, and those the agency allows without a written agreement. */
@@ -62,7 +62,7 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
       {channel === 'email' && <Notice of={[{ tone: 'warn', title: 'Read this to the person first', why: '“Email is not encrypted. Other people who use your email account or your devices may read it. Do you still want our messages and files by email?” «El correo electrónico no está cifrado. Otras personas que usan su cuenta o sus aparatos pueden leerlo. ¿Todavía quiere recibir nuestros mensajes y archivos por correo?»' }]} />}
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ address: numbers.length === 1 ? numbers[0]!.address : undefined, agreed_on: agencyToday() }}>
         <Form.Item name="address" label={channel === 'sms' ? 'Phone number' : 'Email address'} rules={[{ required: true, message: channel === 'sms' ? 'Phone number is required.' : 'Email address is required.' }]}><Choose options={numbers.map((n) => ({ value: n.address, label: `${shownAddress(channel, n.address)} (${n.label.toLowerCase()})` }))} /></Form.Item>
-        <Form.Item name="how" label="How the person agreed" rules={[{ required: true, message: 'Choose how the person agreed.' }]}><Choose options={[{ value: 'told', label: 'Told staff' }, { value: 'paper', label: 'Signed on paper' }]} /></Form.Item>
+        <Form.Item name="how" label="How the person agreed" rules={[{ required: true, message: 'Choose how the person agreed.' }]}><Choose options={[{ value: 'told', label: 'Told staff verbally' }, { value: 'paper', label: 'Signed on paper' }]} /></Form.Item>
         {how === 'paper' && <>
           <Form.Item name="topics" label="What the signed agreement covers" rules={[{ required: true, message: 'Choose what the agreement covers.' }]}><Checkbox.Group className="msg-topics" options={log.topics.map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
           <Form.Item name="proof" label="Signed agreement" rules={[{ required: true, message: 'Signed agreement is required.' }]}>{member ? <FileField object="member" record={member} label="Select file" /> : <span />}</Form.Item>

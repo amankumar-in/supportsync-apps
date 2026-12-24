@@ -47,7 +47,7 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
       <Typography.Title level={5} className="clp-form-title">Add from</Typography.Title>
       {library.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : <div className="ss-gap-bottom">
         {library.error && <Alert className="ss-gap-bottom" type="error" showIcon title={errorText(library.error)} action={<Button size="small" onClick={() => void library.refetch()}>Retry</Button>} />}
-        <Radio.Group className="cl-stack-radio" value={pick} onChange={(e) => { const v = e.target.value as number | 'ai'; const f = v === 'ai' ? written : library.data?.[v]; if (f) choose(v, f); }} options={[...(library.data ?? []).map((f, i) => ({ value: i, label: `Goal library: ${f.title}` })), ...(written ? [{ value: 'ai' as const, label: 'AI, from this goal’s wording' }] : [])]} />
+        <Radio.Group className="cl-stack-radio" value={pick} onChange={(e) => { const v = e.target.value as number | 'ai'; const f = v === 'ai' ? written : library.data?.[v]; if (f) choose(v, f); }} options={[...(library.data ?? []).map((f, i) => ({ value: i, label: `Goal library: ${f.title}` })), ...(written ? [{ value: 'ai' as const, label: 'AI, based on this goal' }] : [])]} />
         {ai && !written && <Button className="ss-gap-top" icon={<Spark />} loading={busy === 'ai'} onClick={() => void write()}>Suggest with AI</Button>}
       </div>}
       {shown && lines(shown, add, setAdd)}

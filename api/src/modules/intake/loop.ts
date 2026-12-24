@@ -83,7 +83,7 @@ function check(ctx: Ctx, r: RecordRow, before: StatusEntry[], entry: { status: s
   const start = startOf(ctx, r);
   if (start && entry.on < start) out.problems.push('The status date can’t be before the referral date.');
   if (decision.needed && decision.on && entry.on < decision.on) out.problems.push('The status date can’t be before the plan’s authorization decision.');
-  if (entry.closure_reason && !['declined', 'loop_closed'].includes(entry.status)) out.problems.push('A closure reason goes only with Declined or Referral Loop Closed.');
+  if (entry.closure_reason && !['declined', 'loop_closed'].includes(entry.status)) out.problems.push('Closure reason applies only to Declined or Referral Loop Closed.');
   return out;
 }
 
@@ -157,9 +157,9 @@ async function suggested(ctx: Ctx, r: RecordRow, before: StatusEntry[], decision
     const [o] = await query<{ on: string | null }>(`select min((attempted_at at time zone $3)::date)::text as on from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [ctx.agency.id, e.id, ctx.agency.timezone]);
     if (o?.on && early) return { status: 'outreach_initiated', on: at(o.on), closure_reason: null, why: 'The first outreach attempt is recorded.' };
   }
-  if (e?.engagement_status === 'pending' && !last) return { status: 'accepted', on: at(e.engaged_on), closure_reason: null, why: 'The case waits for outreach. Accepted means that the agency will reach out.', statuses: ['accepted', 'pending'] };
+  if (e?.engagement_status === 'pending' && !last) return { status: 'accepted', on: at(e.engaged_on), closure_reason: null, why: 'The case is awaiting outreach. “Accepted” means the agency will reach out.', statuses: ['accepted', 'pending'] };
   if (r.status === 'converted' && (!last || last.status === 'pending')) return { status: 'accepted', on: at(r.decided_at ? dayIn(ctx.agency.timezone, new Date(String(r.decided_at))) : null), closure_reason: null, why: 'The referral was accepted.' };
-  if (!last && ['new', 'in_review', 'waiting'].includes(String(r.status))) return { status: 'pending', on: at(startOf(ctx, r)), closure_reason: null, why: 'The referral is not decided yet.' };
+  if (!last && ['new', 'in_review', 'waiting'].includes(String(r.status))) return { status: 'pending', on: at(startOf(ctx, r)), closure_reason: null, why: 'The referral is pending a decision.' };
   return null;
 }
 
@@ -179,12 +179,12 @@ export async function recordTold(ctx: Ctx, i: { entry_ids: string[]; via: string
   if (found.length !== ids.length) throw notFound('Status entry');
   for (const e of found) {
     await load(ctx, e.referral_id); if (e.source === 'plan') throw conflict('The plan set this status itself.'); if (e.replaced) throw conflict('This entry was corrected. Tell the plan the corrected status.'); if (e.told) throw conflict('The plan was already told this status.');
-    if (e.route === 'return_file') throw conflict('This plan is told in the monthly return file.'); if (on < e.on_date) throw fieldError('on', 'The plan cannot be told before the date of the status.');
+    if (e.route === 'return_file') throw conflict('This plan gets status updates in the monthly return file.'); if (on < e.on_date) throw fieldError('on', 'The plan can’t be notified before the status date.');
   }
   if (i.document_id) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, i.document_id, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'referral' and record_id = any($2::uuid[])`, [i.document_id, found.map((e) => e.referral_id)]); if (!linked) throw badRequest('Upload the file on this referral.'); }
   const done = await query<{ id: string }>(`update referral_status_entry set reported_via = $3, reported_ref = $4, reported_doc = $5, reported_by = $6, reported_at = $7 where agency_id = $1 and id = any($2::uuid[]) and reported_via is null and reported_file_id is null returning id`, [ctx.agency.id, ids, i.via, i.reference?.trim() || null, i.document_id ?? null, ctx.user.name, on === todayOf(ctx) ? now() : `${on}T20:00:00Z`]);
   if (done.length !== ids.length) throw conflict('The plan was already told this status.');
-  for (const e of found) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'referral_status_told', object: 'referral', recordId: e.referral_id, summary: `Recorded that the plan was told a referral status by ${i.via} on ${on}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  for (const e of found) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'referral_status_told', object: 'referral', recordId: e.referral_id, summary: `Recorded plan notification of a referral status by ${i.via} on ${on}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { recorded: done.length };
 }
 
@@ -245,7 +245,7 @@ defineAction({ name: 'get_referral_loop', title: 'Open the referral status histo
 defineAction({ name: 'list_referral_loop_work', title: 'List referral statuses to record', effect: 'read', permission: ['referral.view'], description: 'Open referrals that health plans track, with the last status and the suggested next one.', input: z.object({}), run: (ctx) => loopWork(ctx) });
 defineAction({ name: 'record_referral_status', title: 'Record a referral status', effect: 'final', permission: ['referral.edit'], description: 'Adds a dated status to a health plan’s referral to the agency. The plan hears of it in the next return file.', input: z.object({ referral_id: uuid, status, on, closure_reason: reason, note: z.string().max(1000).nullish().describe('A note for staff. Not sent to the plan.') }), run: (ctx, i) => addStatus(ctx, i.referral_id, i) });
 defineAction({
-  name: 'record_referral_status_told', title: 'Record that the plan was told a referral status', effect: 'change', permission: ['referral.edit'], description: 'For a health plan that takes no return file: records how and when staff told it a status, with proof. SupportSync sends nothing.',
+  name: 'record_referral_status_told', title: 'Record plan notification of a referral status', effect: 'change', permission: ['referral.edit'], description: 'For a health plan that takes no return file: records how and when staff told it a status, with proof. SupportSync sends nothing.',
   input: z.object({ entry_ids: z.array(z.uuid()).min(1, 'Choose a status.').max(50).describe('The status entries the plan was told.'), via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person'], { error: 'Sent by is required.' }).describe('How the plan was told.'), on: z.iso.date('Enter a date.').nullish().describe('The day the plan was told. Today when left out.'), reference: z.string().max(200).nullish().describe('Confirmation number, or who took the call.'), document_id: z.uuid().nullish().describe('A file uploaded on the referral, such as the fax report.') }),
   run: (ctx, i) => recordTold(ctx, i),
 });

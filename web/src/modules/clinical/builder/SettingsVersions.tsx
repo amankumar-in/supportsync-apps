@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, errorText, type FormCompare, type FormDetail, type FormRow, type FormVersionRow } from '../api';
 import { FormRenderer } from '../FormRenderer';
-import { allFields, diffDefinitions, displayValue, fieldMap, missingTranslations, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
+import { allFields, diffDefinitions, displayValue, fieldMap, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
 import { uniqueKey } from './defs';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
@@ -18,21 +18,24 @@ import { changeWord, hasSpanish, text, typeLabel } from './defs';
 import type { Mutate } from './FieldProperties';
 import { Row, TextField } from './pieces';
 import { DataTable } from '../../../platform/DataTable';
+import { ListInput } from '../../../platform/ListInput';
 
 const LICENSES = [{ value: 'agency_owned', label: 'Our own form' }, { value: 'public_domain', label: 'Public domain' }, { value: 'free_with_attribution', label: 'Free with attribution' }, { value: 'government_form', label: 'Government form' }, { value: 'permission_needed', label: 'Permission required' }];
+
+/** The programs and roles a note template is for. A template from before the list named one program. */
+const offeredTo = (f: FormRow) => ({ program_ids: f.program_ids?.length ? f.program_ids : f.program_id ? [f.program_id] : [], role_ids: f.role_ids ?? [] });
 
 export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecordSaved }: { def: FormDefinition; mutate: Mutate; form: FormRow; disabled?: boolean; canManage: boolean; onRecordSaved: () => void }) {
   const { message } = App.useApp();
   const { picklist } = useMeta();
   const spanish = hasSpanish(def);
   const settings = def.settings ?? {};
-  const [record, setRecord] = useState({ category: form.category, note_types: form.note_types ?? [], min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
+  const [record, setRecord] = useState({ category: form.category, note_types: form.note_types ?? [], ...offeredTo(form), min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
   const [saving, setSaving] = useState(false);
-  const recordDirty = JSON.stringify(record) !== JSON.stringify({ category: form.category, note_types: form.note_types ?? [], min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
-  const missing = spanish ? missingTranslations(def, 'es') : [];
+  const recordDirty = JSON.stringify(record) !== JSON.stringify({ category: form.category, note_types: form.note_types ?? [], ...offeredTo(form), min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
   const saveRecord = async () => {
     setSaving(true);
-    try { await api(`/api/o/form_definition/${form.id}`, { method: 'PATCH', json: { ...record, note_types: record.category === 'note_template' ? record.note_types : [] } }); message.success('Saved.'); onRecordSaved(); }
+    try { await api(`/api/o/form_definition/${form.id}`, { method: 'PATCH', json: { ...record, note_types: record.category === 'note_template' ? record.note_types : [], program_id: null } }); message.success('Saved.'); onRecordSaved(); }
     catch (e) { message.error(errorText(e)); }
     finally { setSaving(false); }
   };
@@ -60,15 +63,8 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           </div>
         ))}
       </Section>
-      <Section title="Languages and respondents">
+      <Section title="Respondents">
         <div className="clb-props">
-          <Row label="Languages">
-            <div className="clb-switches">
-              <Checkbox checked disabled>English</Checkbox>
-              <Checkbox disabled={disabled} checked={spanish} onChange={(e) => mutate((draft) => { draft.languages = e.target.checked ? ['en', 'es'] : ['en']; })}>Spanish</Checkbox>
-            </div>
-          </Row>
-          {spanish && missing.length > 0 && <p className="clb-missing">{missing.length} piece{missing.length === 1 ? '' : 's'} of text have no Spanish: {missing.slice(0, 6).join(', ')}{missing.length > 6 ? ', and more' : ''}</p>}
           <Row label="Completed by">
             <Checkbox.Group disabled={disabled} value={settings.whoMayFill ?? ['staff']} onChange={(v) => setSettings({ whoMayFill: (v.length ? v : ['staff']) as Array<'staff' | 'member'> })} options={[{ value: 'staff', label: 'Staff' }, { value: 'member', label: 'Member' }]} />
           </Row>
@@ -80,6 +76,8 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
         <div className="clb-props">
           <Row label="Category" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
           {record.category === 'note_template' && <Row label="Note types" htmlFor="clb-set-nt"><Select id="clb-set-nt" disabled={!canManage} mode="multiple" placeholder="Every note type" value={record.note_types} onChange={(note_types) => setRecord({ ...record, note_types })} options={(picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Row>}
+          {record.category === 'note_template' && <><Row label="Programs" htmlFor="clb-set-programs"><ListInput id="clb-set-programs" listOf="program" disabled={!canManage} placeholder="Every program" value={record.program_ids} onChange={(v) => setRecord({ ...record, program_ids: v ?? [] })} /></Row>
+            <Row label="Roles" htmlFor="clb-set-roles"><ListInput id="clb-set-roles" listOf="role" disabled={!canManage} placeholder="Every role" value={record.role_ids} onChange={(v) => setRecord({ ...record, role_ids: v ?? [] })} /></Row></>}
           <div className="clb-grid2">
             <Row label="Minimum age" htmlFor="clb-set-min"><InputNumber id="clb-set-min" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.min_age} onChange={(min_age) => setRecord({ ...record, min_age })} /></Row>
             <Row label="Maximum age" htmlFor="clb-set-max"><InputNumber id="clb-set-max" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.max_age} onChange={(max_age) => setRecord({ ...record, max_age })} /></Row>
@@ -139,8 +137,8 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
           <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
               { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="cl-small">{labelOf(key)}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
-              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not there</span>) },
-              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not there</span>) },
+              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not in this version</span>) },
+              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not in this version</span>) },
             ]}
           />
         </div>
@@ -175,7 +173,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
     setAsked({ from, to, stamp: Date.now() });
   };
   const restore = (version: FormVersionRow) => modal.confirm({
-    title: `Restore version ${version.version}?`, content: 'The draft is replaced with that version.', okText: 'Copy it in',
+    title: `Restore version ${version.version}?`, content: 'The draft is replaced with that version.', okText: 'Add to draft',
     onOk: async () => { try { onRestore(await fetchVersion(version.id)); message.success(`Version ${version.version} is now the working copy.`); } catch (e) { message.error(errorText(e)); } },
   });
   const options = versions.map((v) => ({ value: v.version, label: `Version ${v.version} (${formatDateTime(v.published_at)})` }));

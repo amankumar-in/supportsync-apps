@@ -2,6 +2,7 @@
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
 import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -40,7 +41,7 @@ import { configureConnection, disconnect, externalCalendars, finishConnect, list
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
-const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
+const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
 const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
@@ -101,7 +102,7 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
   // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
-  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. You need permission to manage other people’s calendars to change theirs.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -253,7 +254,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/calendar/calendars/:id/export.ics', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     const calendar = await requireCalendar(ctx, request.params.id, 'details');
     const rows = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and calendar_id = $2 and deleted_at is null order by start_at limit 20000`, [ctx.agency.id, calendar.id]));
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -272,7 +273,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/events', async (request) => {
     const ctx = await requireMember(request);
     const q = request.query as Record<string, string | undefined>;
-    const { from, to } = parseRange(q.from, q.to);
+    const { from, to } = parseRange(q.from, q.to, undefined, ctx.agency.timezone);
     const memberIds = csvList(q.member_ids ?? q.member_id);
     return listEvents(ctx, { from, to, calendarIds: csvList(q.calendar_ids), staffIds: csvList(q.staff_ids), resourceIds: csvList(q.resource_ids), memberIds, siteIds: csvList(q.site_ids), statuses: csvList(q.statuses), kinds: csvList(q.kinds), typeIds: csvList(q.appointment_type_ids),
       include: csvList(q.include) ?? ['holidays'], hideDeclined: q.hide_declined === 'true' });
@@ -297,7 +298,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if ((await getEvent(ctx, ref.id, null)).event.access !== 'details') throw notFound('Calendar entry');
     const [messages, reminders] = await Promise.all([
       query(`select id, channel, kind, status, subject, send_after, created_at, sent_at, error, (member_id is not null) as to_member from outbox_message where agency_id = $1 and related_event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
-      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
+      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 and ($3::text is null or occurrence = $3) order by created_at desc limit 200`, [ctx.agency.id, ref.id, ref.occurrence ?? null]),
     ]);
     return { messages, reminders };
   });
@@ -307,7 +308,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
     if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });
@@ -366,7 +367,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post('/api/calendar/free-busy', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ from: instant, to: instant, staff_ids: idList.default([]), resource_ids: idList.default([]) }).parse(request.body);
-    const { from, to } = parseRange(body.from, body.to, 62);
+    const { from, to } = parseRange(body.from, body.to, 62, ctx.agency.timezone);
     return freeBusy(ctx, { from, to, staffIds: body.staff_ids, resourceIds: body.resource_ids });
   });
   app.post('/api/calendar/find-time', async (request) => {
@@ -377,7 +378,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       appointment_type_id: z.string().uuid().nullish(), program_id: z.string().uuid().nullish(), site_id: z.string().uuid().nullish(), modality: z.string().nullish(), step_minutes: z.number().int().min(5).max(120).optional(), limit: z.number().int().min(1).max(100).optional(),
       weekdays: z.array(z.enum(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'])).optional(), time_from: z.string().regex(/^\d{2}:\d{2}$/).nullish(), time_to: z.string().regex(/^\d{2}:\d{2}$/).nullish(), ignore_event_id: z.string().nullish(), ignore_working_hours: z.boolean().optional(), spread: z.boolean().optional(),
     }).parse(request.body);
-    const { from, to } = parseRange(body.from, body.to, 124);
+    const { from, to } = parseRange(body.from, body.to, 124, ctx.agency.timezone);
     return findTime(ctx, { ...body, from, to, ignore_event_id: body.ignore_event_id ? parseInstanceId(body.ignore_event_id).id : null });
   });
   app.get('/api/calendar/next-available', async (request) => {
@@ -585,7 +586,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const { event } = await getEvent(ctx, ref.id, null);
     if (!event.can_edit) throw forbidden('You can see this entry but not change it.');
     const row = (await loadEventRow(ctx.agency.id, ref.id))!;
-    if (row.rrule) throw badRequest('Open the single occurrence to ask for its confirmation.');
+    if (row.rrule) throw badRequest('Open a single appointment in the series to request confirmation.');
     return requestConfirmation(ctx, row, body.channel);
   });
   app.post('/api/calendar/undo', async (request) => {

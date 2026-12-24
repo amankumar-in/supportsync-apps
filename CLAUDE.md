@@ -92,6 +92,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Each record type has view, create, edit and delete; anything else is a named permission in `platform/permissions.ts`,
   given to roles in `platform/default-roles.ts` (existing agencies receive it through a start-up step like
   `modules/compliance/role-sync.ts`).
+- Export, print and approve are rights of each record type too (`<type>.export`, `.print`, `.approve`), beside `data.export`: code that makes a file of records calls `assertExport`, a printed record `assertPrint`, a decision `assertApprove`
+  (`platform/record-rights.ts`), and the web asks `can('data.export&<type>.export')`. A document category can be closed to all but some roles, teams and people (`doc_category_access`, in `copyClause`).
 - The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
@@ -128,6 +130,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Work without a connection** (`modules/offline`): one store, one outbox and one list of received items for the whole product; no module keeps its own copy on a device. What can be made offline is a kind (`registerOfflineKind` in `offline/kinds.ts`)
   that runs the function of its screen inside one transaction with its line in the list, so each item counts exactly once. What cannot be saved is never dropped: changed meanwhile goes to its author, no longer allowed goes to a supervisor. A device keeps only a visit the person
   chose, for 24 hours, and never a tagged record, a confidential address or a safety hold (`offline/pack.ts`). The role needs `offline.use`, which no role has by itself; a trainee never. Whatever ends a person's access calls `removeDevices`. Signatures and care tasks need a connection.
+- **A person's own record** (`ctx.ownMembers`, their own and that of whoever they act for on the member website) opens to nobody through their staff role, whatever the role, and they change nothing in it: the engine asks (`accessSql`, `mayPutMembers`). A list written by hand gets it with `openSql`.
+- A safety hold is lifted only by a supervisor or the Safety Administrator (`lockOf` in `platform/staff-roles.ts`). Contact details do not change on the member website while it stands.
+- Every address that answers without a sign-in is named in `OPEN` (`app.ts`). Any other one that sends an answer without having asked who is there is stopped by `refuseUnrecognized`.
+- A code goes to no phone number that more than one person shares (`messaging/send.ts`).
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
   Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member and writes the choice in the audit trail; every other save refuses.
   A step that saves as the system asks first: `mayPutMembers` for an entry in the calendar, `assertSubject` for a letter, form or signature request, `getRecord(ctx, 'member', id)` for the rest.
@@ -149,7 +155,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
-- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in. A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
+- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in (only our own sales workspace, which holds no members, follows `OPERATOR_TWO_STEP=off` with the console: `policyHere` in `platform-console/two-step.ts`). A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
 - **Signing in** (`auth/devices.ts`, `auth/policy.ts`, `auth/sessions.ts`): staff of a real agency use a passkey, or a password with an authenticator where the administrator allows it (`signInLacks`). A screen of staff locks after its idle time and keeps the session: a locked session opens
   only `/api/session` and signing out (`OPEN_AUTH` in `app.ts`), so every area with a sign-in mounts `ScreenLock`. Whatever changes a way to sign in asks `mayChangeWays` and tells the person (`tellStaff`).
 - **Support access** (`platform-console/support-access.ts`): an Operator opens an agency's records only with that agency's approval, a passkey and an end within 4 hours. Operators need the same second step at sign-in as staff (`secondStepLacks`). `ctx.support` then only reads: `supportMay` lets through reads and lists, never a file, export, setup page or the AI, and `supportAnswers` stops every answer that is
@@ -160,6 +166,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
   Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. What somebody must read or learn follows every role they hold (`held_role_keys` in SQL):
   whatever adds a person or changes a role calls `settleDuties` (`workforce/duties.ts`). A step of offboarding that the product can see for itself has a kind in `workforce/offboarding.ts` and is ticked there. Nobody approves their own request.
+- **Access to a field**: per role on standard and custom fields (`platform/fields.ts`); with several roles the widest counts. A hidden standard field stays readable to code and leaves only the answers, so a check never goes silent. What nobody can hide is `SAFETY_FIELDS`.
+  A masked or protected value (`display: 'masked'`, `kind`) reads as dots everywhere; one value opens through `show-value`, with an audit entry. The rules of a stage (`moves_to`, `required`, `roles`) stand on its picklist value; every move is kept in `stage_move`.
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
@@ -309,6 +317,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
 - **Grievances**: who decides (`handled_by`) is set from the member's plan requirement when a grievance is filed; on the plan's way staff record the filing, the plan's decision and later levels, and the clocks count from the filing.
   The last day to appeal, and until when services can continue, come from `appealDates` (`modules/compliance/appeals.ts`): do not count them elsewhere. Letters start from the active letter template with that use (`letter_use`) in the member's written language.
+- **Forms outside the chart** (`modules/forms/open.ts`): a form opened to the public waits under Assessments, From website, until somebody with `intake.mailbox` files it to a member. Every public page that takes entries uses the
+  product's own check against robots (`lib/challenge.ts`); only `/book/`, `/f/` and `/web-form/` may stand inside another website, never a private link. A form on the agency's own PDF is filled, signed and filed by `forms/own-pdf.ts`.
+  A form speaks the languages of `forms-eval.ts`, each read by a named translator before it is published. Text on any PDF is drawn with `drawLine` and `linesFor` (`lib/any-script.ts`), or other scripts come out as question marks.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
@@ -322,6 +333,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Forms of health plans and the state** live in one library (`modules/planforms/library`, console > Plan forms): each edition by its fingerprint, the boxes read from the PDF, and a map a named person decided box by box and a
   second one approved. The matcher only proposes (`matcher.ts`; its test is the quality floor). An active map never changes; a form keeps the map it was started on (`form_map_id`). What a box can be filled from is the closed list in `library/fields.ts`.
   The way to a plan is the entry "Plan forms" of the route register (`planforms/routes-register.ts`), every send goes on the one list of sent documents (`planforms/steps.ts`, `ledger`), and a form worked by hand uses the same fields and steps.
+  Which form a plan asks for, by when and with how much notice is a selection rule (`planforms/selection.ts`, console > Plan forms > Selection rules): proposed until a named person approves it, and only then used by a real agency. What another record
+  says differently and what the assistant offers stand beside a box (`suggestions`), never in it: `save` under `asAssistant` only suggests.
   A real agency gives a plan a completed copy or an electronic signature only with the plan's written word on the payer; until then it copies the values onto the plan's own form (`copy-sheet.ts`).
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
@@ -334,7 +347,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
   name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
-- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
+- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies. What a `useQuery` asks never counts as a change, also as a POST.
 
 ## Actions and the assistant
 The assistant (`api/src/modules/assistant`) does in chat what the person could do by clicking: through the same routes, with their session,
@@ -347,7 +360,8 @@ permissions and agency. The audit trail names the person with "(assistant)".
   password, a signature, a decision, a photo). A named action gets its card with `actionCard(name, …)`. `skip(why, …)` takes only the few reasons of `SKIP_REASONS` (webhook, worker job, telemetry and the like), and `catalog.test.ts` holds the whole list. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).
 - The chat is `web/src/modules/assistant` (`Panel.tsx`, `useChat.ts`), beside every page; the owner approved its pictures. Answers link only to pages of the app.
-- Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`).
+- Steps are worded in the past tense and answers hold no long dash (`wording.ts`). A card for a final step brings its own facts, steps and lead (`cards.ts`). What every other card shows is found in
+  `card-facts.ts`: a new input whose name or stored value does not read well gets its words there (a test names it). A question about a period is answered from the calendar or by a filter on dates, never from the first page of a list.
   A population of focus, an exclusion and the reason services end are ticked by a person only (`forPersonOnly` in `planforms/forms.ts`).
 - **A card runs in the person's own browser** with their own session (`web/src/modules/assistant/browser.ts`): it takes the request from the server (`takeCard`), adds what was typed or chosen, sends it, shows what came back once, and reports only that it was done (`reportCard`).
   What a card asks for (`asks`) is refused and forgotten when the model sends it; only a field with `fill` may be suggested. A choice, a tick and a signature are never filled in. An id or a stored word that the model needs next is named in `tell`. A private link in any answer is

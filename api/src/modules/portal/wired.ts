@@ -149,19 +149,25 @@ const whenText = (view: View, at: Date) => new Intl.DateTimeFormat('en-US', { ti
 /** "I'm here" is offered for an in-person visit that is still open, from an hour before its start until its end. The member app
  *  never asks for the device's location, so there is no arrival prompt by place. */
 function arrivalOpen(row: EventRow, start: Date, end: Date, at: Date): boolean {
-  return !row.rrule && ['scheduled', 'confirmed'].includes(row.status) && !['telehealth', 'video', 'phone'].includes(String(row.location_type ?? '')) && at.getTime() >= start.getTime() - 60 * 60_000 && at.getTime() <= end.getTime();
+  return ['scheduled', 'confirmed'].includes(row.status) && !['telehealth', 'video', 'phone'].includes(String(row.location_type ?? '')) && at.getTime() >= start.getTime() - 60 * 60_000 && at.getTime() <= end.getTime();
 }
 
 /** The member says they have arrived. The visit is marked checked in with the time, and its staff are told at once. */
 export async function arriveAtAppointment(view: View, id: string) {
   noPreview(view);
-  const { row } = await appointmentFor(view, id);
-  if (inGroup(row, view.member.id)) throw conflict('Tell the person leading the group that you are here.');
+  const found = await appointmentFor(view, id); let { row } = found;
+  if (inGroup(row, view.member.id)) throw conflict('Tell the group leader that you’re here.');
+  const { dayRowId, readRow } = await import('../scheduling/actions.js');
+  // A date of a repeating visit is that day alone: its times are read first, and it gets its own entry only when it can be checked in.
+  const sys = systemCtxFor(view.agency);
+  const day = row.rrule && found.occurrence ? await own(view, () => readRow(sys, row.id, found.occurrence)) : null;
+  if (day?.own) row = day.row;
   if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
-  if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
+  if (!arrivalOpen(row, day?.start ?? row.start_at, day?.end ?? row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
+  if (row.rrule) { const rowId = await own(view, () => dayRowId(sys, `${row.id}_${found.occurrence}`)); row = (await own(view, () => loadEventRow(view.agency.id, rowId)))!; }
   // The same step the front desk and the check-in tablet take, so there is one state and staff are told the same way.
   const { changeStatus } = await import('../scheduling/actions.js');
-  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
+  await changeStatus({ ...systemCtxFor(view.agency), ip: view.ip } as Ctx, row.id, 'check_in', { note: view.self ? 'The member said “I’m here” in the member website' : 'A helper marked the member as arrived on the member website' });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_arrived', detail: { event: row.id } });
   return { ok: true, message: 'Thank you. We know you are here.' };
 }
@@ -228,7 +234,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up');
+  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''} The calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }

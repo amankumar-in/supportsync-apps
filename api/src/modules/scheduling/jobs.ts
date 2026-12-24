@@ -77,7 +77,8 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
         continue;
       }
       const staff = [...new Set([row.staff_id, row.organizer_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter((id): id is string => Boolean(id) && id !== 'system'))];
-      const when = formatWhen(instance.start, agency.timezone, row.all_day === true);
+      const zone = row.time_zone || agency.timezone;
+      const when = formatWhen(instance.start, zone, row.all_day === true, 'en', zone !== agency.timezone);
       for (const userId of staff) {
         if (!(await claim(agency.id, row.id, occurrence, tag, `user:${userId}`, 'handled'))) continue;
         if (reminder.channel === 'in_app') {

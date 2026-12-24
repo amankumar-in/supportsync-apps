@@ -45,13 +45,13 @@ export type ReviewState = ReturnType<typeof useReview>;
 
 export function ReviewDialogs({ review, running }: { review: ReviewState; running: number }) {
   const { id, asking, close, query, onPublished } = review; const c = query.data; if (!asking || !c) return null;
-  const effect = `New cases start with it at once.${running ? ` ${count(running, 'active case')} ${running === 1 ? 'keeps its' : 'keep their'} version until you move ${running === 1 ? 'it' : 'them'}.` : ''}`; const people = c.approvers.map((a) => ({ value: a.id, label: `${a.name}, ${a.role}` }));
+  const effect = `New cases use it right away.${running ? ` ${count(running, 'active case')} ${running === 1 ? 'keeps its' : 'keep their'} version until you move ${running === 1 ? 'it' : 'them'}.` : ''}`; const people = c.approvers.map((a) => ({ value: a.id, label: `${a.name}, ${a.role}` }));
   const decide = async (approve: boolean, comment: unknown) => { const r = await act<{ published: Published | null }>('decide_workflow_draft', { definition_id: id, approve, comment: comment || null }); if (r.published) onPublished(r.published); };
-  if (asking === 'ask') return <Ask title="Ask for approval" ok="Ask for approval" done="Approval asked for" onClose={close} initial={{ approver_id: people.length === 1 ? people[0]!.value : undefined }} run={(v) => act('ask_workflow_approval', { definition_id: id, approver_id: v.approver_id, note: v.note || null })}>
+  if (asking === 'ask') return <Ask title="Ask for approval" ok="Ask for approval" done="Approval requested" onClose={close} initial={{ approver_id: people.length === 1 ? people[0]!.value : undefined }} run={(v) => act('ask_workflow_approval', { definition_id: id, approver_id: v.approver_id, note: v.note || null })}>
     <Form.Item name="approver_id" label="Approver" rules={[{ required: true, message: 'Approver is required.' }]}><Select placeholder="Person" options={people} showSearch={searchBox(people.length)} /></Form.Item>
     <Form.Item name="note" label="What changed and why"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
   </Ask>;
-  if (asking === 'return') return <Ask title="Send back" ok="Send back" done="Sent back" onClose={close} run={(v) => decide(false, v.comment)}><Form.Item name="comment" label="What has to change" rules={[{ required: true, whitespace: true, message: 'What has to change is required.' }]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item></Ask>;
+  if (asking === 'return') return <Ask title="Send back" ok="Send back" done="Sent back" onClose={close} run={(v) => decide(false, v.comment)}><Form.Item name="comment" label="Requested changes" rules={[{ required: true, whitespace: true, message: 'Describe what needs to change.' }]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item></Ask>;
   if (asking === 'approve') return <Ask title={`Approve version ${c.draft?.version ?? ''}`} ok="Approve" done="Approved and in use" onClose={close} run={(v) => decide(true, v.comment)}><p className="wfb-say">{effect}</p><Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
   return <Ask title={`Publish version ${c.draft?.version ?? ''}`} ok="Publish" done="Published" onClose={close} run={async (v) => onPublished(await api<Published>(`/api/workflow/definitions/${id}/publish`, { json: { notes: v.notes || null } }))}><p className="wfb-say">{effect}</p><Form.Item name="notes" label="What changed and why"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
 }
@@ -62,7 +62,7 @@ function TestedCases({ test }: { test: DraftTest }) {
     <DataTable<TestedStep> opens={{ run: (s) => editor.openStep(s.key) }} rowKey={(s) => `${s.key}:${s.round}:${c.steps.indexOf(s)}`} dataSource={c.steps} pagination={c.steps.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['who', 'due']} columns={[
       { title: 'Step', key: 'title', width: '28%', render: (_, s) => <b>{s.title}{s.round > 1 ? `, round ${s.round}` : ''}</b> },
       { title: 'Phase', key: 'phase', render: (_, s) => s.phase },
-      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">Nobody found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="wfb-quiet">Nobody</span>) },
+      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">No one found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="wfb-quiet">No one</span>) },
       { title: 'Due', key: 'due', render: (_, s) => (s.due ? <>{formatDate(s.due)}{!s.dueConfirmed && <> <Status tone="warn">Not confirmed</Status></>}</> : <span className="wfb-quiet">None</span>) },
       { title: 'What happened', key: 'what', render: (_, s) => { const lines = [s.waited, s.outcome && `Answer: ${s.outcome}`, ...s.actions].filter(Boolean); return lines.length ? <ul className="wfb-links">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <span className="wfb-quiet">Done</span>; } },
     ]} />
@@ -79,8 +79,8 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
     <>
       {problems.length > 0 && <Section title="To fix first" count={problems.length}><ul className="wfb-todo">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Section>}
       <Section title="Approval">
-        {a ? <Facts items={[['Status', said], ['Asked by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
-          : <p className="wfb-say">{problems.length ? 'Can be asked for once everything is fixed and tested.' : !review.tested ? 'Can be asked for after the test.' : c.approvers.length ? 'Not asked for.' : 'Nobody else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
+        {a ? <Facts items={[['Status', said], ['Requested by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
+          : <p className="wfb-say">{problems.length ? 'You can request approval once everything is fixed and tested.' : !review.tested ? 'You can request approval after the test.' : c.approvers.length ? 'Not requested.' : 'No one else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
       </Section>
       <Section title="Test on made-up cases" extra={test && !problems.length && (review.tested || review.waiting) && <Button loading={review.busy} onClick={review.test}>Test again</Button>}>
         {!test ? <p className="wfb-say">Not tested.</p> : <>
@@ -90,7 +90,7 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
           <TestedCases test={test} />
         </>}
       </Section>
-      {soft.length > 0 && <Section title="Worth a look" count={soft.length}><ul className="wfb-links">{shown.map((s) => <li key={s.message}><button type="button" className="wf-link-button" onClick={() => (s.step ? editor.openStep(s.step) : s.tab && onTab(s.tab))}>{s.message}</button></li>)}</ul>{soft.length > 5 && <p className="wfb-more"><Button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${soft.length}`}</Button></p>}</Section>}
+      {soft.length > 0 && <Section title="Warnings" count={soft.length}><ul className="wfb-links">{shown.map((s) => <li key={s.message}><button type="button" className="wf-link-button" onClick={() => (s.step ? editor.openStep(s.step) : s.tab && onTab(s.tab))}>{s.message}</button></li>)}</ul>{soft.length > 5 && <p className="wfb-more"><Button onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${soft.length}`}</Button></p>}</Section>}
       {c.comparedWith !== null && <Section title={`Changes since version ${c.comparedWith}`} count={c.changes.length}><Changes of={c.changes} onStep={editor.openStep} /></Section>}
     </>
   );

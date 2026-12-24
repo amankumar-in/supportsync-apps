@@ -128,7 +128,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Name', { required: true, searchable: true }), text('name_es', 'Name in Spanish', { help: 'Members who read Spanish see this on the member website and when booking.' }), text('color', 'Color'), area('description', 'Description', { }),
-    area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Written by a qualified person.' }),
+    area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Must be written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
     text('service_code', 'Default procedure code', { format: 'hcpcs' }), text('eligibility_service_types', 'Eligibility service type codes', { maxLength: 40, help: 'For example, 30 or MH. Leave empty to use the payer’s or the agency’s default.' }), pick('note_type', 'Default note type', 'note_type'), ref('note_template_id', 'Note template', 'form_definition'),
@@ -166,7 +166,7 @@ defineObject({
   description: 'Public booking page',
   nameField: 'name',
   fields: [
-    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL slug', { required: true, unique: true, maxLength: 60 }),
+    text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL ending', { required: true, unique: true, maxLength: 60 }),
     area('description', 'Introduction'), json('staff_ids', 'Staff'), ref('program_id', 'Program', 'program'), json('appointment_type_ids', 'Appointment types'),
     pick('mode', 'Booking mode', 'booking_mode', { default: 'request', required: true }), pick('assignment', 'Assignment', 'booking_assignment', { default: 'one', required: true }),
     pick('client_rule', 'Eligible bookers', 'booking_client_rule', { default: 'anyone' }), pick('access', 'Who can open it', 'booking_access', { default: 'public' }),
@@ -192,10 +192,17 @@ defineObject({
   listColumns: ['name', 'slug', 'mode', 'assignment', 'active'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // A visit type with "Online booking" off cannot be added to a booking page. Pages that already offer it keep it.
+      const kept = new Set((existing?.appointment_type_ids as string[] | null | undefined) ?? []);
+      const added = Array.isArray(next.appointment_type_ids) ? (next.appointment_type_ids as unknown[]).map(String).filter((id) => !kept.has(id)) : [];
+      if (added.length) {
+        const [off] = await ctx.query<{ name: string }>(`select name from o_appointment_type where agency_id = $1 and id::text = any($2::text[]) and coalesce(online_bookable, false) = false limit 1`, [ctx.agencyId, added]);
+        if (off) throw badRequest(`“${off.name}” has Online booking turned off. Turn it on in the appointment type, or choose another type.`);
+      }
       if (typeof next.slug === 'string') {
         next.slug = next.slug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
+        if (!next.slug || String(next.slug).length < 3) throw badRequest('The URL ending needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
       // A booking that is confirmed right away needs a proven email or phone.
@@ -416,7 +423,7 @@ defineObject({
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Asked by', { readOnly: true, maxLength: 200 }),
+    ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Requested by', { readOnly: true, maxLength: 200 }),
     pick('status', 'Status', 'appointment_request_status', { default: 'open', required: true, readOnly: true }), ref('event_id', 'Appointment', 'calendar_event', { readOnly: true }),
     pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }), text('answer_note', 'Note', { maxLength: 1000 }), user('answered_by', 'Answered by', { readOnly: true }), datetime('answered_at', 'Answer date', { readOnly: true }),
   ],
@@ -464,5 +471,5 @@ defineObject({
   sections: [{ key: 'main', label: 'Feedback', columns: 2, fields: ['rating', 'given_at', 'comment', 'staff_id', 'appointment_type_id', 'member_id', 'event_id', 'language'] }],
   listColumns: ['given_at', 'rating', 'comment', 'staff_id', 'appointment_type_id', 'member_id'],
   defaultSort: { field: 'given_at', dir: 'desc' },
-  hooks: { beforeSave: (ctx) => { if (!ctx.system) throw badRequest('Feedback is given by the member and is not changed.'); } },
+  hooks: { beforeSave: (ctx) => { if (!ctx.system) throw badRequest('Member feedback can’t be edited.'); } },
 });

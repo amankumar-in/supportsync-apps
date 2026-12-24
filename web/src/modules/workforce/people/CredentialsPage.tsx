@@ -86,7 +86,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
     { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : pick('wf_verification_status', c.verification_status)) },
     { title: 'Owner', key: 'own', responsive: ['lg'], render: (_, c) => (c.owner_id && c.owner_id !== c.user_id ? c.owner : '') },
-    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Status> : '') },
+    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warning only' : 'Blocks'}</Status> : '') },
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
   return (

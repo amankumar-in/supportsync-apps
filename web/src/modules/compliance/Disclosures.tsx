@@ -13,16 +13,17 @@ import { ObjectListPage } from '../../platform/ObjectListPage';
 import { Icon } from '../../ui/Icon';
 import { Head, Notice, Page, Status } from '../../ui/Page';
 import { NewDisclosureDrawer } from '../clinical/consents/DisclosureLog';
+import { TestData } from './CaseFacts';
 import { useReload } from './ProgramActions';
 import { StepDialog, type Dialog } from './StepDialog';
 import type { Ask } from './types';
 
 export function DisclosuresPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false);
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [adding, setAdding] = useState(false);
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
     <Page>
-      <Head title="Disclosure log" tab="Disclosure log" actions={can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>} />
+      <Head title="Disclosure log" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/approvals?tab=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       {refused && <Tabs activeKey={tab} onChange={(t) => setParams(t === 'log' ? {} : { tab: t }, { replace: true })} items={[{ key: 'log', label: 'Disclosures' }, { key: 'refused', label: 'Refused' }]} />}
       {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />
@@ -50,7 +51,7 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
   ];
   const suspend: Ask[] = [
     { key: 'asked_by', label: 'Agency and official', type: 'text', required: true }, { key: 'form', label: 'Request', type: 'picklist', picklist: 'delay_form', required: true, initial: 'written' }, { key: 'stated_on', label: 'Request date', type: 'date', required: true, initial: agencyToday() },
-    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A spoken request holds for 30 days at most.' },
+    { key: 'until', label: 'Leave out until', type: 'date', required: true, help: 'A verbal request is valid for up to 30 days.' },
   ];
   const changed = (v: Record<string, unknown>) => Object.fromEntries(Object.entries(v).filter(([k, x]) => k !== 'kind' && (k === 'reason' || JSON.stringify(x ?? null) !== JSON.stringify(r[k] ?? null))));
   return (

@@ -16,7 +16,7 @@ import { UsageTab } from './UsageTab';
 
 interface Module { key: string; name: string; description: string; always: boolean; state: 'held' | 'closing' | 'read_only' | 'absent'; ends: string | null }
 interface Data { package: string | null; status: string; status_label: string; reason: string | null; next: { from: string; ends: string[] } | null; may_ask: boolean; modules: Module[]; endings: Array<{ module: string; ended_on: string; open: Array<{ label: string; path: string; n: number }> }> }
-const Status = ({ m }: { m: Module }) => (m.state === 'held' ? <Tag tone="good">{m.always ? 'Always included' : 'Included'}</Tag> : m.state === 'closing' ? <Tag tone="warn">Ended, open work being finished</Tag> : m.state === 'read_only' ? <Tag tone="warn">Ended, readable</Tag> : <Tag tone="none">Not included</Tag>);
+const Status = ({ m }: { m: Module }) => (m.state === 'held' ? <Tag tone="good">{m.always ? 'Always included' : 'Included'}</Tag> : m.state === 'closing' ? <Tag tone="warn">Ended, finishing open work</Tag> : m.state === 'read_only' ? <Tag tone="warn">Ended, readable</Tag> : <Tag tone="none">Not included</Tag>);
 function Left({ m, d }: { m: Module; d: Data }) { const e = d.endings.find((x) => x.module === m.key); return !e ? null : !e.open.length ? <div>None open</div> : <>{e.open.map((o) => <div key={o.label}><a href={o.path}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}</a></div>)}</>; }
 function ModulesTab({ asking, onClose }: { asking: boolean; onClose: () => void }) {
   const wide = Grid.useBreakpoint().md !== false;
@@ -33,7 +33,7 @@ function ModulesTab({ asking, onClose }: { asking: boolean; onClose: () => void 
           ...(wide ? [{ title: 'Status', width: 170, render: (_: unknown, m: Module) => <Status m={m} /> }, { title: 'Ends', width: 130, render: (_: unknown, m: Module) => formatDate(m.ends) }, { title: 'Open when it ended', width: 300, render: (_: unknown, m: Module) => <Left m={m} d={d} /> }] : []),
         ]} />
       </>}</Loadable>
-      <Modal open={asking} title="Ask SupportSync" okText="Send" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Form form={form} layout="vertical" preserve={false} onFinish={(v) => void ask(v)}><Form.Item name="text" label="What you need" rules={[{ required: true, whitespace: true, message: 'What you need is required.' }]}><Input.TextArea rows={4} maxLength={2000} /></Form.Item></Form></Modal>
+      <Modal open={asking} title="Ask SupportSync" okText="Send" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}<Form form={form} layout="vertical" preserve={false} onFinish={(v) => void ask(v)}><Form.Item name="text" label="What you need" rules={[{ required: true, whitespace: true, message: 'Tell us what you need.' }]}><Input.TextArea rows={4} maxLength={2000} /></Form.Item></Form></Modal>
     </>
   );
 }

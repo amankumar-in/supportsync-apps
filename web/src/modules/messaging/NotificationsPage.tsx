@@ -21,13 +21,13 @@ import '../../styles/messaging.css';
 interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean; severity: string | null; rule: { id: string; label: string }; /** Older ones about the same record. */ more?: Array<{ id: string; title: string; created_at: string; read_at: string | null }> }
 const idsOf = (n: Notice) => [n.id, ...(n.more ?? []).map((m) => m.id)];
 interface Prefs {
-  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; text: 'off' | 'instant' | 'hourly' | 'daily'; push: boolean }>; text: { connected: boolean; phone: string | null; waiting: boolean }; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
+  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'hourly' | 'daily' | 'weekly'; text: 'off' | 'instant' | 'hourly' | 'daily'; push: boolean }>; text: { connected: boolean; phone: string | null; waiting: boolean }; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
 type Filter = 'all' | 'priority' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
-const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
+const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'Immediately' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
-const TEXT_CHOICES = [{ value: 'off', label: 'No text' }, { value: 'instant', label: 'At once' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }];
+const TEXT_CHOICES = [{ value: 'off', label: 'No text' }, { value: 'instant', label: 'Immediately' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }];
 
 function Centre() {
   const { message, modal } = App.useApp();
@@ -95,7 +95,7 @@ function Centre() {
             <Tooltip key="r" title={n.read_at ? 'Mark as unread' : 'Mark as read'}><Button size="small" type="text" icon={<CheckOutlined />} onClick={() => void update({ ids: idsOf(n), read: !n.read_at })} aria-label={n.read_at ? 'Mark as unread' : 'Mark as read'} /></Tooltip>,
             <Tooltip key="s" title={n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? 'End snooze' : 'Snooze'}><Button size="small" type="text" icon={<ClockCircleOutlined />} onClick={() => (n.snoozed_until && dayjs(n.snoozed_until).isAfter(dayjs()) ? void update({ ids: idsOf(n), snoozedUntil: null }) : setSnoozing([n.id]))} aria-label="Snooze" /></Tooltip>,
             <Popover key="why" trigger="click" title="Why you got this" content={<div className="notice-why"><p>{n.rule.label}</p><p className="msg-quiet">Rule {n.rule.id} · {n.severity === 'urgent' ? 'Urgent' : 'Normal'}</p></div>}><Button size="small" type="text">Why?</Button></Popover>,
-            ...(n.archived_at ? [] : [<Button key="nu" size="small" type="text" onClick={() => void update({ ids: idsOf(n), notUseful: true }, 'Removed. The task or deadline behind it stays.')}>Not useful</Button>]),
+            ...(n.archived_at ? [] : [<Button key="nu" size="small" type="text" onClick={() => void update({ ids: [n.id], notUseful: true }, 'Removed. The task or deadline behind it stays.')}>Not useful</Button>]),
             <Tooltip key="a" title={n.archived_at ? 'Unarchive' : 'Archive'}><Button size="small" type="text" icon={<InboxOutlined />} onClick={() => void update({ ids: idsOf(n), archived: !n.archived_at })} aria-label={n.archived_at ? 'Unarchive' : 'Archive'} /></Tooltip>,
           ]}>
           <Checkbox className="notice-check" checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />

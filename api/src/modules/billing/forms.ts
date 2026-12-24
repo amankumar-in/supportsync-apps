@@ -29,7 +29,7 @@ function line24(doc: ClaimDoc, l: ClaimLineDoc, index: number): Cms1500['lines']
   return {
     line: index + 1, '24A_from': us(l.serviceDate), '24A_to': us(l.serviceDateTo ?? l.serviceDate), '24B_place_of_service': l.placeOfService ?? doc.placeOfService, '24C_emg': '',
     '24D_procedure': l.code, '24D_modifiers': l.modifiers, '24E_diagnosis_pointer': l.pointers.map((p) => letters[p - 1] ?? '').join(''), '24F_charges': money(l.charge), '24G_units': String(l.units), '24_shaded': l.drug ? `N4${l.drug.ndc} ${l.drug.unit}${l.drug.quantity}` : '',
-    '24H_epsdt': doc.extra?.epsdt ? doc.extra.epsdtReferral ?? 'NU' : '', '24I_id_qualifier': rendering?.taxonomy ? 'ZZ' : '', '24J_rendering_npi': rendering?.npi ?? '', '24J_rendering_taxonomy': rendering?.taxonomy ?? '',
+    '24H_epsdt': doc.extra?.epsdt ? doc.extra.epsdtReferral ?? 'NU' : '', '24I_id_qualifier': rendering?.hideId ? '' : rendering?.secondary?.type ?? (rendering?.taxonomy ? 'ZZ' : ''), '24J_rendering_npi': rendering?.npi ?? '', '24J_rendering_taxonomy': rendering?.hideId ? '' : rendering?.secondary?.value ?? rendering?.taxonomy ?? '',
   };
 }
 
@@ -66,13 +66,13 @@ export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500
     b('11b', 'Other claim ID', null),
     b('11c', 'Insurance plan name or program name', doc.payer.name),
     b('11d', 'Is there another health benefit plan?', other ? 'Yes' : 'No'),
-    b('12', 'Patient’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
-    b('13', 'Insured’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
+    b('12', 'Patient’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left blank. A person signs it, or the payer’s submission method uses the agency’s approved wording.'),
+    b('13', 'Insured’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left blank. A person signs it, or the payer’s submission method uses the agency’s approved wording.'),
     b('14', 'Date of current illness, injury or pregnancy', x?.onsetDate ? `${us(x.onsetDate)} 431` : null),
     b('15', 'Other date', x?.initialTreatmentDate ? `454 ${us(x.initialTreatmentDate)}` : x?.accident?.date ? `439 ${us(x.accident.date)}` : null),
     b('16', 'Dates patient unable to work', x?.unableFrom || x?.unableTo ? `${us(x.unableFrom ?? null)} to ${us(x.unableTo ?? null)}` : null),
     b('17', 'Name of referring provider or other source', doc.referring ? `DN ${[doc.referring.firstName, doc.referring.lastName].filter(Boolean).join(' ')}` : null),
-    b('17a', 'Other ID of referring provider', null),
+    b('17a', 'Other ID of referring provider', doc.referring?.secondary ? `${doc.referring.secondary.type} ${doc.referring.secondary.value}` : null),
     b('17b', 'NPI of referring provider', doc.referring?.npi ?? null),
     b('18', 'Hospitalization dates related to current services', x?.admittedOn ? `${us(x.admittedOn)} to ${us(x.dischargedOn ?? null)}` : null),
     b('19', 'Additional claim information', doc.note ?? null),
@@ -83,11 +83,11 @@ export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500
     b('24', 'Service lines', `${doc.lines.length} ${doc.lines.length === 1 ? 'line' : 'lines'} (see lines)`),
     b('25', 'Federal tax ID number (EIN)', bp.taxId),
     b('26', 'Patient’s account number', doc.claimNumber),
-    b('27', 'Accept assignment?', 'Yes'),
+    b('27', 'Accept assignment?', doc.assignment === 'C' ? 'No' : 'Yes'),
     b('28', 'Total charge', money(doc.totalCharge)),
     b('29', 'Amount paid', paid ? money(paid) : null),
     b('30', 'Reserved for NUCC use', null),
-    b('31', 'Signature of physician or supplier', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
+    b('31', 'Signature of physician or supplier', signature, signature ? 'The agency’s approved wording' : 'Left blank. A person signs it, or the payer’s submission method uses the agency’s approved wording.'),
     b('32', 'Service facility location', null),
     b('32a', 'Service facility NPI', x?.outsideLab?.npi ?? null),
     b('32b', 'Service facility other ID', null),
@@ -95,14 +95,18 @@ export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500
     b('33a', 'Billing provider NPI', bp.npi),
     b('33b', 'Billing provider other ID (taxonomy)', bp.taxonomy ? `ZZ${bp.taxonomy}` : null),
   ];
+  // What the payer wants in a box stands before its usual value (claim-identity.ts).
+  const set = new Map((doc.boxes ?? []).filter((o) => !o.onLines).map((o) => [o.box, o])); for (const x of boxes) { const o = set.get(x.box); if (o) x.value = [o.qualifier, o.value].filter(Boolean).join(' ') || null; }
+  const printed = (box: string, usual: string) => { const o = set.get(box); return o ? o.value ?? '' : usual; }; const marked = (box: string, usual: string) => { const o = set.get(box); return o ? [o.qualifier, o.value].filter(Boolean).join('') : usual; };
   // The same values split the way the paper form places them, for printing on the form or on plain paper.
   const print = {
     signature: signature ?? '',
     insuranceType: insuranceType(doc.payer.filingIndicator), insuredId: s.memberId ?? '', patientName: fullName(s.lastName, s.firstName, s.middleName?.slice(0, 1)).toUpperCase(),
     dob: s.dob ? `${s.dob.slice(5, 7)} ${s.dob.slice(8, 10)} ${s.dob.slice(0, 4)}` : '', sex: s.sex === 'F' || s.sex === 'M' ? s.sex : '',
     street: address.toUpperCase(), city: (s.city ?? '').toUpperCase(), state: (s.state ?? '').toUpperCase(), zip: (s.zip ?? '').replace(/\D/g, ''), phone: (s.phone ?? '').replace(/\D/g, '').slice(-10),
-    groupNumber: s.groupNumber ?? '', planName: doc.payer.name.toUpperCase(), otherPlan: Boolean(other), note: doc.note ?? '',
-    diagnoses: doc.diagnoses.map(noDot), resubmission: doc.frequency === '1' ? '' : doc.frequency, originalRef: doc.frequency === '1' ? '' : doc.originalPayerClaimNumber ?? '', authorization: doc.authorizationNumber ?? '',
+    groupNumber: printed('11', s.groupNumber ?? ''), claimCodes: printed('10d', x?.epsdt ? x.epsdtReferral ?? 'NU' : ''), otherClaimId: { type: set.get('11b')?.qualifier ?? '', value: printed('11b', '') }, facilityId: marked('32b', ''), billingId: marked('33b', bp.taxonomy ? `ZZ${bp.taxonomy}` : ''), noAssignment: doc.assignment === 'C',
+    referring: { name: doc.referring ? [doc.referring.firstName, doc.referring.lastName].filter(Boolean).join(' ').toUpperCase() : '', npi: doc.referring?.npi ?? '', type: set.has('17a') ? set.get('17a')!.qualifier ?? '' : doc.referring?.secondary?.type ?? '', id: printed('17a', doc.referring?.secondary?.value ?? '') }, planName: doc.payer.name.toUpperCase(), otherPlan: Boolean(other), note: doc.note ?? '',
+    diagnoses: doc.diagnoses.map(noDot), resubmission: doc.frequency === '1' ? '' : doc.frequency, originalRef: doc.frequency === '1' ? '' : doc.originalPayerClaimNumber ?? '', authorization: printed('23', doc.authorizationNumber ?? ''),
     taxId: (bp.taxId ?? '').replace(/\D/g, ''), account: doc.claimNumber, total: doc.totalCharge.toFixed(2), paid: paid ? paid.toFixed(2) : '',
     provider: { name: (bp.name ?? '').toUpperCase(), street: [bp.street, bp.unit].filter(Boolean).join(' ').toUpperCase(), cityStateZip: [bp.city, bp.state, (bp.zip ?? '').replace(/\D/g, '')].filter(Boolean).join(' ').toUpperCase(), phone: (bp.phone ?? '').replace(/\D/g, '').slice(-10), npi: bp.npi ?? '', taxonomy: bp.taxonomy ?? '' },
     carrier: { name: doc.payer.name.toUpperCase(), address: (doc.payer.address ?? '').toUpperCase() },

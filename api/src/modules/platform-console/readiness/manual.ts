@@ -26,9 +26,9 @@ export const currentStep = (item: ManualItem): ManualStep | null => item.events.
 
 function addEvent(item: ManualItem, step: ManualStep, by: string, on: string, note: string, print: string | null): ManualEvent {
   if (!by?.trim()) throw new Refused('A named person must record this step.');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(on ?? '')) throw new Refused('Give the date of this step.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on ?? '')) throw new Refused('Step date is required.');
   const last = item.events.at(-1);
-  if (last && on < last.on) throw new Refused('This step is dated earlier than the step before it. Dates may not go backwards.');
+  if (last && on < last.on) throw new Refused('This date is earlier than the previous step’s date.');
   const event = { step, on, by: by.trim(), note, fingerprint: print, label: MANUAL_LABEL };
   item.events.push(event);
   return event;
@@ -51,10 +51,10 @@ export function recordStep(item: ManualItem, input: { step: ManualStep; by: stri
   if (input.step === 'attached') throw new Refused('Attach the blank form first.');
   const current = currentStep(item);
   if (!NEXT[current ?? 'none'].includes(input.step)) {
-    throw new Refused(current === 'rejected' ? 'A rejected item takes no further step. Make the correction as a new item; the rejected one is never resent.' : `"${MANUAL_STEP_LABEL[input.step]}" cannot follow "${current ? MANUAL_STEP_LABEL[current] : 'nothing'}".`);
+    throw new Refused(current === 'rejected' ? 'A rejected item can’t be advanced or resent. Create a new item with the correction.' : `"${MANUAL_STEP_LABEL[input.step]}" cannot follow "${current ? MANUAL_STEP_LABEL[current] : 'nothing'}".`);
   }
   if ((input.step === 'filled' || input.step === 'signed') && !isFingerprint(input.fileFingerprint)) throw new Refused('Upload the file staff completed.');
-  if (input.step === 'signed' && !input.note?.trim()) throw new Refused('Name the signer and how they signed. SupportSync never signs for anyone.');
+  if (input.step === 'signed' && !input.note?.trim()) throw new Refused('Signer name and signature method are required. SupportSync never signs for anyone.');
   return addEvent(item, input.step, input.by, input.on, input.note?.trim() ?? '', input.fileFingerprint ? input.fileFingerprint.toLowerCase() : null);
 }
 

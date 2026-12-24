@@ -26,7 +26,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   it('says why it does not send: permission, opt-out, safety hold, death, closed case, unconfirmed number, private details, no number', async () => {
     expect(await why((await person({ ok_text: false })).id)).toMatch(/has not agreed to texts/); const out = await person(); await db.query(`insert into msg_optout (agency_id, channel, address, opted_out_at) values ($1, 'sms', $2, now())`, [agencyId, out.phone]); expect(await why(out.id)).toMatch(/opted out/);
     expect(await why((await person({ safety_hold: true })).id)).toMatch(/safety hold/); expect(await why((await person({ status: 'deceased' })).id)).toMatch(/recorded as deceased/); expect(await why((await person({ date_of_death: '2026-12-01' })).id, { channel: 'email' })).toMatch(/recorded as deceased/);
-    expect(await why((await person({}, false)).id)).toMatch(/Nobody has confirmed/); expect(await why((await person({ phone: null })).id)).toMatch(/no phone number/); expect(await why((await person()).id, { words: 'Your diagnosis changed.' })).toMatch(/Details like this cannot go by text/);
+    expect(await why((await person({}, false)).id)).toMatch(/No one has confirmed/); expect(await why((await person({ phone: null })).id)).toMatch(/no phone number/); expect(await why((await person()).id, { words: 'Your diagnosis changed.' })).toMatch(/This message appears to include a diagnosis or medication, which can’t be sent by text/);
     const [log] = await db.query<{ n: number }>(`select count(*)::int as n from msg_block_log where agency_id = $1 and outcome = 'blocked'`, [agencyId]); expect(log!.n).toBe(8);
   });
   it('knows a closed case: nothing about the care after it ended, but money still open may follow', async () => {
@@ -35,7 +35,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('writes to a helper only while the member allows it', async () => {
     const m = await person(); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Helper', phone: '+18055559901', may_receive_messages: false }); await confirm('sms', '+18055559901', h.id, 'member_contact'); const to = { helperId: h.id };
-    expect(await why(m.id, { to })).toMatch(/helper is not allowed/); await db.query(`update o_member_contact set may_receive_messages = true where id = $1`, [h.id]); expect(await why(m.id, { to })).toMatch(/need a written agreement/); await ledger.addAgreement(agencyId, { object: 'member_contact', id: h.id, memberId: m.id }, { channel: 'sms', address: '+18055559901', basis: 'written', topics: ['billing'], how: 'website', agreedOn: '2026-12-01', by: null }); expect((await ask(m.id, { to })).sent).toBe(true); await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]); expect(await why(m.id, { to })).toMatch(/Messages to helpers are stopped/);
+    expect(await why(m.id, { to })).toMatch(/helper is not allowed/); await db.query(`update o_member_contact set may_receive_messages = true where id = $1`, [h.id]); expect(await why(m.id, { to })).toMatch(/need a written agreement/); await ledger.addAgreement(agencyId, { object: 'member_contact', id: h.id, memberId: m.id }, { channel: 'sms', address: '+18055559901', basis: 'written', topics: ['billing'], how: 'website', agreedOn: '2026-12-01', by: null }); expect((await ask(m.id, { to })).sent).toBe(true); await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]); expect(await why(m.id, { to })).toMatch(/Messages to helpers are blocked/);
   });
   it('goes by text when it may, else by email, and names both reasons when neither may', async () => {
     const m = await person({ ok_text: false }); expect(await ask(m.id, { channel: 'either' })).toMatchObject({ sent: true, channel: 'email' }); const none = await person({ ok_text: false, ok_email: false }); const w = await why(none.id, { channel: 'either' }); expect(w).toMatch(/Text: The member has not agreed to texts/); expect(w).toMatch(/Email: The member has not agreed to email/);
@@ -43,7 +43,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   it('has a neutral notice for the member website: a link, in their language, never what it is about', async () => {
     const notice = { use: 'member_notice' as const, words: undefined }; const en = await person(); const sms = await row(((await ask(en.id, notice)) as any).messageId); expect(sms.body).toMatch(/^ZZTEST Send Agency: You have 1 thing to do\. \S+\/my\?agency=zztest-send-\d+\. Reply STOP to opt out\.$/);
     const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 2 pendientes\. \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
-    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe(`ZZTEST Send Agency: tiene algo por revisar`); expect(mail.body).toMatch(/^Tiene 1 pendiente\.\n\nInicie sesión para revisar: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed words');
+    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe(`ZZTEST Send Agency: tiene algo por revisar`); expect(mail.body).toMatch(/^Tiene 1 pendiente\.\n\nInicie sesión para revisar: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed text');
   });
   it('warns the number that is being replaced, and the warning still goes after the record has changed', async () => {
     const changes = await import('../../src/modules/portal/changes.js'); const m = await person();
@@ -90,7 +90,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('never texts a member marked unsafe to text, and says “Please call us” only to the safe number', async () => {
     const m = await person({ unsafe_to_text: true }); expect(await why(m.id)).toMatch(/Unsafe to text/); const hold = await person({ safety_hold: true }); const { decide } = await import('../../src/modules/messaging/service.js'); const { loadPerson } = await import('../../src/modules/messaging/people.js'); const agency = { ...(await db.query<any>(`select * from agency where id = $1`, [agencyId]))[0], phone: '(805) 555-0100', settings: { messaging: { discreetName: 'ZZ' } } };
-    const call = async () => decide(agency, { person: await loadPerson(agencyId, 'member', hold.id), channel: 'sms', purpose: 'sensitive', body: 'x', fromApprovedTemplate: true }); expect((await call()).decision.reasons.join(' ')).toMatch(/none is on file/);
+    const call = async () => decide(agency, { person: await loadPerson(agencyId, 'member', hold.id), channel: 'sms', purpose: 'sensitive', body: 'x', fromApprovedTemplate: true }); expect((await call()).decision.reasons.join(' ')).toMatch(/A “Please call us” text can go only to the member’s safe phone number, and none is recorded/);
     await db.query(`update o_member set safe_phone = '+18055558300' where id = $1`, [hold.id]); expect((await call()).decision.reasons.join(' ')).toMatch(/No agreement to texts is on file for this number/); await agree(hold.id, '+18055558300', ['safety_call']); const ok = await call(); expect(ok.decision.reasons).toEqual([]); expect(ok.address).toBe('+18055558300'); expect(ok.outside!.body).toBe('ZZ: New notification. Please call (805) 555-0100. Reply STOP to opt out.');
   });
   it('asks for a call when an appointment message may not go, once, but not after a death', async () => {
@@ -104,5 +104,16 @@ describe.skipIf(!url)('sendToPerson', () => {
   });
   it('only answers when asked, and leaves no trace', async () => {
     const m = await person(); const count = async () => (await db.query<{ n: number }>(`select (select count(*) from outbox_message where agency_id = $1)::int + (select count(*) from msg_block_log where agency_id = $1)::int as n`, [agencyId]))[0]!.n; const before = await count(); expect(await ask(m.id, { ask: true })).toMatchObject({ sent: true, messageId: null }); expect(await ask((await person({ ok_text: false })).id, { ask: true })).toMatchObject({ sent: false }); expect(await count()).toBe(before);
+  });
+  it('tells the old phone of a member without an account when staff change it, unless they write why not (COMP-164)', async () => {
+    const saver = { ...ctx, user: { id: 'zztest-staff', name: 'ZZTEST Staff', email: 'zz@example.test' } }; const told = async (id: string) => (await db.query<{ to_address: string }>(`select to_address from outbox_message where member_id = $1 and kind = 'contact_notice'`, [id])).map((r) => r.to_address);
+    const change = (id: string, data: Record<string, unknown>) => engine.updateRecord({ ...saver, can: () => true, permissions: new Set(['*']) }, 'member', id, data);
+    const a = await person(); await change(a.id, { phone: '+18055558201' }); expect(await told(a.id)).toEqual([a.phone]); const b = await person(); await change(b.id, { email: `new-${Date.now()}@example.test` }); expect(await told(b.id)).toEqual([b.email]);
+    const c = await person(); await change(c.id, { phone: '+18055558202', old_contact_untold: 'ZZTEST shares the old phone with somebody dangerous' }); expect(await told(c.id)).toEqual([]);
+    expect((await db.query<{ old_contact_untold: string | null }>(`select old_contact_untold from o_member where id = $1`, [c.id]))[0]!.old_contact_untold).toBeNull(); expect((await db.query<{ reason: string }>(`select reason from audit_log where record_id = $1 and summary like 'The old phone or email was not told%'`, [c.id]))[0]?.reason).toMatch(/dangerous/);
+  });
+  it('lets the member’s own rule decide about a number or email that a helper shares with them (COMP-163)', async () => {
+    const m = await person({ ok_text: false, ok_email: false }); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Same number', phone: m.phone, email: m.email, may_receive_messages: true }); const to = { helperId: h.id };
+    expect(await why(m.id, { to })).toMatch(/member’s own number/); expect(await why(m.id, { to, channel: 'email', subject: 'ZZTEST' })).toMatch(/member’s own email/); await db.query(`update o_member_contact set phone = '+18055559955' where id = $1`, [h.id]); expect(await why(m.id, { to })).not.toMatch(/member’s own/);
   });
 });

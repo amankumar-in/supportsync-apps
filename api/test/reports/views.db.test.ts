@@ -69,17 +69,17 @@ describe.skipIf(!url)('views of a report (needs TEST_REPORTS_DATABASE_URL)', () 
     const pack = await store.getReport(admin, await idOf('pack_monthly')); expect(pack.definition.items).toHaveLength(12); expect(pack.definition.yearItems).toHaveLength(4);
   });
 
-  it('keeps the choices of the filter bar as a view that counts like its report', async () => {
+  it('keeps the choices of the filter bar as a view that counts the same as its report', async () => {
     const source = await store.createReport(admin, { name: 'ZZTEST Closed', visibility: 'shared', definition: library.libraryReport('closure_reasons')!.definition });
     // Somebody who may not build reports still keeps a view, for themselves only.
     expect(manager.can('reports.build')).toBe(false);
     const mine = await views.saveView(manager, source.id, { name: 'Last month', filters: { date: 'last_month', careManager: ['me'] }, shared: false }); expect(mine).toMatchObject({ view_of: source.id, preset: { date: 'last_month', careManager: ['me'] }, visibility: 'private' });
-    await expect(views.saveView(manager, source.id, { name: 'For all', filters: {}, shared: true })).rejects.toThrow('for yourself'); await expect(views.saveView(manager, source.id, { name: 'last MONTH', filters: {}, shared: false })).rejects.toThrow('a view with this name');
+    await expect(views.saveView(manager, source.id, { name: 'For all', filters: {}, shared: true })).rejects.toThrow('for yourself'); await expect(views.saveView(manager, source.id, { name: 'last MONTH', filters: {}, shared: false })).rejects.toThrow('A view with this name already exists');
     expect((await views.viewsOf(admin, source)).map((v) => v.label)).toEqual([]); expect((await views.viewsOf(manager, mine)).map((v) => v.label)).toEqual(['Standard', 'Last month']);
     await expect(store.getReport(admin, mine.id)).rejects.toThrow(/not found/);
     // The report changes, and the view with it. Its own definition cannot be changed.
     const more: ReportFilter = { field: 'closure_reason', op: 'is_not_empty' }; const next = { ...source.definition, filters: [...source.definition.filters, more] }; await store.updateReport(admin, source.id, { definition: next }); expect((await store.getReport(manager, mine.id)).definition.filters).toContainEqual(more);
-    await expect(store.updateReport(manager, mine.id, { definition: next })).rejects.toThrow('counts like its report');
+    await expect(store.updateReport(manager, mine.id, { definition: next })).rejects.toThrow('counts the same as its report');
     // Without other filters it runs with its own.
     const { createRecord } = await import('../../src/platform/engine.js'); const { agencyToday } = await import('../../src/lib/agency-date.js'); const make = (object: string, data: Record<string, unknown>) => createRecord(admin, object, data, { system: true, skipHooks: true, incomplete: true } as any); const month = agencyToday(admin).slice(0, 7);
     const [y, m] = month.split('-').map(Number) as [number, number]; const day = (back: number) => new Date(Date.UTC(y, m - 1 - back, 10)).toISOString().slice(0, 10); const program = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); const member = await make('member', { first_name: 'ZZTEST', last_name: 'Closed', status: 'active' });

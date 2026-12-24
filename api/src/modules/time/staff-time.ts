@@ -62,7 +62,7 @@ export async function saveWeek(ctx: Ctx, day: string, rows: GridRow[]) {
   }
   for (const date of days) if ([...want.values()].filter((w) => w.date === date).reduce((n, w) => n + w.minutes, 0) > 1440) throw badRequest('One day has more than 24 hours.');
   const changed = new Set([...want].filter(([k, w]) => { const o = old.get(k); return !o || o.minutes !== w.minutes || (o.note ?? null) !== w.note; }).map(([, w]) => w.date)); for (const [k, o] of old) if (!want.has(k)) changed.add(o.date);
-  if (locked.some((d) => changed.has(d))) throw badRequest('The time card for one of these days is approved. An approver reopens it before staff time changes.');
+  if (locked.some((d) => changed.has(d))) throw badRequest('The time card for one of these days is approved. Ask an approver to reopen it first.');
   for (const [k, w] of want) { const o = old.get(k); if (!o) await sysCreate(ctx, 'staff_time', { ...w, user_id: ctx.user.id }); else if (o.minutes !== w.minutes || (o.note ?? null) !== w.note) await sysUpdate(ctx, 'staff_time', o.id, { minutes: w.minutes, note: w.note }); }
   const gone = [...old].filter(([k]) => !want.has(k)).map(([, o]) => o.id); if (gone.length) await query(`update o_staff_time set deleted_at = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, gone, now()]);
   if (changed.size) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'staff_time', recordId: null, recordLabel: `Week of ${from}`, summary: 'Saved staff time' });
@@ -75,7 +75,7 @@ const splitByDay = async (agencyId: string, userId: string, days: string[]) => n
 export async function unsplit(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<number> { const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); return days.reduce((n, d) => n + Math.max(0, d.minutes - (have.get(d.day) ?? 0)), 0); }
 export async function putFromCard(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<void> {
   const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); const left = days.map((d) => ({ date: d.day, minutes: d.minutes - (have.get(d.day) ?? 0) })).filter((d) => d.minutes > 0); if (!left.length) return;
-  const own = (await sources(ctx)).find((s) => s.type === 'agency_unfunded' && s.active); if (!own) throw badRequest('Turn on the agency’s own funds under Funding sources first. Hours nobody split go there.');
+  const own = (await sources(ctx)).find((s) => s.type === 'agency_unfunded' && s.active); if (!own) throw badRequest('Turn on the agency’s own funds under Funding sources first. Unallocated hours go there.');
   for (const d of left) await sysCreate(ctx, 'staff_time', { ...d, user_id: userId, activity: 'unassigned', funding_source_id: own.id, cost_code: own.cost_code, from_card: true });
 }
 export const dropFromCard = (ctx: Ctx, userId: string, period: { start: string; end: string }) => query(`update o_staff_time set deleted_at = $5 where agency_id = $1 and user_id = $2 and date between $3::date and $4::date and from_card and deleted_at is null`, [ctx.agency.id, userId, period.start, period.end, now()]);

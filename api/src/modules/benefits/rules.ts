@@ -28,7 +28,7 @@ export function chwYear(first: string, on: string): { from: string; to: string }
 
 export function limitsFor(b: Benefit, f: Facts): Limit[] {
   const s = f.service; const out: Limit[] = []; const hold = (code: string, message: string) => out.push({ code, level: 'hold', message }); const all = [...f.others, s]; const day = all.filter((x) => x.on === s.on);
-  if (!f.evidence.some((e) => e.kind === 'recommendation' && inForce(e, s.on) && (!e.pregnancy_id || !s.pregnancy_id || e.pregnancy_id === s.pregnancy_id))) hold('recommendation', 'No recommendation from a licensed provider is on file for this day. It can be written for the member or be the statewide standing recommendation.');
+  if (!f.evidence.some((e) => e.kind === 'recommendation' && inForce(e, s.on) && (!e.pregnancy_id || !s.pregnancy_id || e.pregnancy_id === s.pregnancy_id))) hold('recommendation', 'No licensed provider recommendation is on file for this date. Add one for the member or use the statewide standing recommendation.');
   if (b === 'chw') {
     if (f.ecm) hold('chw_ecm_overlap', `The member has ECM (case ${f.ecm}) on this day. ECM already includes community health worker services. Bill both only if the plan says this service is separate.`);
     if (EDUCATION.includes(s.code)) {
@@ -62,7 +62,7 @@ export function limitsFor(b: Benefit, f: Facts): Limit[] {
     if (s.code === 'T1028') { const n = new Set(year.filter((x) => x.code === 'T1028').map((x) => x.on)).size; if (n > ASTHMA.assessments) hold('asthma_assessments', `This is home assessment ${n} in a year. More than ${ASTHMA.assessments} need a review. A move does not start the count again.`); }
     if (s.code === 'S5165') {
       const last = all.filter((x) => x.code === 'T1028' && x.on <= s.on && x.address !== null && x.address === s.address).map((x) => x.on).sort().at(-1); const until = last ? yearAfter(last) : null;
-      if (!last || s.on > until!) hold('remediation_assessment', 'No home assessment at this address in the 12 months before. Remediation needs one.'); else if (s.on === until) hold('remediation_anniversary', `The home assessment was on ${last}, exactly 12 months ago. Review before billing.`);
+      if (!last || s.on > until!) hold('remediation_assessment', 'Remediation requires a home assessment at this address in the previous 12 months.'); else if (s.on === until) hold('remediation_anniversary', `The home assessment was on ${last}, exactly 12 months ago. Review before billing.`);
       const spent = Math.round((sum(all.filter((x) => x.code === 'S5165'), (x) => x.amount) + f.prior.remediation + (f.reserved ?? 0)) * 100) / 100; if (spent > ASTHMA.lifetime && !f.evidence.some((e) => e.kind === 'asthma_exception' && inForce(e, s.on))) hold('remediation_lifetime', `This brings asthma remediation to $${spent.toFixed(2)}. The limit for a lifetime is $${ASTHMA.lifetime.toLocaleString('en-US')}, unless the plan agrees that the member’s condition changed.`);
     }
   }

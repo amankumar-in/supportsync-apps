@@ -5,7 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 
 export const NOTICE_FILTERS = ['all', 'priority', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed'] as const;
 export type NoticeFilter = (typeof NOTICE_FILTERS)[number];
-export interface NoticeRow { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: Date | null; snoozed_until: Date | null; archived_at: Date | null; bookmarked_at: Date | null; actor_id: string | null; created_at: Date; severity: string | null; /** Older ones about the same record. */ more: Array<{ id: string; title: string; created_at: Date; read_at: Date | null }> }
+export interface NoticeRow { id: string; kind: string; event: string | null; severity: string | null; title: string; body: string | null; link: string | null; read_at: Date | null; snoozed_until: Date | null; archived_at: Date | null; bookmarked_at: Date | null; actor_id: string | null; created_at: Date; /** Older ones about the same record. */ more: Array<{ id: string; title: string; created_at: Date; read_at: Date | null }> }
 
 // The record a notice is about is the one its link opens. A reminder and an arrival stand alone: each also shows by itself on the screen.
 const ABOUT = `case when kind in ('reminder', 'arrival') then id::text else coalesce(substring(link from '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'), id::text) end`;

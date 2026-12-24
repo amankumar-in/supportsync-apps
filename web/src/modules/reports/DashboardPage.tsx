@@ -20,7 +20,7 @@ export function DashboardPage() {
   const item = { kind: 'dashboard' as const, id: d.id, name: d.name, favorite: Boolean(d.favorite), archived: Boolean(d.archived_at), official: Boolean(d.official_at), shared: d.visibility === 'shared', library: Boolean(d.library_key), canChange: d.canChange, isHome: d.isHome };
   return (
     <Page>
-      <Notice of={[d.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: d.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> }]} />
+      <Notice of={[d.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: d.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> }]} />
       <DashboardView dashboard={d} back={BACK} menu={[{ type: 'divider' }, ...shelf.items(item, can('reports.build') && can('data.export') ? [{ key: 'schedule', label: 'Schedule', onClick: () => setSchedule(true) }] : [])]} />
       <ScheduleDrawer open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
     </Page>

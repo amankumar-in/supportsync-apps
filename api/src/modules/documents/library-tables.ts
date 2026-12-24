@@ -1,6 +1,7 @@
 // Tables of the document library: sharing, links, requests, locks, comments, shortcuts, uploads in parts and the
 // unfiled queue. Additive only.
 import { registerDdl } from '../../platform/ddl.js';
+import './tables.js'; // Its statements change tables that this file makes first.
 
 registerDdl(
   // One grant per file or folder and per person, role, team or the whole agency. Rights flow down folders.
@@ -9,6 +10,8 @@ registerDdl(
      who_type text not null, who_id text not null, level text not null, created_by text, created_at timestamptz not null default now())`,
   `create unique index if not exists doc_grant_one on doc_grant (target_type, target_id, who_type, who_id)`,
   `create index if not exists doc_grant_who on doc_grant (agency_id, who_type, who_id)`,
+  // A category with lines here opens only to the people, roles and teams named (and to whoever added a document).
+  `create table if not exists doc_category_access (agency_id uuid not null references agency(id) on delete cascade, category text not null, who_type text not null, who_id text not null, created_by text, created_at timestamptz not null, primary key (agency_id, category, who_type, who_id))`,
   // A link someone outside the agency can open ('view'), or upload into without seeing anything ('request').
   `create table if not exists doc_public_link (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, target_type text not null, target_id uuid not null,

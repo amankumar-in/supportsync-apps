@@ -1,7 +1,8 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
-import '../modules/messaging/notice-actions.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
+import '../modules/messaging/notice-actions.js';
+import { inAgency } from '../db/scope.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -25,7 +26,7 @@ import { cleanDoc, docText, readEmailHtml } from '../modules/messaging/rich-text
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
-import { enterAgency } from '../db/scope.js';
+import { across, enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
@@ -37,6 +38,7 @@ import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignatu
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { NOTICE_FILTERS, noticeList } from '../modules/messaging/notice-list.js';
+import { pushWords, USUAL_PUSH } from '../modules/messaging/template-tools.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
@@ -252,7 +254,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const [message] = await query<{ thread_id: string; status: string; outbox_id: string | null }>(`select thread_id, status, outbox_id from msg_message where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!message) throw notFound('Message');
     await svc.threadFor(ctx, message.thread_id, 'edit');
-    if (message.status !== 'failed' || !message.outbox_id) throw badRequest('Only a message that failed to deliver can be tried again.');
+    if (message.status !== 'failed' || !message.outbox_id) throw badRequest('You can retry only messages that weren’t delivered.');
     await query(`update outbox_message set status = 'queued', attempts = 0, next_attempt_at = $2, error = null where id = $1`, [message.outbox_id, now()]);
     await query(`update msg_message set status = 'queued', reasons = '[]' where id = $1`, [request.params.id]);
     return { ok: true };
@@ -299,6 +301,10 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
 
   // ----- Templates -----
+  app.get('/api/messaging/push-words', async (request) => { const ctx = await requireMember(request);
+    // The browser's helper cannot say which agency it is for. Somebody who works at two gets the usual words, so that neither agency is named for the other.
+    const [{ n }] = await across('sign-in', () => query<{ n: number }>(`select count(*)::int as n from membership where user_id = $1 and status = 'active'`, [ctx.user.id])) as [{ n: number }];
+    return n > 1 ? USUAL_PUSH : pushWords(ctx.agency.id, ctx.user.id); });
   app.post('/api/messaging/templates/render', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'message_template.view');
@@ -555,7 +561,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
     const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
-    const { items, total, unread } = await noticeList(ctx, { ...q, size: 50 });
+    const { items, total, unread } = await noticeList(ctx, q.filter === 'priority' ? { ...q, page: 1, size: 200 } : { ...q, size: 50 });
     // Whom the person can filter by: whoever caused any notice of theirs.
     const people = await query<{ id: string; name: string }>(`select id, name from "user" where id in (select actor_id from notification where agency_id = $1 and user_id = $2 and actor_id is not null) order by name`, [ctx.agency.id, ctx.user.id]);
     // Judged at the moment of opening: what the person may no longer open is left out, and the order by importance counts only what is left.
@@ -566,7 +572,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const open = ids.length && ctx.can('task.view') ? await visibleIds(ctx, 'task', ids) : new Set<string>();
     const tasks = open.size ? await query<{ id: string; watcher_ids: string[] | null }>(`select id, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
     const following = new Map(tasks.map((t) => [t.id, (t.watcher_ids ?? []).includes(ctx.user.id)]));
-    return { items: items.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total, unread };
+    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : total, unread };
   });
   // Who is out of office or not to be disturbed right now, for the mark on their picture. Never why.
   app.get('/api/messaging/presence', async (request) => {
@@ -650,7 +656,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (body.threadId) {
       await svc.threadFor(ctx, body.threadId);
       const person = (await svc.participantsOf(body.threadId)).find((p) => p.kind !== 'staff');
-      if (!person) throw badRequest('This conversation has nobody outside the agency to reply.');
+      if (!person) throw badRequest('No one outside the agency is in this conversation.');
       participantId = person.id;
       from = from || (body.channel === 'sms' ? person.phone : person.email) || '';
     }
@@ -668,20 +674,25 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
 
   // ----- Unsubscribe from email (public; opened from the link at the bottom of an email) -----
-  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
+  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"><style>body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2433;background:#fff}main{max-width:26rem;margin:0 auto;padding:3rem 1.25rem}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;overflow-wrap:anywhere}button{font:inherit;font-weight:600;width:100%;min-height:44px;padding:.6rem 1rem;border:0;border-radius:8px;background:#2a5bd7;color:#fff;cursor:pointer}@media (prefers-color-scheme:dark){body{background:#141821;color:#e8eaf0}}</style></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
   const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   app.get<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
     const parsed = svc.readUnsubscribeToken(request.params.token);
     reply.header('content-type', 'text/html; charset=utf-8');
     if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid. Reply to the email with the word “unsubscribe” instead.'));
-    return page('Stop email?', `Press the button to stop email to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
+    return page('Stop email?', `Select the button to stop emails to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
   });
-  app.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
-    const parsed = svc.readUnsubscribeToken(request.params.token);
-    reply.header('content-type', 'text/html; charset=utf-8');
-    if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
-    await setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null);
-    return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+  // A mail client's one-click button and the button on this page both send a plain form, whose fields do not matter.
+  await app.register(async (scope) => {
+    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_request, body, done) => done(null, body));
+    scope.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
+      const parsed = svc.readUnsubscribeToken(request.params.token);
+      reply.header('content-type', 'text/html; charset=utf-8');
+      if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
+      // The signed link names the agency; nobody is signed in.
+      await inAgency(parsed.agencyId, () => setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null));
+      return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+    });
   });
 
   await app.register(webhookRoutes);

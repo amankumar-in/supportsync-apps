@@ -29,7 +29,7 @@ registerNotificationEvent({ key: 'task.comment', group: 'Tasks', label: 'Someone
 registerNotificationEvent({ key: 'task.reminder', group: 'Tasks', label: 'A task reminder I set comes due', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.digest', group: 'Tasks', label: 'Morning summary of tasks due today and overdue' });
 registerNotificationEvent({ key: 'task.completed', group: 'Tasks', label: 'A task I assigned or follow is completed' });
-registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A task mine was waiting on is completed' });
+registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A task blocking mine is completed' });
 
 // Tasks assigned before owners followed assignees: give each to its assignee (idempotent).
 registerDdl(`do $$ begin if exists (select 1 from information_schema.tables where table_name = 'o_task') then update o_task set owner_id = assignee_id where assignee_id is not null and owner_id is distinct from assignee_id; end if; end $$`);

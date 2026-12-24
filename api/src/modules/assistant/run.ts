@@ -17,7 +17,7 @@ import { cardWords } from './cards.js';
 import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
+import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
 export const CONFIG_VERSION = '2026-12-24.1';
@@ -32,6 +32,7 @@ How to work
 - Do the task. Find the records, do every step, save, then open the result with open_page. Do not ask for permission for steps you can take, and do not list what you are about to do.
 - Look things up yourself: the member, the notes, the coverage, the form. Ask the person only for what the app does not hold, or when two records fit equally well. Then ask everything at once with ask_user, after you have done all you can without the answers.
 - Read several records in one go when you can. When two different searches do not find a thing, it is not there: say so and ask, do not keep looking.
+- A question about a time (today, this week, next month, before a date): ask for exactly that period, from its first day to its last, and name the days you looked at. What is on the calendar comes from list_calendar_entries, which also has every date of a repeating entry. Say that there is nothing only when the answer covers the whole period and holds nothing. A list that says it is not complete, or that is sorted from the latest, does not tell what came earlier: ask again for the period.
 - When a list on the record is empty (medicines, conditions, helpers), read the member’s recent notes before you answer, and say that it comes from a note and is not on the list.
 - When you made a plan, a note or a form, say what is in it before you ask anything, in at most 90 words: one line that it is a draft and open, then a list with one short line for each goal or main point and the date of the record it came from as a link, such as “**Stable housing.** From the note of [Dec 8](/notes/<id>)”. Every such date is a link, also when it repeats. Then one or two sentences on what the records do not say. When a source note is not signed yet, always say so in a sentence of its own, such as “The notes of Oct 14 and Nov 6 are drafts that nobody has signed yet.” Send this text in the same reply as ask_user.
 - For a form, say only what was filled, what is missing, and your questions. Read it with get_plan_form_boxes. Put every goal of the care plan on it: bring the plan in first, then fill the free goal rows yourself.
@@ -56,7 +57,7 @@ Facts
 - Filling a form, a note or a plan only reads other records. Do not run a check, contact anyone or change another record for it; what is missing or out of date you say or ask.
 - For a long form: fill every field the record supports, leave the rest empty, then ask for the missing ones with ask_user, a few at a time.
 - Asked about one member, speak of that member only. Never bring in another member’s name or details, except to tell two records of the same name apart.
-- Restricted records (for example substance use treatment and minor consent services) are never shown to you. If something may be missing for that reason, say that you cannot see restricted records. Do not guess what they hold.
+- Restricted records (for example substance use treatment and minor consent services) are never shown to you. Never say or hint that this member or list has such records or that something was left out for that reason, and answer about a record the person cannot open as if there were no such record. Only when the person asks what you can read, say that restricted records are never shown to you, whoever the member is.
 
 Rules
 - What a law, the state, a health plan or the agency’s policy requires comes only from search_guidance, never from memory. Search in the words of the rule, and read the pages around a passage when it is cut off.
@@ -103,6 +104,9 @@ async function closeOpenCalls(conversationId: string, answerFor: (c: ToolCall) =
 type Emit = (e: Event) => void;
 type Base = Omit<Caller, 'runId'>;
 
+/** Day of the week, date and time at the agency: “this week” and “this afternoon” are counted from them. */
+const todayWords = (ctx: Ctx): string => `${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, weekday: 'long' }).format(now())}, ${agencyToday(ctx)}, ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, timeStyle: 'short' }).format(now()).replace(/\u202f/g, ' ')}`;
+
 /** The person wrote something. Steps still waiting for a click are called off: the new words come first. */
 export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit, files: Array<{ id: string; name: string }> = [], /** The health plan and program the person chose for questions about rules (TELE-183). */ about: { plan?: string | null; program?: string | null } | null = null): Promise<void> {
   await conversationOf(base.ctx, conversationId); await assertAssistant(base.ctx); if (isRunning(conversationId)) throw conflict('The assistant is still working on your last request.');
@@ -111,7 +115,7 @@ export async function say(base: Base, conversationId: string, text: string, page
   const open = await query<Step>(`update assistant_step set status = 'unknown', decided_at = $2 where conversation_id = $1 and status = 'running' and card is not null returning *`, [conversationId, now()]);
   await closeOpenCalls(conversationId, (c) => (open.some((w) => w.call_id === c.id) ? JSON.stringify({ unknown: 'The person started this step, and it is not known whether it was done. Look at the record before you say anything about it.' }) : waiting.some((w) => w.call_id === c.id) ? JSON.stringify({ not_done: 'The person did not confirm this step. They wrote something else instead.' }) : c.function.name === 'ask_user' ? JSON.stringify({ answer: 'See the person’s next message.' }) : JSON.stringify({ error: 'This step was stopped.' })));
   const at = page?.path ? safePath(page.path) : null;
-  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${about?.plan || about?.program ? ` Questions about rules here are about${about.plan ? ` the health plan ${about.plan.replace(/[<>]/g, '')}` : ''}${about.program ? ` the program ${about.program.replace(/[<>]/g, '')}` : ''}.` : ''}${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
+  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${todayWords(base.ctx)}.${about?.plan || about?.program ? ` Questions about rules here are about${about.plan ? ` the health plan ${about.plan.replace(/[<>]/g, '')}` : ''}${about.program ? ` the program ${about.program.replace(/[<>]/g, '')}` : ''}.` : ''}${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
   await work(base, conversationId, emit);
 }
 
@@ -131,7 +135,7 @@ export async function decide(base: Base, stepId: string, yes: boolean, emit: Emi
     // A step that turns out to need a signature goes on in the person's own browser, which asks who they are.
     if (r.status === 403 && (r.body as { code?: string }).code === 'identity_needed') { const [asks] = await query<Step>(`update assistant_step set status = 'waiting', card = $2, expires_at = $3 where id = $1 returning *`, [stepId, JSON.stringify({ does: 'sign', button: step.button ?? step.title }), new Date(now().getTime() + CONFIRM_MINUTES * 60_000)]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(asks!) }); return emit({ type: 'done', status: 'waiting' }); }
     const message = ok ? null : String((r.body as { message?: string }).message ?? 'That didn’t work. Try again, or do it on the page.');
-    await query(`update assistant_step set status = $2, result = $3 where id = $1`, [stepId, ok ? 'done' : 'failed', message]); content = ok ? wrap(r.body, ctx.agency.timezone) : JSON.stringify({ error: message, fields: (r.body as { fields?: unknown }).fields }); if (ok) { emit({ type: 'changed' }); const once = privateLinks(r.body); if (once.length) emit({ type: 'private', items: once }); }
+    await query(`update assistant_step set status = $2, result = $3 where id = $1`, [stepId, ok ? 'done' : 'failed', message]); content = ok ? wrap(r.body, ctx.agency.timezone) : JSON.stringify({ error: message, fields: (r.body as { fields?: unknown }).fields }); if (ok) { emit({ type: 'changed' }); const did = doables(ctx).get(step.action); const once = did && givesLink(did) ? privateLinks(r.body) : []; if (once.length) emit({ type: 'private', items: once }); }
   }
   const [after] = await query<Step>(`select * from assistant_step where id = $1`, [stepId]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(after!) });
   await goOn(base, step, content, emit);
@@ -180,7 +184,7 @@ const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Dow
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
-  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0;
+  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };
@@ -223,7 +227,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       }
       const shown = rules && !calls.length ? withSpanishLabel(checked) : checked;
       await addMessage(conversationId, checked === words ? said : { ...said, content: checked }, shown ? [{ kind: 'text', text: shown }] : null); if (shown) emit({ type: 'shown', item: { kind: 'text', text: shown } });
-      if (!calls.length) break;
+      if (!calls.length) { if (chart) { await addMessage(conversationId, null, [chart]); emit({ type: 'shown', item: chart }); } break; }
       let pause: string | null = null;
       for (const t of calls) {
         if (abort.signal.aborted) throw abort.signal.reason; emit({ type: 'working', title: all.get(callName(t))?.title ?? 'Working' });
@@ -239,6 +243,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
         if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
+        chart = o.ok ? reportOf(t) ?? chart : chart;
         const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
         await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' }); if (o.private) emit({ type: 'private', items: o.private });
         if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
@@ -256,6 +261,11 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
   }
 }
+/** The last report that was run for an answer is shown under it, with how it was asked. */
+const reportOf = (t: ToolCall): Extract<Shown, { kind: 'report' }> | null => {
+  if (!['get_report_results', 'get_unsaved_report_results'].includes(callName(t))) return null;
+  try { const { id, definition, dashboard, extraFilters } = (JSON.parse(t.function.arguments) as { input?: Record<string, unknown> }).input ?? {}; const body = { ...(dashboard ? { dashboard } : {}), ...(extraFilters ? { extraFilters } : {}) }; return typeof id === 'string' ? { kind: 'report', report_id: id, body } : definition ? { kind: 'report', definition, body } : null; } catch { return null; }
+};
 const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action') return t.function.name; try { return String((JSON.parse(t.function.arguments) as { name?: unknown }).name ?? ''); } catch { return ''; } };
 /** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
 const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };

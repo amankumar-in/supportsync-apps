@@ -261,7 +261,7 @@ defineObject({
 
 defineObject({
   key: 'funding_flag', label: 'Possible duplicate funding', plural: 'Possible duplicate funding', group: 'workforce', icon: 'warning', hidden: true, numberPrefix: 'FF', phi: true, stageField: 'status',
-  description: `A service that is billed to a payer and also linked to a grant. The flag reads “${DUPLICATE_FUNDING_MESSAGE}” It changes nothing by itself: a person reviews it.`,
+  description: `A service billed to a payer and also linked to a grant. The flag reads “${DUPLICATE_FUNDING_MESSAGE}” It doesn’t change anything by itself; a person reviews it.`,
   nameTemplate: '{number}',
   rowFilter: notForTrainees,
   fields: [

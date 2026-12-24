@@ -7,6 +7,7 @@ import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { assertSubject } from './files.js';
+import './template-drafts.js';
 import { disposition } from './http-files.js';
 import { fieldNames, mergeCatalog } from './merge.js';
 import { TRANSFORMS } from './pdf.js';
@@ -28,16 +29,16 @@ export async function templateRoutes(app: FastifyInstance) {
   app.post('/api/documents/templates/preview', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
-    const body = subject.extend({ body: z.string().max(200_000) }).parse(request.body);
-    const p = await previewText(ctx, body.body, await toSubject(ctx, body));
+    const body = subject.extend({ body: z.string().max(200_000), sample: z.boolean().optional() }).parse(request.body);
+    const p = await previewText(ctx, body.body, await toSubject(ctx, body), body.sample);
     return { ...p, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
   });
 
   app.post('/api/documents/templates/preview-pdf', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
-    const body = subject.extend({ body: z.string().max(200_000), name: z.string().max(200).optional(), font_size: z.number().min(9).max(18).optional() }).parse(request.body);
-    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, await toSubject(ctx, body), true);
+    const body = subject.extend({ body: z.string().max(200_000), name: z.string().max(200).optional(), font_size: z.number().min(9).max(18).optional(), sample: z.boolean().optional() }).parse(request.body);
+    const { pdf } = await renderLetter(ctx, { name: body.name || 'Preview', body: body.body, font_size: body.font_size ?? null, version: 0 }, await toSubject(ctx, body), true, body.sample);
     return reply.header('content-type', 'application/pdf').header('content-disposition', disposition('Preview.pdf', true)).header('cache-control', 'no-store').send(Buffer.from(pdf));
   });
 

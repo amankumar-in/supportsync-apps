@@ -22,8 +22,8 @@ const KINDS: Kind[] = [
   { key: 'tasks', label: 'Open tasks', path: '/tasks', object: 'task', field: 'assignee_id', sql: `select id from o_task where agency_id = $1 and assignee_id = $2 and deleted_at is null and status not in ('done', 'cancelled')` },
   { key: 'conversations', label: 'Open conversations', path: '/inbox', object: 'conversation', field: 'assignee_id', sql: `select id from o_conversation where agency_id = $1 and assignee_id = $2 and deleted_at is null and status <> 'closed'` },
   { key: 'referrals', label: 'Referrals being worked', path: '/referrals', object: 'referral', field: 'owner_id', sql: `select id from o_referral where agency_id = $1 and owner_id = $2 and deleted_at is null and status in ('new', 'in_review', 'waiting')` },
-  { key: 'visits', label: 'Appointments to come', path: '/calendar', by: 'calendar', advice: 'Reassign or cancel them, so that no member waits for someone who cannot come.', sql: `select id from o_calendar_event where agency_id = $1 and staff_id = $2 and deleted_at is null and kind = 'appointment' and status in ('requested', 'scheduled', 'confirmed') and (start_at > $3 or rrule is not null)` },
-  { key: 'notes', label: 'Unsigned notes', path: '/notes', advice: 'Only the author can sign them. Ask for the signature first. Afterwards a supervisor can only close them as never signed.', sql: `select id from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status = 'draft'` },
+  { key: 'visits', label: 'Appointments to come', path: '/calendar', by: 'calendar', advice: 'Reassign or cancel them so no member waits for an appointment that won’t happen.', sql: `select id from o_calendar_event where agency_id = $1 and staff_id = $2 and deleted_at is null and kind = 'appointment' and status in ('requested', 'scheduled', 'confirmed') and (start_at > $3 or rrule is not null)` },
+  { key: 'notes', label: 'Unsigned notes', path: '/notes', advice: 'Only the author can sign them. Ask them to sign first. After that, a supervisor can only close them as never signed.', sql: `select id from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status = 'draft'` },
   { key: 'cosign', label: 'Reviews and co-signatures waiting for them', path: '/supervision', by: 'review', sql: `select r.id from o_review_item r where r.agency_id = $1 and r.reviewer_id = $2 and r.deleted_at is null and r.status = 'pending'` },
   { key: 'supervision', label: 'Staff they supervise', path: '/supervision?tab=supervisees', advice: 'Name a new supervisor for each person.', sql: `select id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)` },
   { key: 'inboxes', label: 'Team inboxes and task queues', path: '/inbox', advice: 'They leave these by themselves when their access ends.', sql: `select id from o_message_queue where agency_id = $1 and deleted_at is null and member_ids ? $2 union all select id from o_task_queue where agency_id = $1 and deleted_at is null and member_ids ? $2` },
@@ -43,7 +43,7 @@ async function move(ctx: Ctx, k: Kind, id: string, to: { id: string; name: strin
   if (second && r?.second === to.id) patch[k.field!.startsWith('backup_') ? k.field! : second] = null;
   if (!r?.tags) { await updateRecord(ctx, k.object!, id, patch, { reason }); return; }
   if (!ctx.can(`${k.object!}.edit`)) throw forbidden('Your role does not allow you to change these.');
-  if (!(await approvedStaff(ctx.agency.id, r.tags, today)).has(to.id)) throw forbidden('Restricted, and this person is not approved for them.');
+  if (!(await approvedStaff(ctx.agency.id, r.tags, today)).has(to.id)) throw forbidden('Restricted. This person isn’t approved to access them.');
   await openTags('follow-up', () => updateRecord(ctx, k.object!, id, patch, { system: true, reason }));
 }
 /** The kinds of open work that move by changing one field, with the ids of this person's. For screens about one record, so that open work means the same there. */
@@ -85,5 +85,5 @@ export async function afterLeaving(agencyId: string, userId: string, by: string 
   await (await import('../offline/devices.js')).removeDevices(agencyId, userId, { id: by, name: 'SupportSync' }, 'Their access ended.');
   const { systemCtx } = await import('../workflow/store.js'); const ctx = await systemCtx(agencyId); const [w] = await openWorkOf(ctx, [userId]); const items = toHandOver(w); if (!w || !items.length) return;
   const heir = await heirOf(agencyId, userId, by); if (!heir) return;
-  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Take care of the open work of ${w.name}: ${items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: heir, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
+  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Reassign ${w.name}’s open work: ${items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: heir, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
 }

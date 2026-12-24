@@ -2,6 +2,7 @@
 import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
+import { assertExport } from './record-rights.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
@@ -20,13 +21,17 @@ import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { keepVersion, parentOf, tellReplied, withReplies } from './comments.js';
 import { changeLines, structureWords } from './readable.js';
+import { htmlWords } from '../lib/safe-html.js';
+import { markHidden } from './hidden-options.js';
 import {
   fieldProblem, readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
+  recordHistory, resolveObject, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
+import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
+import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
@@ -68,12 +73,13 @@ function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[]
 }
 
 export async function platformRoutes(app: FastifyInstance) {
+  await shownValueRoutes(app);
   /** Everything the web app needs to draw itself for this person in this agency. */
   app.get('/api/meta', async (request) => {
     const ctx = await requireMember(request);
     const [objects, picklists, people, teams, roles, agencies] = await Promise.all([
       objectsFor(ctx),
-      agencyPicklists(ctx.agency.id),
+      agencyPicklists(ctx.agency.id).then((lists) => markHidden(ctx.agency.id, lists)),
       query(
         `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
@@ -88,13 +94,15 @@ export async function platformRoutes(app: FastifyInstance) {
     return {
       user: ctx.user,
       agency: ctx.agency,
+      /** Every record here is made up: a demo, a practice agency, or one whose privacy agreement is not on record. */
+      fictional: isFictionalOnly(ctx.agency),
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
       role: { ...ctx.role, trainee: isTrainee(ctx) },
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
       notCleared: ctx.notCleared ?? null,
-      permissions: [...ctx.permissions, ...(isTrainee(ctx) ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      permissions: [...ctx.permissions, ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
@@ -148,11 +156,11 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, request.params.object);
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx', 'pdf']).optional(), print: z.boolean().optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
     if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
-    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export holds 10,000, so narrow the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
+    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export can include up to 10,000. Filter the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
     if (body.format !== 'pdf') columns.push('id');
@@ -166,6 +174,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
+        if (field?.type === 'richtext' && typeof r[k] === 'string') return htmlWords(r[k]);
         return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );
@@ -203,7 +212,7 @@ export async function platformRoutes(app: FastifyInstance) {
     for (const id of body.ids) {
       try {
         if (body.action === 'delete') await deleteRecord(ctx, request.params.object, id);
-        else await updateRecord(ctx, request.params.object, id, body.patch ?? {});
+        else { await refuseLocked(ctx, request.params.object, body.patch ?? {}, id); await updateRecord(ctx, request.params.object, id, body.patch ?? {}); }
         results.push({ id, ok: true });
       } catch (error) {
         results.push({ id, ok: false, message: (error as Error).message });
@@ -216,7 +225,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    reply.code(201);
+    await refuseLocked(ctx, request.params.object, body); reply.code(201);
     return createRecord(ctx, request.params.object, body);
   });
 
@@ -239,6 +248,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
     const { _version, _reason, _was, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    await refuseLocked(ctx, request.params.object, patch, request.params.id);
     return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined, was: _was && typeof _was === 'object' ? _was as Record<string, unknown> : undefined });
   });
 

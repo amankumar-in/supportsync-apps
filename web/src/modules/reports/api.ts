@@ -14,7 +14,7 @@ export interface BucketSpec { id: string; label: string; source: string; ranges:
 export interface GroupSpec { field: string; grain?: Grain; label?: string }
 export interface RelatedSpec { id: string; label: string; object: string; via: string; from?: string; fn: 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; field?: string; filters?: ReportFilter[]; match?: 'and' | 'or' }
 export interface MeasureSpec { id: string; fn: MeasureFn; field?: string; formula?: string; metric?: { key: string; version: number }; label?: string; format?: ValueFormat; decimals?: number; filters?: ReportFilter[]; show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total' }
-export interface ColumnSpec { field: string; label?: string }
+export interface ColumnSpec { field: string; label?: string; fill?: Array<{ label: string; field: string }> }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
 export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; goal?: 'at_least' | 'at_most'; showLabels?: boolean }
 /** A filter that the report asks its reader for; `value` is used until they answer. */
@@ -37,7 +37,7 @@ export interface MeasureMeta { id: string; label: string; format: ValueFormat; d
 export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
-export interface DetailColumn { id: string; field: string; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
+export interface DetailColumn { id: string; field: string; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true; fill?: ColumnSpec['fill'] }
 export interface DetailRow { id: string; key?: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 export interface ReportResult {
   object: string; objectLabel: string; objectPlural: string; asOf: string; rowGroups: GroupMeta[]; colGroups: GroupMeta[]; measures: MeasureMeta[]; columns: GridColumn[]; rows: GridRow[];

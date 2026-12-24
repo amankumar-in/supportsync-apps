@@ -44,9 +44,9 @@ export type RefundAsk = { kind: 'decide' | 'pay' | 'withdraw'; refund: MemberRef
 export function RefundPanel({ refund: r, rights, onClose }: { refund: MemberRefund | null; rights: MemberRefunds; onClose: () => void }) {
   const [ask, setAsk] = useState<RefundAsk | null>(null); const pick = usePickLabel(); const nobody = useSecondPerson('member_refund', Boolean(r?.asked_by_me) && r?.status === 'requested' && rights.two_people); if (!r) return null; const step = refundStep(r, rights); const waits = r.status === 'requested' && !step;
   return (
-    <Drawer open size={640} onClose={onClose} title={<span className="bl-row">Refund {r.number}<PickTag list="member_refund_status" value={r.status} /></span>} extra={<div className="bl-row">{rights.can_ask && isOpen(r) && <MoreActions items={[{ key: 'w', label: 'Withdraw refund', onClick: () => setAsk({ kind: 'withdraw', refund: r }) }]} />}{step && <Button type="primary" onClick={() => setAsk({ kind: step, refund: r })}>{step === 'pay' ? 'Record refund' : 'Decide refund'}</Button>}</div>}>
-      <Notice of={[nobody, waits && !nobody && { tone: 'info', title: 'Waits for a second person', why: 'A supervisor or administrator who did not ask for it decides.' }, r.status === 'approved' && { tone: 'info', title: `Pay ${r.member_name} ${money(r.amount)}`, why: 'Your agency pays the member. Then record how it was paid.' }]} />
-      <Facts items={[['Member', <Link key="m" to={paths.memberAccount(r.member_id)}>{r.member_name}</Link>], ['Amount', <Money key="a" value={r.amount} strong />], ['Refund method', pick('member_refund_method', r.method)], ['Reason', r.reason], ['Asked for by', `${r.asked_by ?? 'Unknown'}, ${formatDateTime(r.requested_on)}`],
+    <Drawer open size={640} onClose={onClose} title={<span className="bl-row">Refund {r.number}<PickTag list="member_refund_status" value={r.status} /></span>} extra={<div className="bl-row">{rights.can_ask && isOpen(r) && <MoreActions items={[{ key: 'w', label: 'Withdraw refund', onClick: () => setAsk({ kind: 'withdraw', refund: r }) }]} />}{step && <Button type="primary" onClick={() => setAsk({ kind: step, refund: r })}>{step === 'pay' ? 'Record refund' : 'Review refund'}</Button>}</div>}>
+      <Notice of={[nobody, waits && !nobody && { tone: 'info', title: 'Waits for a second person', why: 'A supervisor or administrator other than the requester must approve.' }, r.status === 'approved' && { tone: 'info', title: `Pay ${r.member_name} ${money(r.amount)}`, why: 'Your agency pays the member. Then record how it was paid.' }]} />
+      <Facts items={[['Member', <Link key="m" to={paths.memberAccount(r.member_id)}>{r.member_name}</Link>], ['Amount', <Money key="a" value={r.amount} strong />], ['Refund method', pick('member_refund_method', r.method)], ['Reason', r.reason], ['Requested by', `${r.asked_by ?? 'Unknown'}, ${formatDateTime(r.requested_on)}`],
         r.decided_by && [r.status === 'returned' ? 'Not approved by' : 'Approved by', r.decided_by], r.decision_note && ['Comment', r.decision_note], r.sent_on && ['Paid', `${formatDate(r.sent_on)}, ${r.proof ?? ''}`]]} />
       {ask && <RefundDialog ask={ask} onClose={() => setAsk(null)} />}
     </Drawer>
@@ -54,17 +54,17 @@ export function RefundPanel({ refund: r, rights, onClose }: { refund: MemberRefu
 }
 export function RefundDialog({ ask: { kind, refund: r }, onClose }: { ask: RefundAsk; onClose: () => void }) {
   const done = useDone();
-  if (kind === 'withdraw') return <FormDialog<{ reason: string }> title="Withdraw refund" ok="Withdraw" about={`${money(r.amount)} is the member’s credit again.`} onClose={onClose} onSave={(v) => done(act('withdraw_member_refund', { member_refund_id: r.id, reason: v.reason.trim() }), 'Refund withdrawn')}><ReasonField /></FormDialog>;
+  if (kind === 'withdraw') return <FormDialog<{ reason: string }> title="Withdraw refund" ok="Withdraw" about={`${money(r.amount)} returned to the member’s credit`} onClose={onClose} onSave={(v) => done(act('withdraw_member_refund', { member_refund_id: r.id, reason: v.reason.trim() }), 'Refund withdrawn')}><ReasonField /></FormDialog>;
   if (kind === 'decide') return (
     <FormDialog<{ decision: string; note?: string }> title={`Decide refund of ${money(r.amount)}`} ok="Save decision" about={`${r.asked_by ?? 'A colleague'}: ${r.reason}`} onClose={onClose} onSave={(v) => done(act('decide_member_refund', { member_refund_id: r.id, approve: v.decision === 'yes', note: v.note?.trim() || null }), v.decision === 'yes' ? 'Refund approved' : 'Refund not approved')}>
-      <Form.Item name="decision" label="Decision" rules={[required('Decision')]}><Choose options={[{ value: 'yes', label: 'Approve' }, { value: 'no', label: 'Do not approve' }]} /></Form.Item>
+      <Form.Item name="decision" label="Decision" rules={[required('Decision')]}><Choose options={[{ value: 'yes', label: 'Approve' }, { value: 'no', label: 'Deny' }]} /></Form.Item>
       <Form.Item noStyle dependencies={['decision']}>{(f) => (f.getFieldValue('decision') === 'no' ? <ReasonField name="note" /> : null)}</Form.Item>
     </FormDialog>
   );
   return (
     <FormDialog<Record<string, string>> title="Record refund" ok="Record refund" about={`${money(r.amount)} was paid to ${r.member_name}.`} initial={{ method: r.method, sent_on: agencyToday() }} onClose={onClose} onSave={(v) => done(act('record_member_refund', { member_refund_id: r.id, ...v }), 'Refund recorded')}>
       <Form.Item name="method" label="Refund method" rules={[required('Refund method')]}><Choose options={METHODS} /></Form.Item><Form.Item name="sent_on" label="Date paid" rules={[required('Date paid')]}><DateInput disabledDate={future} /></Form.Item>
-      <Form.Item noStyle dependencies={['method']}>{(f) => { const words = f.getFieldValue('method') === 'cash' ? 'Who signed for the cash' : f.getFieldValue('method') === 'bank' ? 'Transfer number' : 'Check number'; return <Form.Item name="proof" label={words} rules={[required(words)]}><Input maxLength={300} /></Form.Item>; }}</Form.Item>
+      <Form.Item noStyle dependencies={['method']}>{(f) => { const words = f.getFieldValue('method') === 'cash' ? 'Cash received by' : f.getFieldValue('method') === 'bank' ? 'Transfer number' : 'Check number'; return <Form.Item name="proof" label={words} rules={[required(words)]}><Input maxLength={300} /></Form.Item>; }}</Form.Item>
     </FormDialog>
   );
 }

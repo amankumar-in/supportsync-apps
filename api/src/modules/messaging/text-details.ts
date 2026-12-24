@@ -32,18 +32,18 @@ async function look(ctx: Ctx, id: string) {
 }
 defineAction({ name: 'get_text_details', title: 'Details by text', effect: 'read', permission: ['member.view'], description: 'Whether texts to a member may tell the day, time and place of an appointment, the warning to read to them first, and the history.', input: z.object({ member_id }), run: (ctx, i) => look(ctx, i.member_id) });
 defineAction({
-  name: 'allow_text_details', title: 'Allow details by text', effect: 'change', permission: ['conversation.edit'], description: 'Records that the member was told texts are not encrypted and still wants the day, time and place of appointments in them. Only after the member really heard or read the warning and agreed.',
+  name: 'allow_text_details', title: 'Allow details in texts', effect: 'change', permission: ['conversation.edit'], description: 'Records that the member was told texts are not encrypted and still wants the day, time and place of appointments in them. Only after the member really heard or read the warning and agreed.',
   input: z.object({ member_id, how: z.enum(['told', 'read', 'paper']).describe('told: read out to the member. read: the member read it. paper: signed on paper.'), agreed: z.literal(true).describe('The member agreed after the warning.') }),
   run: async (ctx, i) => {
-    const s = await look(ctx, i.member_id); if (s.on) throw conflict('Details by text are already on for this member.'); if (s.held) throw badRequest('The member has a safety hold. Details never go by text.'); if (!s.warning) throw badRequest(s.missing!);
+    const s = await look(ctx, i.member_id); if (s.on) throw conflict('Text details are already on for this member.'); if (s.held) throw badRequest('The member has a safety hold. Details can’t be sent by text.'); if (!s.warning) throw badRequest(s.missing!);
     await query(`insert into msg_text_detail (agency_id, member_id, how, language, words, version_id, shown_at, shown_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, i.member_id, i.how, s.warning.language, s.warning.words, s.warning.versionId, now(), ctx.user.id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: i.member_id, recordLabel: null, summary: 'Recorded that the member heard the warning about unencrypted texts and wants details in them', ip: ctx.ip }); return { ok: true };
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: i.member_id, recordLabel: null, summary: 'Recorded that the member heard the unencrypted text warning and wants details in texts', ip: ctx.ip }); return { ok: true };
   },
 });
 defineAction({
-  name: 'stop_text_details', title: 'Stop details by text', effect: 'change', permission: ['conversation.edit'], description: 'Texts to this member no longer tell the day, time or place of an appointment.', input: z.object({ member_id, why: z.string().max(300).nullable().optional().describe('Why it ended.') }),
+  name: 'stop_text_details', title: 'Stop details in texts', effect: 'change', permission: ['conversation.edit'], description: 'Texts to this member no longer tell the day, time or place of an appointment.', input: z.object({ member_id, why: z.string().max(300).nullable().optional().describe('Why it ended.') }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id); const gone = await query(`update msg_text_detail set ended_at = $3, ended_by = $4, ended_why = $5 where agency_id = $1 and member_id = $2 and ended_at is null returning id`, [ctx.agency.id, i.member_id, now(), ctx.user.id, i.why?.trim() || null]); if (!gone.length) throw conflict('Details by text are not on for this member.');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: i.member_id, recordLabel: null, summary: 'Turned off details by text', reason: i.why ?? null, ip: ctx.ip }); return { ok: true };
+    await getRecord(ctx, 'member', i.member_id); const gone = await query(`update msg_text_detail set ended_at = $3, ended_by = $4, ended_why = $5 where agency_id = $1 and member_id = $2 and ended_at is null returning id`, [ctx.agency.id, i.member_id, now(), ctx.user.id, i.why?.trim() || null]); if (!gone.length) throw conflict('Text details aren’t on for this member.');
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: i.member_id, recordLabel: null, summary: 'Turned off details in texts', reason: i.why ?? null, ip: ctx.ip }); return { ok: true };
   },
 });

@@ -8,7 +8,7 @@ const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@'
 
 export function readXml(text: string): Node {
   const body = text.replace(/^\uFEFF/, '');
-  if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw badRequest('This file defines its own document type and cannot be read safely.');
+  if (/<!DOCTYPE|<!ENTITY/i.test(body)) throw badRequest('This file defines its own document type, so it isn’t safe to open.');
   const valid = XMLValidator.validate(body);
   if (valid !== true) throw badRequest(`This file is not complete XML (line ${valid.err.line}). Ask the sender for a new copy.`);
   return parser.parse(body) as Node;

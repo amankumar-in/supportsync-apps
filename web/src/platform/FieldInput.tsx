@@ -7,17 +7,21 @@ import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useContext, useState } from 'react';
+import { lazy, Suspense, useContext, useState } from 'react';
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useAgencyZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
+import { AddressInput } from './AddressInput';
+import { FileInput } from './FileInput';
 import { InPlace } from './in-place';
 import { ListInput } from './ListInput';
+import { ZoneSelect } from '../modules/calendar/shared';
 import { hasShape, Typed } from './Typed';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
+const RichText = lazy(() => import('../lib/richtext').then((m) => ({ default: m.RichTextEditor })));
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
@@ -107,7 +111,7 @@ const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.s
 export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select' }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
-  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
+  const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && !o.hidden && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
       id={id}
@@ -157,14 +161,18 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
   const p = props as InputProps<never>;
   const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  if (/time_zone$/.test(field.key)) return <ZoneSelect {...(p as object)} allowClear={!field.required} placeholder="Agency default" value={props.value as string | null} onChange={(v) => props.onChange?.(v)} />;
   if (hasShape(field.format)) {
     const say = field.format === 'cin' ? cinNote(props.value) : field.format === 'mbi' ? mbiNote(props.value) : null;
     return <><Typed {...(p as object)} kind={field.format} placeholder={field.placeholder ?? formatHint(field.format)} {...(['ssn', 'ein', 'npi', 'zip'].includes(field.format) ? { inputMode: 'numeric' as const } : {})} maxLength={field.format === 'cin' ? 20 : undefined} value={props.value as string} onChange={(v) => props.onChange?.(v)} />{say ? <div className="ss-field-note" role="status">{say}</div> : null}</>;
   }
   if (field.format === 'mbi') return <><Input {...(p as object)} maxLength={14} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{mbiNote(props.value) ? <div className="ss-field-note" role="status">{mbiNote(props.value)}</div> : null}</>;
   switch (field.type) {
-    case 'textarea':
     case 'richtext':
+      if (field.custom) return <Suspense fallback={<Input.TextArea disabled autoSize={{ minRows: 4 }} />}><RichText id={props.id} ariaLabel={field.label} disabled={props.disabled} value={(props.value as string) ?? ''} onChange={(html: string) => props.onChange?.(html || null)} /></Suspense>;
+      return <Input.TextArea {...(p as object)} autoSize={{ minRows: 3, maxRows: 14 }} maxLength={field.maxLength ?? 100000} placeholder={field.placeholder} onChange={(e) => props.onChange?.(e.target.value)} value={props.value as string} />;
+    case 'textarea':
+      if (field.display === 'address') return <AddressInput {...(props as InputProps<string>)} />;
       return <Input.TextArea {...(p as object)} autoSize={{ minRows: 3, maxRows: 14 }} maxLength={field.maxLength ?? 100000} placeholder={field.placeholder} onChange={(e) => props.onChange?.(e.target.value)} value={props.value as string} />;
     case 'number':
       if (field.display === 'rating') return <Stars {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
@@ -183,7 +191,10 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
-    case 'lookup': return field.ref === 'document' ? <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} /> : <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
+    case 'lookup':
+      if (field.display === 'file') return <FileInput {...(props as InputProps<string>)} initialLabel={initialLabel} />;
+      if (field.ref === 'document') return <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} />;
+      return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;

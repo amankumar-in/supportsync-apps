@@ -154,10 +154,10 @@ function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => 
         </div>
       </Form.Item>
       <div className="clb-switches">
-        <Checkbox checked={value.requireApproval} onChange={(e) => setValue({ ...value, requireApproval: e.target.checked })}>A second person approves before a form is published</Checkbox>
-        <Checkbox checked={value.sendOnBooking} onChange={(e) => setValue({ ...value, sendOnBooking: e.target.checked })}>Booking an appointment asks the member for what its type requires</Checkbox>
+        <Checkbox checked={value.requireApproval} onChange={(e) => setValue({ ...value, requireApproval: e.target.checked })}>Require a second person’s approval to publish forms</Checkbox>
+        <Checkbox checked={value.sendOnBooking} onChange={(e) => setValue({ ...value, sendOnBooking: e.target.checked })}>Booking asks the member for items the appointment type requires</Checkbox>
       </div>
-      <h3 className="clb-subhead">Where completed forms show on the member</h3>
+      <h3 className="clb-subhead">Where completed forms appear in the member’s record</h3>
       {(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => (
         <Form.Item key={o.value} label={o.label}><Select aria-label={o.label} value={value.chartPlaces[o.value] ?? 'assessments'} onChange={(place: string) => setValue({ ...value, chartPlaces: { ...value.chartPlaces, [o.value]: place } })} options={PLACES} /></Form.Item>
       ))}

@@ -18,7 +18,7 @@ describe.skipIf(!url)('a report with names for an outside party', () => {
   const roster = { object: 'member', columns: [{ field: 'last_name' }, { field: 'preferred_name' }], filters: [{ field: 'last_name', op: 'contains', value: 'Named' }] };
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'zztest-named-')) });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', SENSITIVE_RECORDS_KEY: 'test-only-records-key-0123456789-0123456789', DISABLE_JOBS: 'true', UPLOAD_DIR: mkdtempSync(path.join(tmpdir(), 'zztest-named-')) });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await (await import('../../src/app.js')).buildApp()).close();
     engine = await import('../../src/platform/engine.js'); release = await import('../../src/modules/reports/release.js'); actions = await import('../../src/platform/actions.js'); store = await import('../../src/modules/reports/store.js'); library = await import('../../src/modules/reports/library-parts.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-named-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Named', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
@@ -50,9 +50,9 @@ describe.skipIf(!url)('a report with names for an outside party', () => {
     await expect(release.requestRelease(admin, await report('part2', roster), terms({ names: { categories: ['sud_part2'] } }))).rejects.toThrow(/one member at a time/);
   });
   it('leaves out records with a sensitive tag, even for somebody who has them open', async () => {
-    const note = (member: string, extra: any = {}) => make('note', { member_id: member, type: 'care_coordination', status: 'draft', service_date: '2026-03-02', narrative: 'ZZTEST', ...extra }); const plain = await note(m.plain!); const tagged = await note(m.second!); const { inAgency, openTags } = await import('../../src/db/scope.js'); await inAgency(agencyId, () => openTags('test' as never, () => db.query(`update o_note set sensitive_tags = array['hiv'] where id = $1`, [tagged])));
-    expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [tagged]))[0].sensitive_tags).toEqual(['hiv']);
-    const saved = await report('notes', { object: 'note', columns: [{ field: 'service_date' }, { field: 'member_id' }] });
+    const note = (member: string, extra: any = {}) => make('note', { member_id: member, type: 'care_coordination', status: 'draft', service_date: '2026-03-02', narrative: 'ZZTEST', ...extra }); const plain = await note(m.plain!); const tagged = await note(m.second!);
+    const { inAgency, openTags } = await import('../../src/db/scope.js'); const [row] = await inAgency(agencyId, () => openTags('case privacy', () => db.query<any>(`update o_note set sensitive_tags = array['hiv'] where id = $1 returning sensitive_tags`, [tagged]))); expect(row.sensitive_tags).toEqual(['hiv']);
+    const saved = await report('notes', { object: 'note', columns: [{ field: 'service_date' }, { field: 'member_id' }] }); 
     const id = await inAgency(agencyId, () => openTags('case privacy', async () => String((await release.requestRelease(admin, saved, terms())).id))); const page = await show(privacy, id);
     expect(page.copy.result.details.rows.map((r: any) => r.id)).toEqual([plain]); expect(JSON.stringify(page)).not.toContain(tagged);
   });
@@ -65,6 +65,14 @@ describe.skipIf(!url)('a report with names for an outside party', () => {
     await db.query(`update o_consent set revocation_signed_on = '2026-02-01', revocation_received_on = '2026-02-01', status = 'revoked' where id = $1`, [consent]);
     await expect(release.releasedFile(admin, id, 'pdf', 'fax')).rejects.toThrow(/no longer allow 1 member/); expect(await log()).toHaveLength(before);
     await expect(release.requestRelease(admin, await report('law', roster), terms({ names: { basis: 'required_by_law' } }))).rejects.toThrow(/law, order or contract/);
+    await expect(release.requestRelease(admin, saved, terms({ recipient: 'ZZTEST Court', names: { purpose: 'legal' } }))).rejects.toThrow(/law or order/); await expect(release.requestRelease({ ...other, can: (x: string) => x === 'data.export' } as Ctx, saved, terms({ recipient: 'ZZTEST Court', names: { basis: 'required_by_law', basisDetail: 'ZZTEST order' } }))).rejects.toThrow(/privacy officer or a supervisor/);
+  });
+  it('uses the organization on file: one outside California counts as outside, whatever state was typed, and the entry names it', async () => {
+    const away = await make('organization', { name: 'ZZTEST Reno Clinic', state: 'NV' }); const near = await make('organization', { name: 'ZZTEST Lompoc Clinic', state: 'CA' }); const saved = await report('linked', roster);
+    await expect(release.requestRelease(admin, saved, terms({ recipient: 'ZZTEST Reno Clinic', organizationId: away, names: { categories: ['reproductive_health'] } }))).rejects.toThrow();
+    const id = String((await release.requestRelease(admin, saved, terms({ recipient: 'ZZTEST Lompoc Clinic', organizationId: near }))).id); await release.decideRelease(privacy, id, { approve: true }); await release.releasedFile(admin, id, 'xlsx', 'fax');
+    expect((await log()).filter((r) => r.recipient_name === 'ZZTEST Lompoc Clinic').every((r) => r.recipient_organization_id === near)).toBe(true);
+    const [copy] = await db.query<{ data_path: string }>(`select data_path from report_release_copy where release_id = $1`, [id]); expect(copy!.data_path).toMatch(/^blob:[0-9a-f]{64}$/);
   });
   it('never writes an entry for a release of totals, and never takes names from a report of totals', async () => {
     const totals = await report('totals', { object: 'member', rows: [{ field: 'status' }] }, 'outside'); await expect(release.requestRelease(admin, totals, terms())).rejects.toThrow(/totals is never shared with names/);

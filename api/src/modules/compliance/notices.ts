@@ -59,7 +59,7 @@ const ONE_BY_ONE = 500;
 export async function syncNotices(ctx: Ctx, id: string): Promise<void> {
   let r = await getRecord(ctx, PI, id, { system: true }); if (r.stage === 'closed') return;
   const f = await facts(ctx, r); const due = f.clocks.length && !['low_probability', 'exception', 'not_breach'].includes(String(r.decision)) ? memberNoticeDue(f.clocks) : null;
-  if (due !== day(r.notice_due)) r = await sysUpdate(ctx, PI, id, { notice_due: due }, 'Deadline worked out again');
+  if (due !== day(r.notice_due)) r = await sysUpdate(ctx, PI, id, { notice_due: due }, 'Deadline recalculated');
   const who = (r.assigned_to as string | null) ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id);
   const lines = (await outsideLines(ctx, r)).filter((n) => !n.sent_on && n.required && r.practice !== true); const keep = new Set(lines.map((n) => `${PI}:${id}:notify:${n.key}`));
   for (const n of lines) await giveTask(ctx, PI, r, `notify:${n.key}`, `Notify ${n.key === 'website' ? 'the public' : lineName(n)} about privacy incident`, who, n.due, n.to === 'plan' || n.to === 'owner' ? 'urgent' : 'high');
@@ -100,7 +100,7 @@ export async function sendMemberNotices(ctx: Ctx, incidentId: string, i: NoticeI
   if (i.method === 'email' && !i.agreed_to_email) throw badRequest('A notice may go by email only when the member agreed to electronic notices (45 CFR 164.404(d)(1)).');
   if (i.letter) { const problem = noticeProblem(i.letter.replaceAll(NAME, 'Name')); if (problem) throw badRequest(problem); const id = identifierIn(i.letter); if (id) throw badRequest(`Remove the ${id} from the letter. A letter can be opened by someone else.`); }
   if (i.letter && people.length > 1 && !i.letter.includes(NAME)) throw badRequest(`Keep ${NAME} in the letter, so that each member gets their own name.`);
-  const unsafe = people.filter((a) => a.safe); if (unsafe.length && (people.length > 1 || !i.safe_note?.trim())) throw badRequest(people.length > 1 ? 'Record the notices of members who need safe delivery one at a time.' : 'Say how the notice was delivered safely.');
+  const unsafe = people.filter((a) => a.safe); if (unsafe.length && (people.length > 1 || !i.safe_note?.trim())) throw badRequest(people.length > 1 ? 'Record the notices of members who need safe delivery one at a time.' : 'Enter how the notice was delivered safely.');
   for (const a of people) {
     const doc = i.letter ? await fileLetter(ctx, PI, r, 'Notice of Data Breach', i.letter.replaceAll(NAME, a.name)) : i.document_id ?? null;
     await query(`update privacy_affected set method = $4, sent_on = $5, sent_by = $6, sent_by_name = $7, document_id = $8, safe_note = $9, substitute = $10 where id = $1 and incident_id = $2 and agency_id = $3`, [a.id, incidentId, ctx.agency.id, i.method, i.sent_on, ctx.user.id, ctx.user.name, doc, i.safe_note?.trim() || null, i.substitute === true]);
@@ -113,7 +113,7 @@ export async function affectedReport(ctx: Ctx, id: string): Promise<{ name: stri
   if (!manages(ctx)) throw forbidden('Your role cannot download this report.');
   const r = await getRecord(ctx, PI, id); const rows = await affectedOf(ctx, id); const on = day(r.discovered_on) ?? agencyToday(ctx);
   const plans = await query<{ member_id: string; payer: string; ident: string | null }>(`select distinct on (c.member_id) c.member_id, y.name as payer, c.member_number_text as ident from o_coverage c join o_payer y on y.id = c.payer_id where c.agency_id = $1 and c.deleted_at is null and c.member_id = any($2::uuid[]) and (c.effective_date is null or c.effective_date <= $3::date) and (c.end_date is null or c.end_date >= $3::date) order by c.member_id, c.rank nulls last`, [ctx.agency.id, rows.map((a) => a.member_id), on]);
-  const plan = new Map(plans.map((p) => [p.member_id, p])); const from: Record<string, string> = { chosen: 'Added by hand', audit_trail: 'Audit log', reported: 'Report', detected: 'Detected' };
+  const plan = new Map(plans.map((p) => [p.member_id, p])); const from: Record<string, string> = { chosen: 'Added manually', audit_trail: 'Audit log', reported: 'Report', detected: 'Detected' };
   const lines = [['Incident', 'Member number', 'Member', 'Health plan', 'Member ID', 'Mail to', 'Added from', 'Notice method', 'Notice date', 'Sent by'], ...rows.map((a) => [r.number, a.number, a.name, plan.get(a.member_id)?.payer, plan.get(a.member_id)?.ident, a.mail_to ?? 'Ask the Privacy Officer', from[a.found_by] ?? a.found_by, a.method?.replaceAll('_', ' '), a.sent_on, a.sent_by_name])];
   await logRead(ctx, PI, r, `Downloaded the list of members affected (${count(rows.length, 'member')})`);
   return { name: `Members affected ${String(r.number)} ${dayIn(ctx.agency.timezone, now())}.csv`, csv: `\uFEFF${lines.map((l) => l.map(csvCell).join(',')).join('\r\n')}\r\n` };

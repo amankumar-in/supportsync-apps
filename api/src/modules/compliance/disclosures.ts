@@ -95,7 +95,7 @@ export async function part2Statement(ctx: Ctx, memberId: string, consentId: stri
     c.purpose ? `Purpose: ${c.purpose}` : 'Purpose: Care coordination', `Signed: ${words(c.signed_on) ?? 'Date not recorded'}`, c.expires_on ? `Ends: ${words(c.expires_on)}` : 'Ends: when the person takes it back'].join('\n');
 }
 export async function part2Page(ctx: Ctx, memberId: string, consentId: string): Promise<Buffer> {
-  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
+  return Buffer.from(await textToPdf({ title: 'Notice to the recipient', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'records' }), body: `# Notice to the recipient\n\n${await part2Statement(ctx, memberId, consentId)}` }));
 }
 /** Refuses to log a send of these records while nobody has said that the notice went along. */
 export function needPart2Notice(categories: string[], consentId: string | null | undefined, attached: boolean | undefined): void {
@@ -129,9 +129,9 @@ export async function correctDisclosure(ctx: Ctx, id: string, c: Correction): Pr
 export interface Suspension { until: string; asked_by: string; form: 'written' | 'oral'; stated_on: string; reason?: string | null }
 export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Promise<RecordRow> {
   if (!manages(ctx)) throw forbidden('Only a person who manages compliance can do this.');
-  const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only a disclosure to an oversight or law enforcement agency can be left out for a time (45 CFR 164.528(a)(2)).');
+  const d = await getRecord(ctx, D, id); if (d.legal_basis !== 'required_by_law') throw badRequest('Only disclosures to oversight or law enforcement agencies can be temporarily excluded (45 CFR 164.528(a)(2)).');
   if (s.stated_on > agencyToday(ctx)) throw fieldError('stated_on', 'Request date cannot be in the future.'); if (s.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
-  if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `A spoken request holds for 30 days at most, until ${words(addDays(s.stated_on, 30))}. Get it in writing for longer.`);
+  if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `An oral request is valid for up to 30 days, until ${words(addDays(s.stated_on, 30))}. Get it in writing to extend it.`);
   // Accounting lists it again by itself the day after; somebody looks whether the member got an accounting without it.
   await createTask(ctx, { subject: `Check whether the member needs a new accounting: ${String(d.number)} is listed again`, assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
   return sysUpdate(ctx, D, id, { suspended_until: s.until, suspended_for: s.asked_by.trim(), suspended_form: s.form, suspended_stated_on: s.stated_on }, `Left out of the member’s accounting until ${words(s.until)}: ${s.asked_by.trim()}`);
@@ -172,7 +172,7 @@ export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representativ
     if (d.legal_basis === 'required_by_law') out.push({ ...d, why: `A report of suspected abuse is confidential (Welfare and Institutions Code 15633, Penal Code 11167.5). Leave it out if telling the ${representative ? 'representative, who may be the person responsible,' : 'member'} could put the member at risk (45 CFR 164.512(c)(2)).` });
     if (d.legal_basis === 'none') {
       const [i] = await query<{ number: string; decision: string | null }>(`select number, decision from o_privacy_incident where agency_id = $1 and deleted_at is null and (disclosure_ids ? $2 or what_happened like '%' || $3 || '%') order by created_at desc limit 1`, [ctx.agency.id, d.id, d.number]);
-      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident names this entry.'}` });
+      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident is linked to this entry.'}` });
     }
   }
   return out;
@@ -192,7 +192,7 @@ defineAction({
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },
 });
 defineAction({
-  name: 'suspend_disclosure_accounting', title: 'Leave a disclosure out of the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
+  name: 'suspend_disclosure_accounting', title: 'Exclude a disclosure from the member’s accounting for a time', effect: 'final', duty: true, permission: ['compliance.manage'],
   description: 'For a disclosure to an oversight or law enforcement agency that states that telling the member would impede its work. A spoken request holds for 30 days at most.',
   input: z.object({ id: entryId, asked_by: z.string().trim().min(2, 'Agency and official is required.').max(250).describe('The agency and the official who asked.'), form: z.enum(['written', 'oral'], 'Request is required.').describe('In writing or spoken.'), stated_on: z.iso.date('Request date is required.').describe('The day of the request.'), until: z.iso.date('End date is required.').describe('The last day to leave it out.') }),
   run: async (ctx, { id, ...i }) => { const saved = await suspendAccounting(ctx, id, i); return { id: saved.id, until: i.until }; },

@@ -81,7 +81,7 @@ async function startForMember(view: View, form: ConsentForm, words: FormLanguage
   await sendRequest(ctx, request.id, { quiet: true, inPerson: true }).catch(async (error: unknown) => {
     if ((error as { code?: string }).code !== 'paper_only') throw error;
     await sendRequest(ctx, request.id, { paper: true });
-    await followUp(view, 'Give this member a paper form to sign', 'They started a form on the member website, and they take documents on paper.', 'follow_up', `consent_paper:${request.id}`);
+    await followUp(view, 'Give this member a paper form to sign', 'They started a form on the member website but prefer paper documents.', 'follow_up', `consent_paper:${request.id}`);
     throw conflict('You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.');
   });
   return request;
@@ -130,7 +130,7 @@ export async function stopConsent(view: View, id: string, language: FormLanguage
     await log(view, 'consent_revocation_started', { consent: id });
     return { stopped: false, sign: true, request_id: request.id };
   }
-  await updateRecord(ctx, 'consent', id, sys({ revocation_signed_on: view.today, revocation_received_on: view.today, revocation_method: 'electronic', notes: 'Taken back by the member in the member website.' }), { system: true, reason: 'Taken back in the member website' });
+  await updateRecord(ctx, 'consent', id, sys({ revocation_signed_on: view.today, revocation_received_on: view.today, revocation_method: 'electronic', notes: 'Withdrawn by the member on the member website.' }), { system: true, reason: 'Withdrawn on the member website' });
   await log(view, 'consent_stopped', { consent: id });
   await followUp(view, 'Review the consent the member took back', `The member took back a consent on ${view.today}: ${mine.name}. Check what depends on it, such as visits, recordings or records already being shared.`, 'follow_up', `consent_change:${id}`);
   return { stopped: true, sign: false };
@@ -147,7 +147,7 @@ export async function setElectronic(view: View, on: boolean, language: FormLangu
   }
   const ctx = ctxOf(view);
   if (on) await recordAgreement(ctx, { memberId: view.member.id, name: view.actorName, language, template: await agreementText(view.agency, view.member as never, language) });
-  else if (await withdrawAgreement(ctx, view.member.id, 'Taken back by the member in the member website.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);
+  else if (await withdrawAgreement(ctx, view.member.id, 'Withdrawn by the member on the member website.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);
   await log(view, on ? 'electronic_documents_on' : 'electronic_documents_off', {});
   return { on };
 }

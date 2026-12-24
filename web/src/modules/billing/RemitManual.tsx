@@ -77,7 +77,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
   const setClaim = (id: string, change: (c: ClaimDraft) => ClaimDraft) => setClaims((all) => all.map((c) => (c.claimId === id ? change(c) : c))); const setLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => setClaim(claimId, (c) => ({ ...c, lines: c.lines.map((l) => (l.id === lineId ? { ...l, error: undefined, ...changes } : l)) }));
 
   const addClaim = async (id: string) => {
-    if (claims.some((c) => c.claimId === id)) { message.info('This claim is already here'); return; } setAdding(true); setError(null);
+    if (claims.some((c) => c.claimId === id)) { message.info('This claim is already added'); return; } setAdding(true); setError(null);
     try {
       const d = await billingGet<ClaimDetail>(`/claims/${id}`); const again = ['superseded', 'voided'].includes(d.claim.status);
       if (['draft', 'approved'].includes(d.claim.status) && !d.claim.submitted_at) throw new Error(`Claim ${d.claim.number} was not sent yet.`);
@@ -102,7 +102,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
     setError(null); const header = await form.validateFields().catch(() => null); if (!header) return;
     if (!used.length) { setError('Enter what was paid on at least one charge.'); return; }
     const bare = used.find((x) => x.l.adjustments.some((a) => a.amount && !a.reason)); if (bare) { setLine(bare.c.claimId, bare.l.id, { error: 'Each adjustment needs a reason code.' }); toFault(); return; }
-    const unsaid = used.filter((x) => Math.abs(rest(x.l, x.c.reversal)) > 0.004 && !x.l.kind); if (unsaid.length) { for (const x of unsaid) setLine(x.c.claimId, x.l.id, { error: 'Say what the difference is.' }); setError(`${count(unsaid.length, 'charge')} with a difference.`); toFault(); return; }
+    const unsaid = used.filter((x) => Math.abs(rest(x.l, x.c.reversal)) > 0.004 && !x.l.kind); if (unsaid.length) { for (const x of unsaid) setLine(x.c.claimId, x.l.id, { error: 'Difference reason is required.' }); setError(`${count(unsaid.length, 'charge')} with a difference.`); toFault(); return; }
     setBusy(post ? 'post' : 'save');
     try {
       const h = { ...batchItem, ...header }; const saved = await billingPost<SavedRemittance>('/remittances', {
@@ -120,7 +120,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
     <div ref={box}>
       {!batchItem && <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: agencyToday(), method: 'check' }}><PaymentFields locked={claims.length > 0} /></Form>}
       <Section title="Claims" count={claims.length || undefined} extra={<div className="bl-rem-claim-pick">{payerId ? <LookupInput key={claims.length} object="claim" value={undefined} disabled={adding} placeholder="Add claim by number or member" filters={[{ field: 'payer_id', op: 'eq', value: payerId }, { field: 'status', op: 'in', value: SENT }]} onChange={(id) => { if (id) void addClaim(String(id)); }} /> : <span className="bl-under">Choose the payer first.</span>}</div>}>
-        {claims.length > 0 && <p className="bl-rem-keys">In the Paid box, a letter handles the rest of the charge: <kbd>C</kbd> contract write-down, <kbd>D</kbd> deductible, <kbd>I</kbd> coinsurance, <kbd>P</kbd> copay, <kbd>X</kbd> denied.</p>}
+        {claims.length > 0 && <p className="bl-rem-keys">In the Paid box, enter a letter for the rest of the charge: <kbd>C</kbd> contract write-down, <kbd>D</kbd> deductible, <kbd>I</kbd> coinsurance, <kbd>P</kbd> copay, <kbd>X</kbd> denied.</p>}
         {adding && <Skeleton active paragraph={{ rows: 2 }} />}
         {claims.map((c) => (
           <section key={c.claimId} className="bl-rem-claim" aria-label={`Claim ${c.number}`}>
@@ -128,7 +128,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
               <div><b>{c.member || c.number}</b>{c.member && <span className="bl-under">{c.number}</span>}</div>
               <label className="bl-rem-field"><span>Payer claim number</span><Input maxLength={50} value={c.payerClaimNumber} onChange={(e) => setClaim(c.claimId, (x) => ({ ...x, payerClaimNumber: e.target.value }))} /></label>
               <label className="bl-rem-field"><span>Remark codes of the claim</span><Input maxLength={60} value={c.remarks} onChange={(e) => setClaim(c.claimId, (x) => ({ ...x, remarks: e.target.value }))} /></label>
-              <label className="bl-rem-field"><span>{c.reversal ? 'Taken back on the claim' : 'Paid on the claim'}</span><InputNumber precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} placeholder={c.reversal ? '-0.00' : undefined} value={c.received} onChange={(v) => setClaim(c.claimId, (x) => ({ ...x, received: v }))} onPressEnter={() => spread(c)} /></label>
+              <label className="bl-rem-field"><span>{c.reversal ? 'Recouped on the claim' : 'Paid on the claim'}</span><InputNumber precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} placeholder={c.reversal ? '-0.00' : undefined} value={c.received} onChange={(v) => setClaim(c.claimId, (x) => ({ ...x, received: v }))} onPressEnter={() => spread(c)} /></label>
               <Button disabled={c.received === null} onClick={() => spread(c)}>Spread</Button>
               <MoreActions label={`Steps for ${c.number}`} items={[{ key: 'r', label: c.reversal ? 'This is a payment' : 'The payer takes money back', onClick: () => setClaim(c.claimId, (x) => ({ ...x, reversal: !x.reversal, received: null, lines: x.lines.map((l) => ({ ...l, paid: null, denied: false, kind: null })) })) }, { key: 'd', label: 'Deny every charge', disabled: c.reversal, onClick: () => setClaim(c.claimId, (x) => ({ ...x, lines: x.lines.map((l) => ({ ...l, denied: true, paid: 0 })) })) }, { key: 'x', label: 'Remove claim', danger: true, onClick: () => setClaims((all) => all.filter((x) => x.claimId !== c.claimId)) }]} />
             </header>
@@ -142,11 +142,11 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
                   <label className="bl-rem-field"><span>Allowed</span><InputNumber precision={2} prefix="$" min={0} value={l.allowed} onChange={(v) => put({ allowed: v })} /></label>
                   <div className="bl-rem-field"><span>Adjustments</span><Adjustments list={l.adjustments} open={left} onChange={(adjustments) => put({ adjustments })} /></div>
                   <div className="bl-rem-field"><span>Result</span>
-                    <div className="bl-rem-end">{l.denied ? <Status tone="bad">Denied</Status> : !touched(l) ? <span className="bl-under">Not entered</span> : left === 0 ? <Status tone="good">Adds up</Status> : <Status tone="warn">{left > 0 ? `${money(left)} open` : `${money(-left)} too much`}</Status>}
+                    <div className="bl-rem-end">{l.denied ? <Status tone="bad">Denied</Status> : !touched(l) ? <span className="bl-under">Not entered</span> : left === 0 ? <Status tone="good">Balanced</Status> : <Status tone="warn">{left > 0 ? `${money(left)} open` : `${money(-left)} too much`}</Status>}
                       <MoreActions label={`Steps for ${l.number}`} items={[{ key: 'x', label: l.denied ? 'Not denied' : 'Denied', disabled: c.reversal, onClick: () => put({ denied: !l.denied, paid: l.denied ? null : 0 }) }, ...(left > 0 ? Object.entries(KEYS).map(([k, s]) => ({ key: k, label: `${money(left)} as ${s.what}`, onClick: () => put({ paid: l.paid ?? 0, adjustments: [...l.adjustments, { key: newKey(), group: s.group, reason: s.reason, amount: left }] }) })) : []), { key: 'm', label: l.comment === null ? 'Add comment' : 'Remove comment', onClick: () => put({ comment: l.comment === null ? '' : null }) }]} /></div>
                   </div>
                   {(Math.abs(left) > 0.004 || l.comment !== null || l.adjustments.length > 0 || l.denied) && <div className="bl-rem-more">
-                    {Math.abs(left) > 0.004 && <label className="bl-rem-field"><span>What the difference is</span><Select placeholder="Select" status={l.error && !l.kind ? 'error' : undefined} value={l.kind ?? undefined} onChange={(kind: DifferenceKind) => put({ kind })} options={DIFFERENCES.filter((d) => left > 0 || d.value !== 'underpayment').map((d) => ({ value: d.value, label: d.label, note: d.note }))} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} popupMatchSelectWidth={300} /></label>}
+                    {Math.abs(left) > 0.004 && <label className="bl-rem-field"><span>Difference reason</span><Select placeholder="Select" status={l.error && !l.kind ? 'error' : undefined} value={l.kind ?? undefined} onChange={(kind: DifferenceKind) => put({ kind })} options={DIFFERENCES.filter((d) => left > 0 || d.value !== 'underpayment').map((d) => ({ value: d.value, label: d.label, note: d.note }))} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} popupMatchSelectWidth={300} /></label>}
                     <label className="bl-rem-field"><span>Remark codes</span><Input maxLength={60} placeholder="N130 MA04" value={l.remarks} onChange={(e) => put({ remarks: e.target.value })} /></label>
                     {l.comment !== null && <label className="bl-rem-field is-wide"><span>Comment</span><Input maxLength={500} value={l.comment} onChange={(e) => put({ comment: e.target.value })} /></label>}
                   </div>}
@@ -159,7 +159,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
       </Section>
       <FormError>{error}</FormError>
       <footer className="bl-rem-foot">
-        <span role="status">{used.length > 0 && <><b>{money(entered)}</b> of <Money value={total ?? 0} /> on {count(used.length, 'charge')}. {total === null || total === undefined ? '' : left === 0 ? 'It adds up.' : left > 0 ? `${money(left)} is not on a charge.` : `${money(-left)} more than was paid.`}</>}</span>
+        <span role="status">{used.length > 0 && <><b>{money(entered)}</b> of <Money value={total ?? 0} /> on {count(used.length, 'charge')}. {total === null || total === undefined ? '' : left === 0 ? 'Balanced.' : left > 0 ? `${money(left)} is not on a charge.` : `${money(-left)} more than was paid.`}</>}</span>
         <Button onClick={onCancel}>Cancel</Button>
         {batchItem ? <Button type="primary" loading={busy !== null} disabled={!claims.length} onClick={() => void save(false)}>Save claims</Button> : <><Button loading={busy === 'save'} disabled={!claims.length || busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={!claims.length || busy !== null} onClick={() => void save(true)}>Save and post</Button></>}
       </footer>
