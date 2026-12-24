@@ -3,7 +3,7 @@
 // Precedent: MRO and Epic's Release of Information (accounting of disclosures). Law: 45 CFR 164.528 and 42 CFR 2.32.
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { outside, query, rehearsing } from '../../db/client.js';
+import { afterwards, query, rehearsing } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -78,7 +78,7 @@ defineAction({
 
 export interface Refusal { memberId: string; recipientName?: string | null; categories: string[]; purpose?: string | null; reason: string; /** Where the person was, in words: "Fax", "Health summary". */ place: string }
 /** Keeps a try that the sharing rules stopped. The same try within the hour is one line, counted. */
-export async function keepRefusal(ctx: Ctx, r: Refusal): Promise<void> { if (!rehearsing()) await outside(() => writeRefusal(ctx, r)); }
+export async function keepRefusal(ctx: Ctx, r: Refusal): Promise<void> { if (!rehearsing()) await afterwards(() => writeRefusal(ctx, r)); }
 async function writeRefusal(ctx: Ctx, r: Refusal): Promise<void> {
   const who = ctx.user.id.startsWith('system') ? null : ctx.user.id; const recipient = r.recipientName?.trim() || null; const at = now();
   const [same] = await query<{ id: string; tries: number | null }>(`select id, tries::int as tries from o_disclosure_refusal where agency_id = $1 and member_id = $2 and tried_by is not distinct from $3 and recipient_name is not distinct from $4 and place = $5 and reason = $6 and tried_at > $7 and coalesce(categories::text[], '{}') = $8::text[] and deleted_at is null limit 1`, [ctx.agency.id, r.memberId, who, recipient, r.place, r.reason, new Date(at.getTime() - 3_600_000), r.categories ?? []]);

@@ -3,7 +3,7 @@
 // did. Rules cannot set each other off endlessly: see loopCheck in conditions.ts.
 import { moduleOn } from '../platform-console/holdings.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { query } from '../../db/client.js';
+import { forget, query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -47,7 +47,7 @@ const TIMED_SQL = `(body->'trigger'->>'type' = any($1::text[]) or body->'trigger
 // ---------- Rules as data ----------
 
 const ruleCache = new Map<string, { rules: RuleRow[]; at: number }>();
-export const forgetRules = (agencyId: string) => ruleCache.delete(agencyId);
+export const forgetRules = (agencyId: string) => forget(() => ruleCache.delete(agencyId));
 
 async function enabledRules(agencyId: string): Promise<RuleRow[]> {
   const hit = ruleCache.get(agencyId);

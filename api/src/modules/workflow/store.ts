@@ -1,7 +1,7 @@
 // Tables behind workflows, automation rules and approvals, and the small helpers every part of the
 // module shares: the system actor, an agency's business calendar and settings, people lookups.
 // Like platform/ddl.ts this only ever adds tables, columns and indexes.
-import { query } from '../../db/client.js';
+import { forget, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { registerTables } from '../../platform/ddl.js';
@@ -161,7 +161,7 @@ export interface AgencySetup { calendar: BusinessCalendar; holidays: Array<{ dat
 
 const setupCache = new Map<string, { value: AgencySetup; at: number }>();
 export const clearSetupCache = () => setupCache.clear();
-export const invalidateWorkflowSetup = (agencyId: string) => setupCache.delete(agencyId);
+export const invalidateWorkflowSetup = (agencyId: string) => forget(() => setupCache.delete(agencyId));
 
 export async function agencySetup(agencyId: string): Promise<AgencySetup> {
   const hit = setupCache.get(agencyId);

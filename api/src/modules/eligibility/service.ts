@@ -294,19 +294,9 @@ async function previousAnswer(agencyId: string, memberId: string, payerId: strin
   };
 }
 
-/**
- * The step below holds one database connection while the record engine asks for a second. Only a few run it at a time, so
- * that many batches together can never take every connection and wait for each other.
- */
-const waiting: Array<() => void> = []; let inside = 0; const FEW = 3;
-async function oneOfFew<T>(work: () => Promise<T>): Promise<T> {
-  if (inside >= FEW) await new Promise<void>((go) => { waiting.push(go); }); else inside += 1;
-  try { return await work(); } finally { const next = waiting.shift(); if (next) next(); else inside -= 1; }
-}
-
 /** Finds a check this request should reuse, or creates the placeholder that marks it as started. One at a time per key. */
 async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, create: () => Promise<RecordRow>): Promise<{ check: RecordRow; duplicate: boolean }> {
-  return oneOfFew(() => transaction(async (q) => {
+  return transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${ctx.agency.id}:${key}`]);
     const at = now();
     const rows = await q<Row>(
@@ -322,7 +312,7 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
       if (reuse) return { check: await getRecord(ctx, 'eligibility_check', String(found.id), { system: true, audit: false }), duplicate: true };
     }
     return { check: await create(), duplicate: false };
-  }));
+  });
 }
 
 /** A real payer is asked only about somebody the agency serves: a referral, a case, an appointment or a charge is on file (ELIG-035). */

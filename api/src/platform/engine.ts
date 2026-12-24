@@ -14,7 +14,7 @@ import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
-import { query, rehearsing, transaction } from '../db/client.js';
+import { forget, query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
@@ -71,7 +71,7 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
 }
 
 const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]>; timezone: string; words: OwnWords | null }>();
-export const invalidateAgencySetup = (agencyId: string) => cache.delete(agencyId);
+export const invalidateAgencySetup = (agencyId: string) => forget(() => cache.delete(agencyId));
 
 export interface CustomFieldRow { object: string; key: string; label: string; type: FieldDef['type']; config: Record<string, unknown>; section: string | null; position: number }
 /** The setup as it would be with other custom fields, for a check before a change. It is not kept. */
