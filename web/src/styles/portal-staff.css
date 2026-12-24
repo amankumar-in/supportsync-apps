@@ -1,13 +1,15 @@
 /* The "Member app" tab on a member's record. */
-.ps-tab { display: grid; gap: 12px; }
-.ps-card { display: grid; gap: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px; }
-.ps-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.ps-tab { display: grid; gap: var(--ss-32); }
+.ps-card { display: grid; gap: var(--ss-12); }
+.ps-head { padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ps-head h5.ant-typography { margin: 0; }
 .ps-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ps-list li:last-child { border-bottom: 0; padding-bottom: 0; }
-.ps-main { min-width: 0; }
+.ps-main { flex: 1; min-width: 0; }
+.ps-list .ps-actions { flex: none; }
+.ss-cards .ps-block, .ant-table-cell > .ps-block { margin-top: var(--ss-4); }
 .ps-block { display: block; }
 .ps-answer { margin-top: 4px; padding: 6px 8px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
 .ps-link { word-break: break-all; }
