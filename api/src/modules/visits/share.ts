@@ -1,6 +1,8 @@
 // What people hand to each other inside a visit: files in the chat, a picture of the member's video that they agreed to, a document to sign or a payment
 // on the member's own screen, an interpreter, and the closing screen. Precedent: Doxy.me (file transfer, photo capture with consent) and Epic's telehealth visit.
 // Requirements: docs/requirements, TELE-017, 029, 033, 040, 041, 044, 045.
+import { phoneText } from '../../lib/words.js';
+import { button, mailIn } from '../messaging/mail.js';
 import { Readable } from 'node:stream';
 import { query, queryAs } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -148,7 +150,7 @@ export async function askInterpreter(ctx: Ctx, id: string, language: string) {
   const link = visit.place === 'video' && visit.status !== 'ended' ? (await guestLink(ctx, id, `Interpreter, ${wanted}`)).url : null;
   if (service.email) {
     const { queueOutbox } = await import('../scheduling/tables.js');
-    await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: service.email, subject: `Interpreter needed now: ${wanted}`, body: [`${ctx.agency.name} needs an interpreter now.`, '', `Language: ${wanted}`, link ? `Join the video visit: ${link}` : `Call back: ${ctx.agency.phone ?? 'the agency'}`, '', `Asked by ${ctx.user.name}.`].join('\n'), eventId: visit.event_id, userId: ctx.user.id, kind: 'interpreter_request', at: now(), meta: { staff: true } });
+    await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: service.email, subject: `Interpreter needed now: ${wanted}`, body: mailIn('en', 'Interpreter needed now', `${ctx.agency.name} needs an interpreter right away.`, { kind: 'facts', facts: [{ label: 'Language', value: wanted }, { label: 'Asked by', value: ctx.user.name }, ...(!link && ctx.agency.phone ? [{ label: 'Call back', value: phoneText(ctx.agency.phone) }] : [])] }, link ? button('Join the video visit', link, true) : ctx.agency.phone ? null : 'Please call the agency back.'), eventId: visit.event_id, userId: ctx.user.id, kind: 'interpreter_request', at: now(), meta: { staff: true } });
   }
   await writeLog(visit, { kind: 'interpreter_asked', label: ctx.user.name, userId: ctx.user.id, detail: { language: wanted, service: service.name, sent: Boolean(service.email) } });
   return { service, sent: Boolean(service.email), link };

@@ -32,6 +32,7 @@ function draw(b: MailBlock, m: Mail, c: { color: string; fill: string; round: nu
   switch (b.kind) {
     case 'text': return `<p style="margin:0 0 16px">${lines(b.text, c.color)}</p>`;
     case 'small': return `<p class="ss-quiet" style="margin:0 0 12px;font-size:14px;line-height:21px;color:${QUIET}">${lines(b.text, c.color)}</p>`;
+    case 'heading': return `<p class="ss-ink" style="margin:24px 0 4px;font-size:18px;line-height:26px;font-weight:700;color:${NAVY}">${esc(b.text)}</p>`;
     case 'code': return table(`<tr><td class="ss-box ss-ink ss-code" align="center" bgcolor="${SOFT}" style="padding:22px 12px 22px 20px;border-radius:12px;background:${SOFT};font-size:38px;line-height:46px;font-weight:700;letter-spacing:8px;color:${NAVY};-webkit-user-select:all;user-select:all">${esc(b.code)}</td></tr>`, FULL, 'margin:8px 0 24px');
     case 'button': return table(`<tr><td class="ss-fill" align="center" bgcolor="${c.fill}" style="border-radius:${c.round}px;background:${c.fill};mso-padding-alt:14px 28px"><a class="ss-btn" href="${esc(b.url)}" style="display:inline-block;padding:14px 28px;font-size:16px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${esc(b.label)}</a></td></tr>`, ' class="ss-wide"', 'margin:8px 0 24px');
     case 'link': return `<p class="ss-quiet" style="margin:0 0 16px;font-size:14px;line-height:22px;color:${QUIET}">${b.before ? `${esc(b.before)} ` : ''}${anchor(b.url, b.label, c.color)}</p>`;
@@ -83,7 +84,7 @@ export function emailHtml(agency: Sender, body: string, base: string, o: Look = 
     ? `<tr><td class="ss-band ss-pad" bgcolor="${NAVY}" style="padding:22px 40px;border-radius:15px 15px 0 0;background:${NAVY}"><img src="${esc(publicBaseUrl())}/brand/email-logo.png" alt="SupportSync" width="168" height="36" style="display:block;width:168px;height:36px;border:0;color:#ffffff;font-size:22px;line-height:36px;font-weight:700"></td></tr>`
     : `<tr><td bgcolor="${band}" height="6" style="height:6px;border-radius:15px 15px 0 0;background:${band};font-size:0;line-height:0">&nbsp;</td></tr><tr><td class="ss-pad" style="padding:26px 40px 0">${table(`<tr>${tile}${named ? '' : `<td valign="middle" style="padding:0 0 0 14px">${name}${slogan}</td>`}</tr>`)}${named && slogan ? `<div style="padding:8px 0 0">${slogan}</div>` : ''}</td></tr>`;
 
-  const line = own ? headLine(agency) : ''; const footLines = foot ? foot.split('\n') : [shown]; const rest = [line, ...footLines.slice(1)].filter((l) => l.trim());
+  const line = own ? headLine(agency, spanish) : ''; const footLines = foot ? foot.split('\n') : [shown]; const rest = [line, ...footLines.slice(1)].filter((l) => l.trim());
   // Our own name with our website and address, and never a name alone: it is at the head already.
   const site = product ? [env.PUBLIC_SITE_URL && anchor(env.PUBLIC_SITE_URL, new URL(env.PUBLIC_SITE_URL).host.replace(/^www\./, ''), QUIET), env.PUBLIC_SITE_EMAIL && anchor(`mailto:${env.PUBLIC_SITE_EMAIL}`, env.PUBLIC_SITE_EMAIL, QUIET)].filter(Boolean).join(' &nbsp;·&nbsp; ') : '';
   const tiny = (l: string) => { const f = firstAddress(l); const t = f && mine(f.url) ? `${esc(f.before)}${anchor(f.url, isSpanish(l) ? 'esta página' : 'this page', QUIET)}${esc(f.after)}` : linked(l, QUIET); return t; };

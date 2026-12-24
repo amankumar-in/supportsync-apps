@@ -1,5 +1,6 @@
 // Scheduled delivery. Every recipient gets a copy that is made with their own role, caseload and hidden fields, so a schedule never shows anybody more than they
 // could open themselves. Precedent: Salesforce report subscriptions ("run report as recipient") and Looker schedules.
+import { button, mailIn } from '../messaging/mail.js';
 import { mayExport } from '../../platform/record-rights.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -90,7 +91,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
   if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${title}` : `${title} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }
   if (schedule.deliver_email) {
     // The email names neither the report nor a figure: staff type report names, and a name could hold a person's. It carries the link only.
-    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was triggered' : 'A scheduled report is ready', body: `${alertLine ? 'A number you watch in SupportSync crossed its threshold.' : 'A report that is scheduled for you in SupportSync is ready.'}\n\nSign in to open it: ${publicBaseUrl()}${link}`, relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
+    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was triggered' : 'A scheduled report is ready', body: mailIn('en', alertLine ? 'A report alert was triggered' : 'Your report is ready', alertLine ? 'A number you watch in SupportSync crossed the limit you set.' : 'A report that is scheduled for you in SupportSync is ready.', button('Open report', `${publicBaseUrl()}${link}`)), relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
     via.push('email');
   }
   return { status: 'sent', message: alertLine, via, file, filePath, met: schedule.alert ? true : undefined };

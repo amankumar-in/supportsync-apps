@@ -27,13 +27,14 @@ export const tidyStops = (text: string) => text.replace(/([ap]\.\s?m\.)\./gi, '$
 
 export type RequestOutcome = 'request_accepted' | 'request_proposed' | 'request_declined';
 /** The words a requester gets. Members' texts and emails use the same ones (see notify.ts). */
-export function requestWords(outcome: RequestOutcome, language: 'en' | 'es', agency: string, when: { date: string; time: string }, link: string) {
+export function requestWords(outcome: RequestOutcome, language: 'en' | 'es', agency: string, when: { date: string; time: string }, link: string | null) {
+  const go = (what: string) => (link ? ` ${what}: ${link}` : '');
   if (language === 'es') {
-    return outcome === 'request_accepted' ? { subject: `Su cita con ${agency}`, line: `su cita quedó programada para el ${when.date} a las ${when.time}. Para cambiar o cancelar: ${link}` }
-      : outcome === 'request_proposed' ? { subject: `Un horario para su cita con ${agency}`, line: `podemos ofrecerle una cita el ${when.date} a las ${when.time}. Para aceptar o rechazar: ${link}` }
+    return outcome === 'request_accepted' ? { subject: `Su cita con ${agency}`, line: `su cita quedó programada para el ${when.date} a las ${when.time}.${go('Para cambiar o cancelar')}` }
+      : outcome === 'request_proposed' ? { subject: `Un horario para su cita con ${agency}`, line: `podemos ofrecerle una cita el ${when.date} a las ${when.time}.${go('Para aceptar o rechazar')}` }
       : { subject: `Su solicitud de cita con ${agency}`, line: 'no podemos ofrecerle el horario que pidió. Llámenos para buscar otro.' };
   }
-  return outcome === 'request_accepted' ? { subject: `Your appointment with ${agency}`, line: `your appointment is booked for ${when.date} at ${when.time}. To change or cancel: ${link}` }
-    : outcome === 'request_proposed' ? { subject: `A time for your appointment with ${agency}`, line: `we can offer you an appointment on ${when.date} at ${when.time}. To accept or decline: ${link}` }
+  return outcome === 'request_accepted' ? { subject: `Your appointment with ${agency}`, line: `your appointment is booked for ${when.date} at ${when.time}.${go('To change or cancel')}` }
+    : outcome === 'request_proposed' ? { subject: `A time for your appointment with ${agency}`, line: `we can offer you an appointment on ${when.date} at ${when.time}.${go('To accept or decline')}` }
     : { subject: `Your appointment request with ${agency}`, line: 'we can’t offer the time you asked for. Please call us to find another.' };
 }

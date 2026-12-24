@@ -3,7 +3,7 @@
 import type { Ctx } from '../../lib/context.js';
 import { documentToPdf, plainBlocks, type Block } from '../documents/doc-pdf.js';
 import { letterheadOf } from '../setup/brand.js';
-import { AGING_BUCKETS } from './member-billing.js';
+import { AGING_BUCKETS, PAID_FOR } from './member-billing.js';
 import { get, isoDate, n, type Row } from './store.js';
 import type { StatementContent, superbill } from './statements.js';
 import type { costEstimate } from './estimate.js';
@@ -23,7 +23,7 @@ export async function receiptPdf(ctx: Ctx, receipt: Row, lang: Lang = 'en'): Pro
   const bytes = await make(ctx, {
     title: es ? 'Recibo de pago' : 'Payment receipt', about: number, member: String(m.id), footer: `${es ? 'Recibo' : 'Receipt'} ${number}`, blocks: [{ kind: 'words', blocks: plainBlocks(words) }],
     facts: [
-      [es ? 'Recibido de' : 'Received from', `${m.first_name} ${m.last_name}`], [es ? 'Fecha' : 'Date received', onDay(receipt.received_on, lang)], [es ? 'Cantidad' : 'Amount', dollars(n(receipt.amount))],
+      [es ? 'Recibido de' : 'Received from', `${m.first_name} ${m.last_name}`], [es ? 'Fecha' : 'Date received', onDay(receipt.received_on, lang)], [es ? 'Cantidad' : 'Amount', dollars(n(receipt.amount))], [es ? 'Concepto' : 'Payment for', PAID_FOR[lang][String(receipt.payment_for)]],
       [es ? 'Forma de pago' : 'Payment method', [HOW[lang][String(receipt.method)], receipt.reference].filter(Boolean).join(' ')], [es ? 'Recibo' : 'Receipt', number], [es ? 'Estado' : 'Status', gone ? (es ? 'Anulado' : 'Voided') : null],
     ],
   });

@@ -1,5 +1,6 @@
 // How somebody at another organization gets in: through the secure link of one referral, or as a partner user on the agency's partner page. Both prove themselves with a six-digit code sent to the
 // address on record, and both get a session that sees this one referral, or the referrals to and from this one organization, and nothing else. Precedents: Unite Us (referral by secure link, partner users), Box (one-time code).
+import { mailIn, small } from '../messaging/mail.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { enterAgency } from '../../db/scope.js';
@@ -56,7 +57,7 @@ export async function sendCode(agency: AgencyRow, key: string, to: string): Prom
   if (recent!.n >= 5) throw new HttpError(429, 'too_many', 'Too many codes were sent. Wait an hour, or call the agency.');
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   await query(`insert into partner_code (agency_id, for_key, code_hash, expires_at, created_at) values ($1, $2, $3, $4, $5)`, [agency.id, key, hashOf(`${key}:${code}`), new Date(at.getTime() + CODE_MINUTES * 60_000), at]);
-  await queueOutbox({ agencyId: agency.id, channel: 'email', to, kind: 'partner_code', at, meta: { secret: true }, subject: `Your code for ${agency.name}`, body: `Your code is ${code}. It works for ${CODE_MINUTES} minutes.\n\nIf you did not ask for it, you can ignore this email.` });
+  await queueOutbox({ agencyId: agency.id, channel: 'email', to, kind: 'partner_code', at, meta: { secret: true }, subject: `Your code for ${agency.name}`, body: mailIn('en', 'Your sign-in code', `Enter this code to continue to ${agency.name}.`, { kind: 'code', code }, small(`The code works for ${CODE_MINUTES} minutes. If you didn’t ask for it, you can ignore this email.`)) });
 }
 /** The try is counted before the answer is known, and a code is used up in one step, so that guesses made at the same moment cannot share it. */
 export async function useCode(agencyId: string, key: string, code: string): Promise<void> {

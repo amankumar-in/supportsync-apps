@@ -1,4 +1,5 @@
 import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
+import { button, mailIn, small } from '../messaging/mail.js';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
@@ -223,7 +224,7 @@ export async function createPublicLink(ctx: Ctx, input: LinkInput): Promise<{ id
     await query(`insert into doc_link_guest (agency_id, link_id, email) values ($1,$2,$3) on conflict do nothing`, [ctx.agency.id, row!.id, email]);
     // The email says nothing about the document: a title can tell too much, and a wrong address reads it.
     await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, subject: `${ctx.agency.name} shared a document with you`, kind: 'document_invite', userId: ctx.user.id, at: now(),
-      body: `${ctx.user.name} at ${ctx.agency.name} shared a document with you.\n\nOpen it here: ${publicBaseUrl()}${path}\n\nWe will email you a code to confirm that this address is yours. The link works for ${count(input.days, 'day')}.` });
+      body: mailIn('en', 'A document for you', `${ctx.user.name} at ${ctx.agency.name} shared a document with you.`, button('Open document', `${publicBaseUrl()}${path}`, true), small(`To keep it private, we’ll email you a code when you open it. The link works for ${count(input.days, 'day')}.`)) });
   }
   // The token is shown once; only its hash is kept.
   return { id: row!.id, path };

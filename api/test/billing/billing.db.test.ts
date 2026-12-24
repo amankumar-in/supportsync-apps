@@ -1372,6 +1372,10 @@ describe.skipIf(!url)('billing with a database', () => {
     const issued = await mb.issueReceipt(ctx, receipt.id, 'text');
     expect(issued.status).toBe('issued');
     expect((await sql(`select body, channel from outbox_message where kind = 'payment_receipt' and member_id = $1`, [m.id]))[0]).toMatchObject({ channel: 'sms', body: expect.stringMatching(/^ZZTEST Billing Agency: We received \$90\.00 on Nov 18, 2026\. Receipt RCT-\d+\. Thank you\./) });
+    // By email it also says what the payment was for and what is left, and still nothing about the care.
+    await sql(`update o_member set ok_email = true, email = 'zztest-receipt@example.test' where id = $1`, [m.id]); await confirmed(m.id); await mb.issueReceipt(ctx, receipt.id, 'email');
+    const [paper] = await sql(`select body from outbox_message where kind = 'payment_receipt' and channel = 'email' and member_id = $1`, [m.id]);
+    expect(paper!.body).toMatch(/Amount paid: \$90\.00\s+Date: Nov 18, 2026\nPayment for: [A-Z][a-z ]+\nReceipt: RCT-\d+\nRemaining balance: \$5\.00/); expect(paper!.body).not.toMatch(/G9012|Counseling/); await sql(`update o_member set ok_email = false where id = $1`, [m.id]);
     await expect(mb.updateReceipt(ctx, receipt.id, { comment: 'late change' })).rejects.toThrow(/can't be changed/);
 
     // The payer covers the copay after all: the $10 moves to credit, then goes to the next charge.
@@ -1541,11 +1545,15 @@ describe.skipIf(!url)('billing with a database', () => {
     planNow = await read('payment_plan', failing.id);
     expect(planNow).toMatchObject({ status: 'active', failed_tries: 1 });
     expect(String(planNow.retry_on) > todayIs).toBe(true);
+    // From here on by email: the member can pay on the website, so the last one offers it, with the number to call.
+    await sql(`update o_member set ok_text = false, ok_email = true, email = 'zztest-autopay@example.test' where id = $1`, [m.id]); await confirmed(m.id); await sql(`update agency set phone = '+18055550123' where id = $1`, [ctx.agency.id]);
+    await sql(`insert into portal_account (id, agency_id, user_id, kind, member_id, status, lang, created_at) values (gen_random_uuid(), $1, $2, 'member', $3, 'active', 'en', now())`, [ctx.agency.id, ctx.user.id, m.id]);
     for (let i = 0; i < pay.RETRY_DAYS.length; i++) { await sql(`update o_payment_plan set retry_on = $2 where id = $1`, [failing.id, todayIs]); await pay.runDuePlans(ctx); }
     planNow = await read('payment_plan', failing.id);
     expect(planNow).toMatchObject({ status: 'paused', failed_tries: pay.RETRY_DAYS.length + 1 });
     expect(await balanceNow()).toBe(41);
-    const notices = await sql(`select body from outbox_message where kind = 'autopay_failed' and member_id = $1`, [m.id]);
+    const notices = await sql(`select body, channel from outbox_message where kind = 'autopay_failed' and member_id = $1 order by created_at`, [m.id]);
+    expect(notices.at(-2)!.body).toMatch(/View your bills: http\S+\/my\S*bills/); expect(notices.at(-2)!.body).not.toMatch(/Pay online/); expect(notices.at(-1)!.body).toMatch(/Pay online: http\S+\/my\S*bills[\s\S]*call us at \(805\) 555-0123, and/);
     expect(notices).toHaveLength(pay.RETRY_DAYS.length + 1);
     expect(notices[0]!.body).not.toMatch(/\$|G9012|Counseling/);
     // Removing a card clears its token and ends its plan.

@@ -1,5 +1,6 @@
 // The onboarding questionnaire of one agency: the questions (editable data), the answers with their full history,
 // the secure link an agency contact uses before anyone is invited, and what the answers switch on.
+import { button, hello, mailIn } from '../../messaging/mail.js';
 import type { AgencyRow } from '../../../lib/context.js';
 import { part2Arrived } from '../../security/part2-mode.js';
 import { systemCtxFor } from '../../workflow/store.js';
@@ -189,7 +190,7 @@ export async function assignQuestion(agencyId: string, questionId: string, assig
   const to = assignee?.name.trim() ? assignee.email?.trim().toLowerCase() : null;
   if (to && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) && meta.token && meta.assignments?.[questionId]?.email?.toLowerCase() !== to) {
     const { queueOutbox } = await import('../../scheduling/tables.js'); const { publicBaseUrl } = await import('../../scheduling/access.js');
-    await queueOutbox({ agencyId, channel: 'email', to, kind: 'onboarding', meta: { staff: true }, at: now(), subject: 'A question for you in your SupportSync setup questionnaire', body: `${who.name} gave you a question in the setup questionnaire.\n\nOpen it: ${publicBaseUrl()}/questionnaire/${meta.token}` });
+    await queueOutbox({ agencyId, channel: 'email', to, kind: 'onboarding', meta: { staff: true }, at: now(), subject: 'A question for you in your SupportSync setup questionnaire', body: mailIn('en', 'A question for you', hello(assignee!.name.trim().split(' ')[0]), `${who.name} asked for your help with a question in the SupportSync setup questionnaire.`, button('Answer the question', `${publicBaseUrl()}/questionnaire/${meta.token}`, true)) });
   }
   await recordChange(who.actor, { action: 'questionnaire.assign', area: 'readiness', agencyId, target: questionId, summary: `Onboarding question ${questionId} ${assignee?.name.trim() ? 'assigned to a colleague' : 'unassigned'} by ${who.name}.` }, who.via === 'agency');
 }

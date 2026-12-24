@@ -123,9 +123,9 @@ describe.skipIf(!url)('conversations and who may open them', () => {
   });
 
   it('keeps only the listed looks of an email and writes them for mail programs', async () => {
-    const { cleanDoc, emailHtml } = await import('../../src/modules/messaging/rich-text.js');
+    const { cleanDoc, docHtml } = await import('../../src/modules/messaging/rich-text.js');
     const doc = cleanDoc({ type: 'doc', content: [{ type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: 'Hi', marks: [{ type: 'textStyle', attrs: { color: 'crimson', fontSize: 'url(x)' } }] }] }] })!;
-    const out = emailHtml(doc, null, '');
+    const out = docHtml(doc, null);
     expect(out).toContain('text-align:center');
     expect(out).toContain('color:crimson');
     expect(out).not.toContain('url(');

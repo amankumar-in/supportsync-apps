@@ -1,5 +1,6 @@
 // Referrals a partner organization sends to the agency from its partner page (EXCH-200). They go through the one intake for referrals from outside (intake/web-referral.ts) into the referral inbox, with the organization
 // and the person who sent them. The sender then sees one of five words for each, and never the member's record. Precedent: Unite Us and findhelp (a sender follows a referral by its status, not by the chart).
+import { button, mailIn, small } from '../messaging/mail.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -89,5 +90,5 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   // Their page shows where a member’s referral stands: that is a fact given to somebody outside, like the status link staff send by hand (intake/referrer-status.ts).
   if (record.member_id) await writeDisclosure(ctx, { memberId: String(record.member_id), recipientName: x.organization, recipientOrganizationId: x.organization_id, purpose: 'care_coordination', categories: ['general_medical'], description: `Status of referral ${String(record.number)} on the partner page, to the organization that referred`, legalBasis: 'treatment_payment_operations' });
   const agency = ctx.agency;
-  await queueOutbox({ agencyId: agency.id, channel: 'email', to: x.email, kind: 'partner_status', at: now(), subject: `Referral update from ${agency.name}`, body: `The status of referral ${String(record.number)} changed.\n\nSign in to see it:\n${env.WEB_ORIGINS[0] ?? ''}/partner/${agency.slug}` });
+  await queueOutbox({ agencyId: agency.id, channel: 'email', to: x.email, kind: 'partner_status', at: now(), subject: `Referral update from ${agency.name}`, body: mailIn('en', 'Referral update', `There is an update on referral ${String(record.number)}.`, button('View referral', `${env.WEB_ORIGINS[0] ?? ''}/partner/${agency.slug}`), small('We’ll email you a code to sign in.')) });
 });

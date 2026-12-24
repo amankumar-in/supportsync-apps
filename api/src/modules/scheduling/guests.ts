@@ -1,6 +1,6 @@
 // Messages to a person who booked online and is not a member: a prospect, a partner, someone asking for help. They get a
 // reminder before the visit, a follow-up after it, and a way to rebook when they missed it. Each goes out once.
-import { bookerMail, type BookerNews } from './appointment-mail.js';
+import { appointmentLink, bookerMail, type BookerNews } from './appointment-mail.js';
 import { demoOf, yours } from './demo-words.js';
 import { freshRow } from './events.js';
 import { bookingWords } from '../../lib/booking-language.js';
@@ -57,7 +57,7 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     // Except our own demo, which says so and with whom.
     const demo = await demoOf(agency, row.page_slug, row);
     const what = demo ? yours(demo, es) : es ? 'su cita' : 'your appointment';
-    const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+    const link = appointmentLink(row); const manage = link ? ` ${link}` : '';
     const send = async (channel: 'email' | 'sms', kind: string, news: BookerNews, more: { note?: string | null; feedback?: string | null }, short: string) => {
       const to = channel === 'sms' ? (row.booking_answers?.ok_text === true ? who.phone : null) : who.email;
       if (!to) return;
@@ -75,7 +75,7 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
         if (due > at.getTime() || row.created_at.getTime() > due) continue;
         if (!(await claim(agency.id, row, `guest:${r.minutes}:${r.channel}`))) continue;
         await send(r.channel, 'guest_reminder', 'reminder', {},
-          es ? `${agency.name}: le recordamos ${what}, ${when.text}. ${manage}` : `${agency.name}: reminder of ${what}, ${when.text}. ${manage}`);
+          es ? `${agency.name}: le recordamos ${what}, ${when.text}.${manage}` : `${agency.name}: reminder of ${what}, ${when.text}.${manage}`);
       }
     } else {
       const missed = row.status === 'no_show';

@@ -1,6 +1,7 @@
 // A referrer sees where their referral stands, through a secure link, when the agency allows it (SCRM-070), as Salesforce Health Cloud
 // shows a referral's status to the provider who sent it. Only the date, the reference and the status go: never a reason, a diagnosis or a name in full.
 // "Unable to reach" and "declined" are different answers. Each send and each opening is kept, and a send about a member is a logged disclosure.
+import { button, mailIn, small } from '../messaging/mail.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query, queryAs } from '../../db/client.js';
@@ -76,7 +77,7 @@ defineAction({
     const token = randomBytes(24).toString('base64url'); const days = referralSettings(ctx.agency.settings).link_days;
     const expires = new Date(at.getTime() + days * 86_400_000);
     await query(`insert into referrer_status_send (agency_id, referral_id, sent_to, token_hash, sent_by, sent_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7)`, [ctx.agency.id, r.id, to, hash(token), ctx.user.id, at, expires]);
-    await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to, kind: 'referrer_status', at, subject: `An update about your referral`, body: `${ctx.agency.name}: there is an update about a referral you sent us. Open it here:\n${publicBaseUrl()}/referral-status/${token}\nThe link works for ${days} days.` });
+    await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to, kind: 'referrer_status', at, subject: 'An update about your referral', body: mailIn('en', 'An update about your referral', `Thank you for your referral to ${ctx.agency.name}. There is an update on where it stands.`, button('View update', `${publicBaseUrl()}/referral-status/${token}`, true), small(`This link works for ${days} days.`)) });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'send', object: 'referral', recordId: r.id, summary: 'Sent the referral status to the referrer', ip: ctx.ip });
     return { sent_to: to };
   },

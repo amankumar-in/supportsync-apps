@@ -1,6 +1,7 @@
 // The onboarding project of one agency: its steps, who does them, when they are due and how it is going. SupportSync
 // works it in the console; the client works it from their Getting started page, or from a private link before they can
 // sign in. Steps the product can see for itself (a BAA on file, staff added, two-factor on) complete on their own.
+import { button, hello, mailIn } from '../../messaging/mail.js';
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../../db/client.js';
 import { enterAgency, inAgency } from '../../../db/scope.js';
@@ -242,7 +243,7 @@ export async function remindClients(at: Date = now()): Promise<number> {
     for (const [email, list] of byPerson) {
       await queueOutbox({ agencyId: project.agency_id, channel: 'email', to: email, kind: 'onboarding', meta: { staff: true }, at,
         subject: list.some((x) => x.due_on! < today) ? 'Your SupportSync setup has steps past due' : 'Your next SupportSync setup steps',
-        body: [`Hello ${list[0]!.assignee_name || project.contact_name || ''},`.replace(' ,', ','), '', `These setup steps for ${project.agency_name} are waiting for you:`, '', ...list.map((x) => `- ${x.title} (due ${shown(x.due_on!)})`), '', `Open your setup plan: ${publicBaseUrl()}/onboarding/${project.token}`].join('\n') });
+        body: mailIn('en', list.some((x) => x.due_on! < today) ? 'Your setup has steps past due' : 'Your next setup steps', hello((list[0]!.assignee_name || project.contact_name || '').split(' ')[0]), `Here ${list.length === 1 ? 'is the next step' : 'are the next steps'} to set up SupportSync for ${project.agency_name}.`, { kind: 'list', items: list.map((x) => ({ side: `Due ${shown(x.due_on!)}`, text: x.title })) }, button('Open your setup plan', `${publicBaseUrl()}/onboarding/${project.token}`, true)) });
       sent++;
     }
   });

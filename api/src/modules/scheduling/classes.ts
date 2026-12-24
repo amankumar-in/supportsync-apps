@@ -3,6 +3,7 @@
 // and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
+import { button, hello, type Mail, mailIn, mailText } from '../messaging/mail.js';
 import { discreetFor, NO_NAME } from '../messaging/discreet.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
@@ -151,10 +152,10 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
 
 interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es'; subject: string | null; text: string | null; send_after: string | null; reason: string | null; invite: InviteStatus | null; /** Only “Please call us”. */ call_us?: boolean }
 
-async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>): Promise<Array<Recipient & { rawTo: string | null; sendAfter: Date | null }>> {
+async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>): Promise<Array<Recipient & { rawTo: string | null; sendAfter: Date | null; /** The email as a page. Its words are `text`. */ mail?: Mail }>> {
   const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, ctx.agency.id]) : [];
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
-  const out = []; const dv = isDvService(row.group_service);
+  const out: Array<Recipient & { rawTo: string | null; sendAfter: Date | null; mail?: Mail }> = []; const dv = isDvService(row.group_service);
   for (const entry of (row.roster ?? []).filter((e) => e.status === 'enrolled')) {
     const member = await loadMemberContact(ctx.agency.id, entry.member_id);
     const name = member ? member.preferred_name || member.first_name : 'Member';
@@ -174,25 +175,26 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const notThis = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx), channel === 'sms' ? member.phone : member.email); if (notThis) { out.push(none(notThis)); continue; }
     const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
     const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
+    const es = lang === 'es'; const day = { kind: 'day' as const, start: row.start_at.toISOString(), end: row.end_at?.toISOString() ?? null, zone: tz, allDay: row.all_day === true }; const answer = button(es ? 'Avisar si asistirá' : 'Let us know if you can come', link, true);
     if (dv) {
       // Neutral words only: anybody may read over the person's shoulder. No class, no topic, no place.
       const line = lang === 'es' ? `recordatorio de su cita el ${when.date} a las ${when.time}. Para decir si asistirá: ${link}` : `a reminder of your appointment on ${when.date} at ${when.time}. To say whether you will come: ${link}`;
       const sendAfter = quietUntil(member, now(), tz); const rawTo = channel === 'sms' ? member.phone! : member.email!; const call = mostSensitive(member) ? callUsWords(ctx.agency.name, lang, channel) : null;
-      out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : `${ctx.agency.name}: ${line}`, call_us: Boolean(call), send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
+      const mail = channel === 'email' && !call ? mailIn(lang, es ? 'Recordatorio de su cita' : 'Reminder of your appointment', es ? 'Le recordamos su próxima cita.' : 'This is a reminder of your upcoming appointment.', day, answer) : undefined;
+      out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : mail ? mailText(mail) : `${ctx.agency.name}: ${line}`, ...(mail ? { mail } : {}), call_us: Boolean(call), send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
       continue;
     }
     // One person, one message: no other member, family or roster detail is in it, and not the name or topic of the class, which can tell what it treats.
-    const text = channel === 'sms'
-      ? (lang === 'es' ? `${ctx.agency.name}: recordatorio de su clase el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}. Para decir si asistirá: ${link}` : `${ctx.agency.name}: a reminder of your class on ${when.date} at ${when.time}${place ? `, ${place}` : ''}. To say whether you will come: ${link}`)
-      : (lang === 'es' ? `Hola ${name}:\n\nLe recordamos su clase con ${ctx.agency.name} el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}.\n\nPara decirnos si asistirá, abra este enlace: ${link}\n\nGracias.` : `Hello ${name},\n\nThis is a reminder of your class with ${ctx.agency.name} on ${when.date} at ${when.time}${place ? `, ${place}` : ''}.\n\nTo tell us whether you will come, open this link: ${link}\n\nThank you.`);
+    const mail = channel === 'email' ? mailIn(lang, es ? 'Recordatorio de su clase' : 'Reminder of your class', hello(name, lang), es ? `Le recordamos su clase con ${ctx.agency.name}.` : `This is a reminder of your class with ${ctx.agency.name}.`, { ...day, facts: place ? [{ label: es ? 'Lugar' : 'Where', value: place }] : [] }, answer, es ? 'Será un gusto verle.' : 'We look forward to seeing you.') : undefined;
+    const text = mail ? mailText(mail) : es ? `${ctx.agency.name}: recordatorio de su clase el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}. Para decir si asistirá: ${link}` : `${ctx.agency.name}: a reminder of your class on ${when.date} at ${when.time}${place ? `, ${place}` : ''}. To say whether you will come: ${link}`;
     const sendAfter = quietUntil(member, now(), tz);
     const rawTo = channel === 'sms' ? member.phone! : member.email!;
     const held = { send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null };
     if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, call_us: true, ...held }); continue; }
-    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? 'Recordatorio de su clase' : 'Reminder of your class') : null, text, ...held });
+    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? 'Recordatorio de su clase' : 'Reminder of your class') : null, text, ...(mail ? { mail } : {}), ...held });
   }
   // A member with discreet notifications gets the link and nothing else.
-  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
+  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet !== undefined) delete r.mail; if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
   return out;
 }
 
@@ -222,7 +224,7 @@ export async function sendClassReminders(ctx: Ctx, id: string, occurrence: strin
     if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'an upcoming class', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
     if (!r.channel || !r.rawTo || !r.text) continue;
     const entry = roster.find((e) => e.member_id === r.member_id)!;
-    const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now(),
+    const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.mail ?? r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now(),
       // Every sending rule of messaging is checked when it leaves; what may not go becomes a task to call.
       meta: { recheck: true, use: 'appointment', person_object: 'member', person_id: r.member_id, purpose: 'call_us' in r && r.call_us ? 'sensitive' : 'operational', staff_body: r.text, staff_subject: r.subject, from_template: true } });
     // An answer already given stays; otherwise the line reads "Invited" from now.

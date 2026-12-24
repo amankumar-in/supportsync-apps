@@ -1,6 +1,8 @@
 // Asking a member for a document (DocuSign's supplemental documents, SimplePractice's document requests). It is a to-do of the member: on
 // the member website when they use it, and by a private upload link when they do not. Whatever way the file comes, it answers the same
 // to-do and waits in the same place for staff to check it.
+import { count } from '../../lib/words.js';
+import { button, mailIn, small } from '../messaging/mail.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -27,7 +29,9 @@ export async function askForDocument(ctx: Ctx, i: { member_id: string; title: st
   const url = `${publicBaseUrl()}${link.path}`;
   // The message does not say which document: whoever holds the phone would read it.
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: i.member_id }, channel: i.send_link, use: 'document_request', about: { object: 'member', id: i.member_id },
-    words: { en: `Please send us a document: ${url}`, es: `Por favor envíenos un documento: ${url}` }, subject: { en: 'A document we need from you', es: 'Un documento que necesitamos de usted' } });
+    words: { en: `Please send us a document: ${url}`, es: `Por favor envíenos un documento: ${url}` }, subject: { en: 'A document we need from you', es: 'Un documento que necesitamos de usted' },
+    mail: { en: mailIn('en', 'Please send us a document', `${ctx.agency.name} needs a document from you. You can take a photo of it or upload a file.`, button('Send document', url, true), small(`This link works for ${count(LINK_DAYS, 'day')}.`), 'Questions about it? Please call us.'),
+      es: mailIn('es', 'Por favor envíenos un documento', `${ctx.agency.name} necesita un documento de usted. Puede tomarle una foto o subir un archivo.`, button('Enviar documento', url, true), small(`Este enlace funciona durante ${LINK_DAYS} días.`), '¿Tiene preguntas? Llámenos.') } });
   // The link does the asking, so nobody has to call. When it could not go, the task to ask stays.
   if (answer.sent) await closeTask(ctx, `todo:${todo.id}:ask`);
   return { todo_id: todo.id, sent: answer.sent, problem: answer.sent ? null : answer.reasons.join(' '), path: answer.sent ? null : link.path };

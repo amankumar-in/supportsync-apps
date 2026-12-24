@@ -1,6 +1,7 @@
 // Outages (NFR-161): when the agency worked on paper, and what was entered afterwards. Nobody ticks a box: a record counts as entered after an outage when it took
 // place while the system was down and was saved once it was back. The record keeps its own time. Precedent: the downtime log and reconciliation of an EHR (ONC SAFER
 // guide "Contingency Planning", practice 2.1 to 2.4), where a supervisor compares the paper log with what is in the chart.
+import { mailIn } from '../messaging/mail.js';
 import { z } from 'zod';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -82,5 +83,6 @@ defineAction({
 /** Once the system is back: an email to the people the agency named, who may not be able to open the app at that moment. It names no person and no record. */
 export async function tellContacts(agencyId: string, subject: string, body: string): Promise<number> {
   const { settingsFor } = await import('./settings.js'); const { queueOutbox } = await import('../scheduling/tables.js'); const to = [...new Set((await settingsFor(agencyId)).incident_contacts.map((c) => c.email?.trim().toLowerCase()).filter((e): e is string => Boolean(e)))];
-  for (const address of to) await queueOutbox({ agencyId, channel: 'email', to: address, kind: 'service_notice', meta: { staff: true }, at: now(), subject, body }); return to.length;
+  const title = subject.replace(/^SupportSync: /, '');
+  for (const address of to) await queueOutbox({ agencyId, channel: 'email', to: address, kind: 'service_notice', meta: { staff: true, product: true }, at: now(), subject, body: mailIn('en', title.charAt(0).toUpperCase() + title.slice(1), ...body.split(/\n{2,}/)) }); return to.length;
 }

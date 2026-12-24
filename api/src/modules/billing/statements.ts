@@ -3,6 +3,7 @@
 // of the balance and a message chosen by that age. Only charges that may be billed to the member appear; a Medi-Cal
 // service never does. Follows the patient statement runs of practice billing products (cycle, minimum balance,
 // aging messages, hold, preview before sending).
+import { button, mailIn } from '../messaging/mail.js';
 import { billRecipient, billTo, envelopeOf } from './guarantor.js';
 import { mine } from './access.js';
 import { memberLink } from '../portal/links.js';
@@ -160,7 +161,8 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
     const who = await billRecipient(ctx, member); if ('helperId' in who.to && !(await opensOnWebsite(ctx.agency.id, { object: 'member_contact', id: who.to.helperId }, 'billing'))) throw badRequest(`${who.name} cannot open bills on the member website. Print the statement, or give them access to bills first.`);
     const link = memberLink(ctx.agency, '/bills'); const phone = ctx.agency.phone ? phoneText(String(ctx.agency.phone)) : null;
     const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: who.to, channel: 'email', use: 'member_statement', about: { object: 'member_statement', id: String(statement.id) }, subject: { en: `A statement from ${ctx.agency.name}`, es: `Un estado de cuenta de ${ctx.agency.name}` },
-      words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` } });
+      words: { en: `You have a new statement. Sign in to read it: ${link}\n\nOr call us${phone ? ` at ${phone}` : ''} and we will go through it with you.`, es: `Tiene un nuevo estado de cuenta. Inicie sesión para leerlo: ${link}\n\nO llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.` },
+      mail: { en: mailIn('en', 'Your statement is ready', `You have a new statement from ${ctx.agency.name}.`, button('View statement', link, true), `Questions about it? Please call us${phone ? ` at ${phone}` : ''}, and we’ll go through it with you.`), es: mailIn('es', 'Su estado de cuenta está listo', `Tiene un nuevo estado de cuenta de ${ctx.agency.name}.`, button('Ver estado de cuenta', link, true), `¿Tiene preguntas? Llámenos${phone ? ` al ${phone}` : ''} y lo revisaremos con usted.`) } });
     if (!answer.sent) throw badRequest(`${notSent(answer)} Print it or put it on the member website.`);
     reference = answer.messageId; note = answer.waits;
   }
