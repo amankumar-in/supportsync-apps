@@ -280,18 +280,14 @@ describe.skipIf(!url)('signature requests', () => {
       await expect(after.publicLinkStart('not-a-link-at-all-000000000', { name: 'Dee' })).rejects.toThrow();
     });
     it('keeps a daily copy of the trail’s newest hash, and seals the copy when a certificate is set', async () => {
-      // @ts-expect-error node-forge ships no types
-      const forge = (await import('node-forge')).default;
-      const keys = forge.pki.rsa.generateKeyPair(2048); const cert = forge.pki.createCertificate();
-      cert.publicKey = keys.publicKey; cert.serialNumber = '01'; cert.validity.notBefore = new Date(Date.now() - 86400_000); cert.validity.notAfter = new Date(Date.now() + 86400_000);
-      const who = [{ name: 'commonName', value: 'ZZTEST seal' }]; cert.setSubject(who); cert.setIssuer(who); cert.sign(keys.privateKey, forge.md.sha256.create());
-      process.env.SEAL_CERT_P12 = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], 'zz', { algorithm: '3des' })).getBytes(), 'binary').toString('base64'); process.env.SEAL_CERT_PASSWORD = 'zz';
+      const { sealFileFor } = await import('../seal-certificate.js'); process.env.SEAL_CERT_P12 = (await sealFileFor('zz')).p12.toString('base64'); process.env.SEAL_CERT_PASSWORD = 'zz';
       try {
         const r = await esign.createRequest(ana, { templateId: (await template()).id as string, signers: [outsider('Sam Seal') as any] }); await esign.sendRequest(ana, r.id);
         const token = await open(r.id, 'Sam Seal'); await read(token); await esign.publicSign(token, { method: 'tap' }, '', 't');
         const [row] = await db.query<any>(`select signed_sha256 from o_signature_request where id = $1`, [r.id]);
         const { readBlob } = await import('../../src/modules/documents/storage.js'); const pdf = (await readBlob(agencyId, row.signed_sha256)).toString('latin1');
         expect(pdf).toContain('/ByteRange'); expect(pdf).toContain('ETSI.CAdES.detached'); expect(pdf).toContain('Seal applied by SupportSync');
+        const { sealHolds } = await import('../seal-certificate.js'); expect(await sealHolds(Buffer.from(pdf, 'latin1'))).toBe(true);
       } finally { delete process.env.SEAL_CERT_P12; delete process.env.SEAL_CERT_PASSWORD; }
       expect(await esign.anchorChains()).toBeGreaterThanOrEqual(0); expect(await esign.anchorChains()).toBe(0);
       expect(await db.query(`select 1 from audit_log where agency_id = $1 and summary like 'Signing trail anchor:%'`, [agencyId])).toHaveLength(1);

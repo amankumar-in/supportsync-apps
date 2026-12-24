@@ -16,6 +16,7 @@ import {
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
 import { IDENTITY_CHECKS } from './sign-identity.js';
+import { STANDARD, wordingSchema } from './sign-wording.js';
 import { publicPaid, publicPay } from './sign-marks.js';
 import { askNow, finishEditing } from './sign-path.js';
 import './sign-suggest.js';
@@ -163,11 +164,11 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/offers', async (request) => acceptOffers(await requireMember(request), request.params.id, z.object({ field_ids: z.array(z.string().uuid()).max(100) }).parse(request.body).field_ids));
   app.get('/api/esign/my-signature', async (request) => mySignature(await requireMember(request)));
   app.put('/api/esign/my-signature', { bodyLimit: 1_500_000 }, async (request) => saveMySignature(await requireMember(request), z.object({ image: z.string().max(900_000).nullable() }).parse(request.body).image));
-  app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return documentSettings(ctx.agency); });
+  app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return { ...documentSettings(ctx.agency), standard_wording: STANDARD }; });
   app.put('/api/esign/settings', async (request) => {
     const body = z.object({
       signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
-      expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300),
+      expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300), law_confirmed: z.string().trim().max(300), wording: wordingSchema,
     }).partial().parse(request.body);
     return saveSigningSettings(await requireMember(request), body);
   });

@@ -20,7 +20,7 @@ import sharp from 'sharp';
 import { audit } from '../../platform/audit.js';
 import { draftAllowed } from '../consents/forms.js';
 import { notifyUsers } from '../scheduling/notify.js';
-import { checkIdentity } from '../security/signing.js';
+import { checkIdentity, MEANINGS } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, basisOf, emancipatedOf, helperProblem, type Authority } from './who-signs.js';
@@ -32,7 +32,8 @@ import { releaseProblem, signableProblem } from './signable.js';
 import { stoppedWhy } from './stopped.js';
 import { relationWords } from './relation.js';
 import { staffWitness, verbalAccepted } from '../consents/verbal.js';
-import { seal, SEAL_LABEL, sealOn } from './sealer.js';
+import { seal, SEAL_LABEL, sealBy, SealProblem } from './sealer.js';
+import { keptAnchors, keepAnchor } from './sign-anchors.js';
 import './sign-tables.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
@@ -45,6 +46,7 @@ import { internal } from './internal.js';
 import { sendToPerson } from '../messaging/send.js';
 import { drawingsFrom, MOST_DRAWINGS, paidWords, paymentProblem } from './sign-marks.js';
 import { checkPath, isEditorNow, openTurns, releaseWaiting } from './sign-path.js';
+import { NO_WORDING, wordingOf, type SignWording } from './sign-wording.js';
 import { callWithCode, checkAccessCode, finishOutside, identityProblem, identityWays, providerFor, setAccessCode, startOutside, type IdentityCheck } from './sign-identity.js';
 import { queueOutbox } from '../scheduling/tables.js';
 import { buildMergeData } from './merge.js';
@@ -77,8 +79,12 @@ export interface DocumentSettings {
   require_meaning: boolean;
   /** Where the agency's lawyer approved the electronic records disclosure. Empty means the shipped wording is only a template. */
   disclosure_approval: string;
+  /** Who confirmed that the federal e-signature law covers health consents, and when. Empty means not confirmed. */
+  law_confirmed: string;
+  /** The agency's own words in messages and on the page. */
+  wording: SignWording;
 }
-export const DEFAULT_SETTINGS: DocumentSettings = { signing_expiry_days: 30, reminder_days: 3, expiry_notice_days: [30, 7], storage_limit_gb: 0, trash_days: 0, first_reminder_days: 2, expiry_warning_days: 3, require_meaning: false, disclosure_approval: '' };
+export const DEFAULT_SETTINGS: DocumentSettings = { signing_expiry_days: 30, reminder_days: 3, expiry_notice_days: [30, 7], storage_limit_gb: 0, trash_days: 0, first_reminder_days: 2, expiry_warning_days: 3, require_meaning: false, law_confirmed: '', wording: NO_WORDING, disclosure_approval: '' };
 export const documentSettings = (agency: Pick<AgencyRow, 'settings'>): DocumentSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings.documents as Partial<DocumentSettings> | undefined) ?? {}) });
 
 // ---------- Rows ----------
@@ -103,7 +109,7 @@ export type SignerRole = (typeof SIGNER_ROLES)[number];
 /** The roles that put a signature on the pages. */
 export const signs = (role: SignerRole) => role === 'signer' || role === 'in_person' || role === 'witness';
 export const ROLE_LABEL: Record<SignerRole, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Must view', witness: 'Witness', editor: 'Editor' };
-export const MEANINGS = ['author', 'reviewer', 'approver'] as const;
+export { MEANINGS };
 export interface Wanted { key: string; label: string; required: boolean }
 export interface Attached { key: string; name: string; sha256: string; document_id: string }
 export interface FieldRow { id: string; request_id: string; signer_id: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value: string | null; choice: string | null; name: string | null; props: FieldProps | null; image?: Buffer | null; payment_id?: string | null }
@@ -138,7 +144,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_visit_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', summary_read: 'Read what the document is about', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
-  screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
+  seal_waiting: 'Waiting for the digital seal', screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
   skipped: 'Not needed, because of an answer', wait_started: 'Waits before being asked', asked_early: 'Asked before the days had passed', edited: 'Checked and passed on by the editor', drawn: 'Made a drawing', payment_started: 'Opened the payment page', paid: 'Paid',
   corrected: 'Recipient or fields corrected', transferred: 'Handed to another sender', passed_on: 'Passed to another person', question_asked: 'Asked a question', question_answered: 'Question answered', attached: 'Attached a file',
   sample_opened: 'Opened the sample record', record_updated: 'Answers saved to the member’s record',
@@ -579,9 +585,9 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   const until = formatWhen(expires, ctx.agency.timezone);
   // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
-    ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
-    : `${ctx.agency.name} asks you to sign a document. Open: ${url} The link is only for you. It expires ${until}.`;
-  const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
+    ? `${wordingOf(ctx.agency, true, 'ask')} Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
+    : `${wordingOf(ctx.agency, false, 'ask')} Open: ${url} The link is only for you. It expires ${until}.`;
+  const answer = await queueMessage(ctx.agency.id, signer, `${reminder ? (spanish ? 'Recordatorio: ' : 'Reminder: ') : ''}${wordingOf(ctx.agency, spanish, 'ask_subject')}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
@@ -845,6 +851,12 @@ export async function verifyRequest(ctx: Ctx, id: string) {
   ];
   const anchors = await query<{ hash: string; found: boolean }>(`select a.hash, exists (select 1 from sig_event e where e.agency_id = a.agency_id and e.hash = a.hash) as found from sig_anchor a where a.agency_id = $1`, [ctx.agency.id]);
   if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
+  const files = await keptAnchors(ctx.agency.id); const noted = await query<{ day: string; hash: string }>(`select to_char(day, 'YYYY-MM-DD') as day, hash from sig_anchor where agency_id = $1 and kept`, [ctx.agency.id]);
+  if (files.length || noted.length) {
+    const byDay = new Map(files.map((f) => [f.day, f.hash])); const known = new Set((await query<{ hash: string }>(`select hash from sig_event where agency_id = $1 and hash = any($2::text[])`, [ctx.agency.id, files.map((f) => f.hash)])).map((x) => x.hash));
+    const ok = noted.every((n) => byDay.get(n.day) === n.hash) && files.every((f) => known.has(f.hash));
+    checks.push({ label: 'The trail matches the copies kept outside the database', ok, detail: ok ? `${count(files.length, 'daily copy')} compared.` : 'A copy kept outside the database is missing or differs from the trail.' });
+  }
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
   checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file has changed since it was saved.' });
   if (request.signed_sha256) {
@@ -912,6 +924,7 @@ export async function publicState(token: string) {
   const base = {
     agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true },
     signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host), host: signer.in_person_host, agency_id: agency.id,
+    own_words: { en: { welcome: wordingOf(agency, false, 'welcome'), thanks: wordingOf(agency, false, 'thanks') }, es: { welcome: wordingOf(agency, true, 'welcome'), thanks: wordingOf(agency, true, 'thanks') } },
   };
   if (s.problem) return { ...base, step: 'problem' as const, problem: s.problem, message: PROBLEM_TEXT[s.problem] };
   const [whose] = signer.kind === 'helper' && request.member_id ? await query<{ name: string }>(`select concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name) as name from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]) : [];
@@ -1328,7 +1341,17 @@ export async function afterSignature(agencyId: string, requestId: string, signer
   const [request] = await query<RequestRow>(`select * from o_signature_request where id = $1 and agency_id = $2`, [requestId, agencyId]);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [agencyId]);
   const next = await refreshStatus(agencyId, requestId);
-  if (next === 'completed') { await complete(agency!, request!); return true; }
+  if (next === 'completed') {
+    // Everyone has signed. A seal service that does not answer keeps nobody waiting: the hourly run finishes the copy.
+    try { await complete(agency!, request!); }
+    catch (error) {
+      if (!(error instanceof SealProblem || (error instanceof HttpError && ['service_not_approved', 'fictional'].includes(error.code)))) throw error;
+      console.error('A signed copy waits for its seal', requestId, error.message);
+      const [told] = await query(`select 1 from sig_event where request_id = $1 and kind = 'seal_waiting' limit 1`, [requestId]);
+      if (!told) { await record(agencyId, requestId, null, 'seal_waiting', { by_name: 'SupportSync' }); await tellSender(request!, 'Everyone has signed. The signed copy is waiting for its digital seal', `Request ${request!.number}. SupportSync tries again every hour.`); }
+    }
+    return true;
+  }
   if (await openTurns(agency!, request!, signers)) return afterSignature(agencyId, requestId, signerId);
   const before = turns(signers).map((s) => (s.id === signerId ? { ...s, status: 'sent' as SignerStatus } : s));
   const fresh = new Set(newlyActive(before, turns(signers), request!.order_mode));
@@ -1365,7 +1388,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const [sourceDoc] = await query<DocumentRow>(`select * from o_document where id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const template = request.template_id ? (await query<{ name: string }>(`select name from o_document_template where id = $1 and agency_id = $2`, [request.template_id, agency.id]))[0] : undefined;
   const drawn = await sealPdf(source, placed, {
-    documentNumber: String(sourceDoc?.number ?? ''), template: request.template_id ? `${template?.name ?? 'Template'}, ID ${request.template_id}, version ${request.template_version ?? 1}` : null, templateHash: request.explanation?.template_body_sha256 ?? null, sealed: sealOn() ? SEAL_LABEL : null,
+    documentNumber: String(sourceDoc?.number ?? ''), template: request.template_id ? `${template?.name ?? 'Template'}, ID ${request.template_id}, version ${request.template_version ?? 1}` : null, templateHash: request.explanation?.template_body_sha256 ?? null, sealed: (await sealBy(agency.id)) ? SEAL_LABEL : null,
     agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), completedAt: formatWhen(completedAt, tz), timezone: tz,
     signers: signers.filter((s) => s.role !== 'copy').map((s) => ({
       // A Spanish-speaking member reads it in Spanish too.
@@ -1377,7 +1400,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     })),
     events: events.map((e) => ({ at: formatWhen(e.at, tz), kind: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash })),
   });
-  const pdf = await seal(drawn);
+  const pdf = await seal(drawn, agency.id);
   const kept = await keepBuffer(agency.id, pdf, 'application/pdf');
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const signedDoc = await createDocument(system, {
@@ -1402,12 +1425,12 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   for (const signer of signers) {
     if (signer.kind === 'staff' || signer.role === 'in_person' || signer.in_person_host || signer.visit_id || (!signer.email && !signer.phone)) continue;
     const spanish = signer.language === 'es';
-    const subject = spanish ? `Su copia firmada de ${agency.name}` : `Your signed copy from ${agency.name}`;
+    const subject = wordingOf(agency, spanish, 'copy_subject'); const ready = wordingOf(agency, spanish, 'copy');
     if (signer.role === 'copy') {
       const url = signingUrl(await issueToken(signer, new Date(completedAt.getTime() + 30 * 86400_000)));
-      await queueMessage(agency.id, signer, subject, spanish ? `Su copia está lista: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `Your copy is ready: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id);
+      await queueMessage(agency.id, signer, subject, spanish ? `${ready} Abra: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `${ready} Open: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id);
     } else if (signer.token_hash) await queueMessage(agency.id, signer, subject,
-      spanish ? `Todos firmaron. Puede descargar su copia durante 30 días con el mismo enlace privado que usó para firmar.` : `Everyone has signed. You can download your copy for 30 days using the same private link you used to sign.`, 'signed_copy', request.id);
+      spanish ? `${ready} Puede descargarla durante 30 días con el mismo enlace privado que usó para firmar.` : `${ready} You can download it for 30 days using the same private link you used to sign.`, 'signed_copy', request.id);
   }
 }
 
@@ -1435,12 +1458,16 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [request.agency_id]);
     if (agency) reminded += await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' });
   });
+  // Signed by everyone, but the seal could not be made then.
+  const unsealed = await query<{ id: string; agency_id: string; signer_id: string }>(`select r.id, r.agency_id, (select s.id from sig_signer s where s.request_id = r.id order by s.signed_at desc nulls last limit 1) as signer_id from o_signature_request r
+     where r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and exists (select 1 from sig_event e where e.request_id = r.id and e.kind = 'seal_waiting')`);
+  for (const row of unsealed) await inAgency(row.agency_id, async () => { await afterSignature(row.agency_id, row.id, row.signer_id).catch((e: unknown) => console.error('A signed copy still waits for its seal', row.id, e)); });
   await releaseWaiting(at);
   await anchorChains(at);
   return { expired: overdue.length, reminded };
 }
 
-/** Copies each agency's newest trail hash into the audit log once a day, so the trail can be checked against something outside itself (FORM-225). */
+/** Copies each agency's newest trail hash into the audit log and into write-once files outside the database once a day, so the trail can be checked against something outside itself (FORM-225). */
 export async function anchorChains(at: Date = now()): Promise<number> {
   const rows = await query<{ agency_id: string; hash: string; events: string; timezone: string }>(`select distinct on (e.agency_id) e.agency_id, e.hash, count(*) over (partition by e.agency_id) as events, a.timezone from sig_event e join agency a on a.id = e.agency_id order by e.agency_id, e.id desc`);
   let made = 0;
@@ -1449,6 +1476,8 @@ export async function anchorChains(at: Date = now()): Promise<number> {
     if (!fresh.length) return;
     made++;
     await audit({ agencyId: row.agency_id, userName: 'SupportSync', action: 'update', object: 'signature_request', summary: `Signing trail anchor: ${row.events} events, newest hash ${row.hash}` });
+    await keepAnchor({ agencyId: row.agency_id, day: todayIn(row.timezone, at), hash: row.hash, events: Number(row.events), at: at.toISOString() });
+    await query(`update sig_anchor set kept = true where agency_id = $1 and day = $2`, [row.agency_id, todayIn(row.timezone, at)]);
   });
   return made;
 }

@@ -19,6 +19,7 @@ import { RequestStatus } from './parts';
 import { useSize } from '../../../ui/size';
 import { Miss } from './Miss';
 import { Prepare } from './Prepare';
+import { SignDrawer } from './SignDrawer';
 import { identityOptions, KIND_LABEL, ROLE_LABEL, type IdentityCheck, type LinkResult, type RequestDetail, type Signer } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
@@ -74,6 +75,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const manage = can('signature_request.edit') || can('signature_request.create');
   const open = ['sent', 'viewed', 'partly_signed'].includes(request.status);
   const [busy, setBusy] = useState<string | null>(null);
+  const [signing, setSigning] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkResult[] | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
   const [text, setText] = useState('');
@@ -136,7 +138,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         actions={<>
           <MoreActions items={menu} />
           {detail.my_edit ? <><Button onClick={onCorrectFields}>Edit fields</Button><Button type="primary" loading={busy === 'pass'} onClick={() => void run('pass', async () => { await post('/pass-on'); done('Sent to the signers'); })}>Finish and send on</Button></>
-            : mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { void navigate((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
+            : mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { setSigning((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
               : open && manage && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
         </>} />
@@ -259,6 +261,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
       </Modal>
       {asking?.kind === 'paper' && <PaperSignature requestId={request.id} signerId={signer!.id} onClose={() => setAsking(null)} onSaved={onChanged} />}
       {asking?.kind === 'correct' && <CorrectDrawer ways={detail.ways} requestId={request.id} signer={signer!} onClose={() => setAsking(null)} onDone={(link) => { setAsking(null); if (link.url || link.refused) setLinks([link]); else message.success('Recipient corrected'); onChanged(); }} />}
+      <SignDrawer url={signing} title={request.title} onClose={() => { setSigning(null); onChanged(); }} />
       <Modal open={Boolean(checks)} title="Check for changes" onCancel={() => setChecks(null)} destroyOnHidden footer={<Button onClick={() => setChecks(null)}>Close</Button>}>
         {checks && <Notice of={[checks.ok
           ? { tone: 'info', title: `Nothing has changed since it was ${request.status === 'completed' ? 'signed' : 'sent'}` }

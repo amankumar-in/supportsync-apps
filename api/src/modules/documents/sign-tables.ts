@@ -30,6 +30,7 @@ registerDdl(
   `create table if not exists sig_lock (session_token text primary key, user_id text not null, agency_id uuid not null references agency(id) on delete cascade, at timestamptz not null)`,
 );
 // The newest hash of each agency's signing trail, copied once a day into the audit log.
-registerDdl(`create table if not exists sig_anchor (agency_id uuid not null references agency(id) on delete cascade, day date not null, hash text not null, events bigint not null, at timestamptz not null, primary key (agency_id, day))`);
+registerDdl(`create table if not exists sig_anchor (agency_id uuid not null references agency(id) on delete cascade, day date not null, hash text not null, events bigint not null, at timestamptz not null, primary key (agency_id, day))`,
+  `alter table sig_anchor add column if not exists kept boolean not null default false`);
 // Requests made before the links stood beside the payload (`keys`).
 registerDdl(`update o_signature_request set keys = coalesce((select jsonb_object_agg(k, v) from jsonb_each(payload) p(k, v) where k in ('kind', 'form_key', 'packet', 'packet_position', 'revokes', 'own_part2', 'self_link', 'batch', 'renews') and v <> 'null'::jsonb), '{}'::jsonb) where keys is null and jsonb_typeof(payload) = 'object' and sensitive_tags is null`);

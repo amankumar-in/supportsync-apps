@@ -69,6 +69,17 @@ function Thumb({ pdf, page, label, current, onPick }: { pdf: PDFDocumentProxy; p
   );
 }
 
+/** What the page says, for a screen reader: the drawing itself is only a picture. */
+function Spoken({ pdf, page }: { pdf: PDFDocumentProxy; page: number }) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    let gone = false;
+    void pdf.getPage(page).then((p) => p.getTextContent()).then((c) => { if (!gone) setText(c.items.map((i) => ('str' in i ? i.str + (i.hasEOL ? '\n' : '') : '')).join('')); }).catch(() => undefined);
+    return () => { gone = true; };
+  }, [pdf, page]);
+  return text.trim() ? <div className="ss-sr-only">{text.split('\n').filter((l) => l.trim()).map((l, i) => <p key={i}>{l}</p>)}</div> : null;
+}
+
 function Page({ pdf, page, scale, label, overlay, hits, at, onSeen }: { pdf: PDFDocumentProxy; page: PageInfo; scale: number; label: string; overlay?: ReactNode; hits: Array<{ hit: number; x: number; y: number; w: number; h: number }>; at: number; onSeen: (n: number) => void }) {
   const [ref, near] = useNear('900px 0px');
   const [mid, reading] = useNear('-45% 0px -50% 0px');
@@ -77,6 +88,7 @@ function Page({ pdf, page, scale, label, overlay, hits, at, onSeen }: { pdf: PDF
     <div ref={(el) => { ref(el); mid(el); }} className="ss-pdf-page" data-page={page.number}>
       <Room page={page} label={label} />
       {near && <Drawing pdf={pdf} page={page} scale={scale} />}
+      <Spoken pdf={pdf} page={page.number} />
       {overlay && <svg className="ss-pdf-overlay" viewBox={`0 0 ${page.width} ${page.height}`} preserveAspectRatio="none">{overlay}</svg>}
       {hits.length > 0 && <svg className="ss-pdf-hits" viewBox={`0 0 ${page.width} ${page.height}`} preserveAspectRatio="none" aria-hidden>{hits.map((r, i) => <rect key={i} data-hit={r.hit} className={r.hit === at ? 'is-at' : undefined} x={r.x} y={r.y} width={r.w} height={r.h} />)}</svg>}
       <span className="ss-pdf-page-number">{label}</span>

@@ -14,6 +14,7 @@ import { Icon } from '../../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
+import { SignDrawer } from './SignDrawer';
 import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
 import { StartSigningButton } from './StartSigning';
 import type { Inbox, InboxRow } from './types';
@@ -43,9 +44,10 @@ export function SigningInboxPage() {
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
   const next = [...rows.mine].filter((r) => r.my_turn && r.my_role !== 'editor').sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
+  const [signing, setSigning] = useState<{ url: string; title: string } | null>(null);
   const sign = async (row: InboxRow) => {
     setOpening(row.id);
-    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); void navigate(link.url); }
+    try { const link = await api<{ url: string }>(`/api/esign/requests/${row.id}/my-link`, { json: {} }); setSigning({ url: link.url, title: row.title }); }
     catch (e) { message.error(errorText(e)); } finally { setOpening(null); }
   };
 
@@ -99,6 +101,7 @@ export function SigningInboxPage() {
         </>
       )}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}
+      <SignDrawer url={signing?.url ?? null} title={signing?.title ?? ''} onClose={() => { setSigning(null); void refetch(); }} />
       {panel === 'settings' && <SettingsDrawer onClose={() => setPanel(null)} />}
       {panel === 'signature' && <MySignature onClose={() => setPanel(null)} />}
     </Page>

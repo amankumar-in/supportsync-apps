@@ -19,6 +19,7 @@ import {
 import { createDocumentFromBuffer, getDocument, todayIn } from './files.js';
 import { signablePdf } from './esign.js';
 import { internal } from './internal.js';
+import { checkWording } from './sign-wording.js';
 import { identityProblem, setAccessCode, type IdentityCheck } from './sign-identity.js';
 import { isEditorNow } from './sign-path.js';
 import { pageSizes } from './pdf.js';
@@ -36,7 +37,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function saveSigningSettings(ctx: Ctx, input: Partial<DocumentSettings>): Promise<DocumentSettings> {
   if (!ctx.can('setup.customize')) throw forbidden('Your role does not allow you to change signing settings.');
-  const next = { ...DEFAULT_SETTINGS, ...documentSettings(ctx.agency), ...input };
+  const before = documentSettings(ctx.agency); const next = { ...DEFAULT_SETTINGS, ...before, ...input, ...(input.wording ? { wording: checkWording(input.wording, before.wording) } : {}) };
   // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
   await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed signing settings: ${Object.keys(input).join(', ')}`, ip: ctx.ip });

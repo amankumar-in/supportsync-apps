@@ -6,6 +6,15 @@
 .ss-sign-agency { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .ss-sign-logo { height: 28px; width: auto; }
 .ss-sign-head .ant-segmented-item-label { min-height: 36px; line-height: 36px; padding-inline: 10px; }
+/* The agency's own words, in the settings and on the page of its signers. */
+.sg-words-title { margin: var(--ss-24) 0 0; font-size: 16px; }
+.sg-words-help { margin: 0; color: var(--ant-color-text-secondary); }
+.ss-sign-greeting { margin: 0 0 var(--ss-16); font-size: 16px; white-space: pre-line; text-wrap: pretty; }
+/* On a staff screen the drawer has the head and the edges. */
+.ss-sign.is-inside { background: none; }
+.ss-sign.is-inside .ss-sign-main { padding: 0; }
+.ss-sign.is-inside .ss-sign-bar { position: sticky; }
+.ss-sign main:focus, .ss-sign section:focus { outline: none; }
 .ss-sign-main { width: 100%; max-width: 560px; margin: 0 auto; padding: 12px 12px 32px; flex: 1; }
 .ss-sign-main-wide { max-width: 900px; padding-bottom: 132px; }
 .ss-sign-card.ant-card { border-radius: var(--ant-border-radius-lg); }

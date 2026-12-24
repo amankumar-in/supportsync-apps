@@ -76,7 +76,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity((body.fields as Array<{ path: string }> | undefined)?.some((f) => f.path === 'meaning'))) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
     throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.details ?? {}, body?.reference);
   }
