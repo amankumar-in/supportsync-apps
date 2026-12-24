@@ -20,10 +20,10 @@ export const PLATFORM = {
 
 export const ASSISTANT = {
   title: 'Get more done with AI built for care teams',
-  text: 'The SupportSync assistant takes busywork off your team’s plate, so they can focus on the people in front of them.',
+  text: 'The SupportSync assistant helps your team prepare for visits, write notes and look things up.',
   points: [
     { title: 'Finish notes faster', text: 'Enter a few bullets or dictate a summary, and get a draft progress note to review and sign.' },
-    { title: 'Be ready for every visit', text: 'Walk in prepared with a summary of the member’s recent care.' },
+    { title: 'Be ready for every visit', text: 'See a summary of the member’s recent care, with links to the notes it came from.' },
     { title: 'Find answers right away', text: 'Ask a question in plain language and get answers from your records and Medi-Cal guidance.' },
   ],
   link: { label: 'Meet the assistant', href: '/product/ai/' },
@@ -31,24 +31,24 @@ export const ASSISTANT = {
 
 export const PROGRAMS_PART = {
   title: 'Built for the programs you run',
-  text: 'From Enhanced Care Management to foster care, SupportSync supports the services that Medi-Cal communities rely on.',
+  text: 'Manage one program or several in a single system, with the forms, workflows and billing each one needs.',
   programs: [
-    { key: 'ecm', name: 'Enhanced Care Management', title: 'Reach more members and keep them engaged', text: 'Give your care managers the tools to connect with members, coordinate their care and meet health plan requirements.', points: ['Turn more referrals into enrolled members', 'Build person-centered care plans', 'Simplify health plan reporting'], link: { label: 'Explore ECM', href: '/who-we-serve/enhanced-care-management/' } },
-    { key: 'supports', name: 'Community Supports', title: 'Deliver more of the services members need', text: 'Connect members with housing, meals and other support, and manage every service from referral to payment.', points: ['Respond to referrals faster', 'Stay on top of authorizations', 'Reduce billing errors'], link: { label: 'Explore Community Supports', href: '/who-we-serve/community-supports/' } },
-    { key: 'behavioral', name: 'Behavioral health', title: 'Spend more time in session and less on documentation', text: 'Support your clinicians with assessments, treatment plans and progress notes designed to work together.', points: ['Document individual and group sessions with ease', 'Expand access to care with telehealth', 'Measure progress with built-in screening tools'], link: { label: 'Explore behavioral health', href: '/who-we-serve/behavioral-health/' } },
-    { key: 'workers', name: 'Community health workers', title: 'Support your team wherever they work', text: 'Help community health workers stay organized and document visits from the clinic, the office or the neighborhood.', points: ['Schedule and document visits on any device', 'Manage individual and group education', 'Bill Medi-Cal with confidence'], link: { label: 'Explore community health workers', href: '/who-we-serve/community-health-workers/' } },
-    { key: 'doula', name: 'Doula services', title: 'Support families from pregnancy through postpartum', text: 'Spend less time on administration and more time with the families who count on you.', points: ['Manage prenatal, birth and postpartum visits', 'Keep client records safe and organized', 'Simplify Medi-Cal billing'], link: { label: 'Explore doula services', href: '/who-we-serve/doula-services/' } },
-    { key: 'foster', name: 'Foster care', title: 'Help more children find the right home', text: 'Bring resource families, placements and payments together, so your social workers can focus on children and families.', points: ['Streamline resource family approval', 'Find homes that match each child’s needs', 'Simplify monthly payments'], link: { label: 'Explore foster care', href: '/who-we-serve/foster-care/' } },
+    { key: 'ecm', name: 'Enhanced Care Management', title: 'Reach more members and keep them engaged', text: 'Give your care managers the tools to connect with members, coordinate their care and meet health plan requirements.', points: ['Turn more referrals into enrolled members', 'Build person-centered care plans', 'Prepare monthly reports for each health plan'], link: { label: 'Explore ECM', href: '/who-we-serve/enhanced-care-management/' } },
+    { key: 'supports', name: 'Community Supports', title: 'Deliver more of the services members need', text: 'Connect members with housing, meals and other support, and manage every service from referral to payment.', points: ['Respond to referrals faster', 'Track authorized services and units', 'Submit claims for the services you deliver'], link: { label: 'Explore Community Supports', href: '/who-we-serve/community-supports/' } },
+    { key: 'behavioral', name: 'Behavioral health', title: 'Spend more time in session and less on documentation', text: 'Support your clinicians with assessments, treatment plans and progress notes designed to work together.', points: ['Document individual and group sessions', 'Expand access to care with telehealth', 'Measure progress with the PHQ-9, GAD-7 and other screening tools'], link: { label: 'Explore behavioral health', href: '/who-we-serve/behavioral-health/' } },
+    { key: 'workers', name: 'Community health workers', title: 'Support your team wherever they work', text: 'Help community health workers stay organized and document visits from the clinic, the office or the neighborhood.', points: ['Manage individual and group education', 'Track the units each member has used', 'Bill Medi-Cal for covered services'], link: { label: 'Explore community health workers', href: '/who-we-serve/community-health-workers/' } },
+    { key: 'doula', name: 'Doula services', title: 'Support families from pregnancy through postpartum', text: 'Keep visits, notes and claims organized for every family, from the first visit to the last.', points: ['Schedule prenatal, birth and postpartum visits', 'Track visits against Medi-Cal limits', 'Bill Medi-Cal for completed visits'], link: { label: 'Explore doula services', href: '/who-we-serve/doula-services/' } },
+    { key: 'foster', name: 'Foster care', title: 'Help more children find the right home', text: 'Manage resource families, placement requests and monthly payments in one system.', points: ['Streamline resource family approval', 'Find homes that match each child’s needs', 'Pay resource families every month'], link: { label: 'Explore foster care', href: '/who-we-serve/foster-care/' } },
   ],
 } as const;
 
 export const MEDI_CAL = {
   title: 'Stay ahead of Medi-Cal requirements',
-  text: 'Medi-Cal is changing quickly. SupportSync helps California providers keep up with health plan requirements and protect their revenue.',
+  text: 'SupportSync helps CalAIM providers and other Medi-Cal agencies meet health plan requirements and protect their revenue.',
   points: [
-    { icon: 'arrows-clockwise', title: 'Simplify health plan reporting', text: 'Import Member Information Files and prepare Return Transmission Files with less manual work.' },
-    { icon: 'umbrella', title: 'Verify coverage with confidence', text: 'Check Medi-Cal eligibility and catch coverage changes before they affect payment.' },
-    { icon: 'seal-check', title: 'Keep authorizations current', text: 'Track approvals and renewals to help prevent gaps in care and denied claims.' },
+    { icon: 'arrows-clockwise', title: 'Simplify health plan reporting', text: 'Import Member Information Files and prepare Return Transmission Files from your records.' },
+    { icon: 'umbrella', title: 'Verify Medi-Cal coverage', text: 'Check eligibility and catch coverage changes before they affect payment.' },
+    { icon: 'seal-check', title: 'Keep authorizations current', text: 'Track units, end dates and renewals to help prevent gaps in care and denied claims.' },
   ],
   link: { label: 'Explore health plan reporting', href: '/product/health-plan-reporting/' },
 };
@@ -61,13 +61,13 @@ export const PORTAL = {
 
 export const SECURITY = {
   title: 'Protect the people you serve',
-  text: 'Keep sensitive information safe with multi-factor authentication, role-based access and detailed audit logs, plus added protection for behavioral health and substance use records.',
+  text: 'Keep sensitive information safe with multi-factor authentication, role-based access and detailed audit logs, plus added protection for behavioral health records and substance use records covered by 42 CFR Part 2.',
   link: { label: 'Learn about security', href: '/security/' },
 };
 
 export const START = {
   title: 'Get started with SupportSync',
-  text: 'Switching systems is easier with the right team behind you. We’ll support you from your first demo to go-live and beyond.',
+  text: 'We’ll support you from your first demo to go-live and beyond.',
   steps: [
     { title: 'Discover SupportSync', text: 'See how it can support your programs with a personalized demo.' },
     { title: 'Make it your own', text: 'Our team helps with setup, data migration and training.' },

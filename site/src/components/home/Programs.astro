@@ -1,4 +1,5 @@
 ---
+import { Picture } from 'astro:assets';
 import { PROGRAMS_PART } from '../../content/home';
 import Icon from '../Icon.astro';
 import Crop from './Crop.astro';
@@ -8,6 +9,7 @@ import supports from '../../assets/screens/supports.png';
 import supportsPhone from '../../assets/screens/supports-phone.png';
 import group from '../../assets/screens/group.png';
 import groupPhone from '../../assets/screens/group-phone.png';
+import field from '../../assets/photos/chw.jpg';
 import workerNote from '../../assets/screens/worker-note.png';
 import doulaVisits from '../../assets/screens/doula-visits.png';
 import doulaVisitsPhone from '../../assets/screens/doula-visits-phone.png';
@@ -20,7 +22,7 @@ const screens: Record<string, { beside: boolean; shots: Shot[] }> = {
   ecm: { beside: false, shots: [{ wide: ecm, phone: ecmPhone, width: 980, alt: 'ECM caseload with each member’s stage, last contact, the date the approval ends and language.' }] },
   supports: { beside: false, shots: [{ wide: supports, phone: supportsPhone, width: 980, alt: 'Six incoming referrals with who sent them, how long ago they arrived and their status. One is expedited.' }] },
   behavioral: { beside: true, shots: [{ wide: group, phone: groupPhone, width: 560, alt: 'Group session note: what the group did, and a line and minutes for each person who attended.' }] },
-  workers: { beside: true, shots: [{ wide: workerNote, width: 390, alt: 'Home visit note on a phone, with the time, place and type of contact, and the narrative.' }] },
+  workers: { beside: true, shots: [{ wide: workerNote, width: 390, alt: 'Visit note on a phone, with the time, place, type of contact and health education marked as the service.' }] },
   doula: { beside: true, shots: [
     { wide: doulaVisits, phone: doulaVisitsPhone, width: 626, alt: 'Doula visits used: initial visit 1 of 1, prenatal and postpartum visits 3 of 8, extended postpartum visits 0 of 2.' },
     { wide: doulaSchedule, width: 682, alt: 'Upcoming appointments: two prenatal visits and a birth plan visit.', desktopOnly: true },
@@ -42,7 +44,7 @@ const programs = PROGRAMS_PART.programs;
             <div><h3>{p.title}</h3><p>{p.text}</p><a class="link" href={p.link.href}>{p.link.label}</a></div>
             <ul>{p.points.map((t) => <li><Icon name="check" size="1.25rem" /><span>{t}</span></li>)}</ul>
           </div>
-          <div class:list={['shots', { center: p.key === 'workers' }]}>{screens[p.key]!.shots.map((s) => <div class:list={{ desktop: s.desktopOnly }}><Crop {...s} /></div>)}</div>
+          <div class:list={['shots', { visit: p.key === 'workers' }]}>{p.key === 'workers' && <Picture src={field} alt="A community health worker goes over a page with a farmworker beside a strawberry field." formats={['avif', 'webp']} widths={[400, 700, 1000, 1400]} sizes="(max-width: 56rem) 92vw, 37rem" quality={70} />}{screens[p.key]!.shots.map((s) => <div class:list={{ desktop: s.desktopOnly }}><Crop {...s} /></div>)}</div>
         </div>
       ))}
     </div>
@@ -68,7 +70,9 @@ const programs = PROGRAMS_PART.programs;
   .beside { display: grid; grid-template-columns: minmax(16rem, 4fr) 7fr; gap: 2.5rem; align-items: start; }
   .beside .about { grid-template-columns: 1fr; }
   .beside .shots { margin-top: 0; justify-items: end; }
-  .beside .shots.center { justify-items: center; }
+  .beside .visit { display: block; position: relative; padding-bottom: 15.5rem; }
+  .visit > :global(picture img) { width: 100%; border-radius: var(--round); }
+  .visit > div { position: absolute; right: 1.5rem; bottom: 0; width: 19.5rem; }
   @media (max-width: 76rem) { .pick { grid-template-columns: 1fr; gap: 2.5rem; } .tabs { position: static; grid-template-columns: repeat(3, 1fr); gap: .5rem; } .tabs button:not([aria-selected='true']) { background: #fff; } .tabs button:not([aria-selected='true']):hover { background: var(--sky); } }
   @media (max-width: 56rem) { .top, .beside { grid-template-columns: 1fr; } .beside .shots { justify-items: start; } }
   @media (max-width: 40rem) {
@@ -80,6 +84,8 @@ const programs = PROGRAMS_PART.programs;
     .shots, .beside .shots { justify-items: center; }
     .shots { margin-top: 2rem; }
     .desktop { display: none; }
+    .beside .visit { padding-bottom: 0; }
+    .visit > div { position: relative; right: auto; width: 88%; margin: -3rem auto 0; }
   }
 </style>
 <script>import '../../scripts/tabs';</script>

@@ -1,13 +1,14 @@
 ---
-import { Picture } from 'astro:assets';
+import phone from '../../assets/screens/authorizations-phone.png';
 import authorizations from '../../assets/screens/authorizations.png';
 import { MEDI_CAL } from '../../content/home';
 import Icon from '../Icon.astro';
+import Crop from './Crop.astro';
 ---
 <section class="dark">
   <div class="wrap">
     <div class="top"><h2>{MEDI_CAL.title}</h2><p class="lead">{MEDI_CAL.text}</p><a class="button plain" href={MEDI_CAL.link.href}>{MEDI_CAL.link.label}</a></div>
-    <div class="screen"><Picture src={authorizations} alt="List of active authorizations with units used, end date and care manager for six members." formats={['avif', 'webp']} widths={[640, 960, 1400, authorizations.width]} sizes="(max-width: 60rem) 92vw, 48rem" quality={78} /></div>
+    <div class="screen"><Crop wide={authorizations} phone={phone} width={900} alt="Active authorizations with units used, end date and care manager for each member." /></div>
     <ul>{MEDI_CAL.points.map((i) => <li><Icon name={i.icon} size="2rem" /><h3>{i.title}</h3><p>{i.text}</p></li>)}</ul>
   </div>
 </section>
@@ -24,5 +25,4 @@ import Icon from '../Icon.astro';
   li p { margin-top: .3rem; }
   @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 3rem; } }
   @media (max-width: 48rem) { ul { grid-template-columns: 1fr; gap: 1.75rem; } li { display: grid; grid-template-columns: 2rem 1fr; gap: 0 1.1rem; } h3 { margin-top: .1rem; } li p { grid-column: 2; } }
-  @media (max-width: 40rem) { .screen { overflow: hidden; margin-right: calc(-1 * var(--edge)); } .screen :global(img) { width: 42rem; max-width: none; border-radius: .75rem 0 0 .75rem; box-shadow: none; } }
 </style>
