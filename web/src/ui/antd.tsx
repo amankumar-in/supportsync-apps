@@ -8,10 +8,10 @@
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { App as Whole, Checkbox as Ticks, Form as Library, InputNumber as Numbers, Result as Told, Tabs as Strip, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
-import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
 
@@ -114,5 +114,37 @@ type GroupProps = Parameters<typeof Ticks.Group>[0];
 const OneGroup = ({ 'aria-required': _, ...rest }: GroupProps & { 'aria-required'?: unknown }): ReactElement => <Ticks.Group {...(rest as GroupProps)} />;
 export const Checkbox = Object.assign((props: Parameters<typeof Ticks>[0]) => <Ticks {...props} />, { Group: OneGroup }) as unknown as typeof Ticks;
 
-const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+/** 11. The library calls the whole bar a list of tabs, with the button for more tabs in it, which a list of tabs cannot hold (ARIA 1.2). The list itself is one. */
+function OneTabs(props: TabsProps): ReactElement {
+  const bar = useRef<{ nativeElement: HTMLDivElement } | null>(null);
+  useLayoutEffect(() => {
+    const nav = bar.current?.nativeElement?.querySelector(':scope > .ant-tabs-nav[role=tablist]'); const list = nav?.querySelector('.ant-tabs-nav-list'); if (!nav || !list) return;
+    for (const key of ['role', 'aria-orientation', 'aria-label', 'aria-labelledby']) { const v = nav.getAttribute(key); if (v !== null) { list.setAttribute(key, v); nav.removeAttribute(key); } }
+  });
+  return <Strip {...props} {...{ ref: bar }} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+}
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;
+
+/** 12. A panel or dialog takes the focus itself, by its name, and gives it back to the button that opened it, also when a screen takes it away as a whole
+ *  instead of closing it (WCAG 2.4.3). The library leaves the focus on a frame without a name around a panel, and on nothing in the second case. */
+function useFocusBack(open: boolean | undefined) {
+  // Taken while it is drawn: once it stands, the focus is already inside.
+  const [from, setFrom] = useState<Element | null>(() => (open ? document.activeElement : null)); const [was, setWas] = useState(Boolean(open)); if (Boolean(open) !== was) { setWas(Boolean(open)); if (open) setFrom(document.activeElement); }
+  const back = useRef(from); useEffect(() => { back.current = from; });
+  useEffect(() => () => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, 0); }, []);
+}
+function OnePanel({ afterOpenChange, ...rest }: DrawerProps): ReactElement {
+  useFocusBack(rest.open);
+  const opened = (open: boolean) => { const at = document.activeElement; if (open && at?.classList.contains('ant-drawer')) { const box = at.querySelector<HTMLElement>('[role=dialog]'); if (box) { box.tabIndex = -1; box.focus({ preventScroll: true }); } } afterOpenChange?.(open); };
+  return <Side {...rest} afterOpenChange={opened} />;
+}
+export const Drawer = Object.assign(OnePanel, { _InternalPanelDoNotUseOrYouWillBeFired: Side._InternalPanelDoNotUseOrYouWillBeFired }) as unknown as typeof Side;
+function OneDialog(props: ModalProps): ReactElement { useFocusBack(props.open); return <Box {...props} />; }
+export const Modal = Object.assign(OneDialog, Box) as unknown as typeof Box;
+
+/** 13. The cross of a message has a name. */
+const OneAlert = ({ closable, onClose, ...rest }: AlertProps & { ref?: Ref<never> }): ReactElement => {
+  const named = closable ? { 'aria-label': document.documentElement.lang === 'es' ? 'Cerrar' : 'Close', ...(onClose ? { onClose } : {}), ...(typeof closable === 'object' ? closable : {}) } : closable;
+  return <Words {...rest} closable={named} />;
+};
+export const Alert = Object.assign(OneAlert, { ErrorBoundary: Words.ErrorBoundary }) as unknown as typeof Words;

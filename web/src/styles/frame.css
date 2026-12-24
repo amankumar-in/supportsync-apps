@@ -115,7 +115,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
-  .fr-where { display: inline-flex; flex: 0 0 auto; max-width: 24%; }
+  .fr-where { display: inline-flex; flex: 0 1 auto; min-width: 48px; max-width: 24%; }
   .fr-search { min-width: 80px; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }

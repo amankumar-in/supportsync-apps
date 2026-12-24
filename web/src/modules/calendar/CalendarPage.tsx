@@ -412,7 +412,7 @@ function Calendar() {
     <div ref={pageRef} className={cx('cal-page', railOpen && !phone && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
         <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !phone ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !phone ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
-        {!phone && <Typography.Title level={4} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
+        {phone ? <h1 className="ss-sr-only">Calendar</h1> : <Typography.Title level={1} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
         <Tooltip title={longDate(today)}><Button onClick={() => go(view, today)} className="cal-today">Today</Button></Tooltip>
         <Space.Compact className="cal-step">
           <Tooltip title={`Previous ${view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period'} (K)`}><Button type="text" icon={<LeftOutlined />} aria-label="Previous" onClick={() => step(-1)} /></Tooltip>

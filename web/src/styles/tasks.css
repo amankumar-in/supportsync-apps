@@ -162,6 +162,7 @@
 .tk-inline-add .ant-input { padding-inline: 0; }
 .tk-add-section.ant-btn { margin: 6px 8px 10px; color: var(--ant-color-text-secondary); }
 .tk-empty-my.ant-empty { margin: 16px 0 4px; }
+.tk-view-note a { text-decoration: underline; }
 .tk-view-note.ant-typography { display: block; padding: 2px 12px; font-size: 12px; }
 .tk-filter-sm.ant-select { min-width: 160px; }
 .tk-board-my { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(240px, 280px); }

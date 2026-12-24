@@ -31,6 +31,10 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
 /* Ant Design draws focus with a pale tint that fails 3:1; every focus ring uses the strong focus color instead. */
 *:focus-visible { outline-color: var(--ss-focus) !important; }
+/* The library takes the ring off a head that sorts and off a text field with a form of its own. */
+.ant-table-cell:focus-visible, .ProseMirror:focus-visible { outline: 2px solid var(--ss-focus) !important; outline-offset: -2px; }
+/* A link in a sentence is known by its line, not by its color alone (WCAG 1.4.1). */
+:is(p, .ant-typography-secondary, .ant-alert-title, .ant-alert-description, .ant-form-item-extra) > a:not(.ant-btn), .ant-form-item-extra div > a { text-decoration: underline; text-underline-offset: 2px; }
 
 /* Sign-in: the form on the left, the coast picture on the right. On a narrow screen the picture is a band above the form. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
