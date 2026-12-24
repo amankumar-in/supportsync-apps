@@ -132,7 +132,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Approver’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
       <PenNotice pen={pen} me={meta.user.id} />
-      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span>{mayVersion && !proposals.accepted && <Button type="text" size="small" loading={busy} onClick={() => void newVersion()}>New version</Button>}</p>}
+      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       {failed && <Alert className="ss-gap-bottom" type="warning" showIcon title={s.error ?? (s.problems.length === 1 ? '1 change is not saved' : `${s.problems.length} changes are not saved`)} description={s.problems.length ? <ul className="pl-todo">{s.problems.map((p) => <li key={p.key}><b>{nameOfPart(p.key)}:</b> {p.message}</li>)}</ul> : 'Your words are still on this page.'} action={<span className="dc-do">{s.problems.some((p) => p.stale) ? <Button size="small" onClick={() => kept(words.unsaved(), words.forget)}>Show saved version</Button> : <Button size="small" onClick={() => void words.flush()}>Try again</Button>}</span>} />}
 
       <PlanToolsContext value={tools}>
