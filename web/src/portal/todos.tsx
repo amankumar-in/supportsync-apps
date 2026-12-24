@@ -102,7 +102,7 @@ export function HomePage({ me }: { me: Me }) {
         <Card>
           <h2 className="pt-section">{t.textsTitle}</h2>
           <p>{t.textsWhy}</p>
-          <Button size="large" type="primary" loading={busy} onClick={chooseTexts}>{t.chooseTexts}</Button>
+          <Button size="large" type="primary" loading={busy} onClick={chooseTexts}>{t.textsChoose}</Button>
           <Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_TEXTS, '1'); setLaterTexts(true); }}>{t.notNow}</Button>
         </Card>
       )}
@@ -304,7 +304,7 @@ export function TodoPage({ me }: { me: Me }) {
             ? <p className="pt-known">{address.data.address ?? t.notShownHere}</p>
             : <Button size="large" block loading={address.isFetching} onClick={() => void address.refetch()}>{t.showAddress}</Button>)}
           {(todo.shows === 'phone' || todo.shows === 'email') && !todo.known && <p className="pt-quiet">{t.notShownHere}</p>}
-          {todo.shows === 'privacy_notice' && <p className="pt-notice">{me.privacy_notice ?? t.notShownHere}</p>}
+          {todo.shows === 'privacy_notice' && <p className="pt-notice">{me.privacy_notice ?? t.privacyCall}</p>}
           {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
           {todo.kind === 'upload' ? <Upload todoId={todo.id} onSent={done} /> : unread ? null : <Ask todo={todo} seen={seen} onSent={done} />}
           {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
