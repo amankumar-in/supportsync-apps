@@ -186,7 +186,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
 - The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
-  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. A demo's own staff still get their sign-in emails.
+  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. While email is held, only `MAIL_TEST_RECIPIENTS` get any, sign-in
+  and setup emails too: whoever may send such a link gets it on screen instead (`auth/held-link.ts`).
 - When no Operator can sign in, `OPERATOR_GRANT` in the server's configuration adds one with named permissions, once (`server-operator.ts`). Never write an Operator into the database.
 - Each staff account holds one seat (`usage.ts`); a released seat keeps the person out (`no_seat`). Limits are soft: they are shown and told, and stop nothing. A meter is counted from the records and names
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
