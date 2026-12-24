@@ -41,6 +41,29 @@ describe.skipIf(!url)('AI in the screens and required reports', () => {
     await act('admin', 'save_ai_settings', { buttons: true, drafts: ['stay', 'care_plan', 'visit', 'reply', 'denial', 'closing', 'report', 'renewal'] }); await db.query(`update o_note set status = 'signed', signed_at = now() where id = $1`, [n.id]); expect((await ask()).s).toBe(400); expect(sent).toHaveLength(0);
   });
 
+  it('writes billing notes from the person’s words only, and compares a month with figures the app worked out', async () => {
+    const ask = (who: string, over: object) => act(who, 'write_with_ai', { place: 'billing', field: 'write_off_note', label: 'Note to approver', words: 'called twice, no answer, balance 40', around: {}, how: 'write', ...over });
+    answers = ['{"text": "Two calls got no answer. The balance is $40."}']; expect((await ask('admin', {})).b.text).toContain('$40'); expect((await ask('admin', { words: '' })).s).toBe(400); expect((await ask('admin', { field: 'amount', label: 'Amount' })).s).toBe(400); expect((await ask('rel', {})).s).toBe(403); expect(sent).toHaveLength(1);
+    // The model gets amounts and differences ready made, and a number of its own goes back.
+    sent = []; answers = ['{"text": "Paid fell by $9,876.00."}', '{"text": "Nothing changed against the month before."}']; const month = { place: 'month', field: 'comment', label: 'Comment for the packet', words: '', around: { period: '2026-10' } };
+    expect((await ask('admin', month)).b.text).toBe('Nothing changed against the month before.'); expect(sent).toHaveLength(2); expect(said()).toContain('month_before'); expect(said()).toContain('the same'); expect((await ask('rel', month)).s).toBe(403); expect((await ask('admin', { ...month, around: {} })).s).toBe(400);
+  });
+
+  it('suggests listings that meet the service, each with words copied from the listing', async () => {
+    const m = await member('MARKERNAME', { language: 'spanish', street: '9 MARKERSTREET', city: 'Santa Maria', state: 'CA', zip: '93454' }); const need = await make('need_category', { name: 'ZZTEST Food', status: 'active', services: ['food_assistance'] });
+    const listing = (name: string, more: object) => make('resource', { name, needs: [need.id], status: 'active', description: 'Groceries twice a week', eligibility: 'Anyone in the county', accepting: 'yes', zip: '93454', ...more }); const good = await listing('ZZTEST Pantry A', {}); await listing('ZZTEST Pantry Full', { accepting: 'no' });
+    const ask = () => act('admin', 'suggest_listings', { member_id: m.id, service: 'food_assistance', words: 'no kitchen at home' });
+    answers = ['{"listings": [{"source": "L1", "why": "It gives food often.", "quote": "Hot meals every day"}]}', '{"listings": [{"source": "L1", "why": "It gives food often.", "quote": "groceries twice a week"}]}']; const r = await ask(); expect(r.s).toBe(200); expect(r.b.listings).toMatchObject([{ resource_id: good.id, why: 'It gives food often.' }]); expect(sent).toHaveLength(2);
+    for (const x of ['MARKERNAME', 'MARKERSTREET', '93454', 'Pantry Full']) expect(said()).not.toContain(x); sent = []; expect((await act('admin', 'suggest_listings', { member_id: m.id, service: 'legal_aid' })).b).toEqual({ listings: [], found: 0 }); expect(sent).toHaveLength(0);
+  });
+
+  it('explains a rejected claim and writes no letter for it', async () => {
+    const m = await member('Rejected'); const payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' }); const claim = await engine.createRecord(sys, 'claim', { member_id: m.id, payer_id: payer.id, status: 'rejected' }, { system: true, skipHooks: true });
+    const w = await make('work_item', { member_id: m.id, claim_id: claim.id, payer_id: payer.id, type: 'rejection', status: 'open', assignee_id: people.admin!.id, payer_reason_text: 'Subscriber ID is not on file' }); const { prepareDrafts } = await import('../../src/modules/ai/drafts.js'); const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+    answers = [JSON.stringify({ cause: 'The payer does not know this member number.', do_first: ['Check the member number on the coverage.'] })]; expect(await prepareDrafts(agency, ['denial'])).toBe(1); const [d] = (await act('admin', 'list_ai_drafts', { record_type: 'work_item', record_id: w.id })).b.drafts;
+    expect(d.title).toMatch(/^Rejected claim/); expect(d.content.sections.map((s: any) => s.label)).toEqual(['What the message says', 'Next steps']); expect(d.content.use).toBeUndefined();
+  });
+
   it('proposes next steps with their source, copied from the note or named from the plan', async () => {
     const m = await member('Steps'); const n = await noteOf(m.id); const ask = (over: object = {}) => act('ana', 'suggest_next_steps', { record_id: n.id, field: 'plan', label: 'Plan', around: { Narrative: 'Refill ready Friday. Wants a ride.' }, ...over });
     answers = ['{"steps": [{"text": "Arrange a ride.", "source": "S1", "quote": "asked for a taxi"}]}', '{"steps": [{"text": "Arrange a ride.", "source": "S1", "quote": "wants a ride"}]}']; const r = await ask(); expect(r.b.steps).toEqual([{ text: 'Arrange a ride.', from: 'note', source: 'wants a ride' }]); expect(sent).toHaveLength(2);

@@ -44,6 +44,8 @@ const questionsOf = (def: FormDefinition): Question[] => allFields(def).filter((
 const latest = `select distinct on (v.form_id) v.form_id as id, f.name, v.definition from o_form_version v join o_form_definition f on f.id = v.form_id and f.deleted_at is null where v.agency_id = $1 and v.deleted_at is null and f.status = 'published'`;
 interface Answered { form_id: string; question: string; values: string[] }
 
+/** The needs in use that a referral service meets. */
+export const ownNeedsOf = async (agencyId: string, service: string): Promise<string[]> => (await query<{ id: string }>(`select id::text from o_need_category where agency_id = $1 and deleted_at is null and status = 'active' and $2 = any(services)`, [agencyId, service])).map((n) => n.id);
 defineAction({
   name: 'get_need_setup', title: 'Open the setup of needs', effect: 'read', permission: ['resources.manage'], description: 'What a need category can be linked to: the fields of an outgoing referral it can ask for, and the questions of published forms.', input: z.object({}),
   run: async (ctx) => { const forms = await query<{ id: string; name: string; definition: FormDefinition }>(`${latest} order by v.form_id, v.version desc`, [ctx.agency.id]); return { fields: await askable(ctx), forms: forms.map((f) => ({ id: f.id, name: f.name, questions: questionsOf(f.definition) })).filter((f) => f.questions.length).sort((a, b) => a.name.localeCompare(b.name)) }; },
