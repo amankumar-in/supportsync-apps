@@ -391,6 +391,17 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(await warned(15)).toEqual([]); const booked = await actions.createEvent(admin, { ...base, start_at: at(15, 8), end_at: at(15, 9) }, { override_reason: 'Test' }); expect(await warned(16)).toEqual(['The authorization allows 1 unit per week. 1 is used or booked in that week, and this visit needs 1.']); expect(await warned(22)).toEqual([]); await actions.deleteEvent(admin, String(booked.event!.id));
   });
 
+  it('keeps a change of authorization and comment after booking, also on a canceled visit', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Edit Plan', payer_id: 'ZZ004', type: 'medi_cal_mcp' }); const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 5, service_code: 'G9008' });
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'ZZTEST Edited visit', member_id: memberId, start_at: at(29, 8), end_at: at(29, 9) }, { override_reason: 'Test' }); const id = String(made.event!.id);
+    await actions.updateEvent(admin, id, { authorization_id: auth.id }, { override_reason: 'Test' });
+    await actions.cancelEvent(admin, id, { reason: 'member_is_sick', cancelled_by: 'member' });
+    await actions.updateEvent(admin, id, { description: 'ZZTEST called to say so' });
+    const after = await engine.getRecord(admin, 'calendar_event', id);
+    expect(after).toMatchObject({ authorization_id: auth.id, description: 'ZZTEST called to say so', status: 'cancelled_by_member' });
+    await actions.deleteEvent(admin, id);
+  });
+
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
     const payer = await make('payer', { name: 'ZZTEST Plan', payer_id: 'ZZ001', type: 'medi_cal_mcp' });
     const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, service_code: 'G9008' });
