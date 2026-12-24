@@ -76,6 +76,15 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   const { assessment: a, plan: p, last } = work; const late = (due: unknown) => Boolean(due && String(day(due)) < today);
   const by = (due: unknown) => (due ? `Due ${day(due)}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
   // Only a program with the plan's own clocks (ECM) must have an assessment and a care plan. For the others nothing is asked that no rule asks.
+  // The plan's assessment form is filled on its approved authorization. Until the plan decided, the step is the authorization, not a form that does not apply yet.
+  if (rules.planClocks && a.state === 'none' && a.planName && episode.payer_id) {
+    const auths = await query<{ status: string }>(`select status from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved', 'partial', 'submitted', 'pended', 'draft', 'proposed')`, [ctx.agency.id, member, episode.payer_id]);
+    if (!auths.some((x) => ['approved', 'partial'].includes(x.status))) {
+      const sent = auths.some((x) => ['submitted', 'pended'].includes(x.status)); const link = `/o/member/${member}?group=coverage&tab=rel-authorization-member_id`;
+      return sent ? { key: 'authorization_waiting', tone: 'here', title: `Record ${a.planName}’s decision on the authorization`, detail: 'The request is with the plan. The assessment form opens once it is approved.', link, action: 'Open authorizations' }
+        : { key: 'authorization', tone: 'warn', title: `Request ${a.planName}’s authorization`, detail: 'The plan’s assessment form opens once the authorization is approved.', link, action: 'Open authorizations' };
+    }
+  }
   if (rules.planClocks && a.state !== 'done' && seesForms) {
     const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? `/o/member/${member}?tab=chart-assessments`;
     const say: Record<string, [string, string]> = {

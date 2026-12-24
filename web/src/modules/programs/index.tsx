@@ -1,6 +1,8 @@
 // A program's own page: what it is, its rules by health plan, the services the agency may give, and its places. Precedent: a program record in Salesforce Health Cloud and a
 // program setup page in CaseWorthy, where rules, services and enrollment capacity stand beside the program's details.
+import { Button } from 'antd';
 import { Suspense } from 'react';
+import { Link } from 'react-router';
 import { later, lazy } from '../../lib/ahead';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
@@ -22,7 +24,7 @@ function Standing({ program }: { program: RecordRow }) { const { field, option }
 const Paper = lazy(() => import('../setup/PlaceLetterhead').then((m) => ({ default: m.PlaceLetterhead })));
 const PlaceLetterhead = (p: { place: 'site' | 'program'; id: string }) => <Suspense fallback={null}><Paper {...p} /></Suspense>;
 registerListAction('program', () => <StarterPrograms />);
-registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }], ...(record.member_id ? { side: <ConsentBasisPanel memberId={String(record.member_id)} beside /> } : {}) }));
+registerRecordExtras('episode', (record, _def, can) => ({ ...(can('episode.edit') && ['referral', 'outreach', 'enrolled', 'closing'].includes(String(record.stage ?? 'referral')) ? { actions: <Link to={`/closing/${record.id}`}><Button>{record.stage === 'closing' ? 'Continue closing' : 'Close case'}</Button></Link> } : {}), tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }], ...(record.member_id ? { side: <ConsentBasisPanel memberId={String(record.member_id)} beside /> } : {}) }));
 registerRecordExtras('authorization', (record) => ({ actions: <CloseAfterDenial authorization={record} /> }));
 registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Standing program={record} />, shown: ['capacity'] }, tabs: [
   ...(can('program_rule.view') ? [{ key: 'rules', label: 'Rules', ownWork: true, children: <Rules programId={record.id} /> }] : []),
