@@ -539,5 +539,6 @@ Someone who booked online and is no member is emailed when staff move or cancel 
 - Reuse the running local servers. Look at each new screen at 1440 and 390 pixels, light and dark.
 - While you work, run the tests of what you touched. The full run happens once, on the joined version, before the daily release (`api/scripts/test-parts.mjs`). Only the main builder merges to `main` and releases.
 - **A push to main is live a few minutes later** (`server/README.md`). Before every push to main, `npm run typecheck` has to pass in `api` and in `web`: the server only translates the code (`api/scripts/build.mjs`) and does not check types, so nothing else stops a mistake.
+- `site/` is the public website (`site/README.md`). It goes online the same way, when something in `site/` changes. Its settings stand in Coolify only.
 - With a tested backup first: `python3 server/release.py release`. `… back` is the way back. Then open the live screens.
 - Fictional people only, named so (`ZZTEST`). Files starting `e2e/_` are scratch and stay out of commits.
