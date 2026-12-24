@@ -9,7 +9,7 @@
 // (which only knows keys made of a-z, 0-9 and _), values are passed as query parameters, and
 // formulas are compiled from a parsed tree (see formula.ts).
 import { reachOf } from '../../platform/staff-roles.js';
-import { query, transaction } from '../../db/client.js';
+import { query, timeLimit, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -485,10 +485,11 @@ export function compactParams(sql: string, params: unknown[]): { sql: string; pa
  */
 const ask = <T = Record<string, unknown>>(seconds: number, sql: string, params: unknown[], grouped = false) => {
   const compact = compactParams(sql, params);
-  return transaction(async (q) => {
-    await q(`set local statement_timeout = ${Math.trunc(seconds * 1000)}`); if (grouped) await q('set local enable_hashagg = off');
-    const rows = await q<T>(compact.sql, compact.params); await q('set local statement_timeout = default'); return rows;
-  });
+  // The limit travels with each question (`timeLimit`): one set by hand inside the transaction would be replaced by the next question's own.
+  return timeLimit(seconds, () => transaction(async (q) => {
+    if (grouped) await q('set local enable_hashagg = off');
+    return q<T>(compact.sql, compact.params);
+  }));
 };
 /** How long a person waits before a report is offered in the background instead. */
 export const PATIENCE_SECONDS = 25;

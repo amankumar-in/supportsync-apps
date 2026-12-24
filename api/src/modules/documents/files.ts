@@ -6,11 +6,12 @@ import { withWords } from '../../platform/audit-words.js';
 import { An, an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
-import { openTags } from '../../db/scope.js';
+import { openedTags, openTags } from '../../db/scope.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { copyClause } from './copy-access.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { query, transaction } from '../../db/client.js';
+import { alone, query, transaction } from '../../db/client.js';
+import { shared as oneAnswer } from '../../lib/in-flight.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { HttpError, badRequest, forbidden, ifMissing, logFailure, notFound } from '../../lib/errors.js';
@@ -95,8 +96,29 @@ function memberFileSql(ctx: Ctx, params: Params, via: Via): string {
   return `(${ways.join(' or ')})`;
 }
 
+/** Record types of a case whose files open only to the people who may open the record. */
+const CASE_RECORDS = ['episode', 'note', 'care_plan', 'form_response'];
+/**
+ * The documents (all, or this one) that hang on a case, a note, a care plan or an assessment which this person may not open. Each kind is asked by itself and only
+ * when a file hangs on one. Written into the list as four conditions, the caseload rules made one question of 44,000 characters and 300 sub-questions. The database
+ * needed 100 MB to plan it and, with its JIT compiler on, five minutes and over a gigabyte to prepare it, for a list of 180 documents: twice for each page of the
+ * list and once more for every thumbnail on it. The server ran out of memory (2026-12-24).
+ */
+export async function closedByLinks(ctx: Ctx, documentId?: string): Promise<string[]> {
+  if (reachOf(ctx, 'document') === 'all') return [];
+  const kinds = await query<{ object: string }>(`select distinct cl.object from doc_link cl where cl.agency_id = $1 and cl.object = any($2::text[])${documentId ? ' and cl.document_id = $3' : ''}`, [ctx.agency.id, CASE_RECORDS, ...(documentId ? [documentId] : [])]);
+  const closed = new Set<string>();
+  for (const { object } of kinds) {
+    if (!getObject(object)) continue;
+    const params = new Params(); const open = openSql(ctx, object, 'cl.record_id', (v) => params.p(v)); if (open === 'true') continue;
+    const rows = await query<{ document_id: string }>(`select distinct cl.document_id from doc_link cl where cl.agency_id = ${params.p(ctx.agency.id)} and cl.object = ${params.p(object)}${documentId ? ` and cl.document_id = ${params.p(documentId)}` : ''} and not (${open})`, params.values);
+    for (const row of rows) closed.add(row.document_id);
+  }
+  return [...closed];
+}
+
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
-function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean; via?: Via } = {}): string[] {
+function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean; via?: Via; /** From `closedByLinks`. */ closed?: string[] } = {}): string[] {
   const blocked = blockedFolderIds(ctx, folders);
   // Built only where it is used: a value bound but not read is refused by the database.
   const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
@@ -110,11 +132,8 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
   if (options.via && options.via.object !== 'member' && reachOf(ctx, 'document') !== 'all') where.push(memberFileSql(ctx, params, options.via));
-  // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038).
-  if (reachOf(ctx, 'document') !== 'all') {
-    const p = (v: unknown) => params.p(v); const me = p(ctx.user.id);
-    for (const object of ['episode', 'note', 'care_plan', 'form_response']) where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = '${object}' and not (${openSql(ctx, object, 'cl.record_id', p)})))`);
-  }
+  // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038): `closedByLinks` found the others.
+  if (options.closed?.length) { const me = params.p(ctx.user.id); where.push(`(d.created_by = ${me} or d.owner_id = ${me} or d.id <> all(${params.p(options.closed)}::uuid[]))`); }
   if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
@@ -149,9 +168,14 @@ export const CURRENT_COPY = `(d.superseded_by_id is null or not exists (select 1
 
 export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
+  // The same list asked again while its answer is still on the way (a second click, a second window) waits for that answer and asks nothing.
+  const who = [ctx.agency.id, ctx.user.id, ctx.role.id, ctx.support ? 'support' : '', ctx.auditor ? 'auditor' : '', openedTags()].join(':');
+  return alone() ? oneAnswer(`documents:${who}:${JSON.stringify(input)}`, () => listNow(ctx, input)) : listNow(ctx, input);
+}
+async function listNow(ctx: Ctx, input: ListQuery) {
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
-  const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord, via: input.object && input.recordId ? { object: input.object, recordId: input.recordId } : undefined });
+  const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord, via: input.object && input.recordId ? { object: input.object, recordId: input.recordId } : undefined, closed: await closedByLinks(ctx) });
   where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
   if (!input.trash && !input.ids) where.push(CURRENT_COPY);
   if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
@@ -226,7 +250,7 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
   if (!isUuid(id)) throw notFound('Document');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
-  const where = visibility(ctx, params, folders, options);
+  const where = visibility(ctx, params, folders, { ...options, closed: await closedByLinks(ctx, id) });
   where.push(`d.id = ${params.p(id)}`);
   if (!options.deleted) where.push('d.deleted_at is null');
   let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);

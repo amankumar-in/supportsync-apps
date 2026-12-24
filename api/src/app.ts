@@ -25,7 +25,7 @@ import './objects/index.js';
 import { checkSession } from './auth/sessions.js';
 import { auth } from './auth/auth.js';
 import { ssoRoutes } from './auth/sso.js';
-import { query } from './db/client.js';
+import { query, tookTooLong } from './db/client.js';
 import { across, enterWay, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
 import { now } from './lib/clock.js';
@@ -114,6 +114,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     }
     // An address with something that is not an id in the place of one points at nothing (Postgres 22P02 for a uuid).
     if ((error as { code?: string }).code === '22P02' && /type uuid/.test((error as Error).message)) return reply.code(404).send({ code: 'not_found', message: errorIn(request.headers, 'This record was not found.') });
+    // The database stopped a question at its time limit. The person hears that, and the page does not ask again by itself (web main.tsx).
+    if (tookTooLong(error)) { request.log.error({ err: error }, 'stopped at the time limit'); return reply.code(503).header('retry-after', '30').send({ code: 'took_too_long', message: errorIn(request.headers, 'This took too long and was stopped. Try again in a moment, or narrow what you asked for.') }); }
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
     // The person sees a number that support can look up (console, System health). It names nobody.

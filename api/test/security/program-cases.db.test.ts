@@ -32,6 +32,25 @@ describe.skipIf(!url)('cases of two programs', () => {
     const doc = (await files.createDocumentFromBuffer(admin, Buffer.from('ZZTEST'), { name: 'ecm.txt', mime: 'text/plain', links: [{ object: 'episode', recordId: id.ecm! }] })).id;
     const names = async (who: any) => (await files.listDocuments(who, { memberId: id.member, viaRecord: true })).documents.map((d) => d.id); expect(await names(ada)).toEqual([doc]); expect(await names(cruz)).toEqual([]);
   });
+  it('keeps the files of a note and of a care plan with their case, in every list and by their address', async () => {
+    const put = async (object: string, record: string) => (await files.createDocumentFromBuffer(admin, Buffer.from(`ZZTEST ${object}`), { name: `${object}.txt`, mime: 'text/plain', memberId: id.member, links: [{ object, recordId: record }] })).id;
+    const note = await put('note', id.ecmNote!); const plan = await put('care_plan', id.ecmPlan!); const loose = await put('note', id.loose!);
+    const all = async (who: any) => new Set((await files.listDocuments(who, { memberId: id.member, viaRecord: true, pageSize: 500 })).documents.map((d) => d.id)); const opens = (who: any, doc: string) => files.getDocument(who, doc).then(() => true, () => false);
+    const [a, c] = [await all(ada), await all(cruz)]; expect([a.has(note), a.has(plan), a.has(loose)]).toEqual([true, true, true]); expect([c.has(note), c.has(plan), c.has(loose)]).toEqual([false, false, true]);
+    expect([await opens(ada, note), await opens(ada, plan), await opens(cruz, note), await opens(cruz, plan), await opens(cruz, loose)]).toEqual([true, true, false, false, true]);
+    expect((await files.closedByLinks(cruz)).sort()).toEqual((await db.query<{ id: string }>(`select distinct l.document_id as id from doc_link l where l.agency_id = $1 and ((l.object = 'episode' and l.record_id = any($2::uuid[])) or l.record_id = any($3::uuid[]))`, [admin.agency.id, [id.ecm, id.oldEcm], [id.ecmNote, id.ecmPlan]])).map((r) => r.id).sort());
+    expect(await files.closedByLinks(admin)).toEqual([]); expect(await files.closedByLinks(cruz, loose)).toEqual([]); expect(await files.closedByLinks(cruz, note)).toEqual([note]);
+  });
+  it('asks the list of documents in short questions, whatever limits the agency and the person have', async () => {
+    // One question that held the caseload rules of four record types was 44,000 characters long; the database took minutes and over a gigabyte to prepare it (2026-12-24).
+    const pg = (await import('pg')).default; const real = pg.Client.prototype.query; const asked: string[] = [];
+    (pg.Client.prototype as any).query = function (this: unknown, q: any, ...rest: unknown[]) { if (q && typeof q.text === 'string') asked.push(q.text); return (real as any).call(this, q, ...rest); };
+    try {
+      const narrow = { ...cruz, agency: { ...cruz.agency, settings: { ...cruz.agency.settings, programsApart: true } }, within: { programs: [id.csProgram], sites: [] } };
+      for (const who of [cruz, narrow]) { asked.length = 0; await files.listDocuments(who, { pageSize: 500 }); await files.listDocuments(who, { memberId: id.member, viaRecord: true }); await files.getDocument(who, (await files.listDocuments(who, { memberId: id.member, viaRecord: true })).documents[0]!.id);
+        const longest = Math.max(...asked.map((t) => t.length)); expect(asked.length).toBeGreaterThan(3); expect(longest).toBeLessThan(16_000); }
+    } finally { pg.Client.prototype.query = real; }
+  });
   it('counts a contact for the case of the person who made it', async () => {
     const { contactContext } = await import('../../src/modules/casework/contact.js'); expect((await contactContext(cruz, id.member!)).episode?.id).toBe(id.cs); expect((await contactContext(ada, id.member!)).episode?.id).toBe(id.ecm);
   });

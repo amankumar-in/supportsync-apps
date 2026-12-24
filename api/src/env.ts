@@ -16,6 +16,9 @@ const schema = z.object({
   /** Connections of the application account. A save needs one and never a second, so one is enough for the product to work (test/platform/one-connection.db.test.ts). */
   DATABASE_POOL: z.coerce.number().int().min(1).max(100).default(20),
   DATABASE_APP_URL: z.string().min(1).optional(),
+  /** Seconds the database may work on one question that a person waits for, and on one of a background job, before it stops it (db/client.ts). 0 is no limit. */
+  DATABASE_REQUEST_SECONDS: z.coerce.number().int().min(0).max(3600).default(30),
+  DATABASE_WORK_SECONDS: z.coerce.number().int().min(0).max(86_400).default(900),
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
   /** Only at the start after the one above was replaced (auth/secret-change.ts). */
   BETTER_AUTH_SECRET_OLD: z.string().min(32).optional(),

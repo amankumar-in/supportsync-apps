@@ -18,12 +18,16 @@ import { ApiError } from './lib/api';
 import { refreshOnChange } from './lib/refresh';
 import { showChangesAtOnce } from './lib/at-once';
 
+/** Whether a failed question may be sent again by itself: only when no server answered (no connection, or the server is being replaced), never when it answered. */
+const askAgain = (error: unknown): boolean => !(error instanceof ApiError) || error.status < 400 || (error.code === 'unavailable' && error.status !== 504);
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 15_000,
       refetchOnWindowFocus: false,
-      retry: (count, error) => !(error instanceof ApiError && error.status >= 400 && error.status < 500) && count < 2,
+      // A page asks again by itself only when the server could not be reached or is being replaced. A question that was too slow or met a busy server (503, 504 and
+      // the like) is not sent again: each copy of a slow question kept a connection and its memory, and the copies together stopped the server (2026-12-24).
+      retry: (count, error) => count < 2 && askAgain(error),
     },
   },
 });

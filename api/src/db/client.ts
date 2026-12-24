@@ -17,7 +17,7 @@ openAnswers();
 
 /** Teaches a new connection the words that travel with every question, before anybody gets it. A connection that cannot learn them is not used. */
 async function prepareConnection(client: pg.ClientBase): Promise<void> {
-  await client.query(`prepare ss_scope(text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true)`);
+  await client.query(`prepare ss_scope(text, text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true), set_config('statement_timeout', $7, true), set_config('jit', 'off', true)`);
   await new Promise<void>((resolve, reject) => { client.query(new PreparedSteps((error) => { if (error) reject(error); else resolve(); }) as unknown as pg.Submittable); });
 }
 const POOL = { connectionString: appUrl(), max: env.DATABASE_POOL, onConnect: prepareConnection,
@@ -55,7 +55,26 @@ function current(): Work | null {
 /** The same for a question: what goes on by itself first waits until the changes it follows are really there. */
 const present = async (): Promise<Work | null> => { const at = current(); const was = work.getStore(); if (!at && was && was !== 'beside') { await was.root.over; return current(); } return at; };
 const beside = () => { const at = work.getStore(); return at === 'beside' || (at?.side ?? false); };
+/** No transaction is open around this work, so what it reads is what everybody else reads. */
+export const alone = (): boolean => { const at = work.getStore(); return !at || at === 'beside'; };
 export const rehearsing = () => { const at = work.getStore(); return at !== undefined && at !== 'beside' && at.trial; };
+
+/**
+ * How long the database may work on one question before it stops it. Without a limit a question that never ends kept its connection and its memory until the
+ * machine had none left, and every page behind it waited (2026-12-24). What a person waits for gets the short limit, work without a person (jobs, start-up) the
+ * long one, a script that somebody runs by hand none. `timeLimit` gives work that is known to take longer its own, such as a report.
+ */
+const limit = new AsyncLocalStorage<number>();
+export const timeLimit = <T>(seconds: number, run: () => T): T => limit.run(Math.max(0, Math.trunc(seconds * 1000)), run);
+const limitOf = (scope: Scope): string => String(limit.getStore() ?? (scope.request || scope.trace ? env.DATABASE_REQUEST_SECONDS * 1000 : scope.way === 'script' || scope.way === 'test' ? 0 : env.DATABASE_WORK_SECONDS * 1000));
+/** The database stopped a question at its time limit (57014 is also what a canceled question answers). */
+export const tookTooLong = (error: unknown): boolean => (error as { code?: string } | null)?.code === '57014';
+/** A question whose text alone is this long takes the database more time and memory to plan than to answer. Each shape is named once, so that it gets rebuilt. */
+const LONG_TEXT = 24_000; const namedLong = new Set<string>();
+function nameLong(text: string): void {
+  const shape = `${text.length >> 11}:${text.slice(0, 80)}`; if (namedLong.has(shape) || namedLong.size > 200) return; namedLong.add(shape);
+  console.warn('A very long question to the database', { characters: text.length, questions: (text.match(/\bselect\b/g) ?? []).length, starts: text.slice(0, 120).replace(/\s+/g, ' '), from: new Error().stack?.split('\n').slice(4, 9).map((l) => l.trim()).join(' < ') });
+}
 
 interface Wire { bind(m: { portal: string; statement: string; values: string[] }): void; execute(m: { portal: string; rows: number }): void; parse(m: { name: string; text: string; types: number[] }): void; sync(): void }
 const step = (c: Wire, statement: string, values: string[] = []) => { c.bind({ portal: '', statement, values }); c.execute({ portal: '', rows: 0 }); };
@@ -65,7 +84,7 @@ const Base = pg.Query as unknown as new (config: { text: string; values: unknown
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
   private before: number; private answered = false;
-  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string], private readonly alone: boolean, done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); this.before = alone ? 2 : 1; }
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string, limit: string], private readonly alone: boolean, done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); this.before = alone ? 2 : 1; }
   override prepare(c: Wire) { step(c, 'ss_scope', this.scope); if (this.alone) step(c, 'ss_save'); super.prepare(c); }
   // Inside a transaction each question is a step of its own, so that one that fails and is answered for (`catch`) does not spoil the rest.
   override _getRows(c: Wire) { c.execute({ portal: '', rows: 0 }); if (this.alone) step(c, 'ss_free'); c.sync(); }
@@ -87,10 +106,11 @@ function scoped(): Scope {
 }
 /** One question on one connection, as the agency or the named way of the work that asks. */
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
-  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more;
+  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more; if (text.length > LONG_TEXT) nameLong(text);
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], alone, (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? '', limitOf(scope)], alone, (error, result) => {
       if (!error) return resolve(result);
+      if (tookTooLong(error)) console.error('A question to the database was stopped at its time limit', { characters: text.length, starts: text.slice(0, 120).replace(/\s+/g, ' ') });
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);
   });
