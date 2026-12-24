@@ -56,7 +56,7 @@ function Locked() {
   const touch = async () => { try { const answer = await askPasskey(ways!.passkey!); if (answer) await open({ passkey: answer }); } catch (e) { setProblem((e as Error).message); } };
   const other = async () => { dropTyped(); await leave(false); await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); activeAgency.clear(); screenUnlocked(); location.assign('/sign-in'); };
   // Without a connection nobody can unlock the app. The offline work of this device opens alone, with its own password, and the app behind it stays locked.
-  const online = useOnline(); const [kept, setKept] = useState(false); useEffect(() => { if (!online) void people().then((list) => setKept(list.length > 0), () => undefined); else void load(); /* eslint-disable-next-line react-hooks/exhaustive-deps -- asked again when the connection is back */ }, [online]);
+  const online = useOnline(); const [kept, setKept] = useState(false); useEffect(() => { if (!online) void people().then((list) => setKept(list.length > 0), () => undefined); else void load(); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps -- asked again when the connection is back
   const byKey = Boolean(ways?.passkey) && passkeysWork();
   return createPortal(
     <div className="ss-lock" role="dialog" aria-modal="true" aria-labelledby="ss-lock-title">

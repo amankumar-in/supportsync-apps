@@ -416,7 +416,7 @@ export async function portalRoutes(app: FastifyInstance) {
     const view = await portal.previewView(ctx, member(request), grantId);
     const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
     return {
-      as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view)),
+      as: view.actorName, self: view.self, scopes: view.scopes, ...(await home(view, false)),
       documents: await quiet(() => wired.listDocuments(view), { available: false, documents: [] }),
       carePlan: await quiet(() => wired.carePlan(view), null), careTeam: await quiet(() => wired.careTeam(view), null), health: await quiet(() => health(view), { available: false as const }),
       messages: await quiet(() => portal.listMessages(view), null),
