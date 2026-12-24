@@ -29,7 +29,7 @@ export function ConferenceDialog({ episodeId, onClose }: { episodeId: string; on
             {rows.map((row) => (
               <div key={row.key} className="mb-action-item">
                 <Form.Item name={[row.name, 'what']} label="To do" rules={need('To do')}><Input maxLength={200} /></Form.Item>
-                <Form.Item name={[row.name, 'owner_id']} label="Who" rules={[{ required: true, message: 'Who is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={people} /></Form.Item>
+                <Form.Item name={[row.name, 'owner_id']} label="Who" rules={[{ required: true, message: 'Attendees are required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={people} /></Form.Item>
                 <Form.Item name={[row.name, 'due_date']} label="Due" rules={[{ required: true, message: 'Due is required.' }]}><DateInput /></Form.Item>
                 <Button type="link" danger onClick={() => remove(row.name)}>Remove</Button>
               </div>

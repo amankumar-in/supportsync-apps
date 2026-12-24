@@ -48,8 +48,8 @@ export function ChangeRequestDialog({ episodeId, onClose }: { episodeId: string;
   return (
     <Modal open title="Member asked for a change" okText="Send to supervisor" confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose(false)} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ wants: 'care_manager' }}>
-        <Form.Item name="wants" label="They want to change"><Radio.Group options={[{ value: 'care_manager', label: 'Their care manager' }, { value: 'provider', label: 'Their ECM provider' }]} /></Form.Item>
-        <Form.Item name="note" label="What they asked" rules={[{ required: true, whitespace: true, message: 'What they asked is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
+        <Form.Item name="wants" label="Requested change"><Radio.Group options={[{ value: 'care_manager', label: 'Their care manager' }, { value: 'provider', label: 'Their ECM provider' }]} /></Form.Item>
+        <Form.Item name="note" label="Request" rules={[{ required: true, whitespace: true, message: 'Member’s request is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
       </Form>
     </Modal>
   );
