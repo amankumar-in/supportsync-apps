@@ -128,7 +128,7 @@ export function answerProblem(question: Question, value: unknown): string | null
     case 'per_plan': {
       if (typeof value !== 'object' || Array.isArray(value)) return 'Give one answer for each health plan.';
       const unknown = Object.keys(value as object).filter((id) => !PLANS.some((p) => p.id === id));
-      return unknown.length ? `"${unknown[0]}" is not a health plan in the plan list (P01 to P24).` : null;
+      return unknown.length ? `"${unknown[0]}" is not a health plan in the plan list.` : null;
     }
   }
 }

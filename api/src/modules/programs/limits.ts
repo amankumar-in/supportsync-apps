@@ -6,12 +6,16 @@ import { benefitLimits } from '../benefits/service.js';
 import type { Limit } from '../benefits/rules.js';
 import { ECM_TYPES, isEcmType } from '../casework/program-rules.js';
 import { serviceOfCase } from './services.js';
-import { CONTRACTED } from './services-list.js';
+import { CONTRACTED, planService } from './services-list.js';
+import { hasAgreed } from '../casework/engagement.js';
 import { POST_HOSPITAL_ENDS } from './deliveries.js';
 import { ruleFor } from './rules.js';
 import { openTags } from '../../db/scope.js';
 
 type Row = Record<string, any>; const MEDICARE_CARE = ['99490', '99491', '99437', '99439', '99487', '99489', 'G0556', 'G0557', 'G0558'];
+/** Add-on codes stand beside their base code in the same month; the timed base code of the first 20 minutes. */
+const ADD_ON = ['99437', '99439', '99489']; const TIMED = ['99490'];
+const FAMILY: Record<string, string> = { dyadic: 'dyadic services', family_therapy: 'family therapy' }; /** Family psychotherapy in CPT: without the patient, with the patient, and in a group of families. */ const CPT_FAMILY = ['90846', '90847', '90849'];
 const day = (v: unknown) => String(v instanceof Date ? v.toISOString() : v).slice(0, 10);
 
 export async function programLimits(ctx: Ctx, line: Row, programType: string | null): Promise<Limit[] | null> {
@@ -19,6 +23,21 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
   const [e] = line.episode_id ? await openTags('billing', () => query<Row>(`select * from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id])) : [];
   if (e && programType && CONTRACTED.includes(programType) && !line.is_outreach) { const a = await serviceOfCase(query, ctx.agency.id, e, on); if (!a.ok) hold('service_contract', `This service can’t be billed yet: ${a.why}.`); }
   if (e?.service_key === 'post_hospital_housing' && on >= POST_HOSPITAL_ENDS) hold('post_hospital_ended', 'Short-Term Post-Hospitalization Housing has no service dates from January 1, 2027.');
+  // A code may belong to one behavioral health route, or to dyadic services or family therapy alone. It is never used for the other (PROG-230, PROG-231).
+  if (line.service_code) {
+    const codes = await query<{ service_key: string | null; family_work: string | null }>(`select service_key, family_work from o_service_code where agency_id = $1 and code = $2 and deleted_at is null and coalesce(status, 'active') = 'active' and (effective_from is null or effective_from <= $3::date) and (effective_to is null or effective_to >= $3::date)`, [ctx.agency.id, line.service_code, on]);
+    const routes = codes.map((c) => c.service_key).filter(Boolean); if (routes.length === codes.length && routes.length && !routes.includes(e?.service_key ?? null)) hold('code_service', `${line.service_code} belongs to ${[...new Set(routes)].map((k) => planService(k)?.label ?? k).join(' or ')}, and the case is ${e?.service_key ? `for ${planService(e.service_key)?.label ?? 'another service'}` : 'for no service yet'}.`);
+    const [n] = line.note_id ? await openTags('billing', () => query<{ type: string }>(`select type from o_note where id = $1 and agency_id = $2`, [line.note_id, ctx.agency.id])) : []; const kind = n && FAMILY[n.type] ? n.type : null; const kinds = [...new Set([...codes.map((c) => c.family_work), CPT_FAMILY.includes(String(line.service_code)) ? 'family_therapy' : null].filter(Boolean))] as string[];
+    if (n && kinds.length && !kinds.includes(n.type)) hold('family_work', `${line.service_code} is a code for ${kinds.map((k) => FAMILY[k]).join(' and ')}. The note is ${kind ? `for ${FAMILY[kind]}` : 'of another type'}.`); else if (kind && !kinds.length) hold('family_work', `${line.service_code} is not marked as a code for ${FAMILY[kind]}. A biller marks it under Service codes.`);
+  }
+  // Medicare care management: agreement, the initiating visit, the month's time, and one base charge a month (PROG-248).
+  if (programType === 'medicare' && MEDICARE_CARE.includes(String(line.service_code))) {
+    if (!e || !hasAgreed(e)) hold('medicare_agreement', 'The member’s agreement to Medicare care management is not recorded on the case.');
+    const [minutes, months] = await Promise.all([ruleFor(query, ctx.agency.id, line, 'medicare_minutes', on), ruleFor(query, ctx.agency.id, line, 'medicare_visit_months', on)]); const start = e?.enrolled_on ? day(e.enrolled_on) : on;
+    if (e && !e.initiating_visit_on) hold('medicare_visit', 'The initiating visit is not recorded on the case.'); else if (e && months?.value) { const [v] = await query<{ old: boolean }>(`select $1::date < $2::date - make_interval(months => $3::int) as old`, [day(e.initiating_visit_on), start, Number(months.value)]); if (v?.old || day(e.initiating_visit_on) > on) hold('medicare_visit', v?.old ? `The initiating visit was more than ${months.value} months before the service started.` : 'The initiating visit is after this service date.'); }
+    if (TIMED.includes(String(line.service_code)) && minutes?.value) { const [t] = await openTags('billing', () => query<{ n: number }>(`select coalesce(sum(duration_minutes), 0)::int as n from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('signed', 'amended') and to_char(service_date, 'YYYY-MM') = $3`, [ctx.agency.id, line.episode_id ?? null, on.slice(0, 7)])); if ((t?.n ?? 0) < Number(minutes.value)) hold('medicare_minutes', `${t?.n ?? 0} minutes are recorded in signed notes this month. ${line.service_code} needs ${minutes.value}.`); }
+    if (!ADD_ON.includes(String(line.service_code))) { const [other] = await query<{ service_code: string }>(`select service_code from o_service_line where agency_id = $1 and member_id = $2 and id <> $3 and service_code = any($4::text[]) and deleted_at is null and voided_at is null and status <> 'non_billable' and to_char(service_date, 'YYYY-MM') = $5 limit 1`, [ctx.agency.id, line.member_id, line.id, MEDICARE_CARE.filter((c) => !ADD_ON.includes(c)), on.slice(0, 7)]); if (other) hold('medicare_month', `${other.service_code} is already charged for this member this month. Medicare pays one care management service a month.`); }
+  }
   // Community Supports is billed for what was delivered, with its evidence, never from a plan or a canceled delivery (PROG-142).
   if (programType === 'cs' && e && !line.is_outreach) {
     const [d] = await openTags('billing', () => query<Row>(`select number, outcome, quantity::float as quantity from o_service_delivery where agency_id = $1 and episode_id = $2 and deleted_at is null and (note_id = $3::uuid or $4::date between delivered_on and coalesce(delivered_to, delivered_on)) order by (note_id = $3::uuid) desc nulls last, (outcome in ('delivered', 'partial')) desc limit 1`, [ctx.agency.id, e.id, line.note_id ?? null, on]));

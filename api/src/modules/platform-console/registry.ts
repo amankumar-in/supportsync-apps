@@ -1,5 +1,5 @@
 // Reference lists the platform console works from. Health plan IDs come from the research plan registry
-// (readiness/plans.csv, P01 to P24) and are never renumbered. Adding Medicare and other payers is an open decision.
+// (readiness/plans.csv, P01 to P24) and are never renumbered. An operator adds others in the console (registry-added.ts).
 
 export interface PlanEntry { id: string; name: string; shortName: string; formsCollected: boolean }
 

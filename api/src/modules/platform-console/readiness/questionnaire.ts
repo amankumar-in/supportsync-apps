@@ -160,7 +160,7 @@ export async function saveAnswer(agencyId: string, questionId: string, value: un
 
 export async function setSelectedPlans(agencyId: string, plans: string[], who: Respondent): Promise<void> {
   const unknown = plans.filter((id) => !PLANS.some((p) => p.id === id));
-  if (unknown.length) throw badRequest(`"${unknown[0]}" is not a health plan in the plan list (P01 to P24).`);
+  if (unknown.length) throw badRequest(`"${unknown[0]}" is not a health plan in the plan list.`);
   const meta = await row(agencyId);
   const next = PLANS.map((p) => p.id).filter((id) => plans.includes(id));
   const kept = (await plansOf(agencyId, [])).filter((id) => !next.includes(id)); if (kept.length) throw badRequest(`${planById(kept[0]!)!.shortName} stays selected: your agency already works with this health plan.`);

@@ -38,16 +38,17 @@ describe.skipIf(!url)('starter programs and services', () => {
   it('adds every starter program once, with its words and tasks and no plan’s value', async () => {
     const list = (await act('list_starter_programs', {})).programs; expect(list).toHaveLength(14); for (const p of list) id[p.type] = (await act('add_starter_program', { type: p.type })).id;
     await expect(act('add_starter_program', { type: 'ecm' })).rejects.toThrow(/already exists/); expect(await db.query(`select 1 from o_program_rule where agency_id = $1 and value is not null`, [ctx.agency.id])).toHaveLength(0);
-    expect((await db.query<any>(`select count(*)::int as n from o_task_template where agency_id = $1 and due_days is not null`, [ctx.agency.id]))[0].n).toBe(0);
+    expect((await db.query<any>(`select count(*)::int as n from o_task_template where agency_id = $1 and due_in_days is not null`, [ctx.agency.id]))[0].n).toBe(0);
   });
   it('copies a list of rules to another plan without a value', async () => {
     const [a, b] = [await make('payer', { name: 'ZZTEST One', type: 'medi_cal_mcp' }), await make('payer', { name: 'ZZTEST Two', type: 'medi_cal_mcp' })]; id.payer = a.id; const { rulesForType } = await import('../../src/modules/programs/rule-catalog.js'); const rule = rulesForType('ecm').find((r: any) => r.kind === 'number' || r.type === 'number') ?? rulesForType('ecm')[0]!;
-    await make('program_rule', { program_id: id.ecm, payer_id: a.id, rule_key: rule.key, value: '7', status: 'confirmed', effective_from: '2026-01-01' });
+    await make('program_rule', { program_id: id.ecm, payer_id: a.id, rule_key: rule.key, value: '7', status: 'confirmed', source_document: 'ZZTEST manual', effective_from: '2026-01-01' });
     expect((await act('copy_rule_list', { program_id: id.ecm, from_payer_id: a.id, to_payer_id: b.id })).added).toBe(1); expect((await db.query<any>(`select value, status from o_program_rule where payer_id = $1`, [b.id]))).toEqual([{ value: null, status: 'not_confirmed' }]);
     await expect(act('copy_rule_list', { program_id: id.ecm, from_payer_id: a.id, to_payer_id: b.id })).rejects.toThrow(/already has every rule/);
   });
   it('makes one referral and one case for each service', async () => {
-    const member = await make('member', { first_name: 'ZZTEST', last_name: 'Services' }); const r = await make('referral', { program_id: id.cs, payer_id: id.payer, member_id: member.id, service_key: 'meals', person_first_name: 'ZZTEST', person_last_name: 'Services', status: 'in_review' });
+    const member = await make('member', { first_name: 'ZZTEST', last_name: 'Services' }); const org = await make('organization', { name: 'ZZTEST Clinic' });
+    const r = await make('referral', { program_id: id.cs, payer_id: id.payer, member_id: member.id, service_key: 'meals', person_first_name: 'ZZTEST', person_last_name: 'Services', status: 'in_review', direction: 'in', received_at: new Date().toISOString(), referral_date: '2026-01-05', person_dob: '1980-01-01', person_cin: '91234567A', person_phone: '8055550123', person_language: 'english', referrer_name: 'ZZTEST Referrer', referrer_phone: '8055550100', referrer_relationship: 'Nurse', arrived_by: 'phone', referral_type: 'community', source_organization_id: org.id, populations: ['homeless_adult'], member_aware: 'yes', reason: 'ZZTEST' });
     await expect(act('add_service_referrals', { referral_id: r.id, services: ['meals'] })).rejects.toThrow(/already has a referral/); await expect(act('add_service_referrals', { referral_id: r.id, services: ['doula'] })).rejects.toThrow(/same program/);
     const more = (await act('add_service_referrals', { referral_id: r.id, services: ['respite', 'sobering'] })).referrals; expect(more).toHaveLength(2); expect((await act('list_request_services', { referral_id: more[0].id })).referrals.map((x: any) => x.id)).toContain(r.id);
     for (const x of [r, more[0]]) await engine.updateRecord(ctx, 'referral', x.id, { status: 'converted' }, { system: true, incomplete: true } as any);
