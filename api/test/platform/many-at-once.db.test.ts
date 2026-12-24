@@ -28,6 +28,19 @@ describe.skipIf(!url)('many saves at once', () => {
     expect(new Set(made.map((m) => m.id)).size).toBe(40);
   }, 30_000);
 
+  it('says to try again when no connection comes free, saves nothing halfway, and recovers', async () => {
+    const admin = await s.person('Bea Zztest', 'agency_admin'); const options = s.db.pool.options as { connectionTimeoutMillis?: number; max?: number }; const before = options.connectionTimeoutMillis; options.connectionTimeoutMillis = 300;
+    const held = await Promise.all(Array.from({ length: options.max! }, () => s.db.pool.connect()));
+    const save = () => scope.inAgency(s.agency.id, () => s.engine.createRecord(admin, 'task', { subject: 'ZZTEST busy', assignee_id: admin.user.id } as never));
+    try {
+      await expect(save()).rejects.toMatchObject({ statusCode: 503, code: 'busy' });
+      // One connection is free: the save begins, and stops at the first question that needs a second one.
+      held.pop()!.release(); await save().catch((e: { code?: string }) => expect(e.code).toBe('busy'));
+    } finally { for (const c of held) c.release(); options.connectionTimeoutMillis = before; }
+    const rows = await scope.inAgency(s.agency.id, () => s.db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and subject = 'ZZTEST busy'`, [s.agency.id])); expect(rows[0]!.n).toBeLessThanOrEqual(1);
+    expect((await save()).id).toBeTruthy();
+  }, 30_000);
+
   it('gives a turn back after an error', async () => {
     for (let i = 0; i < 30; i += 1) await expect(scope.inAgency(s.agency.id, () => s.db.transaction(async () => { throw new Error('ZZTEST'); }))).rejects.toThrow('ZZTEST');
     expect(await scope.inAgency(s.agency.id, () => s.db.transaction(async (q) => (await q<{ n: number }>(`select 1 as n`))[0]!.n))).toBe(1);
