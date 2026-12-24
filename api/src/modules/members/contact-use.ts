@@ -17,7 +17,7 @@ export interface MemberReach {
 type Fields = Record<string, unknown>;
 const text = (v: unknown) => String(v ?? '').trim();
 
-export const SAFETY_HOLD_WHY = 'A safety hold is on this member, so contact details are not printed. Write them by hand only if it is safe.';
+export const SAFETY_HOLD_WHY = 'This member has a safety hold, so contact details aren’t printed. Write them by hand only if it’s safe.';
 export const CONFIDENTIAL_ADDRESS_WHY = 'The address is marked confidential, so it is not printed.';
 export const CONFIDENTIAL_PHONE_WHY = 'The phone numbers are marked confidential, so they are not printed.';
 

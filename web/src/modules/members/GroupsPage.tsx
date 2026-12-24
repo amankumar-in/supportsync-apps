@@ -35,7 +35,7 @@ export function GroupsPage() {
       <Head title="Groups" actions={data && data.length > 0 && create} />
       {isLoading ? <Skeleton active /> : !data ? <Nothing title="Groups could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : data.length === 0 ? <Nothing title="No groups" action={create} /> : (
         <DataTable<Group> rowKey="id" dataSource={data} opens={{ to: (g) => `/member-groups/${g.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} columns={[
-          { title: 'Name', key: 'name', render: (_, g) => <b>{g.name}</b> }, ...(many ? [{ title: 'Of', key: 'of', render: (_: unknown, g: Group) => object(g.of)?.plural, filters: GROUPED.filter((o) => data.some((g) => g.of === o)).map((o) => ({ text: object(o)?.plural ?? o, value: o })), onFilter: (v: unknown, g: Group) => g.of === v }] : []),
+          { title: 'Name', key: 'name', render: (_, g) => <b>{g.name}</b> }, ...(many ? [{ title: 'Record type', key: 'of', render: (_: unknown, g: Group) => object(g.of)?.plural, filters: GROUPED.filter((o) => data.some((g) => g.of === o)).map((o) => ({ text: object(o)?.plural ?? o, value: o })), onFilter: (v: unknown, g: Group) => g.of === v }] : []),
           { title: 'Size', key: 'members', align: 'right', render: (_, g) => g.members.toLocaleString('en-US') }, { title: 'Type', key: 'kind', render: (_, g) => option('member_group_kind', g.kind)?.label },
           { title: 'Shared', key: 'shared', render: (_, g) => (g.shared ? 'All staff' : 'Only you') }, { title: 'Owner', key: 'owner', render: (_, g) => (g.mine ? 'You' : g.owner) }, { title: 'Last changed', key: 'updated_at', render: (_, g) => formatDate(g.updated_at) },
         ]} />
@@ -60,8 +60,8 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
       <Notice of={[error && { tone: 'bad', title: error }]} />
       <Form form={form} layout="vertical" initialValues={{ name: group?.name, description: group?.description, of: start, kind, shared: group?.shared === true }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
-        {!group && !given && mine.length > 1 && <Form.Item name="of" label="Group of" required><Select options={mine.map((o) => ({ value: o, label: object(o)?.plural }))} onChange={() => setFilters([])} /></Form.Item>}
-        {!group && !memberIds && <Form.Item name="kind" label="Type" required><Choose options={[{ value: 'picked', label: 'Picked by hand' }, { value: 'rules', label: 'Rules' }]} /></Form.Item>}
+        {!group && !given && mine.length > 1 && <Form.Item name="of" label="Group type" required><Select options={mine.map((o) => ({ value: o, label: object(o)?.plural }))} onChange={() => setFilters([])} /></Form.Item>}
+        {!group && !memberIds && <Form.Item name="kind" label="Type" required><Choose options={[{ value: 'picked', label: 'Selected manually' }, { value: 'rules', label: 'Rules' }]} /></Form.Item>}
         {kind === 'rules' && <Form.Item label="Rules" required><div className="ss-filters-inline"><FilterBuilder key={of} object={of} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>}
         <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
         <Form.Item name="shared" label="Shared with all staff" valuePropName="checked"><Switch /></Form.Item>
@@ -143,7 +143,7 @@ function LettersDialog({ id, total, onClose }: { id: string; total: number; onCl
   return (
     <Modal open title={made ? 'Letters' : `Create ${total} ${total === 1 ? 'letter' : 'letters'}`} okText={made ? 'Close' : total === 1 ? 'Create letter' : 'Create letters'} okButtonProps={{ loading: busy, disabled: !made && (!template || !total) }} cancelButtonProps={{ hidden: Boolean(made) }} onOk={() => void run()} onCancel={onClose} width={made ? 640 : 480} destroyOnHidden>
       {!made ? <Form layout="vertical"><Form.Item label="Letter template" required><LookupInput object="document_template" value={template} onChange={(v) => setTemplate((v as string | null) ?? undefined)} filters={[{ field: 'kind', op: 'ne', value: 'pdf_form' }]} /></Form.Item><Form.Item><Checkbox checked={mailed} onChange={(e) => setMailed(e.target.checked)}>Record each letter as mailed today</Checkbox></Form.Item></Form>
-        : <DataTable<Letter> size="small" rowKey="member_id" dataSource={made} opens={{ to: (l) => (l.document_id ? `/documents?doc=${l.document_id}` : `/o/member/${l.member_id}`) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Member', render: (_, l) => <b>{l.name}</b> }, { title: 'Letter', render: (_, l) => (l.problem ? <Status tone="bad">Not created</Status> : l.missing.length ? <Status tone="warn">Has blanks</Status> : <Status tone="good">Created</Status>) }, { title: 'Details', render: (_, l) => l.problem ?? l.missing.join(', ') }]} />}
+        : <DataTable<Letter> size="small" rowKey="member_id" dataSource={made} opens={{ to: (l) => (l.document_id ? `/documents?doc=${l.document_id}` : `/o/member/${l.member_id}`) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Member', render: (_, l) => <b>{l.name}</b> }, { title: 'Letter', render: (_, l) => (l.problem ? <Status tone="bad">Not created</Status> : l.missing.length ? <Status tone="warn">Has blank fields</Status> : <Status tone="good">Created</Status>) }, { title: 'Details', render: (_, l) => l.problem ?? l.missing.join(', ') }]} />}
     </Modal>
   );
 }

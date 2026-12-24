@@ -42,10 +42,10 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
         ]} />
       <Modal open={confirming} title={`Confirm ${picked.length} ${picked.length === 1 ? 'authorization' : 'authorizations'}`} okText="Confirm" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setConfirming(false)} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void confirm(v as { decision_on?: string })}>
-          {noDate ? <Form.Item name="decision_on" label="Date of the plan’s decision" extra="The file does not give it. Assessment and care plan deadlines count from this date."><DateInput /></Form.Item> : <p>What the plan’s file says becomes the agency’s record.</p>}
+          {noDate ? <Form.Item name="decision_on" label="Date of the plan’s decision" extra="The file does not give it. Assessment and care plan deadlines count from this date."><DateInput /></Form.Item> : <p>Confirming saves the plan file’s details to the agency’s record.</p>}
         </Form>
       </Modal>
-      <Modal open={Boolean(wrong)} title="Dismiss what the file says" okText="Dismiss" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setWrong(null)} destroyOnHidden>
+      <Modal open={Boolean(wrong)} title="Dismiss the file entry" okText="Dismiss" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setWrong(null)} destroyOnHidden>
         {wrong && <p>{wrong.member}, {wrong.payer}. {wrong.fresh ? 'The authorization is canceled.' : `${wrong.number} stays as it is.`}</p>}
         <Form form={form} layout="vertical" onFinish={(v) => void dismiss(v as { reason: string })}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
