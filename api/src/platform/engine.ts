@@ -422,6 +422,7 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 
 function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
   const sees = def ? reachOf(ctx, def.key) : ctx.role.record_access; if (sees === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+  if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `t.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
   const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the

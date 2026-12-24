@@ -42,7 +42,7 @@ registerDdl(
 /** The tags this person may open: approved by the privacy officer for them or for their role. A refusal for the person counts before the role. An approval counts through its end date;
  *  the daily check then ends it and tells the person (security/sensitive-records.ts). */
 export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
-  if (assistantScope()) return [];
+  if (assistantScope()) return []; if (ctx.support) return ctx.support.tags;
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
   return TAG_KEYS.filter((t) => { const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
 }
