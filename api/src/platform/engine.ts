@@ -1,19 +1,22 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
-import { reachOf } from './staff-roles.js';
+import { reachOf, isTrainee } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
-import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
+import { auditorClause } from './auditor-scope.js';
+import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
+import { apartRows, apartSql, withoutAddresses } from './confidential-address.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
 import { changesFor, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
@@ -79,7 +82,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     ),
     query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
     query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
-    query<{ timezone: string; care_manager: Noun | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager from agency where id = $1`, [agencyId]),
+    query<{ timezone: string; care_manager: Noun | null; company: boolean | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager, (settings->'platform'->>'company') = 'true' as company from agency where id = $1`, [agencyId]),
   ]);
 
   const customFields = change ? change(stored) : stored; const words = wordsFrom(overrides, agencies[0]?.care_manager ?? null); const own = (text: string) => withOwnWords(words, text);
@@ -87,6 +90,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   for (const list of allPicklists()) picklists.set(list.key, words ? list.options.map((o) => ({ ...o, label: own(o.label) })) : list.options);
   // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
   for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => { const b = base.find((x) => x.value === v.value); return { ...b, ...v, ...(b && v.label === getPicklist(o.key)?.options.find((x) => x.value === v.value)?.label ? { label: b.label } : {}) }; }) : o.options); }
+  // A program added in the console after the agency made the list its own joins the end of its list.
+  for (const o of picklistOverrides) { const more = (getPicklist(o.key)?.options ?? []).filter((b) => b.added && !o.options.some((v) => v.value === b.value)); if (more.length) picklists.set(o.key, [...picklists.get(o.key)!, ...more]); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -94,7 +99,9 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     const hidden = new Set(config.hiddenFields ?? []);
     const off = new Set(config.hiddenFields ? [] : def.fields.filter((f) => f.offByDefault).map((f) => f.key));
     const required = new Set(config.requiredFields ?? []);
-    const fields: FieldDef[] = def.fields.map((f) => ({
+    // SupportSync's own sales workspace asks a lead nothing about a member (SCRM-220).
+    const without = agencies[0]?.company && def.key === 'lead' ? MEMBER_FACTS : null;
+    const fields: FieldDef[] = def.fields.filter((f) => !without?.has(f.key)).map((f) => ({
       ...f,
       label: config.fieldLabels?.[f.key] ?? own(f.label),
       help: config.fieldHelp?.[f.key] ?? (f.help && own(f.help)),
@@ -129,6 +136,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   return { objects, picklists, timezone: nobody.agency.timezone, words };
 }
 
+const MEMBER_FACTS = new Set(['date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm', 'program_id', 'interests', 'converted_member_id', 'converted_referral_id']);
 const NOUN_TYPES = ['member', 'episode', 'site'] as const;
 /** The four nouns are a record type's names, but for the care manager, who is a person. Any other renamed type is changed only where its name stands alone. */
 function wordsFrom(overrides: Array<{ object: string; config: ObjectConfig }>, careManager: Noun | null): OwnWords | null {
@@ -206,7 +214,7 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
   const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
   const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
 }
-export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
@@ -421,24 +429,34 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   return parts.length ? parts.join(' and ') : null;
 }
 
-function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  const sees = def ? reachOf(ctx, def.key) : ctx.role.record_access; if (sees === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
-  if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `t.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
+/** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
+ *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
+export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+  const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
+  if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
+  if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
+  // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
+  if (sees === 'all') return isTrainee(ctx) && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
+  if (!asIf && ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `${alias}.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
   const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
   // database refuse the whole query (record types with no member link, for a person with own or team access).
-  const linked = def ? careTeamClause(def, 't', '$0', 'select null') !== null : false;
+  const linked = def ? careTeamClause(def, alias, '$0', 'select null') !== null : false;
   const agency = team || linked ? sql.p(ctx.agency.id) : '';
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
-  const care = def && linked ? careTeamClause(def, 't', agency, users) : null;
+  const care = def && linked ? careTeamClause(def, alias, agency, users) : null;
+  // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
   const own = team
-    ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
-    : `t.owner_id = ${me} or t.created_by = ${me}`;
-  const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
+    ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
+    : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+  const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-  return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
+  // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
+  if (asIf) return reach;
+  const held = isTrainee(ctx) && def && linked ? traineeHoldClause(def, alias, agency, me) : null;
+  const limits = [held, def?.key === 'referral' ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
@@ -491,7 +509,7 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
     // Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and
     // "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
     const words = q.split(/[\s,]+/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
-    const fields = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text`);
+    const fields = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${f.apart ? programColumn(ctx, object, f) : columnExpr(f)}::text`);
     fields.push(nameExpr(object.base));
     if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
     for (const word of words) {
@@ -559,6 +577,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const out: RecordRow[] = [];
   const coded = !system && !seesCodes(ctx) && object.fields.some((f) => f.withProgram) && rows.some((r) => r.program_id) ? await taggedPrograms(ctx.agency.id) : null;
   const kept = !system && object.fields.some((f) => f.withCase) ? await closedCases(ctx.agency.id, object, rows) : null;
+  const apart = system ? null : await apartRows(ctx.agency.id, object, rows);
   for (const row of rows) {
     const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
     const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
@@ -574,6 +593,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
       }
       if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
+      if (field.apart && apart?.has(row) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
         if (!lookupIds.has(field.ref)) lookupIds.set(field.ref, new Set());
@@ -590,6 +610,9 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   if (userIds.size) {
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
+    // What a system saved through the API carries the name of its key.
+    const keys = [...userIds].filter((id) => id.startsWith('api:')).map((id) => id.slice(4)).filter(isUuid);
+    if (keys.length) for (const k of await query<{ id: string; name: string }>(`select id, name from api_key where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, keys])) names.set(`api:${k.id}`, `${k.name} (API)`);
   }
   // A program with a sensitive tag is not named beside a member, on an authorization or a charge for example, before that person opened the member's tagged records.
   const programs = lookupIds.get('program'); const quiet = new Map(!system && programs && object.fields.some((f) => f.key === 'member_id') ? (await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[]) and record_tag is not null`, [ctx.agency.id, [...programs]])).map((r) => [r.id, r.tag] as const) : []);
@@ -625,6 +648,16 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
     query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
   ]);
   return { records: await present(ctx, object, rows, options.system), total: count[0]?.count ?? 0, page, pageSize };
+}
+
+/** The records of a list in the order in which they last changed, from a place on. Two that changed at the same moment are told apart by their ID, so a reader that comes back later misses none (the API, modules/developer). */
+export async function listChanged(ctx: Ctx, key: string, options: Pick<ListOptions, 'q' | 'filters' | 'match'> & { after?: { at: string; id: string } | null; since?: Date | null; limit: number }): Promise<{ records: RecordRow[]; next: { at: string; id: string } | null }> {
+  const whole = await resolveObject(ctx.agency.id, key); const object = fieldsFor(ctx, whole); assertObjectPermission(ctx, object, 'view');
+  const { after, since, limit, ...asked } = options; const sql = new Sql(); const where = [whereSql(ctx, object, await withGroups(ctx, askedOf(ctx, whole, asked), false, key), sql)];
+  if (since) where.push(`t.updated_at >= ${sql.p(since)}`); if (after) where.push(`(t.updated_at, t.id) > (${sql.p(after.at)}::timestamptz, ${sql.p(after.id)}::uuid)`);
+  const rows = await query<Record<string, unknown>>(`select t.*, t.updated_at::text as "=at", ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')} order by t.updated_at, t.id limit ${limit + 1}`, sql.params);
+  const page = rows.slice(0, limit); const last = page[page.length - 1];
+  return { records: await present(ctx, object, page), next: rows.length > limit && last ? { at: String(last['=at']), id: String(last.id) } : null };
 }
 
 /** The most records that can be chosen at once. */
@@ -1015,6 +1048,7 @@ async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<str
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
+  if (!id && isCompanyAgency(ctx.agency) && holdsMember(key)) throw forbidden('The sales workspace holds no member information.');
   // What is about the whole member stays readable and loses the case, unless its own words give away what the case is about.
   let wide = false; let told: string[] = [];
   if (whole.base.aboutMemberOnly) {
@@ -1090,26 +1124,31 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
       if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
     }
-    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
     if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
+    // A confidential address is not in the form, so what comes back is empty or a guess: it is changed only in its own step (modules/members/address-reveal.ts).
+    const apart = existing && !options.system && (await apartRows(ctx.agency.id, object, [existing])).size > 0;
     const issues: FieldIssue[] = [];
     const columns: Record<string, unknown> = {};
     const custom: Record<string, unknown> = { ...existingCustom };
     let customChanged = false;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
 
+    // An agency's field that shows only for some answers, or some programs, is not asked for elsewhere.
+    const asked = (f: FieldDef) => { const w = f.custom ? f.visibleWhen : undefined; if (!w) return true; const on = object.fieldMap.get(w.field); const v = next[w.field] !== undefined ? next[w.field] : on ? currentValue(on) : null; return w.in.includes(v ?? null) || w.in.includes(String(v)); };
     for (const field of object.fields) {
       if (field.type === 'autonumber') { if (field.custom && !existing) custom[field.key] = await nextOf(q, ctx.agency.id, `${def.key}.${field.key}`, field.numbering?.prefix ?? '', field.numbering?.digits ?? 4); continue; }
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: isRequired(field.label) });
+        if (!existing && field.required && !options.incomplete && asked(field)) issues.push({ path: field.key, message: isRequired(field.label) });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
+      if (apart && field.apart) { if (raw !== null && raw !== '') throw fieldError(field.key, 'This address is confidential. Change it with “Change confidential address” on the member’s page.'); continue; }
       if (!options.system && (field.sensitive || field.seenWith) && !seesField(ctx, field, true)) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
@@ -1117,7 +1156,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
+      if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;
@@ -1237,7 +1276,7 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   if (object.base.phi) await refuseHeld(ctx, key, record);
   if (object.base.hooks?.beforeDelete && !options.skipHooks) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);
+    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query, can: (permission) => ctx.can(permission) }, raw!);
   }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -1268,5 +1307,5 @@ export async function recordHistory(ctx: Ctx, key: string, id: string) {
     [ctx.agency.id, key, id],
   );
   // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.
-  return lines.map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
+  return (await withoutAddresses(ctx.agency.id, new Map([[key, object]]), lines, () => ({ object: key, id }))).map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
 }

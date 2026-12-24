@@ -31,7 +31,7 @@ import { noteRefusal, registerAuditOfRequests } from './platform/audit-requests.
 import { registerHandover } from './modules/documents/handover.js';
 
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
-const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
+const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/v1/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
@@ -64,6 +64,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
+      // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
+      : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
       : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
@@ -76,7 +78,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if (error instanceof HttpError) {
       void noteRefusal(request, error).catch(logFailure('A refusal could not be written to the audit trail'));
       const fields = (error as HttpError & { fields?: unknown }).fields;
-      return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
+      const details = (error as HttpError & { details?: unknown }).details;
+      return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}), ...(details ? { details } : {}) });
     }
     if (error instanceof ZodError) {
       return reply.code(400).send({
@@ -106,7 +109,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return hideRestricted(() => requireMember(request), request.url, payload);
   });
   // Where a program reads "Restricted" beside a member, its ID does not leave either. Members read their own records on the member website, and Operators see no members.
-  app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b)/.test(request.url) ? payload : hideProgramIds(payload, async () => seesCodes(await requireMember(request)))));
+  app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b|v1\b)/.test(request.url) ? payload : hideProgramIds(payload, async () => seesCodes(await requireMember(request)))));
   // Rates, expected and paid amounts leave billing's answers for people without "Rates: view".
   app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldRates(request.url) ? payload : hideRates(() => requireMember(request), payload)));
   app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('This shows billed amounts, and your role does not show rates and amounts.'); });

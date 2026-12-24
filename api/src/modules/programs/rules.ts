@@ -9,6 +9,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import type { HookContext } from '../../platform/types.js';
+import { planNamed } from '../platform-console/registry.js';
 import { ruleEntry, ruleText, rulesForType, startOf, type RuleEntry, type RuleLabel } from './rule-catalog.js';
 
 registerSetupItem({ kind: 'program_rule', label: 'Program rule', permission: 'program_rule.edit' });
@@ -20,7 +21,7 @@ export interface RuleValue {
 }
 interface Row { id: string; program_id: string; payer_id: string | null; rule_key: string; value: string | null; status: string; source_document: string | null; source_edition: string | null; source_page: string | null; effective_from: string | null; effective_to: string | null; confirmed_on: string | null; confirmed_by: string | null }
 
-const starting = (e: RuleEntry, type: string | undefined, first = startOf(e, type)): RuleValue => ({ key: e.key, label: e.label, value: first.value, text: ruleText(e, first.value), confirmed: false, from: 'start', sourceLabel: first.label, source: first.source, id: null, effective_from: null, effective_to: null, confirmed_on: null, confirmed_by: null });
+const starting = (e: RuleEntry, type: string | undefined, plan?: string | null, first = startOf(e, type, plan)): RuleValue => ({ key: e.key, label: e.label, value: first.value, text: ruleText(e, first.value), confirmed: false, from: 'start', sourceLabel: first.label, source: first.source, id: null, effective_from: null, effective_to: null, confirmed_on: null, confirmed_by: null });
 const recorded = (e: RuleEntry, r: Row): RuleValue => ({
   key: e.key, label: e.label, value: r.value, text: ruleText(e, r.value), confirmed: r.status === 'confirmed', from: r.payer_id ? 'plan' : 'program', sourceLabel: r.status === 'confirmed' ? 'PLAN' : 'AGENCY',
   source: [r.source_document, r.source_edition, r.source_page && (/^\d/.test(r.source_page) ? `page ${r.source_page}` : r.source_page)].filter(Boolean).join(', ') || null, id: r.id, effective_from: r.effective_from, effective_to: r.effective_to, confirmed_on: r.confirmed_on, confirmed_by: r.confirmed_by,
@@ -31,7 +32,8 @@ const COLUMNS = `r.id, r.program_id, r.payer_id, r.rule_key, r.value, r.status, 
 export async function rulesOn(q: Q, agencyId: string, programId: string, payerId: string | null, on: string): Promise<RuleValue[]> {
   const [program] = await q<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [programId, agencyId]);
   const rows = await q<Row>(`select ${COLUMNS} from o_program_rule r where r.agency_id = $1 and r.program_id = $2 and r.deleted_at is null and (r.payer_id is null or r.payer_id = $3::uuid) and (r.effective_from is null or r.effective_from <= $4::date) and (r.effective_to is null or r.effective_to >= $4::date)`, [agencyId, programId, payerId, on]);
-  return rulesForType(program?.type).map((e) => { const own = rows.find((r) => r.rule_key === e.key && r.payer_id) ?? rows.find((r) => r.rule_key === e.key); return own ? recorded(e, own) : starting(e, program?.type); });
+  const [payer] = payerId ? await q<{ name: string; short_name: string | null }>(`select name, short_name from o_payer where id = $1 and agency_id = $2`, [payerId, agencyId]) : []; const plan = payer ? planNamed(payer.name, payer.short_name) : null;
+  return rulesForType(program?.type).map((e) => { const own = rows.find((r) => r.rule_key === e.key && r.payer_id) ?? rows.find((r) => r.rule_key === e.key); return own ? recorded(e, own) : starting(e, program?.type, plan); });
 }
 /** One rule. Null when the program has no such rule: nothing is borrowed from another program. */
 export async function ruleFor(q: Q, agencyId: string, at: Record<string, unknown> | { program_id?: unknown; payer_id?: unknown }, key: string, on: string): Promise<RuleValue | null> {

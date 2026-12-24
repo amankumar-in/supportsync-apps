@@ -3,7 +3,7 @@ const S = 'shots';
 const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 const errs = []; p.on('pageerror', (e) => errs.push(String(e.stack).slice(0, 600))); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text().slice(0, 300)); });
 await p.goto('http://localhost:5183/sign-in');
-await p.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
+await p.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
 await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'));
 await p.goto('http://localhost:5183/calendar/week/2026-12-21'); await p.waitForLoadState('networkidle');
 // click an empty slot Wednesday 2pm

@@ -12,6 +12,7 @@ import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
 import { docOf, wordsOf } from './rich';
 import '../../styles/document.css';
+import '../../styles/messaging.css';
 
 export interface EmailEditorHandle { focus: () => void }
 interface Props {

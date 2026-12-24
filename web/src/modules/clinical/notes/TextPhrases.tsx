@@ -6,6 +6,7 @@ import { useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api';
 import { DataTable } from '../../../platform/DataTable';
 import { act } from '../../cards/data';
+import { BLANK } from './expand';
 import { phrasesKey, type PhraseList, type TextPhrase } from './phrases';
 
 const FIELD_NAMES: Record<string, string> = { 'member.first_name': 'First name', 'member.name': 'Full name', 'member.age': 'Age', 'member.date_of_birth': 'Date of birth', today: 'Today’s date', me: 'My name' };
@@ -38,7 +39,7 @@ function Editor({ phrase, canShare, fields, onClose }: { phrase: TextPhrase | nu
       const field = e instanceof ApiError ? e.fields[0]?.path : undefined; const text = e instanceof Error ? e.message : 'Could not save.'; if (field === 'shortcut' || field === 'body') form.setFields([{ name: field, errors: [text] }]); else message.error(text);
     } finally { setBusy(false); }
   };
-  const insert = (f: string) => { const body = form.getFieldValue('body') ?? ''; const i = at.current ?? body.length; const token = `${i && !/\s/.test(body[i - 1]!) ? ' ' : ''}{{${f}}}`; form.setFieldValue('body', body.slice(0, i) + token + body.slice(i)); at.current = i + token.length; };
+  const insert = (f: string) => { const body = form.getFieldValue('body') ?? ''; const i = at.current ?? body.length; const token = `${i && !/\s/.test(body[i - 1]!) ? ' ' : ''}${f === BLANK ? BLANK : `{{${f}}}`}`; form.setFieldValue('body', body.slice(0, i) + token + body.slice(i)); at.current = i + token.length; };
   const remove = () => modal.confirm({ title: `Delete .${phrase?.shortcut}?`, content: 'Notes that used it keep their text.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_text_phrase', { phrase_id: phrase!.id }); await refresh(); onClose(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); } } });
   return (
     <Drawer open onClose={onClose} rootClassName="ss-form-drawer" size={560} title={phrase ? `.${phrase.shortcut}` : 'New text phrase'} extra={phrase && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}
@@ -46,7 +47,7 @@ function Editor({ phrase, canShare, fields, onClose }: { phrase: TextPhrase | nu
       <Form<Values> form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ shortcut: phrase?.shortcut ?? '', body: phrase?.body ?? '', shared: phrase?.shared ?? false }}>
         <Form.Item name="shortcut" label="Shortcut" rules={[{ required: true, message: 'Shortcut is required.' }, { pattern: /^[a-zA-Z][a-zA-Z0-9_-]{1,29}$/, message: 'Use 2 to 30 letters, digits, hyphens, or underscores. Start with a letter.' }]}><Input prefix="." maxLength={30} autoComplete="off" /></Form.Item>
         <Form.Item name="body" label="Text" rules={[{ required: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 6, maxRows: 18 }} maxLength={5000} onSelect={(e) => { at.current = e.currentTarget.selectionStart; }} /></Form.Item>
-        <div className="ss-gap-bottom"><Typography.Text type="secondary">Insert field</Typography.Text><div className="cln-phrase-fields">{fields.map((f) => <Button key={f} size="small" onClick={() => insert(f)}>{FIELD_NAMES[f] ?? f}</Button>)}</div></div>
+        <div className="ss-gap-bottom"><Typography.Text type="secondary">Insert field</Typography.Text><div className="cln-phrase-fields">{fields.map((f) => <Button key={f} size="small" onClick={() => insert(f)}>{FIELD_NAMES[f] ?? f}</Button>)}<Button size="small" onClick={() => insert(BLANK)}>Blank to fill in</Button></div></div>
         {canShare && <Form.Item name="shared" valuePropName="checked"><Checkbox>All staff can use it</Checkbox></Form.Item>}
       </Form>
     </Drawer>

@@ -2,6 +2,7 @@
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
 import { intervalFor, readRules, ruleDue, type RecheckRule } from './schedules.js';
+import { reachOf } from '../../platform/staff-roles.js';
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { jobMayRun, moduleOn } from '../platform-console/holdings.js';
@@ -665,7 +666,7 @@ async function chooseMembers(ctx: Ctx, input: BatchInput, settings: EligibilityS
   );
   let allowed = rows;
   // Keep only members this person may see (roles limited to their own or their team's members).
-  if (!system && ctx.role.record_access !== 'all') {
+  if (!system && reachOf(ctx, 'member') !== 'all') {
     const visible = await listRecords(ctx, 'member', { pageSize: 10_000 });
     const seen = new Set(visible.records.map((r) => r.id));
     allowed = rows.filter((r) => seen.has(r.id));
@@ -700,7 +701,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput, options: { system
   delete criteria.names;
   if (input.way === 'live') criteria.way = 'live';
   const items: BatchItem[] = ids.map((id) => ({ member_id: id, member_name: names[id] ?? '', state: 'queued', check_id: null, result: null, result_label: null, message: null, changed: false }));
-  const left: BatchItem[] = ['monthly', 'unverified'].includes(input.kind) && !input.payerId && (options.system || ctx.role.record_access === 'all') ? (await uncovered(ctx, ids)).map((m) => ({ member_id: m.id, member_name: m.name, state: 'skipped', check_id: null, result: null, result_label: null, message: 'No coverage on file', changed: false })) : []; items.push(...left);
+  const left: BatchItem[] = ['monthly', 'unverified'].includes(input.kind) && !input.payerId && (options.system || reachOf(ctx, 'member') === 'all') ? (await uncovered(ctx, ids)).map((m) => ({ member_id: m.id, member_name: m.name, state: 'skipped', check_id: null, result: null, result_label: null, message: 'No coverage on file', changed: false })) : []; items.push(...left);
   const titles: Record<BatchInput['kind'], string> = {
     members: `${ids.length} chosen member${ids.length === 1 ? '' : 's'}`, appointments: `Appointments in the next ${String(criteria.days)} day${criteria.days === 1 ? '' : 's'}`,
     unverified: `Not checked in ${count(String(criteria.days), 'day')}`, monthly: `Monthly re-check for ${String(criteria.month)}`,

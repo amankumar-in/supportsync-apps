@@ -1,5 +1,6 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography } from 'antd';
+import { fetchBytes, saveBytes } from '../../modules/documents/api';
+import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, setDisplayTimeZone } from '../../lib/format';
@@ -25,13 +26,15 @@ import { DayInput } from '../DayInput';
 import { Nothing, Page, Section, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
+import { zoneName } from '../../modules/calendar/time';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
+  emailHeld: boolean;
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
-  counts: { staff: number; members: number; claims: number };
+  counts: { staff: number; members: number; claims: number; message_templates: number; document_templates: number };
 }
 
 export function AgencyPage() {
@@ -75,7 +78,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [invite, setInvite] = useState<{ url: string; code: string | null } | null>(null);
+  const [invite, setInvite] = useState<{ url: string; code: string | null } | null>(null); const [password, setPassword] = useState<{ url: string; code: string } | null>(null);
   const [form] = Form.useForm();
   // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
   const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const a = d.info.agreements; const now = Form.useWatch([], form) as Record<string, string | null | undefined> | undefined;
@@ -99,12 +102,12 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
           <Section title="Details">
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
               { key: 'k', label: 'Type', children: kindName }, { key: 's', label: 'Web address name', children: d.agency.slug }, { key: 'l', label: 'Legal name', children: d.agency.legal_name || 'Not recorded' }, { key: 'n', label: 'NPI', children: d.agency.npi || 'Not recorded' },
-              { key: 'z', label: 'Time zone', children: d.agency.timezone.replace('_', ' ') }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' },
+              { key: 'z', label: 'Time zone', children: zoneName(d.agency.timezone) }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' },
               ...(d.info.trialEndsOn ? [{ key: 'e', label: 'End date', children: formatDate(d.info.trialEndsOn) }] : []),
             ]} />
           </Section>
         </Col>
-        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
+        <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'mt', label: 'Message templates', children: d.counts.message_templates }, { key: 'dt', label: 'Document and letter templates', children: d.counts.document_templates }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
         <Col span={24}>
           <Section title="Agreements" extra={manage && <Button size="small" onClick={() => open('agreements')}>Edit agreements</Button>}>
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
@@ -122,12 +125,13 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status === 'active' && d.emailHeld ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string }>(`${path}/password-links/${a.user_id}`, 'POST', undefined, 'Password link made'); if (r) setPassword(r); }}>Password link</Button> : a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
             ]} />
           </Section>
         </Col>
       </Row>
       {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite.url} />{invite.code && <Alert type="info" showIcon className="ss-gap-top" title={<>Enrollment code: <strong className="ss-num">{invite.code}</strong></>} description="Read it to the administrator by phone. It works once, for 72 hours, and is not shown again." />}</Card>}
+      {password && <Card size="small" className="ss-gap-top"><CopyLink label="Password link, works once for 30 minutes" url={password.url} /><Alert type="info" showIcon className="ss-gap-top" title={<>Recovery code: <strong className="ss-num">{password.code}</strong></>} description="The link asks for it. It works once and is not shown again." /></Card>}
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />
@@ -198,6 +202,7 @@ function Onboarding({ id, manage, onQuestionnaire }: { id: string; manage: boole
                 {!dialog && <Problem error={problem} />}
                 {p.status === 'on_hold' && <Alert type="warning" showIcon className="ss-gap-bottom" title={`On hold${p.hold_reason ? `: ${p.hold_reason}` : ''}`} />}
                 <PlanSummary view={data as ProjectView} />
+                {(data as ProjectView).handover && <Card size="small" title="From sales" className="ss-gap-bottom"><Descriptions size="small" column={1} items={(data as ProjectView).handover!.items.map(([label, said]) => ({ key: label, label, children: said }))} /></Card>}
                 {(data as ProjectView).link && <Card size="small" className="ss-gap-bottom"><CopyLink label="Onboarding link for the client" url={(data as ProjectView).link!} />{manage && <Button type="link" size="small" onClick={() => void save(base, 'PATCH', { new_link: true }, 'New link created')}>Replace link</Button>}</Card>}
                 <PlanBoard view={data as ProjectView} side="supportsync" onQuestionnaire={onQuestionnaire} actions={{ changeTask: (task, patch) => direct(`/tasks/${task}`, 'PATCH', patch), addNote: (n) => direct('/notes', 'POST', n), ...(manage ? { addTask: (t) => direct('/tasks', 'POST', t), removeTask: (t) => direct(`/tasks/${t}`, 'DELETE') } : {}) }} />
                 <Section title="Comments"><Comments staff notes={(data as ProjectView).notes.filter((n) => !n.task_id)} onAdd={(body, internal) => direct('/notes', 'POST', { body, internal })} /></Section>
@@ -236,6 +241,17 @@ function Questions({ id, manage }: { id: string; manage: boolean }) {
               : <Space><Typography.Text>No questionnaire link</Typography.Text>{manage && <Button size="small" loading={busy} onClick={() => void save(`/api/console/agencies/${id}/questionnaire-link`, 'POST', {}, 'Link created')}>Create link</Button>}</Space>}
           </Card>
           <Blockers view={view} />
+          <div className="ss-gap-bottom"><Button size="small" onClick={() => void fetchBytes(`/api/console/agencies/${id}/scorecard.csv`).then((f) => saveBytes(f.data, f.type, f.name || 'scorecard.csv'))}>Export scorecard</Button></div>
+          <Section title="Settings from the answers">
+            {/* Each setting with the question, the answer, the person and the date behind it (CONS-231). */}
+            <DataTable cards={['Setting', 'Answer']} rowKey="key" pagination={false} opens={null} dataSource={view.compliance} columns={[
+              { title: 'Setting', render: (_, c) => <><strong>{c.label}</strong><br /><Typography.Text type="secondary">{c.note}</Typography.Text></> },
+              { title: 'State', render: (_, c) => (c.on ? <Tag tone="info">On</Tag> : <Tag tone="none">Off</Tag>) },
+              { title: 'Question', render: (_, c) => `${c.questionId}: ${view.questions.find((q) => q.id === c.questionId)?.text ?? ''}` },
+              { title: 'Answer', render: (_, c) => (c.answer === null || c.answer === undefined || c.answer === '' ? 'Not answered' : String(c.answer)) },
+              { title: 'Answered by', render: (_, c) => { const a = view.answers[c.questionId]; return a ? `${a.byName}, ${formatDateTime(a.at)}` : ''; } },
+            ]} />
+          </Section>
           <Questionnaire view={view} readOnly={!manage} onAnswer={(q, value) => put(q, { value })} onPlans={(plans) => put('plans', { plans })} onHistory={setAsked} />
           <Modal open={Boolean(asked)} title={asked?.text} footer={null} onCancel={() => setAsked(null)}>
             {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="ob-comment-body">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}

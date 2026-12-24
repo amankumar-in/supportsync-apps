@@ -6,6 +6,7 @@ const url = process.env.TEST_DATABASE_URL; const PASS = 'violet-Harbor-lamp-42';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** get_care_plan asks for a care plan. */
 const getNoun = (action: string) => action.replace(/^[a-z]+_/, '').replace(/s$/, '');
+const SECOND = process.env.CASELOAD_HALF === 'restricted'; const whole = it; const other = it.skipIf(SECOND);
 describe.skipIf(!url)('members outside the caseload', () => {
   let app: Awaited<ReturnType<typeof import('../../src/app.js')['buildApp']>>; let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let agencyId: string; let sys: any; let n = 0;
   const people: Record<string, { id: string; cookie: string }> = {}; const MARK = `Quillfeather${Date.now().toString(36)}`; const ids: Record<string, string> = {}; let mine = '';
@@ -20,7 +21,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const [desk] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'front_desk', 'Front Desk', 'own', permissions || array['scheduling.manage_others'] from role where id = $1 returning id`, [agency.roles.trainee]);
     // A biller of one team or caseload, also an agency's own role: everything a billing specialist may do, for their own members.
     const [part] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'part_biller', 'Part Biller', 'own', permissions || array['reports.view', 'billing.approve', 'billing.write_off'] from role where id = $1 returning id`, [agency.roles.billing_specialist]);
-    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['nell', 'Nell Ford', agency.roles.care_manager], ['rory', 'Rory Hale', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id], ['part', 'Pat Vale', part!.id]] as const) {
+    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['nell', 'Nell Ford', agency.roles.care_manager], ['rory', 'Rory Hale', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id], ['part', 'Pat Vale', part!.id], ['auditor', 'Una Reyes', agency.roles.auditor]] as const) {
       const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: role!, name: `ZZTEST ${name}`, email, password: PASS });
       const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.9.0.${++n}`, origin: 'http://localhost:5173' }, payload: { email, password: PASS } }); people[key] = { id, cookie: r.cookies.map((c) => `${c.name}=${c.value}`).join('; ') }; expect(people[key]!.cookie).toContain('session');
     }
@@ -39,7 +40,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
   }, 120_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
 
-  it('offers in a picker only what the role may open', async () => {
+  other('offers in a picker only what the role may open', async () => {
     expect((await find('admin', 'member', MARK)).map((o) => o.name)).toHaveLength(1); expect((await find('billing', 'member', MARK))).toHaveLength(1);
     for (const who of ['ana', 'trainee', 'outreach', 'desk']) { expect(await find(who, 'member', MARK), who).toEqual([]); expect(JSON.stringify(await find(who, 'member', '')), who).not.toContain(MARK); }
     for (const object of ['episode', 'note', 'task', 'claim', 'service_line', 'authorization', 'referral', 'calendar_event', 'document', 'member_contact', 'grievance']) for (const who of ['ana', 'trainee', 'outreach']) expect(JSON.stringify((await call(who, 'POST', `/api/o/${object}/lookup`, { q: '' })).b), `${who} ${object}`).not.toContain(MARK);
@@ -47,12 +48,12 @@ describe.skipIf(!url)('members outside the caseload', () => {
     // A trainee has no page for payers and still chooses one on a coverage. Someone who fills in nothing with a retention rule is offered none.
     expect((await find('trainee', 'payer', 'ZZTEST')).map((o) => o.name)).toEqual(['ZZTEST Plan']); expect((await call('ana', 'GET', `/api/o/member/lookup?q=${MARK}`)).b.options).toEqual([]);
   });
-  it('names a chosen record only to someone who may see it', async () => {
+  other('names a chosen record only to someone who may see it', async () => {
     expect((await find('ana', 'member', '', { ids: [ids.member] }))[0]!.name).toBe('Restricted'); expect((await find('admin', 'member', '', { ids: [ids.member] }))[0]!.name).toContain(MARK); expect((await find('trainee', 'payer', '', { ids: [ids.payer] }))[0]!.name).toBe('ZZTEST Plan');
     // Billing sees the charge, and not the title of the clinical note behind it.
     await db.query(`update o_service_line set note_id = $2 where id = $1`, [ids.service_line, ids.note]); expect((await call('billing', 'GET', `/api/o/service_line/${ids.service_line}`)).b._labels).toMatchObject({ note_id: 'Restricted', member_id: expect.stringContaining(MARK) });
   });
-  it('finds a member outside the caseload for a named purpose only, and writes it down', async () => {
+  other('finds a member outside the caseload for a named purpose only, and writes it down', async () => {
     expect(await find('ana', 'member', MARK, { purpose: 'booking' })).toEqual([]); expect(await find('ana', 'member', MARK, { purpose: 'intake' })).toEqual([]);
     const seen = await find('ana', 'member', `${MARK} 4/9/1981`, { purpose: 'intake' }); expect(seen).toEqual([{ id: ids.member, name: expect.stringContaining(MARK), subtitle: expect.stringContaining('Outside your caseload') }]);
     expect(await find('ana', 'member', `${MARK} 4/8/1981`, { purpose: 'intake' })).toEqual([]); expect(await find('ana', 'member', '91234567a', { purpose: 'filing' })).toHaveLength(1); expect(await find('ana', 'member', '9123', { purpose: 'filing' })).toEqual([]);
@@ -60,17 +61,17 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const log = await db.query<{ user_id: string; summary: string; changes: any }>(`select user_id, summary, changes from audit_log where agency_id = $1 and action = 'search' and changes is not null order by at`, [agencyId]);
     expect(log.map((l) => l.user_id)).toEqual([people.ana!.id, people.ana!.id, people.desk!.id]); expect(JSON.stringify(log)).not.toContain(MARK); expect(log[0]!.changes.found.to).toEqual([ids.member]);
   });
-  it('proposes a member outside the caseload as a match only when the facts already identify them', async () => {
+  other('proposes a member outside the caseload as a match only when the facts already identify them', async () => {
     const ref = (await engine.createRecord(sys, 'referral', { program_id: ids.program, person_first_name: 'ZZTEST', person_last_name: MARK, owner_id: people.ana!.id }, { system: true })).id; const matches = async (who: string) => (await call(who, 'GET', `/api/intake/referrals/${ref}`)).b.matches as any[];
     await db.query(`update o_member set phone = '+18055550147', city = 'Goleta' where id = $1`, [ids.member]); expect(await matches('admin')).toHaveLength(1); expect(await matches('ana')).toEqual([]);
     await db.query(`update o_referral set person_dob = '1981-04-09' where id = $1`, [ref]); expect(await matches('ana')).toEqual([expect.objectContaining({ id: ids.member, phone: null, cin: null, city: null, strong: true })]); expect((await matches('admin'))[0].city).toBe('Goleta');
     await engine.deleteRecord(sys, 'referral', ref, { system: true }); await expect.poll(async () => (await db.query(`select 1 from o_task where source_key = $1 and referral_id is not null`, [`referral:${ref}:missing`])).length).toBe(0);
   });
-  it('puts a member on a record only for someone who may choose them', async () => {
+  other('puts a member on a record only for someone who may choose them', async () => {
     for (const [object, data] of [['task', { subject: 'ZZTEST' }], ['care_team_member', { name: 'ZZTEST', role: 'other', user_id: people.ana!.id, active: true }], ['episode', { program_id: ids.program, care_manager_id: people.ana!.id }]] as const) { const r = await call('ana', 'POST', `/api/o/${object}`, { ...data, member_id: ids.member }); expect(r.s, object).toBe(400); expect(r.b.message ?? r.text).toContain('outside your caseload'); }
     expect((await call('ana', 'POST', '/api/o/task', { subject: 'ZZTEST', member_id: mine })).s).toBe(201); expect((await call('ana', 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
   });
-  it('refuses a member outside the caseload wherever a step saves by itself', async () => {
+  other('refuses a member outside the caseload wherever a step saves by itself', async () => {
     const at = (h: number) => new Date(Date.now() + 5 * 86_400_000 + h * 3_600_000).toISOString(); const time = { start_at: at(0), end_at: at(1) }; const theirs = ids.member!; const reason = { override: { reason: 'ZZTEST' }, override_reason: 'ZZTEST' };
     const visit = await call('ana', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST own', member_id: mine, staff_id: people.ana!.id, ...time }, ...reason }); expect(visit.s, visit.text.slice(0, 300)).toBe(201);
     const group = await call('ana', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST group', is_group: true, staff_id: people.ana!.id, roster: [{ member_id: mine }], start_at: at(3), end_at: at(4) }, ...reason }); expect(group.s, group.text.slice(0, 300)).toBe(201);
@@ -88,10 +89,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     expect((await db.query(`select 1 from o_calendar_event where agency_id = $1 and staff_id = $2 and (member_id = $3 or roster::text like '%' || $3::text || '%')`, [agencyId, people.ana!.id, theirs])).length).toBe(0);
     await db.query(`update o_calendar_event set deleted_at = now() where id = any($1::uuid[])`, [[v, g]]);
   });
-  it('lets the three kinds of work finish with a member outside the caseload', async () => {
+  other('lets the three kinds of work finish with a member outside the caseload', async () => {
     const at = (h: number) => new Date(Date.now() + 3 * 86_400_000 + h * 3_600_000).toISOString();
     const booked = await call('desk', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST visit', member_id: ids.member, staff_id: people.desk!.id, start_at: at(0), end_at: at(1) }, override: { reason: 'ZZTEST' } }); expect(booked.s, booked.text.slice(0, 300)).toBeLessThan(300);
-    const referral = await engine.createRecord(sys, 'referral', { program_id: ids.program, person_first_name: 'ZZTEST', person_last_name: 'Someone', owner_id: people.ana!.id }, { system: true }); const linked = await call('ana', 'POST', `/api/intake/referrals/${referral.id}/member`, { memberId: ids.member }); expect(linked.s, linked.text.slice(0, 300)).toBe(200);
+    const referral = await engine.createRecord(sys, 'referral', { program_id: ids.program, person_first_name: 'ZZTEST', person_last_name: 'Someone', person_cin: '91234567A', owner_id: people.ana!.id }, { system: true }); const linked = await call('ana', 'POST', `/api/intake/referrals/${referral.id}/member`, { memberId: ids.member }); expect(linked.s, linked.text.slice(0, 300)).toBe(200);
     const [letter] = await db.query<{ id: string }>(`insert into o_document (agency_id, name, category, created_by, owner_id) values ($1, 'ZZTEST letter.pdf', 'other', $2, $2) returning id`, [agencyId, people.ana!.id]); const filed = await call('ana', 'POST', `/api/documents/${letter!.id}/links`, { object: 'member', record_id: ids.member }); expect(filed.s, filed.text.slice(0, 300)).toBeLessThan(300);
     // Anyone who may report does so about any member, and the form says how to find them. Work somebody else gave them, an appointment or a task, may name its member too; a place on the care team may not.
     const meta = (await call('ana', 'GET', '/api/meta')).b.objects as any[]; const purpose = (o: string) => meta.find((x) => x.key === o).fields.find((f: any) => f.key === 'member_id').purpose; expect([purpose('grievance'), purpose('incident_report'), purpose('note')]).toEqual(['reporting', 'reporting', undefined]);
@@ -108,7 +109,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const who of ['ana', 'desk']) expect((await call(who, 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
     await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]); await db.query(`update o_task set deleted_at = now() where referral_id = $1`, [referral.id]);
   });
-  it('keeps every billing list, and every billing record asked for by its ID, to the caseload', async () => {
+  other('keeps every billing list, and every billing record asked for by its ID, to the caseload', async () => {
     const admin = people.admin!.id; const day = '2026-01-02'; const theirs: Record<string, string> = {}; const own: Record<string, string> = {}; const NEAR = 'Ownbilled';
     expect((await call('admin', 'PUT', '/api/billing/member-billing/settings', { on: true, classes: ['self_pay'] })).s).toBe(200);
     const near = (await engine.createRecord(sys, 'member', { first_name: 'ZZTEST', last_name: NEAR, date_of_birth: '1970-02-03', care_manager_id: people.part!.id, status: 'active' }, { system: true })).id;
@@ -153,11 +154,11 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const path of [`batches/${batch}/file`, `payer-files/batch/${batch}`]) { if ((await call('part', ...get(path))).s !== 403) wrong.push(`${path}: a whole file for a part of the members`); if ((await call('billing', ...get(path))).s !== 200) wrong.push(`${path}: closed to a biller who sees every member`); }
     expect(wrong).toEqual([]);
   }, 60_000);
-  it('counts the recipients of a broadcast outside the caseload and does not name them', async () => {
+  other('counts the recipients of a broadcast outside the caseload and does not name them', async () => {
     await db.query(`update role set permissions = permissions || array['broadcast.view'] where agency_id = $1 and key = 'care_manager'`, [agencyId]); const see = async (who: string) => (await call(who, 'GET', `/api/messaging/broadcasts/${ids.broadcast}`)).b;
     expect((await see('admin')).recipients).toHaveLength(1); const ana = await see('ana'); expect(ana).toMatchObject({ recipients: [], hidden: 1 }); expect(JSON.stringify(ana)).not.toContain(MARK);
   });
-  it('does not give away a masked value through a filter, a sort order or a total', async () => {
+  other('does not give away a masked value through a filter, a sort order or a total', async () => {
     const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
     for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
     expect((await call('admin', 'POST', '/api/o/member/query', ssn)).b.total).toBe(1);
@@ -172,16 +173,18 @@ describe.skipIf(!url)('members outside the caseload', () => {
     '/api/calendar/conflicts': () => [{ event: { kind: 'appointment', title: 'ZZTEST', member_id: ids.member, staff_id: people.admin!.id, start_at: VISIT.start, end_at: VISIT.end } }], '/api/calendar/free-busy': () => [{ from: VISIT.start, to: VISIT.end, staff_ids: [people.admin!.id] }],
     '/api/messaging/compose/options': () => [{ person: { object: 'member', id: ids.member } }, { person: { object: 'lead', id: ids.lead } }], '/api/messaging/templates/render': () => [{ text: 'Hello {{member.first_name}} {{member.last_name}} {{person.last_name}}', channel: 'sms', person: { object: 'member', id: ids.member } }],
     '/api/automation/test': () => [{ object: 'member', recordId: ids.member, body: { trigger: { type: 'record_created' }, actions: [{ type: 'create_task', subject: 'ZZTEST {{last_name}}' }] } }], '/api/automation/rules/:id/test': () => [{ recordId: ids.member }],
-    '/api/reports/how-counted': () => [...REPORTS.map((definition) => ({ definition })), { definition: { ...REPORTS[1], filters: [{ field: 'member_id', op: 'eq', value: ids.member }] } }], '/api/compliance/reports/grievance-log': () => [SPAN],
+    '/api/reports/how-counted': () => [...REPORTS.map((definition) => ({ definition })), { definition: { ...REPORTS[1], filters: [{ field: 'member_id', op: 'eq', value: ids.member }] } }], '/api/compliance/reports/grievance-log': () => [SPAN], '/api/compliance/downtime-kit': () => [{ parts: ['due'], sheets: 1 }],
+    '/api/clinical/members/:id/chart-paper': () => [{ parts: ['summary', 'care_plans', 'notes', 'assessments'] }], '/api/dashboards/run-widget': () => [{ dashboardId: ids.dashboard, widgetId: 'w1' }, ...REPORTS.map((definition, i) => ({ widget: { id: `w${i}`, kind: 'report', definition, x: 0, y: 0, w: 6, h: 6 } }))],
     '/api/reports/run': () => REPORTS.map((definition) => ({ definition })), '/api/reports/:id/run': () => [{}], '/api/reports/ecm-summary': () => [SPAN], '/api/reports/export': () => REPORTS.map((definition) => ({ definition, format: 'csv' })), '/api/reports/:id/export': () => [{ format: 'csv' }], '/api/reports/ecm-summary/export': () => [{ ...SPAN, format: 'xlsx' }], '/api/dashboards/:id/export': () => [{}],
     '/api/documents/zip': () => [{ ids: [ids.document] }], '/api/billing/statements/mail-file': () => [{ ids: [ids.member_statement ?? ids.member] }], '/api/o/:object/export': () => [{ format: 'csv' }, { format: 'csv', q: MARK }], ...Object.fromEntries(['open-balances', 'member-accounts', 'expected-charges'].map((list) => [`/api/billing/lists/${list}/file`, () => [{ format: 'csv' }]])), '/api/billing/months/2099-12/file': () => [{ kind: 'unbilled', format: 'csv' }], '/api/foster/homes/:id/licensing-file': () => [{ ...SPAN, reason: 'ZZTEST' }], '/api/compliance/privacy/:id/affected/report': () => [{}], '/api/compliance/privacy/:id/evidence/:row': () => [{}],
   };
   const REPORTS = ['member', 'task', 'note', 'claim'].map((object) => ({ object, type: 'detail', columns: [{ field: object === 'member' ? 'last_name' : 'member_id' }], filters: [] })); const SPAN = { from: '2026-01-01', to: '2026-12-31' }; const VISIT = { start: '', end: '' }; const WORDS = '<p>{{member.first_name}} {{member.last_name}}</p>';
   const NAMES_NOBODY: Record<string, string> = {
-    '/api/calendar/recurrence/preview': 'Dates only', '/api/reports/schedules/preview': 'Dates only', '/api/billing/units/preview': 'Units and money for minutes that were sent along', '/api/dashboards/period-text': 'Dates only', '/api/billing/payment-plans/consent-text': 'Wording for amounts and dates that were sent along', '/api/clinical/consents/ascmi-form': 'Which edition of a form fits three answers',
-    '/api/billing/edi/parse': 'Only the text that was pasted', '/api/eligibility/parse': 'Only the text that was pasted', '/api/reports/schedules/recipients': 'Staff who may not open the report', '/api/meds/directions': 'Words for the dose that was sent along', '/api/crm/lead-forms/test': 'Only the answers that were sent along', '/api/exchange/recognize': 'The plan and kind of a file name that was sent along',
+    '/api/calendar/recurrence/preview': 'Dates only', '/api/reports/schedules/preview': 'Dates only', '/api/billing/units/preview': 'Units and money for minutes that were sent along', '/api/dashboards/period-text': 'Dates only', '/api/exchange/recognize': 'Which health plan and kind of file a file name belongs to', '/api/billing/payment-plans/consent-text': 'Wording for amounts and dates that were sent along', '/api/clinical/consents/ascmi-form': 'Which edition of a form fits three answers',
+    '/api/billing/edi/parse': 'Only the text that was pasted', '/api/eligibility/parse': 'Only the text that was pasted', '/api/reports/schedules/recipients': 'Staff who may not open the report', '/api/meds/directions': 'Words for the dose that was sent along', '/api/crm/lead-forms/test': 'Only the answers that were sent along',
   };
-  it('shows nothing about the member in any list, whichever way it is asked', async () => {
+  /** The long question comes in two halves, each in a file of its own (caseload-restricted.db.test.ts asks the second): together they took longer than one test may. */
+  whole('shows nothing about the member in any list, whichever way it is asked', async () => {
     const { allObjects } = await import('../../src/platform/registry.js'); const { allActions } = await import('../../src/platform/actions.js'); const { oneOfEach } = await import('./one-of-each.js');
     // Every part of the product is switched on, and the agency has what it makes itself: a report, a dashboard, a rule and a template.
     await db.query(`update agency set settings = coalesce(settings, '{}'::jsonb) || $2::jsonb where id = $1`, [agencyId, JSON.stringify({ foster: { on: true }, time: { on: true }, meds: { on: true, programs: [ids.program] }, messaging: { broadcastTo: ['member', 'lead'] } })]); await make('message_template', { name: 'ZZTEST', channel: 'any', body: 'Hello {{member.first_name}} {{member.last_name}}' });
@@ -206,7 +209,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const p of Object.keys(people)) await call(p, 'POST', '/api/actions/open_audit_log', { reason: 'ZZTEST list check' });
     const never: string[] = []; for (const route of Object.keys(ASKED)) { let best = 999, why = ''; for (const q of questions.filter((t) => t.route === route).slice(0, 400)) { const r = await call('admin', 'POST', q.path, q.body); if (r.s < best) { best = r.s; why = r.text.slice(0, 200); } if (r.s < 300) break; } if (best >= 300 && !(STOPS[route] && why.includes(STOPS[route]!))) never.push(`${route} ${best} ${why}`); }
     // A page that wants dates or a program is asked with them: the first way that gives the administrator an answer is the way everybody is asked, besides the two plain ones.
-    const member = `member_id=${ids.member}&memberId=${ids.member}&member=${ids.member}`; const day = VISIT.start.slice(0, 10); const month = day.slice(0, 7); const rest = `date=${day}&day=${day}&month=${month}&year=${day.slice(0, 4)}&test=${MARK}`;
+    const member = `member_id=${ids.member}&memberId=${ids.member}&member=${ids.member}`; const day = VISIT.start.slice(0, 10); const month = day.slice(0, 7); const rest = `date=${day}&day=${day}&month=${month}&year=${day.slice(0, 4)}&test=${MARK}&conversation_id=${ids.member}`;
     const program = `program_id=${ids.program}&programId=${ids.program}&program=${ids.program}&payer_id=${ids.payer}`;
     const WAYS = ['', `?${member}&q=${MARK}&search=${MARK}`, `?from=${addDays(day, -300)}&to=${addDays(day, 60)}&${rest}&period=${month}`, `?from=${VISIT.start}&to=${VISIT.end}&start=${VISIT.start}&end=${VISIT.end}&${rest}&period=${day}`, `?${program}&from=${month}-01&to=${day}&${rest}&period=${month}`, `?format=csv&${program}`, `?${member}&${program}&category=other`, `?${program}`, `?format=pdf&from=${month}-01&to=${day}`, '?from=1&to=1'];
     const PART: Record<string, string> = { side: 'front', version: '1', format: 'csv', userId: people.admin!.id }; const at = (route: string, id: string) => route.replace(/:([a-zA-Z]+)/g, (_, k: string) => PART[k] ?? id);
@@ -230,8 +233,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const [method, route] of routes) if (method === 'GET' && !elsewhere.test(route) && !route.includes(':object') && route.includes(':') && !/members?\/:|:memberId/.test(route)) for (const id of new Set(known.map((o) => ids[o]!))) for (const extra of new Set(['', wayOf.get(route) ?? ''])) tryIt(route, id, () => call('admin', 'GET', at(route, id) + extra));
     const askable = questions.filter((q) => !q.route.includes(':id') || /members\/:id/.test(q.route)); const single = questions.filter((q) => !askable.includes(q)); for (const q of single) first.push(async () => { if ((await call('admin', 'POST', q.path, q.body)).s !== 404) askable.push(q); });
     await inParallel(first);
-    // Nell has no cases at all, Ana has another member.
-    for (const who of ['nell', 'ana', 'trainee', 'outreach', 'part']) {
+    // Nell has no cases at all, Ana has another member, and the auditor was approved for a program in which this member has no case.
+    const other = (await engine.createRecord(sys, 'program', { name: 'ZZTEST other program', type: 'ecm' }, { system: true, skipHooks: true })).id;
+    await db.query(`insert into auditor_access (agency_id, user_id, organization, purpose, program_ids, from_on, to_on, starts_on, ends_on, approved_by, approved_by_name, approved_at) values ($1, $2, 'ZZTEST County', 'Review', $3, '2020-01-01', '2099-01-01', '2020-01-01', '2099-01-01', 'zz', 'ZZTEST Officer', now())`, [agencyId, people.auditor!.id, [other]]);
+    for (const who of SECOND ? [] : ['nell', 'ana', 'trainee', 'outreach', 'part', 'auditor']) {
       const jobs: Array<() => Promise<void>> = [];
       for (const [method, route] of routes) { if (method !== 'GET' || elsewhere.test(route)) continue;
         for (const object of route.includes(':object') ? objects : ['']) for (const id of route.includes(':') ? (object ? [ids[object] ?? ids.member!] : /members?\/:|:memberId/.test(route) ? [ids.member!] : fits.get(route) ?? []) : [''])
@@ -244,7 +249,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
         for (const body of [{}, input]) jobs.push(() => ask(who, 'POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
       await inParallel(jobs);
     }
-    expect(answered).toBeGreaterThan(1000);
+    if (!SECOND) { expect(answered).toBeGreaterThan(1000); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort() }).toEqual({ told: [], broken: [] }); return; }
 
     // A second member has a case in a program with a sensitive tag, and one record of every type that hangs on it. The administrator opens every member and has not opened these: no answer that tells who the
     // member is names the program, by name or ID, and no answer at all holds a word of a record that is closed with the case.
@@ -256,7 +261,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     // The consents made here are about the whole member (the first kind of the list): they stay readable without the case. Those of a case are in sensitive-tags.db.test.ts.
     const closed = await oneOfEach(sys, seal, admin, (object) => (object !== 'consent' && getObject(object)?.fields.some((f) => f.key === 'sensitive_tags') && (getObject(object)!.fields.some((f) => f.ref === 'episode' || f.ref === 'program')) ? SHUT : 'ZZTEST')); expect(closed.failed).toEqual([]);
     // In a file each line is an answer of its own: a task of setting up the program names it and nobody.
-    const named = new Set<string>(); const spoken = new Set<string>(); const hear = async (method: string, path: string, name: string, body?: unknown) => { const r = await call('admin', method, path, body); if (r.s >= 300) return; for (const part of name.endsWith('/export') ? r.text.split('\n') : [r.text]) if ((part.includes(SAFE) || part.includes(safe)) && (part.includes(WHO) || part.includes(second))) named.add(name); if (r.text.includes(SHUT)) spoken.add(name); };
+    const named = new Set<string>(); const spoken = new Set<string>(); const hear = async (method: string, path: string, name: string, body?: unknown) => { const r = await call('admin', method, path, body); if (r.s >= 300) return;
+      // The programs a new referral can go to: a restricted case is not counted there, so the program stands in the list for every member and tells nothing.
+      const text = name === '/api/members/:id/contact' ? JSON.stringify({ ...r.b, startable: [] }) : r.text;
+      for (const part of name.endsWith('/export') ? text.split('\n') : [text]) if ((part.includes(SAFE) || part.includes(safe)) && (part.includes(WHO) || part.includes(second))) named.add(name); if (r.text.includes(SHUT)) spoken.add(name); };
     const swap = (text: string) => Object.entries(ids).reduce((t, [k, v]) => (v && seal[k] ? t.replaceAll(v, seal[k]!) : t), text).replaceAll(MARK, WHO); const last: Array<() => Promise<void>> = [];
     for (const [method, route] of routes) { if (method !== 'GET' || elsewhere.test(route)) continue; const by = /members?\/:|:memberId/.test(route) ? [second] : [...new Set((fits.get(route) ?? []).map(swap))];
       for (const object of route.includes(':object') ? objects : ['']) for (const id of route.includes(':') ? (object ? [seal[object] ?? second] : by) : ['']) for (const extra of new Set(['', swap(WAYS[1]!), swap(wayOf.get(route) ?? '')])) last.push(() => hear('GET', at(route.replace(':object', object), id) + extra, route + (object ? ` (${object})` : ''))); }
@@ -265,7 +273,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const a of allActions()) if (a.effect === 'read') { const shape = a.input.shape as Record<string, any>; const input = Object.fromEntries(Object.keys(shape).flatMap((k) => { const v = /^(member|memberId|member_id)$/.test(k) ? second : seal[k.replace(/_?id$/i, '')] ?? (k === 'id' ? seal[getNoun(a.name)] : k === 'object' ? 'member' : k === 'record_id' ? second : undefined); return v && shape[k].safeParse(v).success ? [[k, v]] : []; })); for (const body of [{}, input]) last.push(() => hear('POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
     await inParallel(last); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort(), named: [...named].sort(), spoken: [...spoken].sort() }).toEqual({ told: [], broken: [], named: [], spoken: [] });
   }, 900_000);
-  it('lists waiting tasks and the note a task came from only for who may open them', async () => {
+  other('lists waiting tasks and the note a task came from only for who may open them', async () => {
     await import('../../src/modules/tasks/actions.js');
     const blocked = await engine.createRecord(sys, 'task', { subject: `${MARK} waits`, member_id: ids.member, assignee_id: people.admin!.id, status: 'open', blocked_by_id: ids.task }, { system: true, skipHooks: true });
     const listed = async (who: string) => (await call(who, 'POST', '/api/actions/list_waiting_tasks', {}));

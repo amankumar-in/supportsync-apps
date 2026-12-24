@@ -74,8 +74,9 @@ export interface ChartView {
   problems: { active: RecordRow[]; resolved: RecordRow[]; primary: RecordRow | null };
   medications: { active: RecordRow[]; stopped: RecordRow[]; /** Someone recorded that the member takes nothing. */ none: { by: string; on: string } | null };
   allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean; reviewed: { by: string | null; on: string } | null };
-  vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_loaded: boolean; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
+  vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_missing: 'age' | 'sex' | null; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
   /** The parts of the record the member's programs use; null: all. */ sections: string[] | null;
+  /** Parts where somebody asked and there is nothing. A part that is empty and not here was not asked about. */ none: Record<string, { by: string; on: string }>;
   immunizations: RecordRow[]; histories: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
   icd10: { release: string; codes: number };
 }
@@ -85,7 +86,7 @@ export const useChart = (memberId: string | undefined) => useClinical<ChartView>
 export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
   carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; housingConsentRequired: boolean;
-  transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
+  transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[]; consentRules: Array<{ types: string[]; program_id?: string | null; payer_id?: string | null; county?: string | null }>; housingCounties: Array<{ county: string; required: boolean; source: string }>;
   crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
 }
 export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }

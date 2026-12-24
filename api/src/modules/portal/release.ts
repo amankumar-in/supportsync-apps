@@ -23,7 +23,8 @@ import { fileRecordCopies } from '../documents/record-copies.js';
 import { readBlob } from '../documents/storage.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { licenseOf } from '../workforce/license.js';
-import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, portalSettings, type View, type PortalSettings } from './service.js';
+import { openNoteReview } from '../compliance/note-review.js';
+import { allowed, assertAllowed, episodeRules, logEvent, neutral, portalCtx, portalSettings, type View, type PortalSettings } from './service.js';
 
 registerDdl(
   `create table if not exists portal_note_hold (
@@ -171,8 +172,8 @@ export async function askNoteReview(view: View, id: string) {
   if (view.preview) throw badRequest('The preview is read-only.');
   await assertAllowed(view, { scope: 'health' }, 'health');
   if (!(await notesFor(view)).held.some((n) => n.id === id)) throw neutral();
-  const task = await followUp(view, 'Arrange the review of a note held from the member', 'The member asks for the hold on a note to be reviewed (45 CFR 171.201(e), 164.524(a)(4)). A licensed professional who did not take part in the hold reviews it.', 'follow_up', `note_hold_review:${id}`);
-  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  const made = await openNoteReview(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip), { memberId: view.member.id, noteId: id, self: view.self, name: view.actorName, contactId: view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null, accountId: view.account?.id ?? null });
+  if (!made) throw neutral();
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'note_review_requested', detail: { note: id } });
   return { ok: true };
 }

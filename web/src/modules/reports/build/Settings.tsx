@@ -3,11 +3,13 @@ import { Button, Checkbox, Dropdown, Input, InputNumber, Select, Tabs } from 'an
 import { useState } from 'react';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { CHART_TYPES, type BucketSpec, type CalcSpec, type GroupSpec, type Highlight, type MeasureFn, type MeasureSpec, type RelatedSpec, type ReportDefinition } from '../api';
+import { AskValue, askOf } from '../Asks';
+import { Blocks } from './Blocks';
+import { CHART_TYPES, type FilterDimension, type PromptSpec, type BucketSpec, type CalcSpec, type GroupSpec, type Highlight, type MeasureFn, type MeasureSpec, type RelatedSpec, type ReportDefinition } from '../api';
 import { pathInfo } from '../fields';
 import { slugId } from '../format';
 import { CalcDialog, FormulaHelp, FORMATS, RangesDialog, RelatedDialog } from './forms';
-import type { ReportObjects } from './objects';
+import { startOp, type ReportObjects } from './objects';
 import { AddField, Entries, FieldSelect, FilterRows, MatchRule, replaced, useFields } from './parts';
 
 const FNS: Array<{ value: MeasureFn; label: string }> = [
@@ -67,6 +69,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
         })} />
         {d.measures.length < 12 && <Dropdown trigger={['click']} menu={{ items: [{ key: 'count', label: 'Number of records' }, { key: 'field', label: 'Figure from a field' }, { key: 'formula', label: 'Formula from other figures' }], onClick: ({ key }) => { const ids = d.measures.map((m) => m.id); onChange({ measures: [...d.measures, key === 'count' ? { id: slugId('count', ids), fn: 'count' } : key === 'field' ? { id: slugId('total', ids), fn: 'sum' } : { id: slugId('formula', ids), fn: 'formula', formula: '', format: 'percent', decimals: 1 }] }); } }}><Button icon={<Icon name="plus" />}>Add figure</Button></Dropdown>}
       </Part>
+      <Part title="Other records beside them"><Blocks definition={d} objects={objects} onChange={onChange} /></Part>
       <Part title="List of records" extra={<Checkbox checked={d.showDetails !== false} onChange={(e) => onChange({ showDetails: e.target.checked })}>Show</Checkbox>}>
         {d.showDetails !== false && <>
           <Entries items={d.columns} word="column" onChange={(columns) => onChange({ columns })} entry={(c, i) => { const info = about(c.field); return { key: c.field, label: info?.label ?? c.field, name: c.label || info?.label || c.field, wrong: info ? undefined : GONE, settings: <div className="rb-line"><label>Heading</label><Input value={c.label} placeholder={info?.label} maxLength={80} aria-label="Heading" onChange={(e) => onChange({ columns: replaced(d.columns, i, { label: e.target.value || undefined }) })} /></div> }; }} />
@@ -82,7 +85,7 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
       </Part>
     </>
   );
-  const dash = (key: 'date' | 'careManager' | 'program' | 'payer', word: string, kinds: Array<'date' | 'person' | 'record'>, ref?: string) => (
+  const dash = (key: FilterDimension, word: string, kinds: Array<'date' | 'person' | 'record'>, ref?: string) => (
     <div className="rb-line"><label>{word}</label><Select value={d.dashboardFields?.[key] ?? 'auto'} aria-label={word} showSearch={{ optionFilterProp: 'label' }} popupMatchSelectWidth={320} onChange={(v) => { const { [key]: _gone, ...rest } = d.dashboardFields ?? {}; onChange({ dashboardFields: v === 'auto' ? rest : { ...rest, [key]: v } }); }}
       options={[{ value: 'auto', label: 'Automatic' }, { value: 'none', label: 'No filter' }, ...fields.filter((f) => (kinds as string[]).includes(f.kind) && (!ref || about(f.value)?.field?.ref === ref)).map((f) => ({ value: f.value, label: f.label }))]} /></div>
   );
@@ -90,13 +93,21 @@ export function ReportSettings({ definition: d, objects, onChange, onObject, loc
     { key: 'content', label: 'Content', children: content },
     { key: 'filters', label: `Filters (${d.filters.length})`, children: <>
       <Part title="Only records where"><MatchRule match={d.match ?? 'and'} logic={d.logic} count={d.filters.length} onChange={onChange} /><FilterRows objects={objects} definition={d} filters={d.filters} numbered={Boolean(d.logic)} onChange={(filters) => onChange({ filters })} /></Part>
-      <Part title="Filters for the reader">{dash('date', 'Period', ['date'])}{dash('program', 'Program', ['record'], 'program')}{dash('payer', 'Payer', ['record'], 'payer')}{dash('careManager', 'Care manager', ['person'])}</Part>
+      <Part title="Filters for the reader">{dash('date', 'Period', ['date'])}{dash('program', 'Program', ['record'], 'program')}{dash('payer', 'Payer', ['record'], 'payer')}{dash('careManager', 'Care manager', ['person'])}{dash('site', 'Site', ['record'], 'site')}
+        <div className="rb-line"><label>Whose records</label><Select value={d.scope ?? 'all'} aria-label="Whose records" options={[{ value: 'all', label: 'All records' }, { value: 'team', label: 'The reader’s team' }, { value: 'mine', label: 'The reader’s own' }]} onChange={(scope) => onChange({ scope: scope === 'all' ? undefined : scope })} /></div>
+      </Part>
+      <Part title="More questions for the reader">
+        <Entries<PromptSpec> items={d.prompts ?? []} word="question" onChange={(prompts) => onChange({ prompts: prompts.length ? prompts : undefined })} entry={(p, i) => { const info = about(p.field); const set = (patch: Partial<PromptSpec>) => onChange({ prompts: replaced(d.prompts ?? [], i, patch) }); return { key: p.field, label: info?.label ?? p.field, name: p.label || info?.label || p.field, wrong: info ? undefined : GONE, settings: <>
+          <div className="rb-line"><label>Name</label><Input value={p.label} maxLength={80} aria-label="Name" placeholder={info?.shortLabel} onChange={(e) => set({ label: e.target.value || undefined })} /></div>
+          {info && <div className="rb-line"><label>Starts with</label><AskValue objects={objects} definition={d} label="Starts with" ask={askOf(objects, d, p)} onChange={(value) => set({ value })} /></div>}</> }; }} />
+        {(d.prompts?.length ?? 0) < 20 && <AddField fields={fields.filter((f) => !f.value.startsWith('rel:'))} leaveOut={(d.prompts ?? []).map((p) => p.field)} onAdd={(field) => onChange({ prompts: [...(d.prompts ?? []), { field, op: startOp(objects, d, field) }] })}>Add question</AddField>}
+      </Part>
     </> },
     { key: 'chart', label: 'Chart', children: <Part title="Chart">
       <div className="rb-line"><label>Type</label><Select value={d.chart.type} aria-label="Type" showSearch={searchBox(CHART_TYPES.length)} options={CHART_TYPES.map((c) => ({ value: c.value, label: c.label }))} onChange={(type) => setChart({ type })} /></div>
       {chart && <p className="rp-note">{chart.needs}</p>}
       {d.measures.length > 1 && <div className="rb-line"><label>Figure</label><Select allowClear value={d.chart.measure} aria-label="Figure" placeholder={figures[0]?.label} options={figures} onChange={(measure) => setChart({ measure })} /></div>}
-      {d.chart.type === 'scatter' && <div className="rb-line"><label>Second figure</label><Select allowClear value={d.chart.measure2} aria-label="Second figure" placeholder={figures[1]?.label} options={figures} onChange={(measure2) => setChart({ measure2 })} /></div>}
+      {(d.chart.type === 'scatter' || d.chart.type === 'combo') && <div className="rb-line"><label>{d.chart.type === 'combo' ? 'Line' : 'Second figure'}</label><Select allowClear value={d.chart.measure2} aria-label={d.chart.type === 'combo' ? 'Line' : 'Second figure'} placeholder={figures[1]?.label} options={figures} onChange={(measure2) => setChart({ measure2 })} /></div>}
       {(d.chart.type === 'gauge' || d.chart.type === 'metric') && <div className="rb-line"><label>Target</label><div className="rb-pair"><Select value={d.chart.goal ?? 'at_least'} aria-label="Target" options={[{ value: 'at_least', label: 'At least' }, { value: 'at_most', label: 'At most' }]} onChange={(goal) => setChart({ goal })} /><InputNumber value={d.chart.target} aria-label="Target value" onChange={(target) => setChart({ target: target ?? undefined })} /></div></div>}
       <Checkbox checked={Boolean(d.chart.showLabels)} onChange={(e) => setChart({ showLabels: e.target.checked })}>Values on the chart</Checkbox>
     </Part> },

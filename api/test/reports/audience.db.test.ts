@@ -39,7 +39,7 @@ describe.skipIf(!url)('reports for people without the records', () => {
     const clinic = row(r, 'ZZTEST Clinic').v; expect(clinic.slice(0, 2)).toEqual([14, 12]); expect(clinic[2]).toBeCloseTo(85.7, 0); expect([clinic[4], ...clinic.slice(6)]).toEqual([11, 10, '2026-04-05']);
     const page = await (await import('../../src/modules/crm/partners.js')).partnerVolume(admin, org.id) as any; expect([page.count, page.accepted_rate, page.days_to_enrollment, page.last_referral]).toEqual([14, 86, 10, '2026-04-05']);
     // The referral that was sent out is not one that came in.
-    expect(total(r).v[0]).toBe(17); expect(row(r, 'ZZTEST Shelter').v[3]).toBe(0);
+    expect(total(r).v[0]).toBe(17); expect(row(r, 'ZZTEST Shelter').v[4]).toBe(0);
   });
 
   it('gives a reader without the records the agency’s totals, small numbers left out, and never the records', async () => {
@@ -138,7 +138,7 @@ describe.skipIf(!url)('reports for people without the records', () => {
   });
 
   it('lets only the copy that a second person approved leave, and that copy never changes', async () => {
-    const release = await import('../../src/modules/reports/release.js'); const { runAction } = await import('../../src/platform/actions.js'); const { readFile, writeFile } = await import('node:fs/promises'); const path = await import('node:path'); const { env } = await import('../../src/env.js');
+    const release = await import('../../src/modules/reports/release.js'); const { runAction } = await import('../../src/platform/actions.js'); const { readFile, writeFile } = await import('node:fs/promises'); const { blobPath } = await import('../../src/modules/documents/storage.js');
     const report = await save('referrals for the plan', { object: 'referral', filters: [{ field: 'direction', op: 'eq', value: 'in' }], rows: [{ field: 'origin' }], measures: [{ id: 'n', fn: 'count', label: 'Referrals' }], dashboardFields: { date: 'received_at' } }, 'outside');
     const ask = (more: Record<string, unknown> = {}) => release.requestRelease(admin, report, { recipient: 'ZZTEST Health Plan', purpose: 'Quarterly partner meeting', ...more } as any);
     await expect(ask()).rejects.toThrow(/written approval/); await expect(runAction(manager, 'record_outside_sharing_approval', { approved_by: 'Dr. ZZTEST', approved_on: '2026-01-05', method: 'small_numbers' })).rejects.toThrow();
@@ -157,6 +157,6 @@ describe.skipIf(!url)('reports for people without the records', () => {
     const three = await ask({ date: ['2025-01-01', '2025-12-31'], recipient: 'ZZTEST County' }); expect(((await runAction(privacy, 'show_report_release', { id: String(three.id) })) as any).copy.left_out.some((x: any) => x.reason === 'differencing')).toBe(false);
     await runAction(admin, 'withdraw_report_release', { id: String(three.id) }); await expect(release.decideRelease(privacy, String(three.id), { approve: true })).rejects.toThrow(/already been decided/);
     // A file that somebody changed on the disk is not given out.
-    const at = path.resolve(env.UPLOAD_DIR, copy!.data_path); await writeFile(at, Buffer.concat([await readFile(at), Buffer.from('x')])); await expect(release.releasedFile(admin, id, 'xlsx')).rejects.toThrow(/no longer matches/);
+    const at = blobPath(admin.agency.id, copy!.data_path.slice('blob:'.length)); await writeFile(at, Buffer.concat([await readFile(at), Buffer.from('x')])); await expect(release.releasedFile(admin, id, 'xlsx')).rejects.toThrow(/no longer matches/);
   });
 });

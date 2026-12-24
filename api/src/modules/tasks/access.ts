@@ -7,7 +7,7 @@ import { openTags } from '../../db/scope.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { approvedStaff } from '../../platform/sensitive.js';
 
-const LINKS = [['member_id', 'member', 'member'], ['episode_id', 'episode', 'episode'], ['referral_id', 'referral', 'referral'], ['lead_id', 'lead', 'lead'], ['contact_id', 'contact', 'contact'], ['opportunity_id', 'opportunity', 'opportunity']] as const;
+const LINKS = [['member_id', 'member', 'member'], ['episode_id', 'episode', 'episode'], ['referral_id', 'referral', 'referral'], ['authorization_id', 'authorization', 'authorization'], ['claim_id', 'claim', 'claim'], ['lead_id', 'lead', 'lead'], ['contact_id', 'contact', 'contact'], ['opportunity_id', 'opportunity', 'opportunity']] as const;
 
 /** The first linked record this person may not open, or null when they may open all of them. */
 export async function closedLink(agencyId: string, userId: string, task: Record<string, unknown>): Promise<{ field: string; noun: string } | null> {

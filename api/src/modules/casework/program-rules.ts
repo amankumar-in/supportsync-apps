@@ -41,6 +41,7 @@ const RULES: Record<string, Omit<ProgramRules, 'type' | 'ecm'>> = {
   ...Object.fromEntries(ECM_TYPES.map((t) => [t, ECM])),
   cs: { ...BASE, name: 'Community Supports', agreement: true, authorization: true, coverage: 'always' },
   ccm: { ...BASE, name: 'Complex Care Management', agreement: true, coverage: 'always' },
+  medicare: { ...BASE, name: 'Medicare care management', agreement: true },
   foster: { ...BASE, name: 'foster care', coverage: 'never' }, capts: { ...BASE, name: 'parenting classes', coverage: 'never' }, grant: { ...BASE, name: 'the program', coverage: 'never' },
 };
 export const rulesOf = (type: string | null | undefined): ProgramRules => ({ type: type ?? null, ecm: isEcmType(type), ...(RULES[type ?? ''] ?? { ...BASE, name: 'the program' }) });

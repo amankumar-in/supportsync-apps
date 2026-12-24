@@ -245,10 +245,16 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ id: onFile.id, strong: true, same: { name: true, dob: true, cin: false, phone: false } });
     expect(seen[0]!.reasons.join(' ')).toMatch(/name and date of birth/i);
-    await expect(intake.linkMember(intakeUser, twin.id, { create: true })).rejects.toThrow(/may be this person: Marisol Zztestortega/);
-    await expect(intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true })).rejects.toThrow(/how you know this is a different person/);
-    const made = await intake.linkMember(intakeUser, twin.id, { create: true, notSamePerson: true, reason: 'Cousins with the same name; confirmed with the referrer by phone.' });
-    expect(made.member_id).not.toBe(onFile.id);
+    // A close match is a supervisor's to decide (PROG-047): intake can neither make a new person, link the two, nor say they differ.
+    const { runAction } = await import('../../src/platform/actions.js'); const boss = { ...intakeUser, user: { ...intakeUser.user, id: supervisorId }, role: { ...intakeUser.role, key: 'supervisor' } }; const answer = (as: typeof intakeUser, a: string) => runAction(as, 'answer_referral_match', { referral_id: twin.id, member_id: onFile.id, answer: a });
+    expect(seen[0]!.mayLink).toBe(false);
+    for (const input of [{ memberId: onFile.id }, { create: true, notSamePerson: true, reason: 'Sure' }]) await expect(intake.linkMember(intakeUser, twin.id, input)).rejects.toThrow(/supervisor/);
+    await expect(answer(intakeUser, 'different')).rejects.toThrow(/supervisor/); await answer(intakeUser, 'not_sure'); await answer(intakeUser, 'not_sure');
+    const asked = () => db.query<{ status: string }>(`select status from o_task where referral_id = $1 and source_key like '%:match:%'`, [twin.id]); expect(await asked()).toEqual([{ status: 'open' }]);
+    await expect(intake.linkMember(boss, twin.id, { create: true })).rejects.toThrow(/may be this person: Marisol Zztestortega/);
+    await expect(intake.linkMember(boss, twin.id, { create: true, notSamePerson: true })).rejects.toThrow(/how you know this is a different person/);
+    const made = await intake.linkMember(boss, twin.id, { create: true, notSamePerson: true, reason: 'Cousins with the same name; confirmed with the referrer by phone.' });
+    expect(made.member_id).not.toBe(onFile.id); expect(await asked()).toEqual([{ status: 'done' }]);
     expect(String(made.identity_confirmed_how)).toMatch(/after looking at 1 possible match: Cousins with the same name/);
     // The same Medi-Cal ID is never a new person.
     const sameId = await hospitalReferral({ person_first_name: 'Mari', person_last_name: 'Ortega', person_dob: '1962-05-06', person_cin: '94440001A', person_phone: '8055550193' });
@@ -262,5 +268,15 @@ describe.skipIf(!url)('referral inbox', () => {
     const fresh = await hospitalReferral({ person_first_name: 'Xiomara', person_last_name: 'Zztestquispe', person_dob: '1971-03-03', person_phone: '8055550195' });
     expect((await intake.detail(intakeUser, fresh.id)).matches).toEqual([]);
     expect(String((await intake.linkMember(intakeUser, fresh.id, { create: true })).identity_confirmed_how)).toMatch(/nobody on file matched/);
+  });
+  it('remembers "different person" and gives "not sure" to a supervisor as a task', async () => {
+    const onFile = await engine.createRecord(intakeUser, 'member', { first_name: 'Perpetua', last_name: 'Zztestanswer', date_of_birth: '1955-04-03', phone: '8055550171' }, { system: true });
+    const r = await hospitalReferral({ person_first_name: 'Perpetua', person_last_name: 'Zztestanswer', person_dob: '1955-04-03', person_phone: '8055550172' });
+    await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'not_sure' });
+    expect((await intake.detail(intakeUser, r.id)).matches).toHaveLength(1);
+    const tasks = await engine.listRecords(intakeUser, 'task', { filters: [{ field: 'referral_id', op: 'eq', value: r.id }], page: 1, pageSize: 20 });
+    expect(tasks.records.map((t) => String(t.subject)).join(' ')).toMatch(/already on file/);
+    await act('answer_referral_match', { referral_id: r.id, member_id: onFile.id, answer: 'different' });
+    expect((await intake.detail(intakeUser, r.id)).matches).toEqual([]);
   });
 });

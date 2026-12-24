@@ -3,6 +3,7 @@
 // person's: software, imports and the assistant never make one. Blank means "not ascertained", never "no".
 // Each version of the criteria is a set with its source (MEMB-122). The set for a referral is the program's rule for the plan; ticks already made keep their own.
 // The September 2026 Policy Guide set stands in criteria-sep-2026.json: it is "Not loaded" until the wording is in the file and a person has checked it.
+import { isTrainee } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { now } from '../../lib/clock.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -95,7 +96,7 @@ export function checklistOf(ctx: Ctx, r: RecordRow, set: CriteriaSet = CRITERIA_
   }));
   return {
     version: set.version, notLoaded: CRITERIA_SETS.filter((x) => !x.loaded).map((x) => x.version), age, dateUsed: usedDate, ageGroup: age === null ? null : adult ? 'adult' : 'child', locked: (r.criteria_locked as { byName: string; at: string } | null) ?? null,
-    may: ctx.can('plan_form.attest') && ctx.role.key !== 'trainee', tables,
+    may: ctx.can('plan_form.attest') && !isTrainee(ctx), tables,
     otherPrograms: OTHER.map((e) => ({ id: e.id, label: e.label.replace('Individuals for Individuals', 'Individuals'), answer: (answers[e.id] ?? null) as 'yes' | 'no' | 'unsure' | null })),
     reviews: Array.isArray(r.criteria_history) ? (r.criteria_history as unknown[]).length : 0,
   };
@@ -106,7 +107,7 @@ const referralId = z.uuid('Referral is required.').describe('The referral.');
 /** The referral, for a person who may mark it. The assistant never does, whatever it is asked. */
 async function forTick(ctx: Ctx, id: string): Promise<RecordRow> {
   if (assistantScope()) throw forbidden('A person ticks this. Open the referral and tick it there.');
-  if (ctx.role.key === 'trainee') throw forbidden('A trainee cannot mark the eligibility checklist.');
+  if (isTrainee(ctx)) throw forbidden('A trainee cannot mark the eligibility checklist.');
   const r = await getRecord(ctx, 'referral', id);
   if (r.criteria_locked) throw conflict('This checklist is locked. Start a new review to change it.');
   return r;

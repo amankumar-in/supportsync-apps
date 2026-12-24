@@ -22,7 +22,8 @@ export interface Menu {
 }
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
-const BarSlot = createContext<HTMLElement | null>(null);
+/** Where the way back is drawn. A page outside the app's frame that has one gives its own place. */
+export const BarSlot = createContext<HTMLElement | null>(null);
 /** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
   const slot = useContext(BarSlot); const { pathname } = useLocation();

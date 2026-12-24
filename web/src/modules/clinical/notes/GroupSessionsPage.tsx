@@ -1,7 +1,7 @@
 // Group sessions and their notes (/notes/groups). The sessions are those of the calendar; a session that was never booked is put there first, so that who
 // came has one place. Precedent: the "encounters to close" list of the leading health records.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Tabs } from 'antd';
+import { App, Button, Form, Input, Modal, Radio, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate } from '../../../lib/format';
@@ -19,7 +19,7 @@ interface Session { instance_id: string; title: string; topic: string | null; st
 const open = (s: Session) => s.over && s.enrolled > 0 && (!s.marked || (s.came > 0 && (s.notes < s.came || s.unsigned > 0)));
 
 function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (instance: string) => void }) {
-  const { meta } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
+  const { meta, option } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
   const save = async (v: Record<string, unknown>) => { setBusy(true); try { const r = await act<{ instance_id: string }>('record_past_group_session', v); onDone(r.instance_id); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <Modal open title="Record a past session" okText="Record session" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
@@ -32,6 +32,7 @@ function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (inst
           <Form.Item name="end" label="End time" rules={[{ required: true, message: 'End time is required.' }]}><TimeInput /></Form.Item>
         </div>
         <Form.Item name="staff_id" label="Led by" rules={[{ required: true, message: 'Led by is required.' }]}><UserInput /></Form.Item>
+        <Form.Item name="contact_method" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group options={['in_person', 'video', 'phone'].map((v) => ({ value: v, label: option('outreach_method', v)?.label ?? v }))} /></Form.Item>
         <Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item>
         <Form.Item name="member_ids" label="Members" rules={[{ required: true, message: 'Choose at least one member.' }]}><RecordSelect object="member" multiple placeholder="Search members" /></Form.Item>
       </Form>

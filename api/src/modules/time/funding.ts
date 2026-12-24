@@ -1,5 +1,6 @@
 // What pays for staff time and expenses. Each Medi-Cal managed care plan the agency works with has one funding source, made by the
 // system (WORK-181); grants bring their own when they start. Staff choose by name and never see a grant's money or terms.
+import { isTrainee } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -19,7 +20,7 @@ export async function ensureSources(ctx: Ctx): Promise<void> {
 export async function sources(ctx: Ctx): Promise<Source[]> {
   await ensureSources(ctx);
   const rows = await query<Source & Record<string, unknown>>(`select id, name, type, cost_code, payer_id, grant_id, active is not false as active from o_funding_source where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
-  return ctx.role.key === 'trainee' ? rows.filter((r) => r.type !== 'grant') : rows;
+  return isTrainee(ctx) ? rows.filter((r) => r.type !== 'grant') : rows;
 }
 export async function sourceFor(ctx: Ctx, id: string): Promise<Source> {
   const s = (await sources(ctx)).find((x) => x.id === id); if (!s) throw badRequest('Choose a funding source.'); return s;

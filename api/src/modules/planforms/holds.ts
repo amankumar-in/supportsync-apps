@@ -10,7 +10,7 @@ import { badRequest, conflict, notFound, logFailure } from '../../lib/errors.js'
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
-import { refusal, type Subject } from './facts.js';
+import { noAgreement, refusal, type Subject } from './facts.js';
 import type { RuleFinding } from './form-rules.js';
 import type { FormDef } from './maps.js';
 
@@ -37,6 +37,7 @@ export function holdReasons(subject: Subject, form: FormDef, conflicts: Array<{ 
   const no = refusal(subject, form);
   if (no && subject.age === null && form.age) out.push({ code: 'unknown_age', reason: 'The date of birth is not recorded, so the adult and child forms cannot be told apart.', clears: 'Record the member’s date of birth.' });
   else if (no) out.push({ code: 'missing_fact', reason: no, clears: 'Record what is missing on the case, then come back to this form.' });
+  const agreed = noAgreement(subject, form); if (agreed && !no) out.push({ code: 'missing_fact', reason: agreed, clears: 'Record the member’s answer on the referral.' });
   if (subject.member && !subject.identity.ok) out.push({ code: 'unverified_plan', reason: `Coverage with this plan is not verified: ${subject.identity.why}`, clears: 'Run an eligibility check that shows active coverage with this plan, or confirm the member’s identity on the referral.' });
   return out;
 }

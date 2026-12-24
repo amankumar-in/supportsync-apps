@@ -105,3 +105,11 @@
 
 /* The line that says who is writing, over the note. */
 .ss-page.cln-pen { padding-bottom: 0; }
+.cln-dx { display: flex; align-items: center; gap: var(--ss-4); }
+.cln-dx > .ant-select { flex: 1; min-width: 0; }
+.cln-star { color: var(--ant-color-text-tertiary); }
+.cln-star.is-on { color: var(--ant-color-primary); }
+.cln-icd-facts { color: var(--ant-color-text-secondary); }
+.cl-own { margin: 0; display: grid; gap: var(--ss-8); }
+.cl-own dt { color: var(--ant-color-text-secondary); }
+.cl-own dd { margin: 0; overflow-wrap: anywhere; }

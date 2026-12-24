@@ -85,6 +85,7 @@ const COVERAGE_FIELDS: Array<{ field: CardField; label: string }> = [
   { field: 'payer_id', label: 'Payer' }, { field: 'plan_name', label: 'Plan name' }, { field: 'member_number_text', label: 'Member ID' }, { field: 'group_number', label: 'Group number' },
   { field: 'subscriber_name', label: 'Subscriber' }, { field: 'effective_date', label: 'Effective date' }, { field: 'rx_bin', label: 'Rx BIN' }, { field: 'rx_pcn', label: 'Rx PCN' }, { field: 'rx_group', label: 'Rx group' },
 ];
+const ADDRESS_PARTS = new Set<string>(['street', 'city', 'state', 'zip']);
 const ID_FIELDS: Array<{ field: IdField; label: string }> = [
   { field: 'first_name', label: 'First name' }, { field: 'middle_name', label: 'Middle name' }, { field: 'last_name', label: 'Last name' }, { field: 'date_of_birth', label: 'Date of birth' },
   { field: 'street', label: 'Street' }, { field: 'city', label: 'City' }, { field: 'state', label: 'State' }, { field: 'zip', label: 'ZIP code' },
@@ -117,7 +118,8 @@ export async function viewScan(ctx: Ctx, id: string): Promise<ScanView> {
   const sameId = (c: Record<string, unknown>) => read.has('member_number_text') && flat(c.member_number_text) + String(c.member_number_text ?? '').replace(/\D/g, '') === flat(read.get('member_number_text')!.value) + read.get('member_number_text')!.value.replace(/\D/g, '');
   const target = coverages.find((c) => c.id === scan.coverage_id) ?? coverages.find(sameId) ?? coverages.find((c) => read.has('payer_id') && c.payer_id === read.get('payer_id')!.value) ?? null;
   const from = insurance ? target : member;
-  const values = (insurance ? COVERAGE_FIELDS : ID_FIELDS).map(({ field, label }): ValueRow => {
+  // A confidential address is not compared with a card and never written from one.
+  const values = (insurance ? COVERAGE_FIELDS : ID_FIELDS.filter((f) => member?.confidential_address !== true || !ADDRESS_PARTS.has(f.field))).map(({ field, label }): ValueRow => {
     const s = read.get(field);
     return { field, label, read: s?.value ?? null, read_label: (s && 'label' in s ? s.label : null) ?? null, confidence: s?.confidence ?? null, from: s?.from ?? null, side: s?.side ?? null, current: text(from?.[field]), current_label: field === 'payer_id' ? text(target?.payer) : null };
   });
@@ -214,7 +216,7 @@ export async function saveIdCard(ctx: Ctx, input: { scan_id: string; member_id?:
   const memberId = scan.member_id ?? input.member_id;
   if (!memberId) throw fieldError('member_id', 'Select the member this ID belongs to.');
   let member = await getRecord(ctx, 'member', memberId, { audit: false });
-  const values = Object.fromEntries(Object.entries(input.values).filter(([, v]) => v !== undefined && v !== ''));
+  const values = Object.fromEntries(Object.entries(input.values).filter(([k, v]) => v !== undefined && v !== '' && !(member.confidential_address === true && ADDRESS_PARTS.has(k))));
   if (Object.keys(values).length) member = await updateRecord(ctx, 'member', memberId, values, { reason: 'From the ID card' });
   await fileCards(ctx, scan, memberId, 'ID card', [{ object: 'member', recordId: memberId }], { expiresOn: input.expires_on ?? (scan.reading as IdReading | null)?.expires_on ?? null });
   await decided(ctx, scan, 'saved', { memberId, saved: { values } });

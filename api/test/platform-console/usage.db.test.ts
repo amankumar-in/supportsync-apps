@@ -57,7 +57,7 @@ describe.skipIf(!url)('seats and usage', () => {
 
   it('warns once when a limit is near and once when it is passed, and stops nobody', async () => {
     const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from notification where agency_id = $1 and title like 'Your agency is %a limit'`, [agencyId]))[0]!.n; await expect(use.setLimit(op, agencyId, { meter: 'seats', max: 10 })).rejects.toThrow('Order reference or reason'); await use.setLimit(op, agencyId, { meter: 'seats', max: 6, order_ref: 'O-1' }); expect(await count()).toBe(1); await use.measure(agencyId); expect(await count()).toBe(1);
-    await use.setLimit(op, agencyId, { meter: 'seats', max: 3, order_ref: 'O-1' }); expect(await count()).toBe(2); expect((await line('seats'))?.state).toBe('over'); for (const r of ['agency_admin', 'care_manager', 'billing_specialist', 'auditor', 'supervisor']) expect([r, (await call(r, 'GET', '/api/meta')).status]).toEqual([r, 200]); expect(await db.query(`select 1 from pc_audit where agency_id = $1 and action = 'limit.over'`, [agencyId])).toHaveLength(1);
+    await use.setLimit(op, agencyId, { meter: 'seats', max: 3, order_ref: 'O-1' }); expect(await count()).toBe(2); expect((await line('seats'))?.state).toBe('over'); for (const r of ['agency_admin', 'care_manager', 'billing_specialist', 'supervisor']) expect([r, (await call(r, 'GET', '/api/meta')).status]).toEqual([r, 200]); expect(await db.query(`select 1 from pc_audit where agency_id = $1 and action = 'limit.over'`, [agencyId])).toHaveLength(1);
   });
 
   it('finds a meter that differs from the records or from the vendor', async () => {

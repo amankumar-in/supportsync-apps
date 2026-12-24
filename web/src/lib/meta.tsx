@@ -57,7 +57,7 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
       option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
       // Foster care and medication administration show only at an agency that turned them on, and to roles that work with them.
       can: (needs) => needs.split('&').every((permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permission === 'feature.prescribing' ? rxOn && permissions.has('prescription.view') : permission === 'feature.time_clock' ? time?.on === true && permissions.has('time_card.view') : permission === 'feature.expenses' ? time?.expenses !== false && permissions.has('staff_expense.view') : permission === 'feature.prior_system' ? (meta.agency.settings.prior_system as { on?: boolean } | undefined)?.on === true && permissions.has('legacy_record.view') : permissions.has(permission))),
-      personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
+      personName: (id) => (typeof id === 'string' ? people.get(id) ?? (id.startsWith('api:') ? 'Another system (API)' : 'Unknown person') : ''),
       refresh,
     };
   }, [meta, refresh]);

@@ -4,6 +4,9 @@ import { useMemo } from 'react';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import type { ObjectDef } from '../../../lib/types';
+import { opKind, OPS } from '../../../platform/FilterBuilder';
+import type { ReportDefinition } from '../api';
+import { pathInfo } from '../fields';
 
 interface Sources { objects: ObjectDef[]; picklists: Record<string, Array<{ value: string; label: string }>>; /** What only reports work out for a record type, such as the last signed contact of a case. */ facts?: Record<string, ObjectDef['fields']> }
 const NONE: Sources = { objects: [], picklists: {} };
@@ -17,3 +20,9 @@ export function useReportObjects() {
   }, [meta.objects, object, can, sources, settings.isFetched]);
 }
 export type ReportObjects = ReturnType<typeof useReportObjects>;
+
+/** The first question of a field: "is any of" for a list, "is in" for a date. */
+export function startOp(objects: ReportObjects, definition: Pick<ReportDefinition, 'object' | 'calcs' | 'buckets' | 'related'>, field: string): string {
+  const info = pathInfo(objects.getObject, definition, field); if (!info) return 'contains';
+  return (info.field ? OPS[opKind(info.field)] : info.kind === 'number' ? OPS.number : info.kind === 'date' ? OPS.date : info.kind === 'bucket' ? OPS.text : OPS.text)![0]!.value;
+}

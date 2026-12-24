@@ -13,7 +13,7 @@ describe.skipIf(!url)('note rules', () => {
   const make = (object: string, v: Record<string, unknown>) => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string) => engine.getRecord(sys, object, id, { system: true });
   const act = (who: string, name: string, input: unknown) => request(who, 'POST', `/api/actions/${name}`, input);
   const ok = async (p: Promise<{ s: number; b: any }>) => { const r = await p; expect(r.s, JSON.stringify(r.b)).toBeLessThan(300); return r.b; };
-  const draft = async (v: Record<string, unknown> = {}, who = 'ana') => (await ok(request(who, 'POST', '/api/clinical/notes', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: day, narrative: 'ZZTEST talked about housing', billable: false, ...v }))).note;
+  const draft = async (v: Record<string, unknown> = {}, who = 'ana') => (await ok(request(who, 'POST', '/api/clinical/notes', { member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: day, narrative: 'ZZTEST talked about housing', contact_method: 'phone', billable: false, ...v }))).note;
   const full = { start_time: '10:00', end_time: '10:30', core_services: ['coordination'], contact_method: 'phone' };
   const rules = async (who: string, id: string) => (await ok(request(who, 'GET', `/api/clinical/notes/${id}`))).rules;
   const sign = async (who: string, id: string) => { await request(who, 'POST', '/api/security/signing/check', { secret: PASS }); return request(who, 'POST', `/api/clinical/notes/${id}/sign`, {}); };
@@ -30,7 +30,7 @@ describe.skipIf(!url)('note rules', () => {
     today = (await import('../../src/modules/clinical/common.js')).todayOf(sys); day = (await import('../../src/modules/clinical/rules.js')).addDays(today, -1);
     program = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active' }); payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp', status: 'active' });
     member = await make('member', { first_name: 'ZZTEST', last_name: 'Rules', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, backup_care_manager_id: people.cli!.id, status: 'active' });
-    episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id });
+    episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id, backup_care_manager_id: people.cli!.id });
     await ok(act('admin', 'approve_shipped_templates', {}));
   }, 180_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
@@ -49,7 +49,7 @@ describe.skipIf(!url)('note rules', () => {
     const note = await draft({ type: 'accompaniment', billable: undefined, content: { subjective: 'a', objective: 'b', assessment: 'c', plan: 'd' }, core_services: ['coordination'] });
     expect(note).toMatchObject({ template_form_id: soap.id, service_code: 'G9012', billable: false });
     const r = await sign('ana', note.id); expect(paths(r)).toEqual(['participants', 'place_of_service']);
-    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member' } })); expect((await sign('ana', note.id)).s).toBe(200);
+    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member', contact_method: 'in_person' } })); expect((await sign('ana', note.id)).s).toBe(200);
   });
 
   it('refuses a note on no episode while the member has one open', async () => {
@@ -84,6 +84,8 @@ describe.skipIf(!url)('note rules', () => {
   it('deletes a draft only for its author or a supervisor, with a reason and the password', async () => {
     const note = await draft();
     expect((await request('admin', 'DELETE', `/api/o/note/${note.id}`)).s).toBe(400);
+    // Neither a fresh sign-in nor a password from minutes ago stands behind it.
+    await db.query(`update session set created_at = now() - interval '1 hour' where user_id = $1`, [people.ana!.id]); await db.query(`delete from signing_ok where user_id = $1`, [people.ana!.id]);
     expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: 'Written twice' })).b.code).toBe('identity_needed');
     expect((await act('bo', 'delete_draft_note', { note_id: note.id, reason: 'Not mine to delete' })).s).toBe(403);
     await request('ana', 'POST', '/api/security/signing/check', { secret: PASS }); expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: '' })).s).toBe(400);

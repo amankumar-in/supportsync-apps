@@ -27,8 +27,10 @@ const key = (id: unknown) => `plan_form:${String(id)}:step`; const save = (ctx: 
 const caseOf = (r: RecordRow) => ({ member_id: (r.member_id as string | null) ?? null, episode_id: (r.episode_id as string | null) ?? null });
 
 /** Who signed the copy that comes back, with the day. Without a name and a day it is not a signed copy. */
-export function whoSigns(ctx: Ctx, electronic: { name: string | null; at: Date | null } | null, given: { name?: string | null; credential?: string | null; on?: string | null }): { name: string; credential: string | null; at: string } {
-  if (electronic?.name && electronic.at) return { name: electronic.name, credential: null, at: new Date(electronic.at).toISOString() }; const name = given.name?.trim(); if (!name) throw fieldError('signerName', 'Signed by is required.'); if (!given.on) throw fieldError('signedOn', 'Date signed is required.'); if (given.on > agencyToday(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
+export function whoSigns(ctx: Ctx, electronic: { name: string | null; at: Date | null } | null, given: { name?: string | null; credential?: string | null; on?: string | null }, staff = false): { name: string; credential: string | null; at: string } {
+  // An assessment is signed by a credentialed staff member (PROG-075).
+  if (staff && !given.credential?.trim()) throw fieldError('signerCredential', 'Credential is required.');
+  if (electronic?.name && electronic.at) return { name: electronic.name, credential: given.credential?.trim() || null, at: new Date(electronic.at).toISOString() }; const name = given.name?.trim(); if (!name) throw fieldError('signerName', 'Signed by is required.'); if (!given.on) throw fieldError('signedOn', 'Date signed is required.'); if (given.on > agencyToday(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
   return { name, credential: given.credential?.trim() || null, at: given.on === agencyToday(ctx) ? now().toISOString() : `${given.on}T20:00:00.000Z` };
 }
 /** Reads every value back out of a copy that was made. A difference is put on record, by box and never by value, and the copy is not given out. */
@@ -70,14 +72,14 @@ export async function afterAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' |
 
 const formId = z.uuid('Form is required.').describe('The plan form.');
 /** The plan's answer to a form that was sent. The closing of a case records it here too, so that staff enter it once. */
-export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; note?: string | null }): Promise<void> {
+export async function answerForm(ctx: Ctx, i: { form_id: string; answer: 'accepted' | 'rejected'; on: string; reference?: string | null; rejection_reason?: string | null; note?: string | null }): Promise<void> {
   const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged' && r.status !== 'sent') throw conflict('Record that the form was sent first. An answer needs a form the plan has.'); if (i.on < (agencyDay(ctx, r.sent_at) ?? i.on)) throw fieldError('on', 'The answer cannot be before the form was sent.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
   const received = r.acknowledged_at ? {} : { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id, ack_reference: i.reference || 'Came with the plan’s answer' };
-  await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
+  await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, rejection_reason: i.answer === 'rejected' ? i.rejection_reason || null : null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note });
 }
 defineAction({
   name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.finalize'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
-  input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
+  input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), rejection_reason: z.string().max(60).nullish().describe('For a rejection: the kind of reason, a value of the list plan_form_rejection.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
   run: async (ctx, i) => {
     await answerForm(ctx, i); return view(ctx, i.form_id);
   },

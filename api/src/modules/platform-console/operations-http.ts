@@ -1,20 +1,25 @@
+import { timingSafeEqual } from 'node:crypto';
+import { reportBackup } from './health.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { query } from '../../db/client.js';
-import { badRequest } from '../../lib/errors.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { csvCell } from '../export/agency-export.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, workAlert } from './health.js';
 import { DATA, listDifference, listProcessors, removeProcessor, saveList, saveProcessor, SERVICES, type Service } from './processors.js';
+import { currentReviews, PARTS, recordReview, type Part } from './wording-review.js';
 import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> }; const keys = <T extends object>(o: T) => Object.keys(o) as [string, ...string[]]; const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const words = (label: string, n: number) => z.string().trim().min(3, `${label} is required.`).max(n);
 defineAction({ name: 'list_release_notes', title: 'What’s new', effect: 'read', permission: [], description: 'What changed in the product, for the modules this agency has, newest first.', input: z.object({}), run: async (ctx) => notesFor(ctx.agency as never, ctx.user.id) });
 const maybeDay = day.nullish().transform((v) => v || null);
 const processorInput = z.object({ id: z.uuid().nullish(), service: z.enum(keys(SERVICES) as [Service, ...Service[]]), provider: z.string().trim().min(1, 'Service is required.').max(60), name: words('Name', 160), purpose: words('Purpose', 400), countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1, 'Country is required.').max(20),
-  baa_reference: z.string().trim().max(200).nullish().transform((v) => v || null), baa_signed_on: maybeDay, baa_ends_on: maybeDay, no_training: z.boolean().default(false), data: z.array(z.enum(keys(DATA) as [keyof typeof DATA, ...Array<keyof typeof DATA>])).default([]), region: z.string().trim().max(120).nullish().transform((v) => v || null), terms: z.string().trim().max(2000).nullish().transform((v) => v || null), approved: z.boolean() });
+  baa_reference: z.string().trim().max(200).nullish().transform((v) => v || null), baa_signed_on: maybeDay, baa_ends_on: maybeDay, no_training: z.boolean().default(false), in_california: z.boolean().default(false), data: z.array(z.enum(keys(DATA) as [keyof typeof DATA, ...Array<keyof typeof DATA>])).default([]), region: z.string().trim().max(120).nullish().transform((v) => v || null), terms: z.string().trim().max(2000).nullish().transform((v) => v || null), approved: z.boolean() });
 /** The services this server is set up to use, by the key each one is known by in the code. */
 async function offered() {
   const [{ mediaProvider }, { processor }] = await Promise.all([import('../visits/media.js'), import('../assistant/provider.js')]); const m = mediaProvider(); const p = processor();
@@ -31,6 +36,12 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.post('/api/console/incidents', async (request) => ({ id: await openIncident(await all(request, 'operations.manage'), z.object({ title: words('Title', 200), severity: z.number().int().min(1).max(3), component: z.enum(keys(COMPONENTS)), everyone: z.boolean().default(false), agencies: z.array(z.uuid()).max(1000).default([]), public: z.boolean().default(false), text: words('First update', 2000), started_at: z.iso.datetime({ offset: true }).nullish(), alert_id: z.uuid().nullish() }).parse(request.body) as Parameters<typeof openIncident>[1] & { component: Component }) }));
   app.post<P>('/api/console/incidents/:id/updates', async (request) => ({ told: await updateIncident(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ state: z.enum(keys(STATES)), text: words('Update', 2000), tell: z.boolean().default(false), cause: z.string().max(2000).nullish(), follow_up: z.string().max(2000).nullish() }).parse(request.body) as { state: State; text: string; tell: boolean }) }));
   app.post<P>('/api/console/incidents/:id/privacy', async (request) => { const b = z.object({ answer: z.enum(['yes', 'no']), note: words('Explanation', 1000) }).parse(request.body); await answerPrivacy(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), b.answer, b.note); return { ok: true }; });
+  app.get('/api/console/wording', async (request) => { await all(request); return { reviews: await currentReviews() }; });
+  app.post('/api/console/wording', async (request) => {
+    const o = await all(request, 'operations.manage'); const b = z.object({ part: z.enum(keys(PARTS) as [Part, ...Part[]]), fingerprint: z.string().regex(/^[0-9a-f]{14}$/), words: z.array(z.object({ key: z.string().max(80), en: z.string().max(4000), es: z.string().max(4000) })).min(1).max(300), reviewer: words('Reviewer', 160), qualification: words('Qualification', 300), reviewed_on: day }).parse(request.body);
+    if (b.reviewed_on > dayIn('America/Los_Angeles', now())) throw badRequest('The day of the review cannot be later than today.');
+    await recordReview({ id: o.user.id, name: o.user.name }, b); await consoleAudit(o, { action: 'wording.review', area: 'operations', summary: `Recorded that ${b.reviewer} read the Spanish of “${PARTS[b.part]}”.` }); return { ok: true };
+  });
   app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes() }; });
   app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
   // The register of services that carry or work on members' information.
@@ -41,6 +52,12 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.post<P>('/api/console/agencies/:id/services', async (request) => { const o = await requireOperator(request, 'operations.manage'); assertAgencyScope(o, z.uuid().parse(request.params.id)); await saveList(o, request.params.id!, z.object({ attached_on: maybeDay }).parse(request.body).attached_on); return { ok: true }; });
   app.get<P>('/api/console/audit/evidence', async (request, reply) => { const o = await requireOperator(request, 'audit.view'); const q = z.object({ from: day, to: day, agency: z.uuid().optional() }).parse(request.query); if (q.from > q.to) throw badRequest('The end date must be after the start date.'); const e = await evidence(q.from, q.to, o.scopeAgencyId ?? q.agency ?? null); await consoleAudit(o, { action: 'audit.evidence', area: 'operators', agencyId: o.scopeAgencyId ?? q.agency ?? null, summary: `Exported the evidence from ${q.from} to ${q.to}.` }); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="console-evidence-${q.from}-${q.to}.csv"`).send(`\uFEFF${[e.head, ...e.rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}`); });
   // Anybody may read these two.
+  // The backup job of the server reports here, with the server's own key (CONS-241). Without a key set, nothing is accepted.
+  app.post('/api/public/ops/backup', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
+    const key = process.env.BACKUP_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-backup-token'] ?? '');
+    if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s backup key.');
+    await reportBackup(z.object({ kind: z.enum(['backup', 'restore_test']), ok: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
+  });
   app.get('/api/status', async () => publicStatus());
   app.post('/api/release-notes/seen', async (request) => { const ctx = await requireMember(request); await markNotesSeen(ctx.agency.id, ctx.user.id); return { ok: true }; });
   app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test') return; startHealthJobs(app.log); });

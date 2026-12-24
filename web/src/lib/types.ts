@@ -8,6 +8,8 @@ export interface FieldDef {
   /** Also asked on the short form of a new record. */
   quickAdd?: boolean;
   offFilters?: boolean;
+  /** Part of an address that is confidential for some records. */
+  apart?: string;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */
@@ -28,13 +30,14 @@ export interface ObjectDef {
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
   numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
-export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
+export interface PicklistOption { value: string; label: string; color?: string; icon?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean; /** Cannot be given members yet (staff clearance). */ not_cleared?: boolean; /** May review and co-sign other people’s work. */ cosigns?: boolean }
 export interface Meta {
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
+  /** Every record of this agency is made up. */ fictional?: boolean;
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };

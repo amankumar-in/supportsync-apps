@@ -17,6 +17,7 @@ import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, placedRejecti
 import { atOnce, query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
+import { addDays, agencyDay } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -1120,6 +1121,18 @@ export async function markWorked(ctx: Ctx, claimIds: string[], worked: boolean):
   return out;
 }
 
+/**
+ * When a Medi-Cal plan has to pay a claim it has not decided yet: 9 of 10 clean claims within 30 days of receiving them and
+ * 99 of 100 within 90 (42 CFR 447.45(d), which plan contracts carry). The plan's deadline, never the agency's own.
+ */
+async function planPayment(ctx: Ctx, claim: Row, submissions: Row[]) {
+  if (!['submitted', 'accepted'].includes(String(claim.status)) || claim.adjudicated_at || !claim.submitted_at || !claim.payer_id) return null;
+  if ((await find(ctx, 'payer', String(claim.payer_id)))?.type !== 'medi_cal_mcp') return null;
+  const heard = submissions.map((s) => s.ack_277_at ?? s.ack_999_at ?? s.answered_on).filter(Boolean).map(String).sort()[0];
+  const received_on = agencyDay(ctx, heard ?? claim.submitted_at)!;
+  return { received_on, mostly_by: addDays(received_on, 30), nearly_all_by: addDays(received_on, 90) };
+}
+
 /** Everything a claim screen needs in one call. */
 export async function claimDetail(ctx: Ctx, claimId: string) {
   const claim = await get(ctx, 'claim', claimId); const way = await wayOf(ctx, claim);
@@ -1132,7 +1145,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency !== '8' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by', 'created_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
+    claim, way, plan_payment: await planPayment(ctx, claim, submissions), route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by', 'created_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : c.frequency === '1' ? 'new_claim' : 'replacement') : 'later_payer' })),
   };
 }

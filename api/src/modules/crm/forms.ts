@@ -208,9 +208,11 @@ export async function submitForm(token: string, raw: Record<string, unknown>, fr
   const facts = await readAnswers(form.agency_id, form.config, raw, before);
   const c = form.config; const wording = c.consentText || DEFAULT_CONSENT; const text = typeof facts.need === 'string' ? facts.need : null;
   // Refused answers come back beside their question instead of making half a lead.
-  const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: facts.source_detail ?? form.name, campaign_id: c.campaignId ?? undefined, ...(kindOf(c) === 'member' && c.programId ? { program_id: c.programId } : {}), consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
+  // The site the visitor came from, as its host name only: a whole address can hold what somebody searched for.
+  const site = typeof raw.referrer === 'string' && /^[a-z0-9.-]{3,100}$/i.test(raw.referrer) ? raw.referrer.toLowerCase() : null;
+  const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: [facts.source_detail ?? form.name, site && `from ${site}`].filter(Boolean).join(' · ').slice(0, 250), campaign_id: c.campaignId ?? undefined, ...(kindOf(c) === 'member' && c.programId ? { program_id: c.programId } : {}), consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
   await checkRecord(ctx, 'lead', null, { status: 'new', ...lead }, { system: true });
-  await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, consent: true, consent_text: wording, consent_at: now().toISOString() } });
+  await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, ...(site ? { referrer: site } : {}), consent: true, consent_text: wording, consent_at: now().toISOString() } });
   await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
   return { ok: true };
 }

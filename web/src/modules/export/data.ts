@@ -1,0 +1,4 @@
+export type State = 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired';
+export interface ExportRow { id: string; kind: 'agency' | 'bulk' | 'api'; state: State; parts: string[]; reason: string | null; requested_name: string | null; requested_at: string; decided_name: string | null; decided_at: string | null; decline_reason: string | null; progress: string | null; problem: string | null; finished_at: string | null; expires_at: string | null; audience: string | null; sent_to: string | null; app_name: string | null; files: Array<{ name: string; type: string; count: number; size: number }> | null; mine: boolean; can_decide: boolean }
+export interface ExportList { can_ask: boolean; can_ask_member: boolean; format: string; parts: Array<{ value: string; label: string }>; exports: ExportRow[] }
+export interface SentTo { name: string; state?: string | null; purpose: string; legal_basis: string; basis_detail?: string | null }

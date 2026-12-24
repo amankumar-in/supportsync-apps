@@ -18,14 +18,14 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, visibleIds } from '../../platform/engine.js';
 import { consentInForce } from '../clinical/consents.js';
-import { processorProblem } from '../platform-console/processors.js';
+import { processorProblem, taggedProblem } from '../platform-console/processors.js';
 import { logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
 import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
 import { expandRows, loadEventRow, overrideKey, parseInstanceId, tzOf, type EventRow } from '../scheduling/events.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { mediaProvider } from './media.js';
-import { visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
+import { backgroundsOf, visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
 import './tables.js';
 import { membersOn } from './who.js';
 
@@ -220,7 +220,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const window = windowOf(slot.start, slot.end, settings, at);
   const provider = mediaProvider();
   return {
-    id: visit.id, place: visit.place, people: visit.people ?? [], byHand: visit.by_hand, status: visit.status, modality: visit.modality, locked: visit.locked, hasPasscode: Boolean(visit.passcode_hash), startedAt: visit.started_at, endedAt: visit.ended_at, here: visit.place === 'video' ? null : await (await import('./here.js')).hereState(visit.id),
+    id: visit.id, place: visit.place, people: visit.people ?? [], byHand: visit.by_hand, status: visit.status, modality: visit.modality, locked: visit.locked, hasPasscode: Boolean(visit.passcode_hash), startedAt: visit.started_at, endedAt: visit.ended_at, here: visit.place === 'video' ? null : await (await import('./here.js')).hereState(visit.id), line: visit.place === 'phone' ? await (await import('./phone-line.js')).lineView(ctx, visit) : null,
     appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null },
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
@@ -242,7 +242,7 @@ export async function visitView(ctx: Ctx, id: string) {
     seats: seats.map(publicSeat), log,
     note: await (await import('./care.js')).noteOf(ctx, visit), staffNotes: { text: (visit as VisitRow & { staff_notes?: string | null }).staff_notes ?? '', at: (visit as VisitRow & { staff_notes_at?: Date | null }).staff_notes_at ?? null },
     media: { provider: provider.key, label: provider.label, topology: provider.topology, maxParticipants: provider.maxParticipants, relay: provider.clientConfig('x', at.getTime()).relayConfigured, checkServers: provider.clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential) },
-    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter },
+    settings: { quickReplies: settings.quickReplies, features: settings.features, endWarningMinutes: settings.endWarningMinutes, lateAfterMinutes: settings.lateAfterMinutes, identifiersRequired: identifiersFor(settings, slot.row.program_id), saveChat: settings.saveChat, interpreter: settings.interpreter, backgrounds: backgroundsOf(settings) },
     observers: (await query<{ user_id: string; name: string; purpose: string; agreed: unknown }>(`select i.user_id, u.name, i.purpose, i.agreed from visit_staff_invite i join "user" u on u.id = i.user_id where i.visit_id = $1 and i.purpose = 'observe'`, [visit.id])), private: visit.private, times: timesOf(log, visit.ended_at),
     can: { host: involved(slot.row, ctx.user.id) || canManageOthers(ctx), cosign: ctx.can('notes.cosign') },
   };
@@ -250,11 +250,13 @@ export async function visitView(ctx: Ctx, id: string) {
 
 // ----- taking a seat -----
 /** Before a real member's visit, every service that carries the sound and picture must have a signed agreement on record. */
-async function mediaAllowed(agency: AgencyRow): Promise<void> {
+async function mediaAllowed(agency: AgencyRow, visit: { sensitive_tags?: unknown }): Promise<void> {
   const provider = mediaProvider();
   if (!provider.carriesMedia) return;
   const problem = await processorProblem(agency, 'media', provider.key);
   if (problem) throw conflict(`Video visits with real members are held. ${problem} Use a phone visit, or ask your administrator.`);
+  // The words are the same for everybody and name no reason: a guest reads them too.
+  if (await taggedProblem(agency, 'media', provider.key, (visit.sensitive_tags as string[] | null) ?? [])) throw conflict('Video is not available for this visit. Use a phone visit.');
 }
 
 // ----- consent to telehealth -----
@@ -312,7 +314,7 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null,
   const { visit, slot } = await staffVisit(ctx, id);
   if (visit.place !== 'video') throw badRequest('This session has no video room.');
   if (visit.status === 'ended') throw conflict('This visit has ended.');
-  await mediaAllowed(ctx.agency);
+  await mediaAllowed(ctx.agency, slot.row as { sensitive_tags?: unknown });
   const host = involved(slot.row, ctx.user.id);
   if (host && visit.status === 'not_started') await consentBlock(ctx, visit, askConsent);
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and user_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, ctx.user.id]);
@@ -354,9 +356,10 @@ export async function publicInfo(room: string, guest?: string | null) {
     state: slot.row.deleted_at || CALLED_OFF.includes(slot.row.status) ? 'expired' as const : visit?.status === 'ended' ? 'ended' as const : window.state,
     agency: agency.name, phone: agency.phone, logoUrl: agency.branding?.logoUrl ?? null, logoNamed: agency.branding?.logoNamed === true, withName: staff?.name ?? null, opensAt: window.opensAt, start: slot.start, timeZone: slot.row.time_zone || agency.timezone,
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
+    dialIn: visit ? await (await import('./dial-in.js')).dialInFor(agency, visit) : null,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
     consent: !guest && !consent && consentReady ? { text: settings.consentText, kind: visit?.modality === 'audio_only' ? 'audio' : 'video' } : null,
-    ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features,
+    ...((w) => ({ waitingMessage: w.message, waitingMedia: media ? { url: `/api/visits/media/${media.id}`, kind: media.mime.startsWith('video/') ? 'video' as const : 'image' as const, alt: w.alt } : null }))(waiting), closingMessage: settings.closingMessage, visitName: settings.visitName, saveChat: settings.saveChat, features: settings.features, backgrounds: backgroundsOf(settings),
     // For the connection check before joining. A relay's sign-in is given only with a seat.
     iceServers: mediaProvider().clientConfig('check', at.getTime()).iceServers.filter((s) => !s.credential),
   };
@@ -408,7 +411,7 @@ export async function publicJoin(room: string, input: JoinInput, userAgent?: str
   const window = windowOf(slot.start, slot.end, settings, at);
   if (window.state === 'early') throw conflict('This visit is not open yet.');
   if (window.state === 'expired' || CALLED_OFF.includes(slot.row.status)) throw new HttpError(410, 'expired', 'This link has expired. Contact your care team.');
-  await mediaAllowed(agency);
+  await mediaAllowed(agency, slot.row as { sensitive_tags?: unknown });
   const visit = await ensureVisit(agency, slot);
   if (visit.status === 'ended') throw new HttpError(410, 'ended', 'This visit has ended.');
   // Coming back after a dropped connection: the same seat, without the waiting room, for a set time.
@@ -452,7 +455,7 @@ export async function portalJoin(agency: AgencyRow, input: { eventRef: string; m
   const window = windowOf(slot.start, slot.end, settings, at);
   if (window.state === 'early') throw conflict('This visit is not open yet.');
   if (window.state === 'expired') throw new HttpError(410, 'expired', 'This visit can no longer be joined. Contact your care team.');
-  await mediaAllowed(agency);
+  await mediaAllowed(agency, slot.row as { sensitive_tags?: unknown });
   const visit = await ensureVisit(agency, slot);
   if (visit.status === 'ended') throw new HttpError(410, 'ended', 'This visit has ended.');
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and portal_account_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, input.accountId]);

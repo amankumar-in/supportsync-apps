@@ -1,234 +1,113 @@
-// Setup → Approval processes: which records need a second person to agree, when, who is asked and what is locked meanwhile.
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+// Admin, Approval processes: which records need a second person to agree, who is asked, what is locked meanwhile and what happens after.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Collapse, Drawer, Empty, Form, Input, Result, Select, Skeleton, Space, Switch, Tag, Typography } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton, Switch, type FormRule as Rule } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
+import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { ObjectDef } from '../../../lib/types';
-import { PicklistInput, UserInput } from '../../../platform/FieldInput';
-import { ActionsEditor } from '../shared/ActionsEditor';
-import { ConditionEditor } from '../shared/ConditionEditor';
-import { useWords } from '../shared/words';
-import { useBuilderOptions } from '../shared/options';
-import type { Action, ApprovalProcess, Approver, ConditionGroup, ProcessBody } from '../types';
-import { SIGNATURE_NOTE } from './common';
 import { DataTable } from '../../../platform/DataTable';
+import { PicklistInput, UserInput } from '../../../platform/FieldInput';
+import { Choose, searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../../ui/Page';
+import { FormPanel, need, type Values } from '../../programs/FormPanel';
+import { Lines } from '../builder/fields';
+import { ActionsEditor, actionsProblem, cleanActions } from '../shared/ActionsEditor';
+import { cleanConditions, ConditionEditor, conditionProblem } from '../shared/ConditionEditor';
+import { useBuilderOptions } from '../shared/options';
+import { useWords } from '../shared/words';
+import type { Action, ApprovalProcess, Approver, ConditionGroup, ProcessBody } from '../types';
 
-type StepDraft = ProcessBody['steps'][number];
-interface Draft { id?: string; name: string; description: string; object: string; enabled: boolean; entry?: ConditionGroup; steps: StepDraft[]; lockAll: boolean; lockFields: string[]; gateField?: string; gateValues: string[]; onSubmit: Action[]; onApprove: Action[]; onReject: Action[] }
-
-const APPROVER_TYPES: Array<{ value: Approver['type']; label: string }> = [
-  { value: 'supervisor_of_submitter', label: 'Submitter’s supervisor' }, { value: 'supervisor_of_owner', label: 'Record owner’s supervisor' }, { value: 'agency_role', label: 'Role' },
-  { value: 'user', label: 'User' }, { value: 'record_field', label: 'User field on record' }, { value: 'team_lead', label: 'Team lead' },
+type Step = ProcessBody['steps'][number];
+const APPROVERS: Array<{ value: Approver['type']; label: string }> = [
+  { value: 'supervisor_of_submitter', label: 'Supervisor of the person who asks' }, { value: 'supervisor_of_owner', label: 'Supervisor of the record’s owner' }, { value: 'team_lead', label: 'Lead of the team of the person who asks' },
+  { value: 'agency_role', label: 'Everybody with a role' }, { value: 'user', label: 'One person' }, { value: 'record_field', label: 'A person named on the record' },
 ];
+const problemOf = (a: Approver) => (a.type === 'agency_role' && !a.roleKey ? 'Role is required.' : a.type === 'user' && !a.userId ? 'Person is required.' : a.type === 'record_field' && !a.field ? 'Field is required.' : null);
 
-const blank = (object: string): Draft => ({ name: '', description: '', object, enabled: true, steps: [{ label: 'Supervisor approval', approver: { type: 'supervisor_of_submitter' }, require: 'any' }], lockAll: false, lockFields: [], gateValues: [], onSubmit: [], onApprove: [], onReject: [] });
-const toDraft = (p: ApprovalProcess): Draft => {
-  const body = (p.body ?? { steps: [], lockFields: [] }) as ProcessBody;
-  return {
-    id: p.id, name: p.name, description: p.description ?? '', object: p.object, enabled: p.enabled, entry: body.entry, steps: body.steps?.length ? body.steps : blank(p.object).steps, lockAll: (body.lockFields ?? []).includes('*'), lockFields: (body.lockFields ?? []).filter((f) => f !== '*'),
-    gateField: body.gate?.field, gateValues: body.gate?.values ?? [], onSubmit: body.onSubmit ?? [], onApprove: body.onApprove ?? [], onReject: body.onReject ?? [],
-  };
-};
-const toPayload = (d: Draft) => {
-  const gate = d.gateField && d.gateValues.length ? { field: d.gateField, values: d.gateValues } : null;
-  const body: ProcessBody = {
-    ...(d.entry?.conditions.length ? { entry: d.entry } : {}), steps: d.steps.map((s) => ({ label: s.label.trim() || 'Approval', approver: s.approver, require: s.require ?? 'any' })), lockFields: d.lockAll ? ['*'] : d.lockFields,
-    ...(d.onSubmit.length ? { onSubmit: d.onSubmit } : {}), ...(d.onApprove.length ? { onApprove: d.onApprove } : {}), ...(d.onReject.length ? { onReject: d.onReject } : {}), ...(gate ? { gate } : {}),
-  };
-  return { name: d.name.trim(), description: d.description.trim() || null, object: d.object, enabled: d.enabled, body, gate };
-};
-
-function approverText(approver: Approver, def: ObjectDef | undefined, roleName: (key: string) => string, personName: (id: unknown) => string): string {
-  switch (approver.type) {
-    case 'agency_role': return `Role: ${roleName(approver.roleKey)}`;
-    case 'user': return personName(approver.userId);
-    case 'record_field': return `Record field: ${def?.fields.find((f) => f.key === approver.field)?.label ?? approver.field}`;
-    default: return APPROVER_TYPES.find((t) => t.value === approver.type)?.label ?? approver.type;
-  }
+function StepsInput({ value = [], onChange, def, roles, disabled }: { value?: Step[]; onChange?: (steps: Step[]) => void; def: ObjectDef | undefined; roles: Array<{ key: string; name: string }>; disabled?: boolean }) {
+  const people = [...(def?.fields ?? []).filter((f) => f.type === 'user').map((f) => ({ value: f.key, label: f.label })), ...(def?.fields.some((f) => f.key === 'owner_id') ? [] : [{ value: 'owner_id', label: 'Owner' }])];
+  const start = (type: Approver['type']): Approver => (type === 'agency_role' ? { type, roleKey: '' } : type === 'user' ? { type, userId: '' } : type === 'record_field' ? { type, field: '' } : { type });
+  return <Lines<Step> items={value} onChange={(steps) => onChange?.(steps)} readOnly={disabled} numbered name="step" addLabel="Add step" empty="No steps" most={10} add={() => ({ label: '', approver: { type: 'supervisor_of_submitter' }, require: 'any' })} render={(step, update, index) => {
+    const a = step.approver; const set = (approver: Approver) => update({ ...step, approver });
+    return <div className="wf-ask">
+      <Input aria-label={`Name of step ${index + 1}`} placeholder="Name, for example Supervisor approval" maxLength={120} value={step.label} disabled={disabled} onChange={(e) => update({ ...step, label: e.target.value })} />
+      <Select aria-label={`Approver of step ${index + 1}`} value={a.type} disabled={disabled} options={APPROVERS} onChange={(type) => set(start(type))} />
+      {a.type === 'agency_role' && <Select aria-label="Role" placeholder="Role" value={a.roleKey || undefined} disabled={disabled} showSearch={searchBox(roles.length)} options={roles.map((r) => ({ value: r.key, label: r.name }))} onChange={(roleKey: string) => set({ type: 'agency_role', roleKey })} />}
+      {a.type === 'user' && <UserInput placeholder="Person" value={a.userId || undefined} disabled={disabled} onChange={(id) => set({ type: 'user', userId: (id as string | null) ?? '' })} />}
+      {a.type === 'record_field' && <Select aria-label="Field" placeholder="Field" value={a.field || undefined} disabled={disabled} showSearch={searchBox(people.length)} options={people} onChange={(field: string) => set({ type: 'record_field', field })} />}
+      {a.type === 'agency_role' && <Choose label="Who has to approve" value={step.require ?? 'any'} disabled={disabled} onChange={(require) => update({ ...step, require })} options={[{ value: 'any', label: 'One of them' }, { value: 'all', label: 'All of them' }]} />}
+    </div>;
+  }} />;
 }
+const Conditions = ({ object, value, onChange }: { object: string; value?: ConditionGroup; onChange?: (v: ConditionGroup | undefined) => void }) => <ConditionEditor object={object} value={value} onChange={(v) => onChange?.(v)} allowChanged={false} emptyText="Always" />;
+const Actions = ({ object, value, onChange }: { object: string; value?: Action[]; onChange?: (v: Action[]) => void }) => <ActionsEditor object={object} value={value ?? []} onChange={(v) => onChange?.(v)} context="approval" />;
+const check = <V,>(say: (v: V) => string | null) => ({ validator: (_: unknown, v: V) => { const p = say(v); return p ? Promise.reject(new Error(p)) : Promise.resolve(); } }) as Rule;
 
-function ApproverInput({ value, onChange, def, roles }: { value: Approver; onChange: (value: Approver) => void; def: ObjectDef | undefined; roles: Array<{ key: string; name: string }> }) {
-  const userFields = (def?.fields ?? []).filter((f) => f.type === 'user');
-  return (
-    <div className="wf-approver">
-      <Select
-        className="wf-approver-type" value={value.type} options={APPROVER_TYPES} aria-label="Approver"
-        onChange={(type) => onChange(type === 'agency_role' ? { type, roleKey: roles.find((r) => r.key === 'supervisor')?.key ?? roles[0]?.key ?? '' } : type === 'user' ? { type, userId: '' } : type === 'record_field' ? { type, field: userFields[0]?.key ?? 'owner_id' } : { type } as Approver)}
-      />
-      {value.type === 'agency_role' && <Select className="wf-approver-param" showSearch={{ optionFilterProp: 'label' }} value={value.roleKey || undefined} onChange={(roleKey) => onChange({ type: 'agency_role', roleKey })} options={roles.map((r) => ({ value: r.key, label: r.name }))} placeholder="Select role" aria-label="Role" />}
-      {value.type === 'user' && <span className="wf-approver-param"><UserInput value={value.userId || undefined} onChange={(userId) => onChange({ type: 'user', userId: (userId as string) ?? '' })} /></span>}
-      {value.type === 'record_field' && <Select className="wf-approver-param" value={value.field} onChange={(field) => onChange({ type: 'record_field', field })} options={[...userFields.map((f) => ({ value: f.key, label: f.label })), { value: 'owner_id', label: 'Owner' }]} aria-label="Record field" />}
-    </div>
-  );
-}
-
-function ProcessEditor({ draft, onChange, onClose, onSaved }: { draft: Draft; onChange: (draft: Draft) => void; onClose: () => void; onSaved: () => void }) {
-  const { meta, object: getObject } = useMeta();
-  const { message } = App.useApp();
-  const [busy, setBusy] = useState(false);
-  const options = useBuilderOptions();
-  const roles = { data: options.data?.roles };
-  const def = getObject(draft.object);
-  const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
-  const setStep = (index: number, patch: Partial<StepDraft>) => set({ steps: draft.steps.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
-  const moveStep = (index: number, delta: number) => { const next = [...draft.steps]; const target = index + delta; if (target < 0 || target >= next.length) return; [next[index], next[target]] = [next[target]!, next[index]!]; set({ steps: next }); };
-  const lockable = (def?.fields ?? []).filter((f) => !f.readOnly && f.type !== 'autonumber');
-  const gateFields = (def?.fields ?? []).filter((f) => f.type === 'picklist');
-  const gateField = gateFields.find((f) => f.key === draft.gateField);
-  const problems = [
-    !draft.name.trim() || draft.name.trim().length < 2 ? 'Name is required.' : null,
-    !draft.steps.length ? 'Add at least one step.' : null,
-    draft.steps.some((s) => (s.approver.type === 'user' && !s.approver.userId) || (s.approver.type === 'agency_role' && !s.approver.roleKey)) ? 'Select an approver for each step.' : null,
-    draft.gateField && !draft.gateValues.length ? 'Select the values that require approval, or clear the field.' : null,
-  ].filter(Boolean) as string[];
-  const save = async () => {
-    if (problems.length) { message.error(problems[0]); return; }
-    setBusy(true);
-    try {
-      await api(draft.id ? `/api/approvals/processes/${draft.id}` : '/api/approvals/processes', { method: draft.id ? 'PUT' : 'POST', json: toPayload(draft) });
-      message.success(draft.id ? 'Approval process saved' : 'Approval process created');
-      onSaved();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not save approval process.'); } finally { setBusy(false); }
+function ProcessPanel({ process, onClose }: { process: ApprovalProcess | null; onClose: () => void }) {
+  const { meta, object: getObject } = useMeta(); const roles = useBuilderOptions().data?.roles ?? []; const body = process?.body; const lock = body?.lockFields ?? []; const [object, setObject] = useState(process?.object); const def = object ? getObject(object) : undefined; const fixed = Boolean(process?.fixed);
+  const lockable = (def?.fields ?? []).filter((f) => !f.readOnly && f.type !== 'autonumber').map((f) => ({ value: f.key, label: f.label })); const gates = (def?.fields ?? []).filter((f) => f.type === 'picklist');
+  const save = (v: Values) => {
+    const actions = (key: string) => { const list = cleanActions((v[key] as Action[] | undefined) ?? []); return list.length ? { [key]: list } : {}; }; const entry = cleanConditions(v.entry); const gate = v.gateField ? { field: v.gateField as string, values: v.gateValues as string[] } : null;
+    const next = { ...(entry ? { entry } : {}), steps: (v.steps as Step[]).map((s) => ({ ...s, label: s.label.trim(), require: s.require ?? 'any' })), lockFields: v.lock === 'all' ? ['*'] : v.lock === 'some' ? v.lockFields : [], ...actions('onSubmit'), ...actions('onApprove'), ...actions('onReject') };
+    return api(process ? `/api/approvals/processes/${process.id}` : '/api/approvals/processes', { method: process ? 'PUT' : 'POST', json: { name: v.name.trim(), description: v.description?.trim() || null, object: v.object, enabled: process?.enabled ?? true, body: next, gate } });
   };
-  const count = (actions: Action[]) => (actions.length ? ` (${actions.length})` : '');
-
+  const said = (list: Action[] | undefined) => (list?.length ? `${list.length}` : 'None');
   return (
-    <Drawer
-      open size="large" onClose={onClose} destroyOnHidden className="ss-form-drawer" title={draft.id ? `Edit approval process: ${draft.name}` : 'New approval process'}
-      footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save</Button></div>}
-    >
-      <Form layout="vertical">
-        <Form.Item label="Name" required><Input value={draft.name} maxLength={160} onChange={(e) => set({ name: e.target.value })} /></Form.Item>
-        <Form.Item label="Description"><Input.TextArea value={draft.description} maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => set({ description: e.target.value })} /></Form.Item>
-        <Form.Item label="Record type" required extra={draft.id ? 'Cannot be changed after creation.' : undefined}>
-          <Select disabled={Boolean(draft.id)} showSearch={{ optionFilterProp: 'label' }} value={draft.object} onChange={(object) => onChange({ ...blank(object), name: draft.name, description: draft.description })} options={meta.objects.filter((o) => !o.hidden).map((o) => ({ value: o.key, label: o.label }))} />
-        </Form.Item>
-        <Form.Item label="Active"><Switch checked={draft.enabled} onChange={(enabled) => set({ enabled })} checkedChildren="Active" unCheckedChildren="Inactive" /></Form.Item>
-
-        <Typography.Title level={5}>Entry criteria</Typography.Title>
-        <div className="wf-editor-block"><ConditionEditor object={draft.object} value={draft.entry} onChange={(entry) => set({ entry })} emptyText="No criteria" /></div>
-
-        <Typography.Title level={5}>Approval steps</Typography.Title>
-        {draft.steps.map((step, index) => (
-          <div className="wf-chain-step" key={index}>
-            <div className="wf-chain-step-head">
-              <span className="wf-phase-n">{index + 1}</span>
-              <Input value={step.label} maxLength={120} onChange={(e) => setStep(index, { label: e.target.value })} placeholder="Step name" aria-label={`Name of step ${index + 1}`} />
-              <Button type="text" icon={<ArrowUpOutlined />} aria-label="Move step up" disabled={index === 0} onClick={() => moveStep(index, -1)} />
-              <Button type="text" icon={<ArrowDownOutlined />} aria-label="Move step down" disabled={index === draft.steps.length - 1} onClick={() => moveStep(index, 1)} />
-              <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove step" disabled={draft.steps.length === 1} onClick={() => set({ steps: draft.steps.filter((_, i) => i !== index) })} />
-            </div>
-            <ApproverInput value={step.approver} onChange={(approver) => setStep(index, { approver })} def={def} roles={roles.data ?? []} />
-            <Select className="wf-chain-require" value={step.require ?? 'any'} onChange={(require) => setStep(index, { require })} options={[{ value: 'any', label: 'Any one approver' }, { value: 'all', label: 'All approvers' }]} aria-label="Approvals required" />
-          </div>
-        ))}
-        <Button icon={<PlusOutlined />} onClick={() => set({ steps: [...draft.steps, { label: `Approval ${draft.steps.length + 1}`, approver: { type: 'agency_role', roleKey: 'agency_admin' }, require: 'any' }] })}>Add step</Button>
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Nobody approves their own request. If no approver is found, supervisors are asked, then agency administrators.</Typography.Paragraph>
-
-        <Typography.Title level={5}>Record locking</Typography.Title>
-        <Form.Item label="Lock entire record"><Switch checked={draft.lockAll} onChange={(lockAll) => set({ lockAll })} checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>
-        {!draft.lockAll && (
-          <Form.Item label="Locked fields" extra="Edits to these fields are blocked until the request is decided or recalled.">
-            <Select mode="multiple" allowClear showSearch={{ optionFilterProp: 'label' }} value={draft.lockFields} onChange={(lockFields) => set({ lockFields })} options={lockable.map((f) => ({ value: f.key, label: f.label }))} placeholder="Select fields" />
-          </Form.Item>
-        )}
-
-        <Typography.Title level={5}>Approval gate</Typography.Title>
-        <div className="wf-gate">
-          <Select className="wf-gate-field" allowClear value={draft.gateField} onChange={(gateField) => set({ gateField, gateValues: [] })} options={gateFields.map((f) => ({ value: f.key, label: f.label }))} placeholder="Field" aria-label="Field that needs approval" />
-          {gateField?.picklist && <span className="wf-gate-values"><PicklistInput picklist={gateField.picklist} multiple value={draft.gateValues} onChange={(values) => set({ gateValues: (values as string[]) ?? [] })} /></span>}
-        </div>
-
-        <Typography.Title level={5} className="ss-gap-top">Actions</Typography.Title>
-        <Collapse
-          items={[
-            { key: 'submit', label: `On submit${count(draft.onSubmit)}`, children: <ActionsEditor object={draft.object} value={draft.onSubmit} onChange={(onSubmit) => set({ onSubmit })} context="approval" /> },
-            { key: 'approve', label: `On approval${count(draft.onApprove)}`, children: <ActionsEditor object={draft.object} value={draft.onApprove} onChange={(onApprove) => set({ onApprove })} context="approval" /> },
-            { key: 'reject', label: `On rejection${count(draft.onReject)}`, children: <ActionsEditor object={draft.object} value={draft.onReject} onChange={(onReject) => set({ onReject })} context="approval" /> },
-          ]}
-        />
-        <Alert className="ss-gap-top" type="info" showIcon title={SIGNATURE_NOTE} description="No automatic action can sign a document or tick an attestation." />
-      </Form>
-    </Drawer>
+    <FormPanel title={process ? 'Edit approval' : 'New approval'} ok={process ? 'Save' : 'Create approval'} done={process ? 'Approval saved' : 'Approval created'} onClose={onClose} run={save} initial={{
+      name: process?.name, description: process?.description, object: process?.object, steps: body?.steps ?? [{ label: 'Supervisor approval', approver: { type: 'supervisor_of_submitter' }, require: 'any' }], entry: body?.entry,
+      lock: lock.includes('*') ? 'all' : lock.length ? 'some' : 'none', lockFields: lock.filter((f) => f !== '*'), gateField: body?.gate?.field, gateValues: body?.gate?.values ?? [], onSubmit: body?.onSubmit ?? [], onApprove: body?.onApprove ?? [], onReject: body?.onReject ?? [],
+    }}>
+      {fixed && <Notice of={[{ tone: 'info', title: 'Who decides is a fixed rule', why: 'Its approvers cannot be changed, and it cannot be turned off.' }]} />}
+      <Form.Item name="name" label="Name" rules={[...need('Name'), { min: 2, message: 'Use at least 2 characters.' }]}><Input maxLength={160} /></Form.Item>
+      <Form.Item name="object" label="Record type" rules={need('Record type')}><Select placeholder="Record type" disabled={Boolean(process)} showSearch={{ optionFilterProp: 'label' }} onChange={setObject} options={meta.objects.filter((o) => !o.hidden).map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
+      <Form.Item name="description" label="Description"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>
+      {object && <>
+        <Section title="Who approves">
+          <Form.Item name="steps" rules={[check((steps: Step[]) => (!steps?.length ? 'At least one step is required.' : steps.some((s) => !s.label.trim()) ? 'Name is required for every step.' : steps.map((s) => problemOf(s.approver)).find(Boolean) ?? null))]}><StepsInput def={def} roles={roles} disabled={fixed} /></Form.Item>
+        </Section>
+        <Section title="While it waits">
+          <Form.Item name="lock" label="Locked" rules={need('Locked')}><Choose options={[{ value: 'none', label: 'Nothing' }, { value: 'some', label: 'Some fields' }, { value: 'all', label: 'The whole record' }]} /></Form.Item>
+          <Form.Item noStyle dependencies={['lock']}>{({ getFieldValue }) => getFieldValue('lock') === 'some' && <Form.Item name="lockFields" label="Locked fields" rules={need('Locked fields')}><Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={lockable} placeholder="Fields" /></Form.Item>}</Form.Item>
+        </Section>
+        <Folds>
+          <Fold title="When it can be asked for" summary={body?.entry?.conditions.length ? 'Only when conditions are met' : 'Always'} open={Boolean(body?.entry?.conditions.length)}><Form.Item name="entry" rules={[check((v: ConditionGroup | undefined) => conditionProblem(v))]}><Conditions object={object} /></Form.Item></Fold>
+          {gates.length > 0 && <Fold title="What needs it first" summary={gates.find((f) => f.key === body?.gate?.field)?.label ?? 'Nothing'} open={Boolean(body?.gate)}>
+            <Form.Item name="gateField" label="Field that cannot be set before the approval"><Select allowClear placeholder="Field" showSearch={searchBox(gates.length)} options={gates.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
+            <Form.Item noStyle dependencies={['gateField']}>{({ getFieldValue }) => { const f = gates.find((x) => x.key === getFieldValue('gateField')); return f?.picklist && <Form.Item name="gateValues" label="To these values" rules={need('To these values')}><PicklistInput picklist={f.picklist} multiple /></Form.Item>; }}</Form.Item>
+          </Fold>}
+          {([['onSubmit', 'When somebody asks'], ['onApprove', 'When it is approved'], ['onReject', 'When it is rejected']] as const).map(([key, title]) => <Fold key={key} title={title} summary={said(body?.[key])} open={Boolean(body?.[key]?.length)}><Form.Item name={key} rules={[check((v: Action[] | undefined) => actionsProblem(v))]}><Actions object={object} /></Form.Item></Fold>)}
+        </Folds>
+      </>}
+    </FormPanel>
   );
 }
 
 export function ApprovalProcesses() {
-  const { can, object: getObject, personName, meta } = useMeta();
-  const words = useWords();
-  const { message } = App.useApp();
-  const client = useQueryClient();
-  const allowed = can('setup.customize');
-  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', 'processes', '__all'], queryFn: () => api<{ processes: ApprovalProcess[] }>('/api/approvals/processes').then((r) => r.processes), enabled: allowed });
-  const options = useBuilderOptions(allowed);
-  const roles = { data: options.data?.roles };
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  if (!allowed) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
-  const reload = () => client.invalidateQueries({ queryKey: ['approvals'] });
-  const roleName = (key: string) => roles.data?.find((r) => r.key === key)?.name ?? key.replace(/_/g, ' ');
+  const { can, personName, object: getObject } = useMeta(); const words = useWords(); const { message } = App.useApp(); const client = useQueryClient(); const allowed = can('setup.customize'); const [open, setOpen] = useState<ApprovalProcess | 'new' | null>(null); const [busy, setBusy] = useState<string | null>(null);
+  const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', 'processes', '__all'], queryFn: () => api<{ processes: ApprovalProcess[] }>('/api/approvals/processes').then((r) => r.processes), enabled: allowed }); const roles = useBuilderOptions(allowed).data?.roles;
+  if (!allowed) return <Page><Head title="Approval processes" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  const failed = (e: unknown) => void message.error(e instanceof Error ? e.message : 'This could not be saved. Try again.'); const reload = () => client.invalidateQueries({ queryKey: ['approvals'] });
   const toggle = async (p: ApprovalProcess, enabled: boolean) => {
-    setBusy(p.id);
-    try { await api(`/api/approvals/processes/${p.id}`, { method: 'PUT', json: { ...toPayload(toDraft(p)), enabled } }); message.success(enabled ? 'Activated' : 'Deactivated'); await reload(); }
-    catch (e) { message.error(e instanceof Error ? e.message : 'Could not update.'); } finally { setBusy(null); }
+    const { gate, ...body } = p.body!; setBusy(p.id);
+    try { await api(`/api/approvals/processes/${p.id}`, { method: 'PUT', json: { name: p.name, description: p.description, object: p.object, enabled, body, gate: gate ?? null } }); void message.success(enabled ? 'Turned on' : 'Turned off'); await reload(); } catch (e) { failed(e); } finally { setBusy(null); }
   };
-  const starter = async () => {
-    setBusy('starter');
-    try {
-      const result = await api<{ created: unknown }>('/api/approvals/starter', { json: {} });
-      const n = Array.isArray(result.created) ? result.created.length : Number(result.created) || 0;
-      message.success(n ? `${n} starter ${n === 1 ? 'rule' : 'rules'} added` : 'Starter rules already added');
-      await reload();
-    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not add starter rules.'); } finally { setBusy(null); }
-  };
-  const summary = (p: ApprovalProcess) => {
-    const body = p.body;
-    const def = getObject(p.object);
-    return (
-      <div className="wf-process-summary">
-        <div>{(body?.steps ?? []).map((s, i) => <span key={i} className="wf-process-step"><Tag>{i + 1}</Tag>{s.label}: {approverText(s.approver, def, roleName, personName)}</span>)}</div>
-        {body?.entry?.conditions.length ? <Typography.Text type="secondary">Entry criteria: {words.conditions(p.object, body.entry)}</Typography.Text> : null}
-        {body?.lockFields?.length ? <Typography.Text type="secondary">Locks: {body.lockFields.includes('*') ? 'entire record' : body.lockFields.map((k) => def?.fields.find((f) => f.key === k)?.label ?? k).join(', ')}</Typography.Text> : null}
-        {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].length ? <Typography.Text type="secondary">Actions: {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].map((a) => words.action(p.object, a)).join('; ')}</Typography.Text> : null}
-      </div>
-    );
-  };
-
+  const starter = async () => { try { const { created } = await api<{ created: string[] }>('/api/approvals/starter', { json: {} }); void message.success(created.length ? 'Starter approvals added' : 'They are here already'); await reload(); } catch (e) { failed(e); } };
+  const who = (p: ApprovalProcess, a: Approver) => (a.type === 'agency_role' ? roles?.find((r) => r.key === a.roleKey)?.name ?? 'A role that no longer exists' : a.type === 'user' ? personName(a.userId) : a.type === 'record_field' ? getObject(p.object)?.fields.find((f) => f.key === a.field)?.label ?? (a.field === 'owner_id' ? 'Owner' : 'A field that no longer exists') : APPROVERS.find((t) => t.value === a.type)?.label);
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Approval processes</Typography.Title>
-        </div>
-        <Space wrap>
-          <Link to="/approvals"><Button>Approvals</Button></Link>
-          <Button loading={busy === 'starter'} onClick={() => void starter()}>Add starter rules</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setDraft(blank(meta.objects.some((o) => o.key === 'episode') ? 'episode' : meta.objects[0]!.key))}>New approval process</Button>
-        </Space>
-      </header>
-      {isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : error ? <Empty description={error instanceof Error ? error.message : 'Could not load approval processes.'}><Button onClick={() => void refetch()}>Retry</Button></Empty> : !data?.length ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No approval processes">
-          <Button type="primary" loading={busy === 'starter'} onClick={() => void starter()}>Add starter rules</Button>
-        </Empty>
-      ) : (
-        <div className="ss-list">
-          <DataTable<ApprovalProcess> opens={{ run: (p) => setDraft(toDraft(p)) }}
-            rowKey="id" dataSource={data} pagination={false} scroll={{ x: 'max-content' }}
-            columns={[
-              { title: 'Name', key: 'name', width: 280, render: (_, p) => <><button type="button" className="wf-link-button" onClick={() => setDraft(toDraft(p))}>{p.name}</button>{p.description && <div><Typography.Text type="secondary" className="wf-wrap">{p.description}</Typography.Text></div>}</> },
-              { title: 'Record type', key: 'object', width: 150, render: (_, p) => getObject(p.object)?.label ?? p.object },
-              { title: 'Steps', key: 'summary', width: 420, render: (_, p) => summary(p) },
-              { title: 'Active', key: 'enabled', width: 80, render: (_, p) => <Switch checked={p.enabled} loading={busy === p.id} onChange={(checked) => void toggle(p, checked)} aria-label={`Turn ${p.name} ${p.enabled ? 'off' : 'on'}`} /> },
-              { title: 'Last modified', key: 'updated', width: 180, render: (_, p) => (p.updated_at ? formatDateTime(p.updated_at) : '') },
-            ]}
-          />
-        </div>
+    <Page>
+      <Head title="Approval processes" actions={<><MoreActions items={[{ key: 'starter', label: 'Add starter approvals', onClick: () => void starter() }]} /><Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New approval</Button></>} />
+      {isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : error ? <Nothing title="The approvals could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{error.message}</Nothing> : (
+        <DataTable<ApprovalProcess> opens={{ run: setOpen }} rowKey="id" dataSource={data} pagination={false} cards={['on', 'who']} locale={{ emptyText: <Nothing title="No approvals" /> }} columns={[
+          { title: 'Approval', key: 'name', width: '28%', render: (_, p) => <b>{p.name}</b> },
+          { title: 'Record type', key: 'type', render: (_, p) => words.typeName(p.object) },
+          { title: 'Approvers', key: 'who', render: (_, p) => (p.body?.steps ?? []).map((s) => who(p, s.approver)).join(', then ') },
+          { title: 'Changed', key: 'changed', render: (_, p) => formatDate(p.updated_at) },
+          { title: 'On', key: 'on', render: (_, p) => (p.fixed ? <Status tone="none">Always on</Status> : <Switch size="small" checked={p.enabled} loading={busy === p.id} aria-label={`${p.name} is on`} onChange={(on) => void toggle(p, on)} />) },
+        ]} />
       )}
-      {draft && <ProcessEditor draft={draft} onChange={setDraft} onClose={() => setDraft(null)} onSaved={() => { setDraft(null); void reload(); }} />}
-    </div>
+      {open && <ProcessPanel process={open === 'new' ? null : open} onClose={() => setOpen(null)} />}
+    </Page>
   );
 }

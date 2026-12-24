@@ -4,6 +4,7 @@ import { MergeEditor } from '../documents/merge/MergeEditor';
 import type { Group } from '../documents/merge/model';
 import '../../styles/documents-merge.css';
 import type { MergeField } from './data';
+import '../../styles/messaging.css';
 
 const GROUPS: Array<[MergeField['group'], string]> = [['person', 'Person'], ['appointment', 'Appointment'], ['sender', 'Sender'], ['agency', 'Agency']];
 export const fieldGroups = (fields: MergeField[], use: { appointment?: boolean }): Group[] =>

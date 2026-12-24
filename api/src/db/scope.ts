@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const WAYS = {
   'sign-in': 'Finding the person, their sessions and the agencies they work for, before an agency is chosen',
   public: 'Pages without a sign-in: a link, a form or a booking page finds its agency by its token or address',
-  'connected-app': 'Apps and partner systems on /fhir, until the address names the agency',
+  'connected-app': 'Apps and partner systems on /fhir, and systems with an API key on /api/v1, until the address or the key names the agency',
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
@@ -44,6 +44,7 @@ export const TAG_WAYS = {
   capacity: 'A bed in a home, a child’s dates and a worker’s load count whoever they are for; the answer is a number, a date or the number of a placement',
   calendar: 'Time is taken whoever it is taken by, and a room or a colleague must not be booked twice. What a person sees of a tagged appointment that they did not open is its time, staff and room',
   'own link': 'Somebody who holds the link to their own appointment or class confirms, moves or cancels it, or joins its video visit. The pages never say what it is for',
+  auditor: 'Which cases an outside auditor may open, counting only tags that are approved for them (modules/compliance/auditors.ts); the records themselves stay closed until opened with a reason',
   export: 'The agency’s own complete export, which holds tagged records apart',
   partner: 'A receiving organization opens the one referral it was sent by secure link: after its code, while the member’s consent for that organization, the agreement and the link are good, and each opening is logged. No tag or program is named (modules/partners/links.ts)',
   'own records': 'The member themselves on the member website, never a helper',

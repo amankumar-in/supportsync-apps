@@ -146,3 +146,6 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .tk-run > a { flex: 1; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
 .tk-run-do { display: flex; gap: var(--ss-8); margin-inline-start: auto; }
 @media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }
+
+.ss-printed-by { display: none; }
+@media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: 9px; color: #333; } body:has(.cl-print-foot) .ss-printed-by { display: none; } }

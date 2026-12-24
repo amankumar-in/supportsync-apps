@@ -1,7 +1,9 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
 import { placeOf } from '../../platform/sensitive.js';
-import { exportFile, startExportJobs } from '../export/agency-export.js';
+import { publicFormat } from '../export/export-format.js';
+import { lockedFile, startExportJobs } from '../export/agency-export.js';
+import '../export/closing-agency.js';
 import { env } from '../../env.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -17,8 +19,7 @@ import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
   addVersion, allFolders, assertRecordAccess, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
-  memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery, CURRENT_COPY,
-} from './files.js';
+  memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery, CURRENT_COPY, searchableText } from './files.js';
 import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
 import { canReadPdfText } from './text.js';
 import { assertLevel, folderAccess } from './access.js';
@@ -168,7 +169,9 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     ]);
     const [member] = document.member_id && ctx.can('member.view') ? await query<{ name: string }>(`select trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) as name from o_member where id = $1 and agency_id = $2`, [document.member_id, ctx.agency.id]) : [];
     const level = document.deleted_at ? 'viewer' : (await openTarget(ctx, { type: 'file', id: document.id })).level;
-    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, earlier, newer: newer[0] ?? null, lock: await lockOf(ctx, document.id), level };
+    // The final copy of a plan form says which edition it is and leads to that form, where a correction is made (FORM-147, FORM-148).
+    const [planForm] = ctx.can('plan_form.view') ? await query<{ id: string; edition: string | null; version: number; status: string; by_hand: boolean }>(`select id, nullif(form_number, '') as edition, coalesce(version, 1)::int as version, status, form_set = 'by_hand' as by_hand from o_plan_form where agency_id = $1 and final_document_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, document.id]) : [];
+    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, earlier, newer: newer[0] ?? null, lock: await lockOf(ctx, document.id), level, planForm: planForm ?? null };
   });
 
   app.patch<{ Params: { id: string } }>('/api/documents/:id', async (request) => {
@@ -206,6 +209,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const name = q.neutral ? `${doc.number}${doc.extension ? `.${doc.extension}` : ''}` : file.name;
     return reply.header('content-type', file.mime).header('content-disposition', disposition(name, !q.download)).header('cache-control', 'private, no-store').header('x-document-sha256', file.sha256).send(data);
   };
+  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/text', async (request) => ({ text: await searchableText(await requireMember(request), request.params.id, z.string().max(300).optional().parse(request.query.reason)) }));
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/content', async (request, reply) => sendContent(await requireMember(request), request, reply));
 
   app.post<{ Params: { id: string } }>('/api/documents/:id/versions', async (request, reply) => {
@@ -298,6 +302,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
       entries.push({ name: names[index]!, data: await readBlob(ctx.agency.id, doc.sha256) });
       await logAccess(ctx, doc, 'download', 'Downloaded in a zip file', body.reason?.trim());
     }
+    // The documents keep their bytes and their fingerprints, so who took them stands on a sheet beside them.
+    entries.unshift({ name: 'about these files.txt', data: Buffer.from([ctx.agency.name, `Downloaded by ${ctx.user.name}, ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'long', timeStyle: 'short' }).format(now())}`, 'Confidential: contains protected health information.', ''].join('\r\n'), 'utf8') });
     const zip = buildZip(entries, now());
     return reply.header('content-type', 'application/zip').header('content-disposition', disposition(`Documents ${agencyToday(ctx)}.zip`, false)).send(zip);
   });
@@ -313,7 +319,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
 
   // ----- The agency's data export -----
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startExportJobs(app.log); });
-  app.get<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { file, data } = await exportFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name, placeOf(request)); return reply.type(file.mime).header('content-disposition', `attachment; filename="${file.name}"`).header('cache-control', 'no-store').send(data); });
+  app.post<{ Params: { id: string; name: string } }>('/api/data-exports/:id/files/:name', async (request, reply) => { const { password } = z.object({ password: z.string().min(12, 'Use at least 12 characters.').max(128) }).parse(request.body ?? {}); const f = await lockedFile(await requireMember(request), z.string().uuid().parse(request.params.id), request.params.name, password, placeOf(request)); return reply.type('application/zip').header('content-disposition', `attachment; filename="${f.name}"`).header('cache-control', 'no-store').send(f.data); });
+  app.get('/api/public/export-format', async (_request, reply) => reply.header('cache-control', 'public, max-age=3600').send(publicFormat()));
 
   // ----- Folders -----
   const folderSchema = z.object({

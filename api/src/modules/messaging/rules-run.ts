@@ -32,10 +32,28 @@ export async function applyRule(agencyId: string, thread: ThreadRow, rule: Assig
   }
 }
 
+const zoneOf = async (agencyId: string) => (await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]))[0]!.timezone;
+export const timeAt = (zone: string): string => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now());
+export async function setReplyTarget(agencyId: string, threadId: string, minutes: number): Promise<void> {
+  await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('target_minutes', $2::int) where id = $1 and agency_id = $3`, [threadId, minutes, agencyId]);
+  await (await import('./service.js')).refreshDue(agencyId, threadId);
+}
+
+/** What staff did: sent a message, gave the conversation to somebody, or added a label (COMM-076). A rule's own changes start no rule. */
+export async function eventRules(agencyId: string, threadId: string, trigger: 'sent' | 'assigned' | 'tagged', added: string[] = [], body = ''): Promise<void> {
+  const rules = await assignRules(agencyId); if (!rules.some((r) => r.active && r.when.trigger === trigger)) return;
+  const [thread] = await query<ThreadRow>(`select * from o_conversation where id = $1 and agency_id = $2`, [threadId, agencyId]); if (!thread) return;
+  const [p] = await query<{ ref_object: string | null; ref_id: string | null }>(`select ref_object, ref_id from msg_participant where thread_id = $1 and kind <> 'staff' order by is_primary desc limit 1`, [threadId]);
+  const person = p?.ref_object && p.ref_id ? await (await import('./people.js')).loadPerson(agencyId, p.ref_object, p.ref_id) : null;
+  const zone = await zoneOf(agencyId);
+  const rule = matchAssignRule(rules, { trigger, tags: added, kind: person?.kind, time: timeAt(zone), channel: thread.channel ?? '', body, subject: thread.subject, category: thread.category, language: person?.language, hasMember: Boolean(thread.member_id), careManagerId: person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
+  if (rule) await act(agencyId, thread, rule, person, thread.channel ?? '', `${trigger}:${now().getTime()}`);
+}
+
 /** Every message that arrives. */
 export async function everyMessageRules(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; from: string | null; person: Person | null; messageId: string }): Promise<void> {
   const rules = await assignRules(agencyId); if (!rules.some((r) => r.when.trigger === 'every')) return;
-  const rule = matchAssignRule(rules, { trigger: 'every', channel: facts.channel, body: facts.body, from: facts.from, subject: thread.subject, category: thread.category, language: facts.person?.language, hasMember: Boolean(thread.member_id), careManagerId: facts.person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
+  const rule = matchAssignRule(rules, { trigger: 'every', tags: thread.tags ?? [], kind: facts.person?.kind, time: timeAt(await zoneOf(agencyId)), channel: facts.channel, body: facts.body, from: facts.from, subject: thread.subject, category: thread.category, language: facts.person?.language, hasMember: Boolean(thread.member_id), careManagerId: facts.person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
   if (!rule) return;
   await act(agencyId, thread, rule, facts.person, facts.channel, facts.messageId);
 }
@@ -45,6 +63,7 @@ async function act(agencyId: string, thread: ThreadRow, rule: AssignRule, person
   const assigneeId = then.assign === 'care_manager' ? person?.careManagerId ?? null : then.assign === 'user' ? then.userId ?? null : null;
   if (assigneeId || (then.assign === 'queue' && then.queueId)) await assignThread(agencyId, thread, { ...(assigneeId ? { assigneeId } : {}), ...(then.assign === 'queue' ? { queueId: then.queueId } : {}) }, null, `rule: ${rule.name}`);
   await applyRule(agencyId, thread, rule, { channel, person }, key);
+  if (then.replyMinutes) await setReplyTarget(agencyId, thread.id, then.replyMinutes);
   await query(`update msg_rule set matched_count = matched_count + 1, last_matched_at = $2 where id = $1`, [rule.id, now()]);
 }
 
@@ -58,7 +77,7 @@ export async function unansweredRules(agencyId: string): Promise<void> {
     const [p] = await query<{ ref_object: string | null; ref_id: string | null }>(`select ref_object, ref_id from msg_participant where thread_id = $1 and kind <> 'staff' order by is_primary desc limit 1`, [thread.id]);
     const person = p?.ref_object && p.ref_id ? await loadPerson(agencyId, p.ref_object, p.ref_id) : null;
     const [last] = await query<{ body: string; from_address: string | null }>(`select body, from_address from msg_message where thread_id = $1 and direction = 'in' order by created_at desc limit 1`, [thread.id]);
-    const rule = matchAssignRule(rules, { trigger: 'unanswered', waited: (at.getTime() - new Date(thread.waiting_since!).getTime()) / 60_000, channel: thread.channel ?? '', body: last?.body ?? '', from: last?.from_address ?? null, subject: thread.subject, category: thread.category, language: person?.language, hasMember: Boolean(thread.member_id), careManagerId: person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
+    const rule = matchAssignRule(rules, { trigger: 'unanswered', tags: thread.tags ?? [], kind: person?.kind, time: timeAt(await zoneOf(agencyId)), waited: (at.getTime() - new Date(thread.waiting_since!).getTime()) / 60_000, channel: thread.channel ?? '', body: last?.body ?? '', from: last?.from_address ?? null, subject: thread.subject, category: thread.category, language: person?.language, hasMember: Boolean(thread.member_id), careManagerId: person?.careManagerId, officeOpen: await officeOpenAt(agencyId, thread.queue_id) });
     if (!rule || thread.done === `${rule.id}:${thread.waiting_key}`) continue;
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('rule_waited', $2::text) where id = $1`, [thread.id, `${rule.id}:${thread.waiting_key}`]);
     await act(agencyId, thread, rule, person, thread.channel ?? '', thread.waiting_key).catch(logFailure('Rule for a message that waits'));

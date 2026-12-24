@@ -1,5 +1,6 @@
-import { Button, Form, Input, Modal, Select, Space, Typography } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Tabs, Typography } from 'antd';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { CellDrawer, GoLiveTag, LevelTag } from '../../onboarding/CellView';
 import type { Cell, CellRequest } from '../../onboarding/types';
@@ -7,6 +8,7 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { OpenItems } from './OpenItems';
 import { Page } from '../../ui/Page';
 
 interface Data { cells: Cell[]; requests: CellRequest[]; plans: Array<{ id: string; name: string; shortName: string }>; programs: Array<{ key: string; name: string }> }
@@ -32,12 +34,15 @@ export function CellTable({ cells, agency = true }: { cells: Cell[]; agency?: bo
 export function ReadinessPage() {
   const query = useConsole<Data>(['readiness'], '/api/console/readiness');
   const [plan, setPlan] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
   const [deciding, setDeciding] = useState<{ request: CellRequest; confirm: boolean } | null>(null);
   const { save, busy, problem, clear } = useSave();
   const [form] = Form.useForm();
   return (
     <Page>
       <PageHead title="Go-live" />
+      <Tabs activeKey={params.get('tab') ?? 'plans'} onChange={(t) => setParams(t === 'plans' ? {} : { tab: t }, { replace: true })} items={[{ key: 'plans', label: 'Health plans' }, { key: 'items', label: 'Open items' }]} />
+      {params.get('tab') === 'items' ? <OpenItems /> : (
       <QueryState query={query}>
         {({ cells, requests, plans, programs }) => {
           const pending = requests.filter((r) => r.status === 'pending');
@@ -57,6 +62,7 @@ export function ReadinessPage() {
           );
         }}
       </QueryState>
+      )}
       <Modal open={Boolean(deciding)} title={deciding?.confirm ? 'Accept request' : 'Decline request'} okText={deciding?.confirm ? 'Accept' : 'Decline'} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDeciding(null)} destroyOnHidden>
         <Problem error={problem} />
         <Form form={form} layout="vertical" preserve={false} onFinish={async (v) => { if (await save(`/api/console/cell-requests/${deciding!.request.id}`, 'POST', { confirm: deciding!.confirm, ...v }, deciding!.confirm ? 'Health plan added' : 'Request declined')) setDeciding(null); }}>

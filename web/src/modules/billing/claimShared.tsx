@@ -10,6 +10,7 @@ import type { Situation } from '../../ui/Page';
 import { Stages, Status } from '../../ui/Page';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, FormDialog, paths, PickTag, usePickLabel } from './shared';
+import { correctionFor } from './corrections';
 import type { Claim, ClaimFinding, ScrubIssue, Submission, RejectionReason } from './types';
 
 export const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
@@ -44,7 +45,9 @@ export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharg
   else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field, fix.at)}>Correct claim</Button> : undefined;
   else if (fix?.field === 'medicare_mac') action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('medicare')}>Medicare setup</Link>;
   else if (fix) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf(fix.object, fix.id, fix.field)}>{placeName(fix.object)}</Link>;
-  return { tone, title: f.message, why: f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}` : undefined, action };
+  // With each failed check: what to correct and where the check comes from (TELE-190). The person makes the change.
+  const line = f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}. ` : ''; const c = f.code === 'rejection' ? null : correctionFor(f.code);
+  return { tone, title: f.message, why: c ? `${line}Suggested: ${c.correction} Source: ${c.source}.` : line || undefined, action };
 }
 /** The findings as notices. What is missing from the institutional details is filled in at one place, so it is said once. */
 export function claimFindings(all: ClaimFinding[], tone: 'bad' | 'warn', o: Parameters<typeof claimFinding>[2]): Situation[] {

@@ -1,8 +1,15 @@
+import { choosePlace, usePlaces } from '../lib/sign-in';
+import { useUnsavedNotice } from '../lib/unsaved';
+import { PrintedBy } from './PrintedBy';
+import { lockScreen } from '../lib/lock';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography, Watermark } from 'antd';
+import { Alert, App as AntApp, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography, Watermark } from 'antd';
+import { leave, useOffline } from '../lib/offline';
+import { OfflineMark, useOfflineStore } from '../modules/offline/InApp';
+import '../styles/offline.css';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -12,8 +19,9 @@ import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
 import { useRecent } from '../lib/recent';
 import { isCompany, useMeta } from '../lib/meta';
+import { LockedPage } from './Locked';
 import '../modules';
-import { moduleRoutes } from '../modules/registry';
+import { moduleRoutes, areaOf } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
@@ -30,10 +38,10 @@ import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
-import { lockScreen } from '../lib/lock';
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
+import '../styles/supervision.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
@@ -118,7 +126,9 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
-  const { meta, can } = useMeta();
+  useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
+  const { meta, can } = useMeta(); const paper = can('feature.print');
+  useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -128,6 +138,16 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '.' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault(); showAssistant(true);
+      let tries = 0; const find = () => { const box = document.querySelector<HTMLTextAreaElement>('[aria-label="Message to the assistant"]'); if (box) box.focus(); else if (++tries < 40) setTimeout(find, 100); }; find();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Q opens a new task from any screen (Asana's quick add). A record on screen is linked to it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -180,6 +200,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
   const signOut = async () => {
+    await leave(true);
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     activeAgency.clear();
     client.clear();
@@ -192,6 +213,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const mine = usePlaces();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
@@ -202,13 +224,15 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
+      ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
       { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
-      { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
+      { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => { const n = kept.waiting.length; if (n) modal.confirm({ title: 'Sign out?', content: `${n === 1 ? '1 entry is' : `${n} entries are`} not sent yet. They stay on this device and are sent after you sign in here again.`, okText: 'Sign out', onOk: signOut }); else void signOut(); } },
     ],
   };
   const own = meta.agency.branding;
@@ -237,6 +261,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
           {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
+          <OfflineMark />
           <Notifications />
           <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
@@ -246,13 +271,14 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}
     >
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
+          <PrintedBy />
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
           <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
-              {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
+              {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />

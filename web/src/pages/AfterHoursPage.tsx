@@ -20,7 +20,7 @@ export function AfterHoursPage() {
   };
   const signOut = async () => { await api('/api/auth/sign-out', { json: {} }).catch(() => undefined); location.assign('/sign-in'); };
   return (
-    <AuthLayout>
+    <AuthLayout title="Outside access hours">
       <h1 className="ss-auth-title">Outside access hours</h1>
       {isPending ? <Skeleton active /> : failed || !data ? <Alert type="error" showIcon title="Could not load access hours." /> : <>
         <p>{data.today ? `${data.agency} allows access today from ${clock(data.today.from)} to ${clock(data.today.to)}.` : `${data.agency} does not allow access today.`}</p>

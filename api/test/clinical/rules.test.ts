@@ -63,12 +63,12 @@ describe('signing deadline and aging', () => {
 });
 
 describe('note signing, lock and amendment', () => {
-  const draft = { status: 'draft', member_id: 'm1', type: 'care_coordination', service_date: '2026-12-15', narrative: 'Called the clinic with the member.', billable: true, encounter_status: 'completed', start_time: '10:00', end_time: '10:30' };
+  const draft = { status: 'draft', member_id: 'm1', type: 'care_coordination', service_date: '2026-12-15', narrative: 'Called the clinic with the member.', billable: true, encounter_status: 'completed', contact_method: 'phone', start_time: '10:00', end_time: '10:30' };
   const signer = { id: 'u1', name: 'Casey Zztest', credentials: 'LCSW' };
 
   it('a complete draft can be signed', () => expect(signingProblems(draft)).toEqual([]));
   it('lists what is missing before signing', () => {
-    expect(signingProblems({ status: 'draft' })).toEqual(['Choose the member.', 'Choose the type of note.', 'Enter the date of service.', 'Write what happened before signing.']);
+    expect(signingProblems({ status: 'draft' })).toEqual(['Choose the member.', 'Choose the type of note.', 'Enter the date of service.', 'Contact method is required.', 'Write what happened before signing.']);
     expect(signingProblems({ ...draft, narrative: '  ', content: { subjective: 'Feels better' } })).toEqual([]);
   });
   it('a contact that took place has its time: no zero minutes, no equal start and end, and none missing where it is billed', () => {

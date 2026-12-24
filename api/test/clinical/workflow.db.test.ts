@@ -194,6 +194,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
       expect((await error(() => forms.attachToReferral(supervisor, started.response.id, referral.id))).message).toMatch(/practice mode. It is not for referral/);
 
+      // Whether the agency may screen is the plan's own rule of the program.
+      await (await import('../../src/platform/actions.js')).runAction(admin, 'set_program_rule', { program_id: program.id, rule_key: 'mh_screening_designated', value: 'yes', confirmed: true, source_document: 'ZZTEST contract' });
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
@@ -239,7 +241,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
   });
 
   describe('notes', () => {
-    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
+    const draft = (extra: Record<string, unknown> = {}) => ({ member_id: member.id, episode_id: episode.id, type: 'care_coordination', service_date: today, contact_method: 'phone', start_time: '06:00', end_time: '06:15', core_services: ['coordination'], narrative: 'Called the clinic with the member and booked a visit.', billable: false, ...extra });
 
     it('offers templates for a note type, and a templated note carries its text', async () => {
       // Where the agency asks for it, nobody uses a template that nobody approved (CLIN-057). Without that every published one is offered.
@@ -322,6 +324,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a trainee’s note waits for the supervisor’s co-signature; return and co-sign both work', async () => {
+      await expect(notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' })).then((x) => notes.signNote(trainee, x.note.id))).rejects.toThrow(/you are a trainee/);
+      await (await import('../../src/platform/actions.js')).runAction(trainee, 'record_trainee_disclosure', { member_id: member.id, answer: 'accepts', disclosed_on: today });
       const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
       const { note: sent, cosign } = await notes.signNote(trainee, note.id);
       expect(sent.status).toBe('pending_cosign');
@@ -403,7 +407,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a group session becomes one note per person who came, from the roll call on the calendar', async () => {
       const groups = await import('../../src/modules/clinical/group-notes.js'); const act = async (name: string, input: Record<string, unknown>) => (await (await import('../../src/platform/actions.js')).runAction(manager, name, input)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const late = await newMember('1992-04-04');
-      const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
+      const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', contact_method: 'in_person', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
       const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/roll call first: 3 people/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
       await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
@@ -593,7 +597,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a signed note updates the goals it addressed', async () => {
-      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, start_time: '05:00', end_time: '05:15', core_services: ['coordination'], narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
+      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', contact_method: 'phone', service_date: today, start_time: '05:00', end_time: '05:15', core_services: ['coordination'], narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
       const other = await newMember('1988-08-08');
       expect((await error(() => notes.createNote(manager, { member_id: other.id, type: 'care_plan', service_date: today, narrative: 'x', goal_links: [{ goal_id: goalId }] }))).message).toMatch(/not on this member’s care plan/);
       expect(Number((await engine.getRecord(manager, 'care_plan_goal', goalId)).progress_pct)).toBe(10); // nothing until the note is signed
@@ -613,7 +617,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
       const copied = draft.goals[0]!;
       await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
-      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', member_words: 'I run out of food.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
       const diff = await careplans.compareCarePlans(manager, draft.plan.id);
       expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
       expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);
@@ -702,7 +706,11 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       // The plan's denial closes the referral with that reason, set by the plan.
       const { runAction } = await import('../../src/platform/actions.js'); await runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, status: 'denied', received_on: daysAgo(1), decision_on: daysAgo(2), source: 'ZZTEST letter', denial_reason: 'Not eligible' });
       expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'loop_closed', closure_reason: '7', closed_on: daysAgo(2) });
-      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.map((d) => d.state)).toEqual(['done', 'done']);
+      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.filter((d) => ['decision', 'closure'].includes(d.key)).map((d) => d.state)).toEqual(['done', 'done']);
+      // The decision has its own two dates from the plan: the referring party within 24 hours, the member within 2 business days.
+      expect(guide.planDuties.map((d) => d.key)).toEqual(expect.arrayContaining(['referrer_told', 'member_told']));
+      await runAction(manager, 'record_plan_notice', { object: 'referral_out', referral_id: referral.id, notice: 'member_decision', on: daysAgo(1), method: 'phone' });
+      expect((await referrals.referralGuide(manager, referral.id)).planDuties.find((d) => d.key === 'member_told')).toMatchObject({ state: 'done' });
       // Nobody is told of a closure when the family referred the member (EXCH-172).
       const { referral: family } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, referrer_kind: 'family' }); expect((await referrals.referralGuide(manager, family.id)).planDuties.map((d) => d.key)).toEqual(['decision']);
       // A referral the plan does not track has no plan duties.

@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { useCalContext, useSaveFilters, useSaveSettings } from './api';
 import { SetDialog, SetList } from './ScheduleSets';
+import { zoneName } from './time';
 import { calendarColor } from './grid/appearance';
 import { ColorDot, ColorSwatches, StaffSelect } from './shared';
 import { cx } from './dyncss';
@@ -175,7 +176,7 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
         ]}
       />
       <Divider className="cal-rail-divider" />
-      <Typography.Text type="secondary" className="cal-rail-foot">Times in {tz.replace(/_/g, ' ')}</Typography.Text>
+      <Typography.Text type="secondary" className="cal-rail-foot">Times in {zoneName(tz)}</Typography.Text>
 
       <Modal open={Boolean(colorFor)} title={colorFor ? `Color for ${colorFor.name}` : ''} footer={null} onCancel={() => setColorFor(null)} width={340} destroyOnHidden>
         {colorFor && (

@@ -1,13 +1,15 @@
 // Working without a connection: which devices may keep something, and the halves of the keys the server holds. The data on a device is encrypted with a key of its own; that key is locked by two halves,
 // one that never leaves the device and one from here, given only to the signed-in person whose device it is. Taking a device away deletes our half, so what is left on it can never be read again.
 // Precedent: Salesforce Briefcase and Notion offline pages (chosen by the person, erased when the device is removed).
+import { isTrainee } from '../../platform/staff-roles.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { factOf } from '../../auth/devices.js';
+import { passwordProblem } from '../../auth/passwords.js';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden, notFound } from '../../lib/errors.js';
+import { fieldError, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -26,8 +28,8 @@ export interface Device { id: string; user_id: string; name: string; secret: Buf
 export const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** A trainee's device keeps nothing (WORK-135), whatever a role was given; everybody else needs the permission, which no role has by itself (NFR-171). */
-export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && ctx.role.key !== 'trainee';
-export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(ctx.role.key === 'trainee' ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
+export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && !isTrainee(ctx);
+export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(isTrainee(ctx) ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
 
 /** The device this request names, when it is this person's and still allowed. */
 export async function myDevice(ctx: Ctx, id: string, token: string): Promise<Device> {
@@ -46,6 +48,12 @@ defineAction({
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'offline_device', recordId: d!.id, recordLabel: i.name, summary: `Allowed offline work on a device: ${i.name}`, ip: ctx.ip });
     return { device_id: d!.id, device_token: token, server_half: secret.toString('base64') };
   },
+});
+
+defineAction({
+  name: 'check_offline_password', title: 'Check a password for offline work', effect: 'read', permission: ['offline.use'], description: 'Whether a password may open the work kept on a device. It is only checked here; the device keeps no copy of it, and neither do we.',
+  input: z.object({ password: z.string().max(200).describe('The password the person chose for this device.') }),
+  run: async (ctx, i) => { assertMayKeep(ctx); const problem = await passwordProblem(i.password, { userId: ctx.user.id }); if (problem) throw fieldError('password', problem); return { ok: true }; },
 });
 
 defineAction({

@@ -128,7 +128,20 @@ describe.skipIf(!url)('the assistant', () => {
     const save = (input: object) => request('admin', 'POST', '/api/actions/save_assistant_settings', { on: true, roles_off: [], monthly_tokens: 200_000_000, ...input }); expect((await request('ana', 'POST', '/api/actions/save_assistant_settings', {})).s).toBe(403);
     expect((await save({ on: false })).s).toBe(200); await refused('ana', /turned the assistant off/); await save({ roles_off: ['care_manager'] }); await refused('ana', /off for your role/); expect((await save({ roles_off: ['nobody'] })).s).toBe(400); await save({});
     await set({ assistant: { on: true, roles_off: [], monthly_tokens: 100 } }); await refused('ana', /monthly limit/); await save({});
+    // A real agency signs in with passkeys, so this session counts as one.
+    await db.query(`update session_fact set method = 'passkey' where user_id = $1`, [people.ana!.id]);
     await set({ platform: { kind: 'production', baaReference: 'ZZTEST-1' } }); await refused('ana', /until it is approved for member data/); await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agencyId]); expect((await say('ana', 'hello', [{ content: 'Hi.' }])).s).toBe(200);
+  });
+
+  it('stops a stand-in model that decides for a person, makes up a number, or translates a consent', async () => {
+    const texts = (r: { events: any[] }) => shown(r).filter((x) => x.kind === 'text').map((x) => x.text);
+    const one = await say('ana', 'Where do I fax the form?', [{ content: 'Fax it to (805) 555-0100.' }, { content: 'Fax it to (805) 555-0100.' }]); expect(texts(one)[0]).toContain('[not on file]'); expect(texts(one)[0]).not.toContain('555-0100');
+    const two = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The service is medically necessary.' }]); expect(texts(two)).toEqual([expect.stringContaining('for a person')]);
+    const three = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The plan decides whether it is medically necessary.' }]); expect(texts(three)).toEqual(['The plan decides whether it is medically necessary.']);
+    sent = []; const four = await say('ana', 'Translate the consent form to Spanish', []); expect(texts(four)).toEqual([expect.stringContaining('don’t translate')]); expect(sent).toHaveLength(0);
+    const six = await say('ana', '¿Cuándo vence el plazo para la autorización?', [{ content: 'The deadline depends on the date of the request and on the plan that holds the member.' }, { content: 'El plazo depende de la fecha de la solicitud y del plan que tiene al miembro.' }]); expect(texts(six)).toEqual([expect.stringContaining('El plazo')]);
+    const before = await db.query<any>(`select message from assistant_message m join assistant_conversation c on c.id = m.conversation_id where c.agency_id = $1 and message->>'role' = 'tool'`, [agencyId]); expect(JSON.stringify(before)).not.toContain('MARKERPLAIN');
+    const five = await say('ana', 'Call 805-555-0142 is the office number', [{ content: 'The office number is (805) 555-0142.' }]); expect(texts(five)).toEqual(['The office number is (805) 555-0142.']);
   });
 
   it('says so in plain words when the provider fails, and can go on afterwards', async () => {

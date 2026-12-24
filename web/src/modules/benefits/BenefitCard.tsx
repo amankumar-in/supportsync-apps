@@ -54,6 +54,7 @@ export function BenefitCard({ memberId }: { memberId: string }) {
           {(basis !== 'standing' || adding?.kind !== 'recommendation') && <><Form.Item name="provider_name" label={adding?.kind === 'asthma_exception' ? 'Approved by' : 'Licensed provider'} rules={[{ required: true, whitespace: true, message: `${adding?.kind === 'asthma_exception' ? 'Approved by' : 'Licensed provider'} is required.` }]}><Input maxLength={200} /></Form.Item>
             <Form.Item name="provider_license" label={adding?.kind === 'asthma_exception' ? 'Plan reference' : 'License or NPI'}><Input maxLength={60} /></Form.Item></>}
           <div className="bf-two"><Form.Item name="starts_on" label="Start date" rules={[{ required: true, message: 'Start date is required.' }]}><DateInput /></Form.Item><Form.Item name="ends_on" label="End date"><DateInput /></Form.Item></div>
+          {adding?.kind === 'asthma_exception' && <Form.Item name={['content', 'change']} label="Significant change in condition" rules={[{ required: true, whitespace: true, message: 'Significant change in condition is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={4000} /></Form.Item>}
           {adding?.kind === 'chw_plan' && PLAN.map(([k, l]) => <Form.Item key={k} name={['content', k]} label={l} rules={[{ required: true, whitespace: true, message: `${l} is required.` }]}><Input.TextArea autoSize={{ minRows: k === 'frequency' || k === 'duration' ? 1 : 2, maxRows: 8 }} maxLength={4000} /></Form.Item>)}
         </Form>
       </Drawer>

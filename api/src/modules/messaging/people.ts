@@ -19,6 +19,7 @@ export interface Person {
   /** The member this is about: the member themself, or the member a helper acts for. */
   memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; /** The only number for a “Please call us” text. */ safePhone?: string | null; unsafeToText?: boolean; /** Wants notices that say nothing, or has a safety hold (discreet.ts). */ discreet?: boolean; /** Marked “No app: staff-assisted”. */ staffAssisted?: boolean; /** Kinds of notices the member turned off (picklist notice_choice). */ noticesOff?: string[]; careManagerId: string | null;
   helper: SendInput['helper'];
+  /** For a helper: why the member's own rule closes this number or address, whatever stands on the helper's record (COMP-163). */ memberRule?: { sms: string | null; email: string | null };
   /** Nobody may write to or call this person. */
   doNotContact?: boolean;
   /** Why this person is left out of lists and sequences, though one message by a person may go. */
@@ -27,6 +28,15 @@ export interface Person {
 
 const day = (value: unknown) => (value ? (value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10)) : null);
 const clock = (value: unknown) => (value ? String(value).slice(0, 5) : null);
+
+const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
+/** A number or address that a helper shares with the member follows what the member said about it. */
+function memberRule(h: Record<string, unknown>): { sms: string | null; email: string | null } {
+  const phone = digits(h.phone); const mine = phone.length === 10 && phone === digits(h.m_phone); const other = phone.length === 10 && phone === digits(h.m_phone_alt);
+  const noText = (mine && (h.m_ok_text !== true || h.m_unsafe === true || h.m_confidential === true)) || (other && (h.m_alt_ok_text !== true || h.m_unsafe === true));
+  const noEmail = Boolean(h.email) && String(h.email).trim().toLowerCase() === String(h.m_email ?? '').trim().toLowerCase() && h.m_ok_email !== true;
+  return { sms: noText ? 'This is the member’s own number, and the member’s record does not allow texts to it.' : null, email: noEmail ? 'This is the member’s own email address, and the member’s record does not allow email to it.' : null };
+}
 
 export async function loadPerson(agencyId: string, object: string, id: string): Promise<Person | null> {
   if (object === 'member') {
@@ -53,7 +63,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
   if (object === 'member_contact') {
     const [h] = await query<Record<string, unknown>>(
       `select h.id, h.first_name, h.last_name, h.phone, h.email, h.language, h.may_receive_messages, h.valid_from, h.valid_until, h.revoked_on, h.member_id, ${part2ModeSql('h.agency_id')} as part2,
-              m.first_name as m_first, m.last_name as m_last, m.safety_hold, m.care_manager_id, m.quiet_start, m.quiet_end, (m.date_of_death is not null or m.status = 'deceased') as deceased
+              m.phone as m_phone, m.phone_alt as m_phone_alt, m.email as m_email, m.ok_text as m_ok_text, m.phone_alt_ok_text as m_alt_ok_text, m.ok_email as m_ok_email, m.unsafe_to_text as m_unsafe, m.confidential_phone as m_confidential, m.discreet_notices as m_discreet, m.first_name as m_first, m.last_name as m_last, m.safety_hold, m.care_manager_id, m.quiet_start, m.quiet_end, (m.date_of_death is not null or m.status = 'deceased') as deceased
          from o_member_contact h left join o_member m on m.id = h.member_id and m.agency_id = h.agency_id where h.agency_id = $1 and h.id = $2 and h.deleted_at is null`, [agencyId, id]);
     if (!h) return null;
     const allowed = h.may_receive_messages === true;
@@ -61,7 +71,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       object: 'member_contact', id, kind: 'helper', name: `${h.first_name ?? ''} ${h.last_name ?? ''}`.trim(), firstName: String(h.first_name ?? ''), lastName: String(h.last_name ?? ''), preferredName: null,
       phone: (h.phone as string | null) ?? null, email: (h.email as string | null) ?? null, language: (h.language as string | null) ?? null, okText: allowed, okEmail: allowed,
       quietStart: null, quietEnd: null, timeZone: null, appAccess: await readsMessages(agencyId, { object: 'member_contact', id }), memberId: (h.member_id as string | null) ?? null, memberName: h.member_id ? `${h.m_first ?? ''} ${h.m_last ?? ''}`.trim() : null,
-      safetyHold: h.safety_hold === true, discreet: h.part2 === true, deceased: h.deceased === true, careManagerId: (h.care_manager_id as string | null) ?? null,
+      safetyHold: h.safety_hold === true, discreet: h.part2 === true || h.m_discreet === true, memberRule: memberRule(h), deceased: h.deceased === true, careManagerId: (h.care_manager_id as string | null) ?? null,
       helper: { mayReceiveMessages: allowed, validFrom: day(h.valid_from), validUntil: day(h.valid_until), revokedOn: day(h.revoked_on) },
     };
   }
@@ -146,5 +156,5 @@ export const MERGE_FIELDS: Array<{ key: string; label: string; group: 'person' |
   { key: 'me.first_name', label: 'Sender’s first name', group: 'sender' }, { key: 'me.name', label: 'Sender’s full name', group: 'sender' }, { key: 'me.title', label: 'Sender’s job title', group: 'sender' },
   // Filled in only by the messages about an appointment ("Sent for" on the template).
   { key: 'appointment.date', label: 'Date', group: 'appointment' }, { key: 'appointment.time', label: 'Time', group: 'appointment' }, { key: 'appointment.staff', label: 'Staff member', group: 'appointment' }, { key: 'appointment.location', label: 'Place', group: 'appointment' },
-  { key: 'link.appointment', label: 'Link to the appointment', group: 'appointment' },
+  { key: 'link.appointment', label: 'Link to the appointment', group: 'appointment' }, { key: 'link.video', label: 'Link to the video visit', group: 'appointment' },
 ];

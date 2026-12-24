@@ -38,7 +38,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'exclusion_screening' || type === 'deleted') return;
   const key = `exclusion:${record.id}:review`;
   if (record.result !== 'possible_match') return closeTask(ctx, key);
-  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'credentialing.manage' = any(r.permissions) order by (r.key = 'agency_admin') desc limit 1`, [ctx.agency.id, record.user_id]);
+  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'credentialing.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (r.key = 'agency_admin') desc limit 1`, [ctx.agency.id, record.user_id]);
   if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who.user_id, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
 });
 

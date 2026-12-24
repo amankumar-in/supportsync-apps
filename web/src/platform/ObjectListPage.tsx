@@ -19,7 +19,7 @@ import { ChangeOwner } from './ChangeOwner';
 import { FieldValue, recordPath } from './FieldValue';
 import { completeSets, countFilters, FilterBuilder, filterIsComplete } from './FilterBuilder';
 import { Chosen, useMayChoose } from './list/Chosen';
-import { ViewDialog } from './list/Views';
+import { sharesWithAll, ViewDialog } from './list/Views';
 import { FieldEditor } from './RecordDetails';
 import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
@@ -329,7 +329,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
   };
 
-  const isStandard = 'standard' in activeView && activeView.standard; const saved = isStandard ? null : (activeView as SavedView); const mayChange = Boolean(saved && (saved.mine || (saved.shared && can('setup.customize'))));
+  const isStandard = 'standard' in activeView && activeView.standard; const saved = isStandard ? null : (activeView as SavedView); const mayChange = Boolean(saved && (saved.mine || (saved.shared && sharesWithAll(can, def))));
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },

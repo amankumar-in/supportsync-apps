@@ -15,7 +15,8 @@ import { Facts, Lead, MoreActions, Nothing, Notice, Status } from '../../ui/Page
 import { act as actOn } from '../cards/data';
 import { BatchFiles } from './BatchFiles';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
-import { batchKindLabel, BatchStatusTag, count, errorText, saveCsv, StatusTag } from './shared';
+import { useSaveRows } from '../../platform/save-rows';
+import { batchKindLabel, BatchStatusTag, count, errorText, StatusTag } from './shared';
 import type { Batch, BatchItem } from './types';
 import { DataTable } from '../../platform/DataTable';
 
@@ -128,7 +129,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
   const counts = { all: items.length, changed: items.filter((i) => i.changed).length, done: 0, failed: 0, skipped: 0, queued: 0, waiting: 0 };
   for (const item of items) counts[item.state] += 1;
   const shown = items.filter((i) => (show === 'all' ? true : show === 'changed' ? i.changed : show === 'problems' ? i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active') : i.state === show));
-  const exportRows = () => saveCsv(
+  const save = useSaveRows(); const exportRows = () => save?.(
     `${batch?.number ?? 'eligibility-batch'}.csv`,
     ['Member', 'Status', 'Result', 'Message', 'Changed since last check'],
     items.map((i) => [i.member_name, STATE_WORDS[i.state], i.result_label ?? '', i.message ?? '', i.changed ? 'Yes' : 'No']),
@@ -140,7 +141,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
     <><Drawer open={Boolean(batchId) && !assigning} onClose={onClose} size={960} destroyOnHidden title={batch ? `Run ${batch.number}` : 'Run'}>
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? <Nothing title="This run could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, '')}</Nothing> : <>
         <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished && !['queued', 'running'].includes(batch.status) ? `${count(withPayer, 'member')} waiting for the payer’s answer` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
-          actions={<><MoreActions items={[{ key: 'csv', label: 'Export results', onClick: exportRows }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: withPayer ? `${count(waiting, 'member')} not asked about yet will be left out. Answers already asked for are still recorded.` : `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
+          actions={<><MoreActions items={[...(save ? [{ key: 'csv', label: 'Export results', onClick: exportRows }] : []), ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: withPayer ? `${count(waiting, 'member')} not asked about yet will be left out. Answers already asked for are still recorded.` : `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
           {[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, formatDateTime(batch.started_at ?? batch.created_at)].join(' · ')}
           {!finished && <Progress percent={data.progress.percent} showInfo={false} aria-label="Progress" />}
         </Lead>
