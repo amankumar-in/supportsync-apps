@@ -150,7 +150,7 @@ export const reminderText = (r: Reminder) => { const unit = unitFor(r.minutes); 
 export function RemindersEditor({ value, onChange, channels = ['in_app', 'email', 'sms'], max = 5 }: { value?: Reminder[] | null; onChange?: (value: Reminder[]) => void; channels?: Array<Reminder['channel']>; max?: number }) {
   const list = value ?? [];
   const set = (index: number, patch: Partial<Reminder>) => onChange?.(list.map((r, i) => (i === index ? { ...r, ...patch } : r)));
-  const names: Record<string, string> = { in_app: 'In app', email: 'Email', sms: 'Text message' };
+  const names: Record<string, string> = { in_app: 'In app', email: 'Email', sms: 'Text message', call: 'Voice call' };
   return (
     <div className="cal-reminders">
       {list.map((r, index) => {

@@ -39,6 +39,7 @@ import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents,
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
+import { voiceMode } from '../modules/scheduling/voice.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
 const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
@@ -80,7 +81,7 @@ const USER_DEFAULTS = {
   selected_calendars: null as string[] | null, site_filter: [] as string[], keyboard_shortcuts: true, daily_agenda_email: false, daily_agenda_time: '07:00', saved_filters: {} as Record<string, unknown>,
 };
 const timeZone = z.string().refine(isValidTimeZone, 'Choose a valid time zone.');
-const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.enum(['in_app', 'email', 'sms']), audience: z.enum(['staff', 'member']).optional() });
+const reminder = z.object({ minutes: z.number().min(0).max(40320), channel: z.enum(['in_app', 'email', 'sms', 'call']), audience: z.enum(['staff', 'member']).optional() });
 const userSettings = z.object({
   default_view: z.enum(['day', 'week', 'work_week', 'month', 'year', 'schedule', 'custom', 'staff', 'rooms']), custom_view: z.object({ unit: z.enum(['days', 'weeks']), count: z.number().int().min(2).max(7) }),
   week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), time_format: z.enum(['12h', '24h']), default_duration: z.number().int().min(5).max(480), default_reminders: z.array(reminder).max(10),
@@ -156,7 +157,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.get('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
-    return { settings: schedulingSettings(ctx.agency), lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
+    return { settings: schedulingSettings(ctx.agency), voice_calls: voiceMode(ctx.agency) !== 'off', lists: ['appointment_status', 'appointment_cancel_reason', 'appointment_no_show_reason', 'appointment_reschedule_reason', 'schedule_override_reason', 'time_off_type', 'group_attendance', 'appointment_modality', 'schedule_resource_type'] };
   });
   app.put('/api/calendar/settings/agency', async (request) => {
     const ctx = await requireMember(request);
@@ -180,6 +181,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       outside = { allowed: body.outside_detail.allowed, agreement: agreement || null, by: ctx.user.name, at: now().toISOString() };
     }
     if (body.member_reminders) body.member_reminders = normalizeReminders(body.member_reminders);
+    if (body.member_reminders?.some((r) => r.channel === 'call') && voiceMode(ctx.agency) === 'off') throw badRequest('Voice calls are not connected, so a reminder cannot be sent that way.');
     if ((body.missed_alert_count === undefined) !== (body.missed_alert_days === undefined) || Boolean(body.missed_alert_count) !== Boolean(body.missed_alert_days)) throw badRequest('Enter both the number of missed appointments and the days, or leave both empty.');
     const { status_labels: labels, ...rest } = body;
     if (labels) await renameStatuses(ctx, labels);
