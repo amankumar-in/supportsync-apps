@@ -23,7 +23,7 @@ import { across, enterAgency, inAgency, enterTags, enterWay } from '../../db/sco
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -874,7 +874,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     const [grant] = await query(`select 1 from portal_grant where agency_id = $1 and contact_id = $2 and revoked_at is null`, [ctx.agency.id, contact.id]);
     if (!grant) throw badRequest('Record what this helper may see first. You can invite only a helper who has a grant.');
   } else {
-    if (!member.date_of_birth) throw badRequest('Add the member’s date of birth first.');
+    if (!member.date_of_birth) throw needs('Add the member’s date of birth first.', { to: `/o/member/${member.id}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' });
     if (!memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age)) throw badRequest(`A member under ${settings.min_member_age} does not get a sign-in of their own. Invite a parent or guardian as a helper instead.`);
     const [active] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agency.id, memberId]);
     if (active) throw conflict('This member already has member website access.');
@@ -1137,11 +1137,11 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
   const age = ageOn(member.date_of_birth, today);
   if (basis === 'parent_guardian_of_minor' && emancipatedOf(member, todayIn(ctx.agency.timezone))) throw fieldError('basis', 'This member is emancipated, so a parent’s or guardian’s grant does not apply. They may choose a helper themselves.');
-  if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
+  if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw needs('Add the member’s date of birth first.', { to: `/o/member/${memberId}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' }, 'basis');
   if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older, so a parent’s or guardian’s grant no longer applies. Choose Conservator, Court order, or Chosen by the member.');
   if (basis === 'member_choice') {
     if (age! < 18) throw fieldError('basis', 'A member under 18 cannot choose a helper. Choose the parent’s or guardian’s basis, or a court order.');
-    if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw fieldError('basis', `Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`);
+    if (!(await permits(ctx, memberId, contact, 'general_medical'))) throw needs(`Record the member’s signed permission (release of information) naming ${fullName(contact)} first, under Consents.`, { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' }, 'basis');
   }
   let expires = input.expires_on === undefined ? existing?.expires_on ?? null : dateOrNull(input.expires_on);
   if (!expires) throw fieldError('expires_on', 'Choose the date this grant ends.');
@@ -1167,7 +1167,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
       if (!info) continue;
       if (info.never) throw fieldError('episodes', 'An Episode the member consented to alone as a minor is never shared.');
       if (basis !== 'member_choice') throw fieldError('episodes', 'A sensitive Episode can be named only when an adult member chose the helper.');
-      for (const category of info.categories) if (!(await permits(ctx, memberId, contact, category))) throw fieldError('episodes', `The member’s signed permission naming ${fullName(contact)} does not cover everything in a sensitive Episode. Add it under Consents first.`);
+      for (const category of info.categories) if (!(await permits(ctx, memberId, contact, category))) throw needs(`The member’s signed permission naming ${fullName(contact)} does not cover everything in a sensitive Episode. Add it under Consents first.`, { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' }, 'episodes');
     }
   }
   const starts = input.starts_on === undefined ? existing?.starts_on ?? today : dateOrNull(input.starts_on) ?? today;

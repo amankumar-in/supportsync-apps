@@ -26,7 +26,7 @@ import { keepOrigin } from './restricted.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, logFailure } from '../../lib/errors.js';
+import { badRequest, logFailure, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -964,7 +964,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   const modifiers = (input.modifiers ?? []).map((m) => m.toUpperCase());
   if (!input.service_code && !input.revenue_code) throw badRequest('Enter a procedure code, or a revenue code for an institutional charge.');
   const status = input.service_code ? codeStatus(codes, input.service_code.toUpperCase(), modifiers) : 'known';
-  if (status === 'unknown_code') throw badRequest(`Procedure code ${input.service_code} is not in the code library. Add it under Service codes first.`);
+  if (status === 'unknown_code') throw needs(`Procedure code ${input.service_code} is not in the code library. Add it under Service codes first.`, { to: '/billing/setup/codes', label: 'Open Service codes', may: 'service_code.create' });
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
   await refuseOutside(ctx, input.service_date, { code: input.service_code?.toUpperCase() ?? null, modifiers, place: input.place_of_service ?? null, diagnoses: input.diagnoses ?? [] });
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).

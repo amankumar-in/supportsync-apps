@@ -7,7 +7,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, getRecord } from '../../platform/engine.js';
 import { defineAction } from '../../platform/actions.js';
 import { z } from 'zod';
-import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden, needs } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -26,7 +26,7 @@ const supervisorsOf = async (agencyId: string, userId: string) => (await query<{
 export async function assertDisclosed(ctx: Ctx, memberId: string): Promise<void> {
   if (!inTraining(ctx)) return;
   const found = await answerOf(ctx.agency.id, memberId, ctx.user.id);
-  if (!found) throw badRequest('Tell this member that you are a trainee and record their answer on the member’s page first.');
+  if (!found) throw needs('Tell this member that you are a trainee and record their answer on the member’s page first.', { to: `/o/member/${memberId}`, label: 'Open the member' });
   if (found.answer !== 'accepts') throw badRequest('This member asked not to work with a trainee. Your supervisor reassigns them.');
 }
 

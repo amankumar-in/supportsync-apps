@@ -67,6 +67,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
   clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
+- A refusal because something is missing on another page is `needs(words, { to, label, may })` (`lib/errors.ts`): the screen offers the button that leads there (`shell/FixFirst.tsx`), only to who holds `may`.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.

@@ -6,7 +6,7 @@ import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, needs } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -90,7 +90,7 @@ async function facts(ctx: Ctx, settings: RxSettings, input: RxInput, id: string 
     if (!['mg', 'mcg'].includes(String(input.dose_unit))) throw badRequest('A dose by weight is written in mg or mcg.');
     if (settings.weight_days === null) throw badRequest('Weight-based dosing needs a maximum age for recorded weights. An administrator sets it under Admin > Prescribing.');
     weight = await latestWeight(ctx.agency.id, member.id);
-    if (!weight) throw badRequest('No weight is recorded for this member. Record vital signs first.');
+    if (!weight) throw needs('No weight is recorded for this member. Record vital signs first.', { to: `/o/member/${member.id}?tab=chart-health`, label: 'Open the member’s health record' });
     dose = weightDose(input.dose_per_kg, weight.weight_lb);
   }
   const directions = directionsOf({ ...input, dose_amount: dose }, { unit: labels.unit(input.dose_unit), route: labels.route(input.route), frequency: labels.frequency });
@@ -463,7 +463,7 @@ export { historyConsent };
 async function historyAllowed(ctx: Ctx, memberId: string): Promise<void> {
   if (!prepares(ctx) || !ctx.can('medication.create')) throw forbidden('Your role does not allow you to review medication history.');
   await assertRxOn(ctx); await getRecord(ctx, 'member', memberId);
-  if (!(await historyConsent(ctx, memberId))) throw badRequest('Record the member’s consent for medication history from pharmacies first.');
+  if (!(await historyConsent(ctx, memberId))) throw needs('Record the member’s consent for medication history from pharmacies first.', { to: `/o/member/${memberId}?tab=chart-consents`, label: 'Open Consents' });
 }
 export async function pullHistory(ctx: Ctx, memberId: string): Promise<{ lines: HistoryLine[] }> {
   await historyAllowed(ctx, memberId);

@@ -6,7 +6,7 @@ import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, needs } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
@@ -109,13 +109,13 @@ defineAction({
     const [{ n }] = await query<{ n: number }>(`select count(*)::int as n from outbox_message where agency_id = $1 and user_id = $2 and kind = 'template_test' and created_at > $3`, [ctx.agency.id, ctx.user.id, new Date(at.getTime() - 3_600_000)]) as [{ n: number }];
     if (n >= 20) throw badRequest('You sent 20 tests in the last hour. Wait before you send another.');
     if (channel === 'push') {
-      const { push_subscriptions: mine } = await userSetting(ctx.agency.id, ctx.user.id); if (!pushConfigured()) throw badRequest('Browser notifications are not set up for this site yet.'); if (!mine.length) throw badRequest('Turn on browser notifications for yourself first: open your settings, and then Notifications.');
+      const { push_subscriptions: mine } = await userSetting(ctx.agency.id, ctx.user.id); if (!pushConfigured()) throw badRequest('Browser notifications are not set up for this site yet.'); if (!mine.length) throw needs('Turn on browser notifications for yourself first: open your settings, and then Notifications.', { to: '/settings/notifications', label: 'Open Notifications' });
       const went = (await Promise.all(mine.map((s) => sendPush(s.endpoint)))).filter(Boolean).length; if (!went) throw badRequest('No browser of yours could be reached.'); await say('their own browsers'); return { sent_to: count(went, 'browser') };
     }
     const me = await ownReach(ctx);
     if (channel === 'email') { await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: me.email, subject: `Test: ${shown.subject ?? name}`, body: (await sampleOf(ctx, i.template_id, i.draft)).shown.body, userId: ctx.user.id, kind: 'template_test', meta: { staff: true, test: true }, at }); await say('their own email address'); return { sent_to: me.email }; }
     if (channel === 'sms' || channel === 'any') {
-      if (!me.phone) throw fieldError('phone', 'Add a work phone to your staff profile first.');
+      if (!me.phone) throw needs('Add a work phone to your staff profile first.', { to: '/settings/profile', label: 'Open my profile' }, 'phone');
       await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: me.phone, body: shown.body, language: langOf(language), userId: ctx.user.id, kind: 'template_test', meta: { staff: true, test: true }, at }); await say('their own phone'); return { sent_to: me.phone };
     }
     throw badRequest('This kind of message stays in the member website. Use the preview.');

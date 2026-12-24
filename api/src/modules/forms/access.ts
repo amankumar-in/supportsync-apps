@@ -6,7 +6,7 @@ import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, HttpError, notFound, needs } from '../../lib/errors.js';
 import './tables.js';
 
 export const sha = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -15,7 +15,7 @@ export const MAX_TRIES = 5;
 export async function openLink(ctx: Ctx, input: { token: string; kind: 'response' | 'assignment'; targetId: string; check: 'none' | 'dob' | 'code'; memberId: string; expires: Date; kiosk?: boolean }): Promise<string | null> {
   if (input.check === 'dob') {
     const [m] = await query<{ date_of_birth: string | null }>(`select date_of_birth from o_member where id = $1 and agency_id = $2`, [input.memberId, ctx.agency.id]);
-    if (!m?.date_of_birth) throw badRequest('This form asks for the date of birth. Add it to the member’s record first.');
+    if (!m?.date_of_birth) throw needs('This form asks for the date of birth. Add it to the member’s record first.', { to: `/o/member/${input.memberId}?edit=1&field=date_of_birth`, label: 'Add date of birth', may: 'member.edit' });
   }
   const code = input.check === 'code' ? String(randomInt(0, 1_000_000)).padStart(6, '0') : null;
   // A new link replaces the last one.

@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, needs } from '../../lib/errors.js';
 import { count, phoneText } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -167,8 +167,8 @@ export const homeSteps: FosterStep[] = [
     run: async (ctx, r, v, s) => {
       const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id));
       if (missing.length) throw badRequest(`Not ready to approve. Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
-      if (!(await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on)) throw badRequest('Add the resource parents first.');
-      if (!r.street || !r.city) throw badRequest('Add the home’s address first.');
+      if (!(await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on)) throw needs('Add the resource parents first.', { to: `/foster-care/homes/${r.id}`, label: 'Open the home' });
+      if (!r.street || !r.city) throw needs('Add the home’s address first.', { to: `/foster-care/homes/${r.id}`, label: 'Open the home' });
       if (String(v.approved_on) < day(r.applied_on)!) throw badRequest('Approval date cannot be before the application date.');
       await checkCapacity(ctx, r, v);
       const patch = { ...v, ...moved(ctx, r, 'approved', String(v.approved_on)), approved_by: ctx.user.id, update_due: addMonths(String(v.approved_on), LAW.approval_months) };

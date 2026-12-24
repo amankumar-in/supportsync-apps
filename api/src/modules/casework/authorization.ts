@@ -12,7 +12,7 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, needs } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { todayOf } from '../clinical/common.js';
@@ -363,7 +363,7 @@ const leadDays = async (ctx: Ctx, payerId: string): Promise<number> => (await qu
 export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: string | null) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const { episode, payer, auths } = await caseOf(ctx, memberId); if (!episode || !payer) throw badRequest('The member has no open ECM case with a payer.');
-  if (!hasAgreed(episode)) throw badRequest('Record that the member agreed to take part first.');
+  if (!hasAgreed(episode)) throw needs('Record that the member agreed to take part first.', { to: `/o/episode/${episode.id}`, label: 'Open the case' });
   if (auths.some((a) => String(a.type) === 'presumptive' && String(a.status) === 'approved')) throw conflict('A streamlined period is already recorded for this case.');
   const start = startedOn ?? day(episode.engagement_status_date) ?? todayOf(ctx); if (start > todayOf(ctx)) throw badRequest('Start date cannot be in the future.');
   const { arrangementFor } = await import('./auth-use.js'); const populations = (episode.populations_confirmed as string[] | null) ?? []; const arrangement = await arrangementFor(ctx, String(payer.id), populations, start);

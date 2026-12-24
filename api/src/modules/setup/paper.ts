@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { badRequest, fieldError } from '../../lib/errors.js';
+import { badRequest, fieldError, needs } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
@@ -58,7 +58,7 @@ defineAction({
   input: z.object({ addresses: z.partialRecord(z.enum(KEYS), z.enum(['place', 'street', 'mailing'])).describe('By kind of document: place (the site or program, else the agency’s mailing or street address), street or mailing.') }),
   run: async (ctx, i) => {
     const before = paperAddresses(ctx.agency); const after: Partial<Record<string, PaperAddress>> = { ...before, ...i.addresses };
-    const c = (ctx.agency.settings as { contact?: { mailing?: { street?: string } | null } } | null)?.contact; if (Object.values(i.addresses).includes('mailing') && !c?.mailing?.street) throw badRequest('Enter the agency’s mailing address first.');
+    const c = (ctx.agency.settings as { contact?: { mailing?: { street?: string } | null } } | null)?.contact; if (Object.values(i.addresses).includes('mailing') && !c?.mailing?.street) throw needs('Enter the agency’s mailing address first.', { to: '/setup/agency', label: 'Open Agency profile', may: 'setup.agency' });
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{paper}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(after), now()]); ctx.agency.settings = { ...ctx.agency.settings, paper: after };
     await recordSetupChange(ctx, { kind: 'letterhead', item: 'addresses', label: 'Addresses on documents', before: { ...before }, after: { ...after } }); return { ok: true };
   },

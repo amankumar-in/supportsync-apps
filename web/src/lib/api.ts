@@ -7,6 +7,10 @@ import { announceChange, fillsPanel } from './refresh';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
 
+/** Where to put in what a refused step still needs (api `needs`); shell/FixFirst offers it. */
+export const FIX_EVENT = 'ss-fix';
+export interface Fix { to: string; label: string; may?: string }
+
 const AGENCY_KEY = 'supportsync.agencyId';
 export const activeAgency = {
   get: () => localStorage.getItem(AGENCY_KEY),
@@ -78,6 +82,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
+    if (body?.details?.fix) window.dispatchEvent(new CustomEvent(FIX_EVENT, { detail: { fix: body.details.fix } }));
     throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.details ?? {}, body?.reference);
   }
   return body as T;

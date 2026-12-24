@@ -8,7 +8,7 @@ import { count, usDay } from '../../lib/words.js';
 import { markPended, markSentElectronically, recordDecision } from '../casework/authorization.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, needs } from '../../lib/errors.js';
 import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
 import { envelope } from './claims.js';
@@ -102,7 +102,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
   const payer = await find(ctx, 'payer', auth.payer_id);
   if (!payer) throw badRequest('Choose the plan on the authorization first.');
   const member = await get(ctx, 'member', String(auth.member_id));
-  const coverage = await resolveCoverage(ctx, String(auth.member_id), input.startDate, String(auth.payer_id)); if (!coverage) throw badRequest(`The member has no coverage with ${String(payer.name)} on ${input.startDate}. Check the coverage first.`);
+  const coverage = await resolveCoverage(ctx, String(auth.member_id), input.startDate, String(auth.payer_id)); if (!coverage) throw needs(`The member has no coverage with ${String(payer.name)} on ${input.startDate}. Check the coverage first.`, { to: `/o/member/${auth.member_id}?tab=eligibility`, label: 'Open the member’s coverage', may: 'eligibility_check.view' });
   const provider = (await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 1'))[0] ?? null;
   if (!provider?.npi) throw badRequest('Enter the billing provider’s NPI in Billing setup before sending an authorization request.');
   const diagnosis = input.diagnosis ?? (auth.diagnosis_code as string) ?? null;

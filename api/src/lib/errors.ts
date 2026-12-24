@@ -23,6 +23,11 @@ export const ifRefused = <T>(empty: T) => (error: unknown): T => { if (error ins
 /** For a side step that must not undo the main one: the failure is written to the log, not lost. */
 export const logFailure = (what: string) => (error: unknown): undefined => { console.error(`${what}:`, error instanceof Error ? error.message : error); return undefined; };
 
+/** A refusal because something has to be put in first, on another page. The screen offers the way there (web/src/shell/FixFirst.tsx), only to who holds `may`. */
+export function needs(message: string, fix: { to: string; label: string; may?: string }, field?: string): HttpError {
+  return Object.assign(field ? fieldError(field, message) : badRequest(message), { details: { fix } });
+}
+
 /** A refusal that names the field to fix, so a form can mark it and the AI can ask for it. */
 export function fieldError(path: string, message: string): HttpError {
   const error = new HttpError(400, 'invalid_input', message);
