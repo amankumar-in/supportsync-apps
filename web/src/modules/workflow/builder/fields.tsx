@@ -19,7 +19,7 @@ export function useStepChoices(skip?: string) {
 export function lengthProblem(value: Length): string | null {
   const a = value.anchor;
   if (value.amount === null || value.amount === undefined) return 'Length is required.';
-  if (!a) return 'What it counts from is required.';
+  if (!a) return 'Start date field is required.';
   return a.type === 'step_done' && !a.step ? 'Step is required.' : a.type === 'date_field' && !a.path ? 'Date field is required.' : a.type === 'clock' && !a.clock ? 'Deadline is required.' : null;
 }
 

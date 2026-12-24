@@ -44,7 +44,7 @@ export function approvalProblem(p: Pick<Processor, 'service' | 'data' | 'region'
   if (!p.data.length) return { field: 'data', text: 'Data is required.' };
   if (!p.region?.trim()) return { field: 'region', text: 'Hosting region is required.' };
   if (LEARNS.includes(p.service) && !p.terms?.trim()) return { field: 'terms', text: 'Contract terms are required: how long the service keeps what it receives.' };
-  if (LEARNS.includes(p.service) && !p.no_training) return { field: 'no_training', text: 'The contract must say that members’ information is never used to train or tune a model.' };
+  if (LEARNS.includes(p.service) && !p.no_training) return { field: 'no_training', text: 'The contract must state that member information is never used to train or tune a model.' };
   if (p.countries.length !== 1 || p.countries[0] !== 'US') return { field: 'countries', text: 'Members’ information may be stored and processed in the United States only.' };
   return null;
 }
@@ -62,7 +62,7 @@ export async function saveProcessor(o: Operator, i: ProcessorInput): Promise<str
      on conflict (id) do update set service = excluded.service, provider = excluded.provider, name = excluded.name, purpose = excluded.purpose, countries = excluded.countries, baa_reference = excluded.baa_reference, baa_signed_on = excluded.baa_signed_on,
        baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at, data = excluded.data, region = excluded.region, in_california = excluded.in_california`,
     [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at, i.data, i.region || null, i.in_california]);
-  await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval taken back' : ''}.`, before: before ?? null, after: { ...i, id } });
+  await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval revoked' : ''}.`, before: before ?? null, after: { ...i, id } });
   return id;
 }
 export async function removeProcessor(o: Operator, id: string, reason: string): Promise<void> {
@@ -71,7 +71,7 @@ export async function removeProcessor(o: Operator, id: string, reason: string): 
   await consoleAudit(o, { action: 'processor.remove', area: 'operations', target: id, summary: `${row.name} was removed from the service register.`, reason });
 }
 
-const WHAT: Record<Service, string> = { hosting: 'The hosting service', backups: 'The backup service', texting: 'The texting service', email: 'The email service', fax: 'The fax service', clearinghouse: 'The clearinghouse', prescribing: 'The prescribing network', media: 'The service that carries the video and sound', speech: 'The speech-to-text service', ai: 'The AI service', monitoring: 'The monitoring service' };
+const WHAT: Record<Service, string> = { hosting: 'The hosting service', backups: 'The backup service', texting: 'The texting service', email: 'The email service', fax: 'The fax service', clearinghouse: 'The clearinghouse', prescribing: 'The prescribing network', media: 'The video and audio service for visits', speech: 'The speech-to-text service', ai: 'The AI service', monitoring: 'The monitoring service' };
 /** Why this service may not receive this agency's data now, or null when it may. */
 export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, service: Service, provider: string): Promise<string | null> {
   if (isFictionalOnly(agency)) return null;

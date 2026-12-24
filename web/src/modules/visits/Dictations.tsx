@@ -84,7 +84,7 @@ function SoundInput({ value, onChange }: { value?: Taken | null; onChange?: (v: 
   return (
     <div className="vv-take">
       {state !== 'idle' ? (
-        <><p className="vv-take-state" role="status"><Icon name={state === 'on' ? 'record' : 'pause'} on={state === 'on'} /><b>{state === 'on' ? 'Recording' : 'Paused'}</b><span className="ss-num">{clock(seconds)}</span>{state === 'on' && <Progress className="vv-meter" percent={level} showInfo={false} size="small" aria-label="Loudness" />}</p>
+        <><p className="vv-take-state" role="status"><Icon name={state === 'on' ? 'record' : 'pause'} on={state === 'on'} /><b>{state === 'on' ? 'Recording' : 'Paused'}</b><span className="ss-num">{clock(seconds)}</span>{state === 'on' && <Progress className="vv-meter" percent={level} showInfo={false} size="small" aria-label="Microphone level" />}</p>
           {quiet > 8 && <p className="vv-late">No audio detected. Check the microphone.</p>}
           <div className="vv-row">{state === 'on' ? <Button icon={<Icon name="pause" />} onClick={pause}>Pause</Button> : <Button icon={<Icon name="mic" />} onClick={resume}>Resume</Button>}<Button icon={<Icon name="stop" />} onClick={() => live.current?.rec.stop()}>Done</Button></div></>
       ) : value ? (

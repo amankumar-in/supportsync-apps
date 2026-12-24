@@ -16,6 +16,7 @@ import { addDays } from './deadlines.js';
 import { causeFromCategory, playbookFor, ways } from './denials.js';
 import type { Remit835, RemitClaim } from './edi835.js';
 import type { Adjustment } from './edi837.js';
+import { nextMonth } from './month-figures.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
 import { postingActions } from './posting-setup.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
@@ -30,11 +31,13 @@ export async function safePick(ctx: Ctx, list: string, value: string | null, fal
   return ok(value) ? value : ok(fallback) ? fallback : null;
 }
 
-/** Postings cannot be dated inside a month that has been closed. */
-/** Closing a month closes every month before it, also those of the time before the agency started closing. */
-export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
-  const closed = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
-  if (closed[0]) throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
+/** Closing a month closes every month before it, also those of the time before the agency started closing. Answers with the day the entry gets in the ledger. */
+export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<string> {
+  const [closed] = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'order by t.period desc limit 1');
+  if (!closed) return date;
+  // The agency may let late entries go to the first day of the month that is open (CUST-188). Dates of receipt and service stay as they were.
+  if (billingSettings(ctx).lateEntries === 'move') return `${nextMonth(String(closed.period))}-01`;
+  throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 
 /** Payer money that is on no charge yet (payer-credit.ts). It counts as posted on the remittance it came with. */
@@ -183,7 +186,7 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   if (plan.result === 'reversed') {
     // Money the payer took back settles an open overpayment on the claim, if there is one.
     const open = await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1');
-    if (open[0]) await update(ctx, 'overpayment_case', open[0].id, { status: 'recouped', recouped: round2(n(open[0].recouped) + Math.abs(n(lineRow.paid))), returned_on: postedOn, return_method: 'Taken back by the payer on a later remittance', remittance_id: remit.id });
+    if (open[0]) await update(ctx, 'overpayment_case', open[0].id, { status: 'recouped', recouped: round2(n(open[0].recouped) + Math.abs(n(lineRow.paid))), returned_on: postedOn, return_method: 'Recouped by the payer on a later remittance', remittance_id: remit.id });
   }
   return plan;
 }
@@ -234,8 +237,7 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
 /** Posts every matched, unposted line of a remittance. */
 export async function postRemittance(ctx: Ctx, remittanceId: string, options: { postingDate?: string; lineIds?: string[] } = {}): Promise<{ remittance: RecordRow; posted: number; unmatched: number; /** Lines whose figures don't add up: nobody said what the difference is, or it is a posting error. */ held: number; denials: number; underpayments: number }> {
   const remit = await get(ctx, 'remittance', remittanceId);
-  const postedOn = options.postingDate ?? today(ctx);
-  await assertPeriodOpen(ctx, postedOn);
+  const postedOn = await assertPeriodOpen(ctx, options.postingDate ?? today(ctx));
   const lines = await rows(ctx, 'remittance_line', 't.remittance_id = $2 and not coalesce(t.posted, false)', [remittanceId], 'order by coalesce(t.is_reversal, false) desc, t.created_at asc');
   let posted = 0; let unmatched = 0; let held = 0; let denials = 0; let underpayments = 0;
   const claims = new Map<string, string | null>();
@@ -300,7 +302,7 @@ export interface ManualRemittance {
 export function differenceProblem(difference: number, kind: DifferenceKind | null | undefined): string | null {
   if (Math.abs(difference) < 0.005) return null;
   const words = difference > 0 ? `$${difference.toFixed(2)} of the charge is not explained by the payment and its adjustments.` : `The payment and its adjustments are $${Math.abs(difference).toFixed(2)} more than the charge.`;
-  if (!kind) return `${words} Say what the difference is.`;
+  if (!kind) return `${words} Explain the difference.`;
   return difference < 0 && kind === 'underpayment' ? `${words} That is not an underpayment.` : null;
 }
 /** What the payer had to explain: the charge, or for a claim to the next payer what the payers before it left open. */
@@ -355,7 +357,7 @@ export async function editRemittanceLine(ctx: Ctx, lineId: string, i: LineEdit):
   const l = await get(ctx, 'remittance_line', lineId); const remit = await get(ctx, 'remittance', String(l.remittance_id));
   const figures = i.paid !== undefined || i.allowed !== undefined || i.adjustments !== undefined || i.remarkCodes !== undefined;
   if (l.posted && (figures || i.difference !== undefined)) throw badRequest('This line is posted. Reverse it first.');
-  if (figures && remit.source === '835') throw badRequest('This line came in the payer’s file, so its figures stay as they are.');
+  if (figures && remit.source === '835') throw badRequest('This line came from the payer’s file, so its amounts can\'t be changed.');
   const patch: Row = {}; if (i.comment !== undefined) patch.comment = i.comment || null;
   if (figures || i.difference !== undefined) {
     const adjustments = i.adjustments ? tidy(i.adjustments) : ((l.adjustments ?? []) as Adjustment[]); const paid = i.paid ?? n(l.paid);
@@ -457,7 +459,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
       const paid = allocate(c.paid, weights);
       const shares = c.adjustments.map((a) => allocate(a.amount, weights));
       services = claimLines.map((l, i) => ({ code: String(lineCode(l) ?? ''), modifiers: modifiersOf(l), charge: n(l.charge), paid: paid[i]!, unitsPaid: null, unitsBilled: null, serviceDate: String(l.service_date), serviceDateTo: null, adjustments: c.adjustments.map((a, k) => ({ ...a, amount: shares[k]![i]! })).filter((a) => a.amount !== 0), lineControl: String(l.number), allowed: null, remarks: [...c.remarks], difference: 0 })).map((x) => ({ ...x, difference: open(x) }));
-      note = claimLines.length > 1 ? 'The payer gave one amount for the whole claim; it was split across the charges by their size.' : null;
+      note = claimLines.length > 1 ? 'The payer gave one amount for the whole claim, so it was split across charges in proportion to their amounts.' : null;
     } else if (services.length && c.adjustments.length) {
       services[0]!.adjustments = [...services[0]!.adjustments, ...c.adjustments];
       note = 'Claim-level adjustments were placed on the first line.';
@@ -489,7 +491,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
     if (a.reason === 'WO' && a.amount > 0) {
       const claim = a.reference ? (await rows(ctx, 'claim', 't.payer_claim_number = $2 or t.number = $2', [a.reference], 'limit 1'))[0] : null;
       const open = claim ? (await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [claim.id], 'limit 1'))[0] : null;
-      if (open) await update(ctx, 'overpayment_case', open.id, { status: 'recouped', recouped: round2(n(open.recouped) + a.amount), returned_on: postedOn, return_method: 'Taken back by the payer on a later remittance', remittance_id: record.id });
+      if (open) await update(ctx, 'overpayment_case', open.id, { status: 'recouped', recouped: round2(n(open.recouped) + a.amount), returned_on: postedOn, return_method: 'Recouped by the payer on a later remittance', remittance_id: record.id });
       else await create(ctx, 'overpayment_case', { status: 'recouped', cause: await safePick(ctx, 'overpayment_cause', 'payer_reversal', 'other'), amount: a.amount, recouped: a.amount, claim_id: claim?.id ?? null, member_id: claim?.member_id ?? null, payer_id: payerId, remittance_id: record.id, identified_on: postedOn, returned_on: postedOn, return_method: 'Taken back by the payer', notes: `The payer withheld ${a.amount.toFixed(2)} from payment ${remit.payment.trace || ''} to recover an overpayment${a.reference ? ` (reference ${a.reference})` : ''}. Check that this is correct.` });
     }
   }
@@ -500,7 +502,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
   return {
     remittance: saved, payment: remit.payment, claims: remit.claims.length, unmatched, posting, balanced: remit.balanced, issues: remit.issues,
     statusMeanings: Object.fromEntries([...new Set(remit.claims.map((c) => c.status))].map((s) => [s, CLP_STATUS[s] ?? s])),
-    message: !remit.balanced ? 'The file does not add up, so nothing was posted. Review it and post by hand.' : unmatched ? `${unmatched} ${unmatched === 1 ? 'line' : 'lines'} could not be matched and are waiting in the unmatched list.` : 'Every line was matched.',
+    message: !remit.balanced ? 'The file totals don’t match, so nothing was posted. Review it and post manually.' : unmatched ? `${unmatched} ${unmatched === 1 ? 'line' : 'lines'} could not be matched and are waiting in the unmatched list.` : 'Every line was matched.',
   };
 }
 
@@ -516,7 +518,7 @@ export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; servi
   const balance = round2(lines.reduce((s, l) => s + n(l.balance), 0));
   const amount = input.amount ?? balance;
   if (!(amount > 0) || amount > balance + 0.005) throw badRequest(`The write-off must be more than zero and no more than the balance (${balance.toFixed(2)}).`);
-  if (String(input.notes ?? '').trim().length < 5) throw badRequest('Add a note that says why this balance is written off. The approver reads it.');
+  if (String(input.notes ?? '').trim().length < 5) throw badRequest('Enter the reason for writing off this balance. The approver sees it.');
   const shares = allocate(amount, lines.map((l) => n(l.balance)));
   const reason = await safePick(ctx, 'write_off_reason', input.reason, 'other');
   const out: RecordRow[] = [];
@@ -558,7 +560,7 @@ export async function reverseWriteOff(ctx: Ctx, transactionId: string, reason: s
   const tx = await get(ctx, 'billing_transaction', transactionId);
   if (tx.type !== 'write_off' || tx.status !== 'posted' || tx.reverses_id) throw badRequest('Only an approved write-off can be reversed.');
   if ((await rows(ctx, 'billing_transaction', `t.reverses_id = $2 and t.status = 'posted'`, [transactionId], 'limit 1')).length) throw badRequest('This write-off was already reversed.');
-  if (reason.trim().length < 5) throw badRequest('Say why the write-off is reversed.');
+  if (reason.trim().length < 5) throw badRequest('Reason is required.');
   const postedOn = today(ctx);
   await assertPeriodOpen(ctx, postedOn);
   const entry = await postEntry(ctx, { type: 'write_off', amount: round2(-n(tx.amount)), posted_on: postedOn, claim_id: tx.claim_id, service_line_id: tx.service_line_id, member_id: tx.member_id, payer_id: tx.payer_id, write_off_reason: tx.write_off_reason, reason_text: `Reversal: ${reason.trim()}`.slice(0, 250), reverses_id: tx.id, requested_by: ctx.user.id });

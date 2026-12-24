@@ -30,17 +30,17 @@ describe.skipIf(!url)('setup history', () => {
   it('puts an earlier version back as a new change, and only for who may change it', async () => {
     const { entries } = await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' }); const first = entries.at(-1);
     expect((await at.act(worker, 'list_setup_changes', {})).entries).toEqual([]);
-    await expect(at.act(worker, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/permission/);
+    await expect(at.act(worker, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/does not allow/);
     await at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' }); expect(live.get('one')).toEqual({ a: 1, b: 2 });
-    await expect(at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/set up now/);
-    expect((await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' })).entries[0]).toMatchObject({ number: 3, source: 'restore', note: 'Put back version 1' });
+    await expect(at.act(admin, 'restore_setup_change', { change_id: first.id, state: 'after' })).rejects.toThrow(/current setup/);
+    expect((await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' })).entries[0]).toMatchObject({ number: 3, source: 'restore', note: 'Restored version 1' });
   });
   it('keeps a draft apart until it is published, and says when the live version moved on', async () => {
     const draft = await h.saveDraftOf(admin, 'zz_thing', 'one', { a: 9 }); expect(live.get('one')).toEqual({ a: 1, b: 2 });
     await expect(h.saveDraftOf(admin, 'zz_thing', 'one', { a: 10 }, '2020-01-01T00:00:00Z')).rejects.toThrow(/changed this draft/);
     await h.saveDraftOf(admin, 'zz_thing', 'one', { a: 10 }, new Date(draft.updated_at).toISOString());
     await change({ a: 3 }); await expect(h.publishDraftOf(admin, 'zz_thing', 'one')).rejects.toThrow(/Avery Admin changed the live version/);
-    await expect(h.publishDraftOf(worker, 'zz_thing', 'one', { anyway: true })).rejects.toThrow(/permission/);
+    await expect(h.publishDraftOf(worker, 'zz_thing', 'one', { anyway: true })).rejects.toThrow(/does not allow/);
     await h.publishDraftOf(admin, 'zz_thing', 'one', { anyway: true, note: 'Spring intake' }); expect(live.get('one')).toEqual({ a: 10 }); expect(await h.draftOf(admin, 'zz_thing', 'one')).toBeNull();
   });
   it('refuses a save that started from an older state', async () => { await expect(h.refuseStale(at.agency.id, 'zz_thing', 'one', 1)).rejects.toThrow(/since you opened it/); });

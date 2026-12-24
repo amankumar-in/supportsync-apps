@@ -124,7 +124,7 @@ export async function correctHours(ctx: Ctx, id: string, i: { date: string; hour
   const old = await getRecord(ctx, 'supervision_hours', id, SYS); const settings = await loadWorkforceSettings(ctx.agency.id); const mine = old.user_id === ctx.user.id; const day = dayOf(old.date)!;
   const supervises = !mine && (await supervisorsOn(ctx.agency.id, String(old.user_id), day)).some((a) => a.supervisor_id === ctx.user.id) && (!settings.supervisionCategories.includes(String(old.category)) || old.supervisor_id === ctx.user.id);
   if (!mine && !supervises) throw forbidden('Only the supervisee, or the supervisor who gave this supervision, can correct it.');
-  if (old.status !== 'approved') throw badRequest('Only approved hours are corrected. Change this entry instead.');
+  if (old.status !== 'approved') throw badRequest('Only approved hours can be corrected. Edit this entry instead.');
   if (i.date > agencyToday(ctx)) throw fieldError('date', 'The date can’t be in the future.');
   if (i.date === day && i.hours === Number(old.hours)) throw fieldError('hours', 'Change the date or the hours.');
   if ((await query(`select 1 from o_supervision_hours where agency_id = $1 and corrects_id = $2 and deleted_at is null and status in ('submitted', 'returned', 'draft')`, [ctx.agency.id, id])).length) throw badRequest('A correction of this entry is already waiting.');
@@ -190,12 +190,14 @@ export async function logFile(ctx: Ctx, userId: string, format: 'csv' | 'pdf', f
 
 /** What a supervisor needs to see about each trainee besides the hours: tasks past due, training that is missing or late, and emergency access in the last 30 days. */
 export async function watchOf(agencyId: string, userIds: string[], today: string) {
-  if (!userIds.length) return new Map<string, { tasks: number; training: number; emergency: number }>(); const p = [agencyId, userIds, today];
+  if (!userIds.length) return new Map<string, { tasks: number; training: number; emergency: number; disclosures: number; grants: number }>(); const p = [agencyId, userIds, today];
   const n = async (sql: string, params: unknown[] = p) => new Map((await query<{ u: string; n: number }>(sql, params)).map((r) => [r.u, r.n]));
-  const [tasks, training, emergency] = await Promise.all([
+  const [tasks, training, emergency, disclosures, grants] = await Promise.all([
     n(`select assignee_id as u, count(*)::int as n from o_task where agency_id = $1 and assignee_id = any($2::text[]) and deleted_at is null and status not in ('done', 'cancelled') and due_date < $3::date group by 1`),
     n(`select user_id as u, count(*)::int as n from o_training_assignment where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null and status in ('assigned', 'in_progress') and due_date < $3::date group by 1`),
     n(`select user_id as u, count(*)::int as n from emergency_access where agency_id = $1 and user_id = any($2::text[]) and started_at >= $3 group by 1`, [agencyId, userIds, new Date(now().getTime() - 30 * 86_400_000)]),
+    n(`select assignee_id as u, count(*)::int as n from o_task where agency_id = $1 and assignee_id = any($2::text[]) and deleted_at is null and status not in ('done', 'cancelled') and source_key like 'trainee_disclosure:%' group by 1`, [agencyId, userIds]),
+    n(`select trainee_id as u, count(*)::int as n from trainee_grant where agency_id = $1 and trainee_id = any($2::text[]) and granted_by is not null and ended_at is null and ends_on >= $3::date group by 1`),
   ]);
-  return new Map(userIds.map((u) => [u, { tasks: tasks.get(u) ?? 0, training: training.get(u) ?? 0, emergency: emergency.get(u) ?? 0 }]));
+  return new Map(userIds.map((u) => [u, { tasks: tasks.get(u) ?? 0, training: training.get(u) ?? 0, emergency: emergency.get(u) ?? 0, disclosures: disclosures.get(u) ?? 0, grants: grants.get(u) ?? 0 }]));
 }

@@ -73,7 +73,7 @@ export async function recordAgreement(ctx: Ctx, input: RecordAgreement) {
   const id = await addAgreement(ctx.agency.id, person, { channel: input.channel, address, basis: input.written ? 'written' : 'number_given', topics: input.written ? input.topics : [], how: input.written ? 'paper' : 'told', documentId: input.written ? input.document_id : null, note: input.note, agreedOn: input.agreed_on, by: ctx.user.id });
   if (input.object === 'member' && record[flagOf(input.channel)] !== true && (input.channel === 'email' || address === addressOf(person, 'sms'))) await updateRecord(ctx, 'member', input.id, { [flagOf(input.channel)]: true }, { system: true, reason: 'Agreement recorded' });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: input.object, recordId: input.id, recordLabel: person.name, ip: ctx.ip, reason: input.note ?? null,
-    summary: `Recorded the agreement to ${input.channel === 'sms' ? 'texts' : 'email'}${input.written ? ` in writing: ${topicWords(input.topics ?? [])}` : ', told to staff'}` });
+    summary: `Recorded the agreement to ${input.channel === 'sms' ? 'texts' : 'email'}${input.written ? ` in writing: ${topicWords(input.topics ?? [])}` : ', staff informed'}` });
   return { id };
 }
 export async function stopAgreement(ctx: Ctx, input: { object: 'member' | 'member_contact'; id: string; agreement_id: string; why: string }) {

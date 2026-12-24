@@ -33,7 +33,7 @@ async function sitePlaces(q: Q, agencyId: string, siteId: string): Promise<{ nam
 }
 
 const full = (name: string, p: Places): string | null => (p.open === null || p.open >= 1 ? null
-  : `${name} has no open place: ${p.active} active${p.reserved ? ` and ${p.reserved} reserved` : ''}, with a capacity of ${p.capacity}.`);
+  : `${name} has no openings: ${p.active} active${p.reserved ? ` and ${p.reserved} reserved` : ''}, capacity ${p.capacity}.`);
 /** What to say before one more member is enrolled in this case's program and site. Empty when there is room, or no limit is set. */
 export async function capacityWarnings(q: Q, agencyId: string, episode: Record<string, unknown>): Promise<string[]> {
   const [program, site] = await Promise.all([episode.program_id ? programPlaces(q, agencyId, String(episode.program_id)) : null, episode.site_id ? sitePlaces(q, agencyId, String(episode.site_id)) : null]);

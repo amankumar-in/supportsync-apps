@@ -95,3 +95,6 @@
 
 .elig-sourced { border-bottom: 1px dotted var(--ant-color-text-quaternary); cursor: help; }
 @media (max-width: 767px) { .elig-ask, .elig-two { grid-template-columns: minmax(0, 1fr); } }
+
+.elig-rule { border-block-end: 1px solid var(--ant-color-border-secondary); padding-block-end: var(--ant-padding-sm); margin-block-end: var(--ant-margin-sm); }
+.elig-rule-foot { display: flex; justify-content: space-between; align-items: center; }

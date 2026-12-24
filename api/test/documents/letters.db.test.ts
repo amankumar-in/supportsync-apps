@@ -35,8 +35,8 @@ describe.skipIf(!url)('letters from templates', () => {
       for (const x of gone) expect(shown.text, name).not.toContain(x);
       for (const x of kept) expect(shown.text, name).toContain(x);
       expect(shown.held.length, name).toBeGreaterThan(0);
-      for (const h of shown.held) { expect(shown.missing).toContain(h.field); expect(h.reason).toMatch(/not printed/); }
-      await expect(templates.generateLetter(ctx, letter.id, { memberId: m.id }), name).rejects.toThrow(/not printed/);
+      for (const h of shown.held) { expect(shown.missing).toContain(h.field); expect(h.reason).toMatch(/(aren’t|not) printed/i); }
+      await expect(templates.generateLetter(ctx, letter.id, { memberId: m.id }), name).rejects.toThrow(/not printed/i);
       const made = await templates.generateLetter(ctx, letter.id, { memberId: m.id, withoutHeld: true });
       const [kept_] = await db.query<any>(`select content from doc_text where document_id = $1`, [made.document.id]); expect(kept_.content).toContain(name);
       for (const x of gone) expect(kept_.content).not.toContain(x);

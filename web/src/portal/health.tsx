@@ -126,7 +126,7 @@ function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   const send = async () => { setBusy(true); try { await papi(`/api/portal/health/medications/${med.id}/refill`, { json: { left, note } }); void message.success(t.refillSent); setOpen(false); onDone(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
-  const how = [med.dose, med.route ? t.routes[med.route] ?? med.how_taken : null, med.how_often, med.as_needed ? t.asNeeded : null].filter(Boolean).join(', ');
+  const how = [med.dose, med.route ? (med.own_words ? null : t.routes[med.route]) ?? med.how_taken : null, med.how_often, med.as_needed ? t.asNeeded : null].filter(Boolean).join(', ');
   return (
     <li>
       <span className="pt-list-main">

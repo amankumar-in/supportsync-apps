@@ -24,8 +24,8 @@ export interface PayerDecision {
 
 export interface LineMoney { charge: number; expected: number | null; encounterOnly: boolean }
 
-/** What a posting rule can do with a reason code: adjust it off, take it as paid under the case rate, leave it with the member or the next payer, or treat it as denied. */
-export type PostingAction = 'contractual' | 'case_rate' | 'member' | 'denial';
+/** What a posting rule can do with a reason code: adjust it off, take it as paid under the case rate, leave it with the member or the next payer, treat it as denied, or ignore it: nothing is posted for it and its amount stays on the balance. */
+export type PostingAction = 'contractual' | 'case_rate' | 'member' | 'denial' | 'ignore';
 
 export interface PostingRules { contractualCarcs: string[]; caseRateCarcs: string[]; underpaymentTolerance: number; denialCategoryMap?: Record<string, string>;
   /** What an approved rule says about a reason code of this payer. Null: no rule, the lists above decide. */
@@ -48,11 +48,13 @@ const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 const codeOf = (a: Adjustment) => `${a.group}-${a.reason}`;
 
 export function planLine(decision: PayerDecision, line: LineMoney, rules: PostingRules): PostingPlan {
-  const { paid, adjustments } = decision;
+  const { paid } = decision;
   const entries: LedgerEntry[] = [];
   const meaning = rules.meaning ?? carcText;
   const entry = (type: LedgerEntry['type'], a: Adjustment) => entries.push({ type, amount: round2(a.amount), group: a.group, reason: a.reason, text: meaning(a.reason) });
   const ruled = (a: Adjustment) => rules.action?.(a.reason) ?? null;
+  // An ignored code says nothing. When it is the only one on a line that was not paid, the line is still a denial: the payer paid nothing.
+  const adjustments = decision.adjustments.filter((a) => ruled(a) !== 'ignore');
   const contractual = (a: Adjustment) => { const r = ruled(a); return r ? r === 'contractual' : rules.contractualCarcs.includes(a.reason); };
   const underCaseRate = (a: Adjustment) => { const r = ruled(a); return r ? r === 'case_rate' : rules.caseRateCarcs.includes(a.reason); };
   const denies = (a: Adjustment) => ruled(a) === 'denial';
@@ -61,8 +63,8 @@ export function planLine(decision: PayerDecision, line: LineMoney, rules: Postin
   const pr = adjustments.filter(memberOwes);
   const others = adjustments.filter((a) => !memberOwes(a));
   const patientResponsibility = round2(pr.reduce((s, a) => s + a.amount, 0));
-  const codes = adjustments.map(codeOf).join(', ');
-  const text = adjustments.map((a) => `${codeOf(a)} ${meaning(a.reason)}`).join(' ').slice(0, 250);
+  const told = adjustments.length ? adjustments : decision.adjustments; const codes = told.map(codeOf).join(', ');
+  const text = told.map((a) => `${codeOf(a)} ${meaning(a.reason)}`).join(' ').slice(0, 250);
 
   // A reversal takes back an earlier decision: every amount arrives negative and is posted as it is.
   if (decision.claimStatus === '22' || (paid < 0 && adjustments.every((a) => a.amount <= 0))) {
@@ -85,7 +87,7 @@ export function planLine(decision: PayerDecision, line: LineMoney, rules: Postin
     if (decision.claimStatus === '4' || denying.length || !adjustments.length || (others.length > 0 && !pr.length)) {
       for (const a of others) entry('denial', a);
       for (const a of pr) entry('patient_responsibility', a);
-      const cause = rootCauseFor(denying.length ? denying : adjustments, rules.denialCategoryMap);
+      const cause = rootCauseFor(denying.length ? denying : told, rules.denialCategoryMap);
       return {
         result: 'denied', isDenial: true, entries, patientResponsibility,
         workItem: { type: 'denial', amount: round2(line.expected && line.expected > 0 ? line.expected : line.charge), codes, text: text || 'The payer paid nothing and gave no reason.', rootCause: cause.cause, suggestion: cause.suggestion },

@@ -28,7 +28,7 @@ export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | 
   return closedTags(async () => {
     const { event } = await getEvent(ctx, eventId, occurrence); const e = event as Rec; const time = { time_zone: ctx.agency.timezone, event_id: eventId, occurrence, start_at: e.start_at as string, end_at: e.end_at as string };
     if (e.access !== 'details' || e.kind !== 'appointment') throw badRequest('Only an appointment you can open can be made available offline.');
-    if (typeof e.member_id !== 'string') throw badRequest('This appointment has no member, so there is nothing to keep.');
+    if (typeof e.member_id !== 'string') throw badRequest('This appointment has no member, so there’s nothing to make available offline.');
     if (Date.parse(String(e.end_at)) < now().getTime() - PACK_HOURS * 3_600_000 || Date.parse(String(e.start_at)) > now().getTime() + PACK_HOURS * 3_600_000) throw badRequest('Make a visit available offline within 24 hours of its start.');
     const m = (await getRecord(ctx, 'member', e.member_id)) as Rec;
     if (m.safety_hold === true || mostSensitive(m as unknown as MemberContact) || (await safeContactProblem(ctx.agency.id, String(m.id), agencyToday(ctx)))) return { member_id: String(m.id), content: { ...time, check_online: CHECK_ONLINE } };

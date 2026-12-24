@@ -36,6 +36,21 @@ export async function pointOf(agencyId: string, address: string, fetchImpl: Fetc
   return point;
 }
 
+export interface Suggested { street: string; city: string; state: string; zip: string }
+/** Whole street addresses that match what is being typed, nearest match first. Empty when no address finder is set or it does not answer: the person types on. */
+export async function suggestAddresses(typed: string, fetchImpl: Fetch = fetch): Promise<Suggested[]> {
+  const words = typed.trim(); if (!base(process.env.GEOCODE_URL) || words.length < 5 || !/\d/.test(words) || !/[a-z]{2}/i.test(words)) return [];
+  const params = new URLSearchParams({ q: words, format: 'jsonv2', limit: '6', countrycodes: 'us', addressdetails: '1', layer: 'address' });
+  const res = await fetchImpl(`${base(process.env.GEOCODE_URL)}/search?${params}`, { signal: AbortSignal.timeout(3000), headers: { Accept: 'application/json' } }).catch(() => null);
+  if (!res?.ok) return [];
+  const hits = (await res.json().catch(() => [])) as Array<{ address?: Record<string, string> }>;
+  const found = (Array.isArray(hits) ? hits : []).flatMap(({ address: a }) => {
+    const city = a?.city ?? a?.town ?? a?.village ?? a?.hamlet; const state = /^US-([A-Z]{2})$/.exec(a?.['ISO3166-2-lvl4'] ?? '')?.[1];
+    return a?.house_number && a.road && city && state ? [{ street: `${a.house_number} ${a.road}`, city, state, zip: a.postcode?.slice(0, 5) ?? '' }] : [];
+  });
+  return [...new Map(found.map((x) => [`${x.street}|${x.zip}`.toLowerCase(), x])).values()].slice(0, 5);
+}
+
 export interface Leg { minutes: number; miles: number }
 /** The drive from each address to the next. A leg is null when an end has no address or cannot be placed. */
 export async function driveLegs(agencyId: string, addresses: Array<string | null>, fetchImpl: Fetch = fetch): Promise<Array<Leg | null>> {

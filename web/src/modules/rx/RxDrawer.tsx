@@ -77,13 +77,13 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
           {mode === 'typed' ? <Form.Item name="sig_text" label="Directions" rules={need('Directions')}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : <>
             <div className="rxd-two">
               {mode === 'parts' && !v.dose_per_kg && number('dose_amount', 'Dose')}<Form.Item name="dose_unit" label="Dose unit" rules={need('Dose unit')}><PicklistInput picklist="med_unit" /></Form.Item><Form.Item name="route" label="Route"><PicklistInput picklist="med_route" /></Form.Item>
-              {mode === 'parts' && <><Form.Item name="frequency" label="How often" rules={need('How often')}><PicklistInput picklist="rx_frequency" /></Form.Item>{number('duration_days', 'Duration in days', 1, 365, false)}
+              {mode === 'parts' && <><Form.Item name="frequency" label="Frequency" rules={need('Frequency')}><PicklistInput picklist="rx_frequency" /></Form.Item>{number('duration_days', 'Duration in days', 1, 365, false)}
                 <Form.Item name="dose_per_kg" label="Dose per kilogram" extra={v.dose_per_kg ? (d.weight ? `Weight: ${d.weight.weight_lb} lb, ${formatDate(d.weight.on)}` : 'No weight recorded') : undefined}><InputNumber min={0} className="ss-full" /></Form.Item></>}
             </div>
             {mode === 'taper' && <Form.List name="steps_schedule" initialValue={[{}, {}]}>{(fields, { add, remove }) => <>
               {fields.map((f, i) => <div key={f.key} className="rxd-step">
                 <Form.Item name={[f.name, 'dose_amount']} label={i ? undefined : 'Dose'} rules={need('Dose')}><InputNumber min={0} aria-label={`Dose, step ${i + 1}`} className="ss-full" /></Form.Item>
-                <Form.Item name={[f.name, 'frequency']} label={i ? undefined : 'How often'} rules={need('How often')}><PicklistInput picklist="rx_frequency" /></Form.Item>
+                <Form.Item name={[f.name, 'frequency']} label={i ? undefined : 'Frequency'} rules={need('Frequency')}><PicklistInput picklist="rx_frequency" /></Form.Item>
                 <Form.Item name={[f.name, 'days']} label={i ? undefined : 'Days'} rules={need('Days')}><InputNumber min={1} max={365} aria-label={`Days, step ${i + 1}`} className="ss-full" /></Form.Item>
                 <Button type="text" icon={<Icon name="close" />} aria-label={`Remove step ${i + 1}`} onClick={() => remove(f.name)} />
               </div>)}

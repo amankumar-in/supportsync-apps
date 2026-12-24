@@ -107,6 +107,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const type = event.appointment_type_id ? typeById.get(event.appointment_type_id) : undefined;
   const elsewhere = event.time_zone && event.time_zone !== tz && !event.all_day ? event.time_zone : null;
   const isAppointment = event.kind === 'appointment';
+  // A visit that will not take place offers nothing that belongs to holding it: no video room, check-in, consent or coverage check.
+  const off = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'no_show'].includes(event.status ?? '');
   const amGuest = event.attendees?.find((a) => a.type === 'staff' && a.user_id === me);
   const isOrganizer = event.organizer_id === me || event.staff_id === me || (!event.organizer_id && event.can_edit);
   const locked = isLocked(event);
@@ -203,7 +205,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
-            {join
+            {off ? <Typography.Text type="secondary">Video visit</Typography.Text> : join
               ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
               : tooEarly ? <Typography.Text type="secondary">Video visit · Opens {count(joinMinutes, 'minute')} before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
             {event.telehealth_url && <Tooltip title="Copy link"><Button icon={<LinkOutlined />} aria-label="Copy video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
@@ -224,7 +226,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
       {sensitive.dialog}
       {keeping && <KeepVisit eventId={event.id} occurrence={event.occurrence ?? null} onClose={() => setKeeping(false)} />}
-      {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.id} paymentFor="copay" />}
+      {paying && event.member_id && <PaymentModal open onClose={() => setPaying(false)} memberId={event.member_id} eventId={event.instance_id} paymentFor="copay" />}
       <div className="cal-details-bar">
         {event.can_edit && !event.external_source && <Tooltip title="Edit"><Button type="text" icon={<EditOutlined />} aria-label="Edit" onClick={() => host.editEvent(event.instance_id)} /></Tooltip>}
         {event.can_edit && (boot?.permissions.calendar_event.delete || event.organizer_id === me) && <Tooltip title={locked ? 'Change the status before deleting' : 'Delete'}><Button type="text" icon={<DeleteOutlined />} aria-label="Delete" disabled={locked} onClick={() => { onClose(); void actions.deleteEvent(event); }} /></Tooltip>}
@@ -281,7 +283,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
@@ -293,6 +294,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
+
+      {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
       <div className="cal-details-body">
         {where}
@@ -319,14 +322,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
         {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
-          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Cancelled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}`} description={event.cancel_note ?? undefined} />
+          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Canceled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} ${event.cancel_reason ? ` · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}` : ''}`} description={event.cancel_note ?? undefined} />
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
         {care?.coverage && (
           <Row icon={<SafetyCertificateOutlined />}>
             <Space wrap size={8}>
               <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
-              {care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
+              {!off && care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
               {event.member_id && <ScanCardButton size="small" kind="insurance" memberId={event.member_id} onSaved={() => void queryClient.invalidateQueries({ queryKey: ['cards'] })} />}
               {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
             </Space>
@@ -334,7 +337,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           </Row>
         )}
         {Boolean(event._labels?.payer_id || event.copay) && <Row icon={<DollarOutlined />}>{[event._labels?.payer_id, event._labels?.payer_2_id, event._labels?.payer_3_id].filter(Boolean).join(', ')}{Number(event.copay ?? 0) > 0 ? ` · Copay $${Number(event.copay).toFixed(2)}` : ''}{event._labels?.referring_provider_id ? ` · Referred by ${event._labels.referring_provider_id}` : ''}</Row>}
-        {care?.needs?.some((n) => !n.done && !(care.consent && n.key === care.consent.type)) && (
+        {!off && care?.needs?.some((n) => !n.done && !(care.consent && n.key === care.consent.type)) && (
           <Row icon={<ExclamationCircleOutlined />}>
             <span>Outstanding</span>
             <ul className="cal-needs">{care.needs.filter((n) => !n.done && !(care.consent && n.key === care.consent.type)).map((n) => (
@@ -342,8 +345,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             ))}</ul>
           </Row>
         )}
-        {care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
-        {care?.consent && !care.consent.on_file && event.member_id && <div className="ss-gap-top"><SendConsentButton memberId={event.member_id} preset={care.consent.type} size="small" label="Send consent" /></div>}
+        {!off && care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
+        {!off && care?.consent && !care.consent.on_file && event.member_id && <div className="ss-gap-top"><SendConsentButton memberId={event.member_id} preset={care.consent.type} size="small" label="Send consent" /></div>}
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
@@ -357,7 +360,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         </Typography.Text>
       </div>
       {reschedule.dialog}
-      {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
+      {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.instance_id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
       {starting && event.member_id && <StartFormModal open onClose={() => setStarting(null)} memberId={event.member_id} memberName={memberName(event)} formId={starting} episodeId={event.episode_id ?? undefined} />}
       {addingCoverage && <RecordForm object="coverage" open defaults={{ member_id: event.member_id }} defaultLabels={{ member_id: memberName(event) ?? 'Member' }} onClose={() => setAddingCoverage(false)} onSaved={() => { setAddingCoverage(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} title="New coverage" />}
       {rosterOpen && <GroupRosterDrawer event={event} onClose={() => setRosterOpen(false)} />}

@@ -47,13 +47,15 @@ const PricesPage = page(() => import('./pages/PricesPage'), 'PricesPage');
 const SupportAccessPage = page(() => import('./pages/SupportAccessPage'), 'SupportAccessPage');
 const DeletionsPage = page(() => import('./pages/DeletionsPage'), 'DeletionsPage');
 const DeletionPage = page(() => import('./pages/DeletionPage'), 'DeletionPage');
+const DemosPage = page(() => import('./pages/DemosPage'), 'DemosPage');
+const DemoHoursPage = page(() => import('./pages/DemoHoursPage'), 'DemoHoursPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
 type Item = { path: string; label: string; needs?: string };
 /** Four areas of work, so that a page is found by what it is for: serving agencies, what they can buy, keeping it running, and SupportSync's own setup. */
 const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }> = [
   { key: 'agencies', label: 'Agencies', icon: 'office', pages: [
-    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
+    { path: '/console/agencies', label: 'All agencies' }, { path: '/console/demos', label: 'Demos', needs: 'sales.work' }, { path: '/console/demo-hours', label: 'Demo hours', needs: 'sales.settings' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/deletions', label: 'Deleted agencies', needs: 'tenants.manage' }, { path: '/console/support-access', label: 'Support access', needs: 'support.request' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
   ] },
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
@@ -92,7 +94,7 @@ export function ConsoleApp() {
   if (operator.twoStep.missing) return (
     <div className="ss-center-screen"><div>
       <Alert type="warning" showIcon className="ss-gap-bottom" title={operator.twoStep.missing} />
-      <PasskeysCard />
+      {operator.twoStep.passkeys && <PasskeysCard />}
       <TwoStepCard />
       <Space className="ss-gap-top"><Button type="primary" onClick={() => void me.refetch()}>Continue to the console</Button><Button onClick={() => void signOut()}>Sign out</Button></Space>
     </div></div>
@@ -123,6 +125,8 @@ export function ConsoleApp() {
               <Route path="agencies/:id" element={<AgencyPage />} />
               <Route path="deletions" element={<DeletionsPage />} />
               <Route path="deletions/:id" element={<DeletionPage />} />
+              <Route path="demos" element={<DemosPage />} />
+              <Route path="demo-hours" element={<DemoHoursPage />} />
               <Route path="requests" element={<RequestsPage />} />
               <Route path="support-access" element={<SupportAccessPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />

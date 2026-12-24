@@ -1,16 +1,18 @@
 // Special permissions added with the compliance, workforce and funding modules. Agencies that
 // existed before these modules get them on their standard roles once, at start-up. An agency that later
 // removes one from a role keeps its choice: each permission is only ever handed out one time per agency.
-import { withoutCases } from '../../platform/staff-roles.js';
+import { lockOf, withoutCases } from '../../platform/staff-roles.js';
+import { rightsBeside } from '../../platform/record-rights.js';
+import { allObjects } from '../../platform/registry.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { roleTemplates } from '../../platform/default-roles.js';
 
 export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold', 'address.reveal', 'data.export_health', 'data.approve_export', 'data.approve_disposal',
-  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
+  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'funding.manage', 'grants.budget', 'contracts.manage', 'reports.approve',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',
+  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'plan_form.send', 'plan_form.reroute', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -91,7 +93,28 @@ export async function keepMemberMessageRoles(): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{memberMessagesKept}', 'true'::jsonb) where not coalesce((settings->>'memberMessagesKept')::boolean, false)`);
 }
 
+/** Exporting was one right for everything, and printing and approving asked for none of their own. Now each record type has its own. Every role keeps, once, what it could do. */
+export async function grantRecordRights(): Promise<void> {
+  for (const a of await query<{ id: string }>(`insert into startup_step (key, agency_id) select 'record_rights', id from agency on conflict do nothing returning agency_id as id`)) await inAgency(a.id, async () => {
+    for (const r of await query<{ id: string; key: string; based_on: string | null; permissions: string[]; no_cases: boolean }>(`select id, key, based_on, permissions, no_cases from role where agency_id = $1`, [a.id])) {
+      const add = withoutCases(r, rightsBeside(r.permissions, allObjects())).filter((p) => !r.permissions.includes(p) && !lockOf(r, p));
+      if (add.length) await query(`update role set permissions = $2 where id = $1`, [r.id, [...r.permissions, ...add]]);
+    }
+  });
+}
+
 /** The audit log was once open to supervisors. It is for the privacy officer, and for the administrator and an auditor with a reason. A role an agency made itself keeps what the agency gave it. */
 export async function closeAuditToSupervisors(): Promise<void> {
   await query(`with todo as (insert into startup_step (key, agency_id) select 'audit_supervisor', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'audit.view') from todo where r.agency_id = todo.agency_id and r.system and r.key = 'supervisor'`);
+}
+
+/** Managing grants once meant their budgets and the funding sources too, managing staff meant the agency's contracts, and setting up the agency meant approving required reports. A role an agency made keeps what it could do. */
+export async function keepFundingRoles(): Promise<void> {
+  for (const [had, gets] of [['grants.manage', ['grants.budget', 'funding.manage']], ['workforce.manage', ['contracts.manage']], ['setup.agency', ['reports.approve']]] as const) await query(`with todo as (insert into startup_step (key, agency_id) select $1, id from agency on conflict do nothing returning agency_id)
+    update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || $3::text[]) p) from todo where r.agency_id = todo.agency_id and not r.system and $2 = any(r.permissions)`, [`split_${had}`, had, gets]);
+}
+
+/** A safety hold is lifted by a supervisor or a safety administrator only (PLAT-160). The privacy officer and the administrator could once; either can be given the role of safety administrator as well. */
+export async function leaveHoldsToSafety(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'hold_lifters', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'safety.lift_hold') from todo where r.agency_id = todo.agency_id and r.key not in ('supervisor', 'safety_administrator') and coalesce(r.based_on, '') not in ('supervisor', 'safety_administrator')`);
 }

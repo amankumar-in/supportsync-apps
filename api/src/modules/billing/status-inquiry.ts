@@ -2,6 +2,7 @@
 // status category (received, accepted, pending, paid, denied, not found) and, once paid, the amount and check number.
 // It goes over the payer's own connection (edi/adapter.ts). An agency with fictional records gets its answer from a simulator
 // that replies from what the payer would plausibly know (see simulate277). The request and the answer are always stored as they are.
+import { payerDaysSql } from './payer-rules.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -39,7 +40,7 @@ export function build276(items: Array<{ doc: ClaimDoc; payerClaimNumber: string 
   body.push(seg('NM1', '41', '2', clean(options.submitterName, 60), '', '', '', '', '46', clean(options.submitterId, 80)));
   const submitter = hl;
   body.push(seg('HL', ++hl, submitter, '19', '1'));
-  body.push(seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
+  const own = first.billingProvider.person; body.push(own ? seg('NM1', '1P', '1', clean(own.lastName, 60), clean(own.firstName, 35), '', '', '', 'XX', digits(first.billingProvider.npi)) : seg('NM1', '1P', '2', clean(first.billingProvider.name, 60), '', '', '', '', 'XX', digits(first.billingProvider.npi)));
   const provider = hl;
   for (const { doc, payerClaimNumber } of items) {
     body.push(seg('HL', ++hl, provider, '22', '0'));
@@ -158,7 +159,10 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   for (const id of [...new Set(claimIds)]) claims.push(await get(ctx, 'claim', id));
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
-  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
+  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Check one payer at a time. These claims went to different payers.');
+  // One question names one billing provider, so claims of several providers are asked in turn.
+  const billers = [...new Set(claims.map((c) => (c.billing_provider_id as string | null) ?? ''))];
+  if (billers.length > 1) { const got = []; for (const b of billers) got.push(...(await inquireStatus(ctx, claims.filter((c) => (c.billing_provider_id ?? '') === b).map((c) => String(c.id)))).results); return { results: got }; }
   const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!; const payerId = String(payer.id);
   const gate = await sendGate(ctx.agency, { what: 'claims', payerId });
   if (gate.go === 'stop') throw conflict(`${gate.message ?? 'Nothing was sent.'} Ask by phone or on the payer’s portal, and record the answer on the claim.`);
@@ -229,8 +233,7 @@ export async function stediClaimStatus(agencyId: string, x12: string, apiKey: st
 /** Asks about every sent claim with no answer after the agency's follow-up days, one payer at a time. */
 export async function inquireNoResponse(ctx: Ctx): Promise<{ asked: number; results: Awaited<ReturnType<typeof inquireStatus>>['results'] }> {
   const settings = billingSettings(ctx);
-  const before = new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString();
-  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz`, [before], 'order by t.submitted_at asc limit 500');
+  const waiting = await rows(ctx, 'claim', `t.status in ('submitted', 'accepted') and t.submitted_at < $2::timestamptz - make_interval(days => ${payerDaysSql('no_response', 't.payer_id', 'agency_day($1, $2::timestamptz)', '$3')})`, [now().toISOString(), settings.noResponseDays], 'order by t.submitted_at asc limit 500');
   const byPayer = new Map<string, string[]>();
   for (const c of waiting) { const list = byPayer.get(c.payer_id) ?? []; list.push(c.id); byPayer.set(c.payer_id, list); }
   const results: Awaited<ReturnType<typeof inquireStatus>>['results'] = [];

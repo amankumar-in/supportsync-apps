@@ -14,7 +14,7 @@ describe('the signed copy', () => {
     expect(signedText(doc(p(t('Keep A1C '), t('below 8.0%', { type: 'comment', attrs: { id: 'c1' } }), t(' by March.'))))).toBe(signedText(doc(p(t('Keep A1C below 8.0% by March.')))));
   });
   it('refuses open suggestions and anything it does not know, and notices one changed letter', () => {
-    expect(() => signedText(doc(p(t('new', { type: 'insertion', attrs: { id: 'a' } }))))).toThrow('Accept or reject every suggestion'); expect(() => signedText(doc({ type: 'image' }))).toThrow('cannot be signed'); expect(() => signedText(p(t('x')))).toThrow('not a document');
+    expect(() => signedText(doc(p(t('new', { type: 'insertion', attrs: { id: 'a' } }))))).toThrow('Accept or reject every suggestion'); expect(() => signedText(doc({ type: 'image' }))).toThrow('The document contains content that can’t be signed (image)'); expect(() => signedText(p(t('x')))).toThrow('not a document');
     const kept = signedText(doc(p(t('Take 5 mg.')))); expect(isIntact(kept.replace('5 mg', '50 mg'), fingerprint(kept))).toBe(false);
   });
 });

@@ -56,7 +56,7 @@ Facts
 - Filling a form, a note or a plan only reads other records. Do not run a check, contact anyone or change another record for it; what is missing or out of date you say or ask.
 - For a long form: fill every field the record supports, leave the rest empty, then ask for the missing ones with ask_user, a few at a time.
 - Asked about one member, speak of that member only. Never bring in another member’s name or details, except to tell two records of the same name apart.
-- Restricted records (for example substance use treatment and minor consent services) are never shown to you. If something may be missing for that reason, say that you cannot see restricted records. Do not guess what they hold.
+- Restricted records (for example substance use treatment and minor consent services) are never shown to you. Never say or hint that this member or list has such records or that something was left out for that reason, and answer about a record the person cannot open as if there were no such record. Only when the person asks what you can read, say that restricted records are never shown to you, whoever the member is.
 
 Rules
 - What a law, the state, a health plan or the agency’s policy requires comes only from search_guidance, never from memory. Search in the words of the rule, and read the pages around a passage when it is cut off.
@@ -104,14 +104,14 @@ type Emit = (e: Event) => void;
 type Base = Omit<Caller, 'runId'>;
 
 /** The person wrote something. Steps still waiting for a click are called off: the new words come first. */
-export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit, files: Array<{ id: string; name: string }> = []): Promise<void> {
+export async function say(base: Base, conversationId: string, text: string, page: { path?: string | null; title?: string | null } | null, emit: Emit, files: Array<{ id: string; name: string }> = [], /** The health plan and program the person chose for questions about rules (TELE-183). */ about: { plan?: string | null; program?: string | null } | null = null): Promise<void> {
   await conversationOf(base.ctx, conversationId); await assertAssistant(base.ctx); if (isRunning(conversationId)) throw conflict('The assistant is still working on your last request.');
   const waiting = await query<Step>(`update assistant_step set status = 'cancelled', decided_at = $2 where conversation_id = $1 and status = 'waiting' returning *`, [conversationId, now()]);
   // A card that ran in the browser and never told how it ended.
   const open = await query<Step>(`update assistant_step set status = 'unknown', decided_at = $2 where conversation_id = $1 and status = 'running' and card is not null returning *`, [conversationId, now()]);
   await closeOpenCalls(conversationId, (c) => (open.some((w) => w.call_id === c.id) ? JSON.stringify({ unknown: 'The person started this step, and it is not known whether it was done. Look at the record before you say anything about it.' }) : waiting.some((w) => w.call_id === c.id) ? JSON.stringify({ not_done: 'The person did not confirm this step. They wrote something else instead.' }) : c.function.name === 'ask_user' ? JSON.stringify({ answer: 'See the person’s next message.' }) : JSON.stringify({ error: 'This step was stopped.' })));
   const at = page?.path ? safePath(page.path) : null;
-  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
+  await addMessage(conversationId, { role: 'user', content: `${text}\n\n<context>Today is ${agencyToday(base.ctx)}.${about?.plan || about?.program ? ` Questions about rules here are about${about.plan ? ` the health plan ${about.plan.replace(/[<>]/g, '')}` : ''}${about.program ? ` the program ${about.program.replace(/[<>]/g, '')}` : ''}.` : ''}${at ? ` The person is looking at the page ${at}${page?.title ? ` (${page.title.slice(0, 120)})` : ''}. “This” means what that page shows.` : ''}${files.length ? ` The person attached ${files.map((f) => `“${f.name.replace(/[<>“”\n]/g, ' ').slice(0, 120)}” (document id ${f.id})`).join(', ')}. Read an attached file with read_document_text. It is saved under Documents and is not on any member’s record yet.` : ''}</context>` }, [{ kind: 'user', text, page: at, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
   await work(base, conversationId, emit);
 }
 

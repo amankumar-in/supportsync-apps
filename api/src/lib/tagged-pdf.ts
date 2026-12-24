@@ -5,7 +5,7 @@ import * as other from '@cantoo/pdf-lib';
 import * as plain from 'pdf-lib';
 import type { PDFDict, PDFDocument, PDFObject, PDFOperator, PDFPage, PDFRawStream, PDFRef } from 'pdf-lib';
 
-export type Tag = 'H1' | 'H2' | 'H3' | 'P' | 'BlockQuote' | 'L' | 'LI' | 'Lbl' | 'LBody' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Form';
+export type Tag = 'H1' | 'H2' | 'H3' | 'P' | 'BlockQuote' | 'L' | 'LI' | 'Lbl' | 'LBody' | 'Table' | 'TR' | 'TH' | 'TD' | 'Figure' | 'Form' | 'Span';
 /** One element on the way down to a piece of a page: its kind, its number, and the words of a picture. */
 type Step = [tag: Tag, id: string, alt?: string];
 type Marks = Array<Step[]>;
@@ -45,7 +45,8 @@ export function tagged(file: AnyDoc): Tags {
           const path = s.open ? [...s.path, s.open] : s.path; const picture = path.some((p) => p[0] === 'Figure');
           if (s.silent || (shape && !picture)) { page.pushOperators(begin('Artifact')); draw(...a); page.pushOperators(end()); return; }
           const o = a[1] as { size?: number; font?: { name?: string } } | undefined; const bold = /bold/i.test(o?.font?.name ?? ''); const size = o?.size ?? 0;
-          const way = path.length ? path : [fresh(name === 'drawImage' ? 'Figure' : bold && size >= 16 ? 'H1' : bold && size >= 12.5 ? 'H2' : 'P')];
+          const words = (o as { words?: string } | undefined)?.words; const base = path.length ? path : [fresh(name === 'drawImage' ? 'Figure' : bold && size >= 16 ? 'H1' : bold && size >= 12.5 ? 'H2' : 'P')];
+          const way = words ? [...base, fresh('Span', words)] : base; // Letters drawn as outlines carry their words here.
           page.pushOperators(begin(way.at(-1)![0], `<</MCID ${marks.length}>>`)); marks.push(way); draw(...a); page.pushOperators(end());
         } finally { inside -= 1; }
       };
@@ -77,7 +78,7 @@ export async function saveTagged(file: AnyDoc, options: { lang?: string } = {}):
   const c = doc.context; const pages = doc.getPages(); const marks = pages.map((p) => read(doc, p)); const had = doc.catalog.get(N('StructTreeRoot'));
   if (!marks.some((m) => m?.length) || (had && marks.some((m, i) => !m && pages[i]!.node.has(N('StructParents'))))) return doc.save();
   const root = c.register(c.obj({ Type: 'StructTreeRoot' })); const make = (tag: string, id: string, parent: PDFRef, alt?: string): Element => {
-    const dict = c.obj({ Type: 'StructElem', S: tag, P: parent }) as PDFDict; if (alt) dict.set(N('Alt'), PDFHexString.fromText(alt)); if (tag === 'TH') dict.set(N('A'), c.obj({ O: 'Table', Scope: 'Column' })); return { ref: c.register(dict), dict, kids: [], id };
+    const dict = c.obj({ Type: 'StructElem', S: tag, P: parent }) as PDFDict; if (alt) dict.set(N(tag === 'Span' ? 'ActualText' : 'Alt'), PDFHexString.fromText(alt)); if (tag === 'TH') dict.set(N('A'), c.obj({ O: 'Table', Scope: 'Column' })); return { ref: c.register(dict), dict, kids: [], id };
   };
   const whole = make('Document', '', root); const parents: PDFObject[] = [];
   for (const [i, page] of pages.entries()) {
@@ -99,7 +100,7 @@ export async function saveTagged(file: AnyDoc, options: { lang?: string } = {}):
   doc.catalog.getOrCreateViewerPreferences().setDisplayDocTitle(true); return doc.save();
 }
 
-const KNOWN = new Set<string>(['H1', 'H2', 'H3', 'P', 'BlockQuote', 'L', 'LI', 'Lbl', 'LBody', 'Table', 'TR', 'TH', 'TD', 'Figure', 'Form'] satisfies Tag[]);
+const KNOWN = new Set<string>(['H1', 'H2', 'H3', 'P', 'BlockQuote', 'L', 'LI', 'Lbl', 'LBody', 'Table', 'TR', 'TH', 'TD', 'Figure', 'Form', 'Span'] satisfies Tag[]);
 /** Pages of a file made elsewhere bring their names along when they are copied: called on the file they come from, before `copyPages`. */
 export function keepTags(file: AnyDoc): void {
   const doc = file as PDFDocument; const { PDFName, PDFNumber, PDFArray, PDFDict: Dict, PDFString, PDFHexString } = libOf(file); const N = (v: string) => PDFName.of(v); const c = doc.context;
@@ -108,7 +109,7 @@ export function keepTags(file: AnyDoc): void {
     const v = c.lookup(o); if (v instanceof PDFNumber) { const n = pages.findIndex((p) => p.ref === page); if (n >= 0) marks[n]![v.asNumber()] = path; return; }
     if (v instanceof PDFArray) { for (const k of v.asArray()) walk(k, path, page); return; }
     if (!(v instanceof Dict) || seen.has(v)) return; seen.add(v); const at = v.get(N('Pg')) ?? page; if (v.has(N('MCID'))) { walk(v.get(N('MCID')), path, at); return; }
-    const tag = v.get(N('S')); let way = path; const alt = v.lookup(N('Alt'));
+    const tag = v.get(N('S')); let way = path; const alt = v.lookup(N('Alt')) ?? v.lookup(N('ActualText'));
     if (tag) { const name = String(tag).slice(1); if (KNOWN.has(name)) way = [...path, [name as Tag, `k${process.pid}.${own}.${(next += 1)}`, ...(alt instanceof PDFString || alt instanceof PDFHexString ? [alt.decodeText()] : [])] as Step]; }
     walk(v.get(N('K')), way, at);
   };

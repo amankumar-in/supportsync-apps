@@ -47,7 +47,7 @@ const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or gua
 const OLD_BASES: Record<string, string> = { conservator_or_court: 'Conservator or court order' };
 const KINDS: Record<string, string> = { answer: 'Question', upload: 'Upload', confirm: 'Confirmation', rsvp: 'Yes or no', review: 'Information to read' };
 const ASKS: Record<string, string> = { answer: 'Question', confirm: 'What to confirm', rsvp: 'What the member is asked' };
-const ANSWERS: Record<string, Array<{ value: string; label: string }>> = { confirm: [{ value: 'correct', label: 'Correct' }, { value: 'needs_change', label: 'Needs change' }], rsvp: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'change', label: 'Asks to change' }], review: [{ value: 'read', label: 'Read' }] };
+const ANSWERS: Record<string, Array<{ value: string; label: string }>> = { confirm: [{ value: 'correct', label: 'Correct' }, { value: 'needs_change', label: 'Needs change' }], rsvp: [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'change', label: 'Requested change' }], review: [{ value: 'read', label: 'Read' }] };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
 const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
 type Dialog = null | { kind: 'code'; accountId: string; name: string } | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo'; task?: { id: string; subject: string } } | { kind: 'answer'; todo: Overview['todos'][number] } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
@@ -121,7 +121,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   // What the member sent is opened before it is accepted, the same way as in the review queue.
   const review = async (itemId: string) => {
     const found = (await api<{ items: ReviewItem[] }>(`/api/members/portal-queue?member=${id}`)).items.find((x) => x.id === itemId);
-    if (found) setReviewing(found); else { void message.info('This is no longer waiting.'); await q.refetch(); }
+    if (found) setReviewing(found); else { void message.info('This item is no longer pending.'); await q.refetch(); }
   };
   const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
@@ -179,7 +179,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
               <span className="ps-main"><strong>{h.contact.name}</strong>{h.contact.is_guardian && <Tag variant="filled">Guardian</Tag>}{h.grant && !h.grant.approved_at && <Tag color="gold" variant="filled">Waiting for approval</Tag>}{h.grant?.expired && <Tag color="red" variant="filled">Expired</Tag>}
                 <Typography.Text type="secondary" className="ps-block">{h.grant ? `Access: ${h.grant.scopes.map((s) => SCOPES[s] ?? s).join(', ') || 'None'} · ${BASES[h.grant.basis] ?? OLD_BASES[h.grant.basis] ?? h.grant.basis}${h.grant.expires_on ? ` · ${h.grant.expired ? 'Ended' : 'Ends'} ${formatDate(h.grant.expires_on)}` : ''}${h.grant.has_account ? '' : ' · No sign-in'}` : 'No access'}</Typography.Text>
                 {h.grant && <Typography.Text type="secondary" className="ps-block">{h.grant.episodes.length ? `Episodes: ${h.grant.episodes.map((e) => d.episodes.find((x) => x.id === e)?.number ?? '').join(', ')}` : 'Episodes: all that are not sensitive'}{h.grant.checked_by_name ? ` · Proof checked by ${h.grant.checked_by_name}` : ''}{h.grant.approved_by_name ? ` · Approved by ${h.grant.approved_by_name}` : ''}</Typography.Text>}
-                {h.ceiling.length === 0 && <Typography.Text type="secondary" className="ps-block">Access can be granted after what they may do is ticked on their record.</Typography.Text>}
+                {h.ceiling.length === 0 && <Typography.Text type="secondary" className="ps-block">Access can be granted after their permissions are selected on their record.</Typography.Text>}
                 {h.grant?.approved_at && !h.grant.expired && h.grant.working_scopes.length < h.grant.scopes.length && <Typography.Text type="warning" className="ps-block">Paused: {h.grant.scopes.filter((s) => !h.grant!.working_scopes.includes(s)).map((s) => SCOPES[s] ?? s).join(', ')} (safety hold, member-only consent, or authority on record)</Typography.Text>}
               </span>
               {editable && (
@@ -292,7 +292,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           </>
         ) : (
           <Form form={codeForm} layout="vertical" requiredMark={false}>
-            <Typography.Paragraph type="secondary">Only after you checked who they are. They ask for the link with “Forgot your password?” first.</Typography.Paragraph>
+            <Typography.Paragraph type="secondary">Only after you’ve checked who they are. They need to select “Forgot your password?” first.</Typography.Paragraph>
             <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           </Form>
         )}
@@ -318,7 +318,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             <Form.Item noStyle shouldUpdate={(a, b) => a.basis !== b.basis}>
               {({ getFieldValue }) => {
                 const basis = String(getFieldValue('basis') ?? '');
-                return <Form.Item name="proof" label="What did you check?" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Say what you checked.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Your agency accepts: ${d.settings.proof_policy[basis]}` : 'For example a court order, a birth certificate or a conservatorship letter.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
+                return <Form.Item name="proof" label="What did you check?" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Describe what you checked.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Your agency accepts: ${d.settings.proof_policy[basis]}` : 'For example a court order, a birth certificate or a conservatorship letter.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
               }}
             </Form.Item>
             <Form.Item name="expires_on" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => !x.isAfter(agencyDay(), 'day')} className="ps-wide" /></Form.Item>
@@ -374,7 +374,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           <Form form={answerForm} layout="vertical" requiredMark={false}>
             <Typography.Paragraph>{dialog.todo.question ?? dialog.todo.title}</Typography.Paragraph>
             {ANSWERS[dialog.todo.kind] && <Form.Item name="choice" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}><Radio.Group className="ps-choices" options={ANSWERS[dialog.todo.kind]} /></Form.Item>}
-            {dialog.todo.kind !== 'review' && <Form.Item name="text" label="What the member said" rules={dialog.todo.kind === 'answer' ? [{ required: true, whitespace: true, message: 'What the member said is required.' }] : undefined}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
+            {dialog.todo.kind !== 'review' && <Form.Item name="text" label="What the member said" rules={dialog.todo.kind === 'answer' ? [{ required: true, whitespace: true, message: 'Enter what the member said.' }] : undefined}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
             {dialog.todo.kind === 'upload' && <Form.Item name="document_id" label="File" extra="Add the file to the member’s documents first." rules={[{ required: true, message: 'File is required.' }]}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: id }]} /></Form.Item>}
             <Form.Item name="method" label="How" rules={[{ required: true, message: 'How is required.' }]}><Radio.Group options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }]} /></Form.Item>
             <Form.Item name="present" label="Who was present" rules={[{ required: true, whitespace: true, message: 'Who was present is required.' }]}><Input maxLength={200} /></Form.Item>

@@ -26,13 +26,13 @@ export function ReportDialog({ listing, onClose }: { listing: { id: string; name
   return (
     <FormDialog<{ kind: string; note: string }> title="Report a problem" about={listing.name} ok="Report" initial={{ kind: 'outdated' }} onClose={onClose} onSave={async (v) => { await act('suggest_resource_change', { resource_id: listing.id, kind: v.kind, note: v.note }); message.success('Problem reported'); }}>
       <Form.Item name="kind" label="Problem" rules={[required('Problem')]}><Choose options={[{ value: 'outdated', label: 'Details are out of date' }, { value: 'closed', label: 'Program is closed' }]} /></Form.Item>
-      <Reason name="note" label="What is wrong" />
+      <Reason name="note" label="Comments" />
     </FormDialog>
   );
 }
 export function VerifyDialog({ listing, onClose }: { listing: { id: string; name: string }; onClose: () => void }) {
   const { message } = App.useApp();
-  return <FormDialog<{ verified_how: string }> title="Verify listing" about={listing.name} ok="Verify listing" onClose={onClose} onSave={async (v) => { await act('verify_resource', { resource_id: listing.id, ...v }); message.success('Listing verified'); }}><Form.Item name="verified_how" label="How were the details checked" rules={[required('How the details were checked')]}><Choose options={HOW} /></Form.Item></FormDialog>;
+  return <FormDialog<{ verified_how: string }> title="Verify listing" about={listing.name} ok="Verify listing" onClose={onClose} onSave={async (v) => { await act('verify_resource', { resource_id: listing.id, ...v }); message.success('Listing verified'); }}><Form.Item name="verified_how" label="Verification method" rules={[required('Verification method')]}><Choose options={HOW} /></Form.Item></FormDialog>;
 }
 
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
@@ -53,7 +53,7 @@ export function ReviewDialog({ listing, suggestion: s, onClose }: { listing: Rec
         <Facts items={[['Suggestion', KIND[s.kind]], ['From', `${s.suggested_name ?? 'Staff'}, ${formatDate(s.created_at)}`], s.note && ['Comments', s.note]]} />
         {s.changes && <div className="rd-compare" role="table" aria-label="Suggested changes"><div role="row"><span role="columnheader">Detail</span><span role="columnheader">Now</span><span role="columnheader">Suggested</span></div>{Object.entries(s.changes).map(([k, v]) => { const f = fields.find((x) => x.key === k); return <div role="row" key={k}><b role="cell">{f?.label ?? k}</b><span role="cell" data-label="Now"><Value field={f} value={listing[k]} /></span><span role="cell" data-label="Suggested"><Value field={f} value={v} /></span></div>; })}</div>}
         <Form.Item name="decision" label="Decision" rules={[required('Decision')]}><Choose options={[{ value: 'accept', label: accept }, { value: 'decline', label: 'Decline' }]} /></Form.Item>
-        <Form.Item noStyle dependencies={['decision']}>{() => (form.getFieldValue('decision') === 'decline' ? <Reason name="reason" label="Reason" max={500} /> : <Form.Item name="verified_how" label="How were the details checked" rules={[required('How the details were checked')]}><Choose options={HOW} /></Form.Item>)}</Form.Item>
+        <Form.Item noStyle dependencies={['decision']}>{() => (form.getFieldValue('decision') === 'decline' ? <Reason name="reason" label="Reason" max={500} /> : <Form.Item name="verified_how" label="Verification method" rules={[required('Verification method')]}><Choose options={HOW} /></Form.Item>)}</Form.Item>
       </>}
     </FormDialog>
   );

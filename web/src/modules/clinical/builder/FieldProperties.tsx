@@ -103,7 +103,7 @@ export function FormulaInput({ value, onChange, def, disabled, id }: { value: st
       {!problem && unknown.length > 0 && <div className="clb-row-error">Not in the form: {unknown.join(', ')}</div>}
       {!problem && !unknown.length && value && <div className="clb-row-ok">The formula reads correctly{refs.length ? `. It uses: ${refs.join(', ')}` : ''}.</div>}
       <div className="clb-rule-add">
-        <Popover trigger="click" title="What a formula can use" content={<div className="clb-functions"><p>Use short names of questions, numbers, text in quotes, + − * / %, comparisons, and these:</p><dl>{FORMULA_FUNCTIONS.map(([name, what]) => <div key={name}><dt><code>{name}</code></dt><dd>{what}</dd></div>)}</dl></div>}>
+        <Popover trigger="click" title="What a formula can use" content={<div className="clb-functions"><p>Use question short names, numbers, quoted text, + − * / %, comparisons, and these:</p><dl>{FORMULA_FUNCTIONS.map(([name, what]) => <div key={name}><dt><code>{name}</code></dt><dd>{what}</dd></div>)}</dl></div>}>
           <Button size="small">What can a formula use?</Button>
         </Popover>
         {!disabled && <Select size="small" className="clb-insert" placeholder="Insert a question" showSearch={{ optionFilterProp: 'label' }} value={null} options={allFields(def).filter((f) => !['heading', 'instructions', 'score'].includes(f.type)).map((f) => ({ value: f.key, label: `${text(f.label)} (${f.key})` }))} onChange={(key) => { if (key) onChange(`${value ?? ''}${value && !/[\s(,]$/.test(value) ? ' ' : ''}${key}`); }} />}
@@ -179,12 +179,29 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
 }
 
 /** A PDF from Documents that is the agency's own: not from a member's record and not restricted. */
+export const useAgencyFiles = (types: string[]) => {
+  const files = useQuery({ queryKey: ['clinical', 'agency-files'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
+  return { loading: files.isLoading, usable: (files.data?.documents ?? []).filter((d) => types.includes(d.mime) && !d.member_id && !d.sensitive) };
+};
+/** A video from Documents, with captions for people who cannot hear it. It plays from here: no other company's player is loaded. */
+function VideoChoice({ field, disabled, set }: { field: FormField; disabled?: boolean; set: (change: (f: FormField) => void) => void }) {
+  const videos = useAgencyFiles(['video/mp4', 'video/webm']); const captions = useAgencyFiles(['text/vtt']);
+  return (
+    <>
+      <Row label="Video in Documents" help="MP4. Anyone filling the form can watch it.">
+        <Select aria-label="Video in Documents" disabled={disabled} loading={videos.loading} notFoundContent="No videos in Documents" showSearch={{ optionFilterProp: 'label' }} value={field.video?.id} options={videos.usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.video = { ...f.video, id, name: videos.usable.find((d) => d.id === id)?.name ?? '' }; })} />
+      </Row>
+      <Row label="Captions" help="A WebVTT file (.vtt) in Documents">
+        <Select aria-label="Captions" allowClear disabled={disabled || !field.video} loading={captions.loading} notFoundContent="No caption files in Documents" showSearch={{ optionFilterProp: 'label' }} value={field.video?.captions?.id} options={captions.usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id?: string) => set((f) => { if (f.video) f.video = { ...f.video, captions: id ? { id, name: captions.usable.find((d) => d.id === id)?.name ?? '' } : undefined }; })} />
+      </Row>
+    </>
+  );
+}
 function PdfChoice({ field, disabled, set }: { field: FormField; disabled?: boolean; set: (change: (f: FormField) => void) => void }) {
-  const files = useQuery({ queryKey: ['clinical', 'agency-pdfs'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
-  const usable = (files.data?.documents ?? []).filter((d) => d.mime === 'application/pdf' && !d.member_id && !d.sensitive);
+  const { loading, usable } = useAgencyFiles(['application/pdf']);
   return (
     <Row label="PDF in Documents" help="Anyone filling the form can read it.">
-      <Select aria-label="PDF in Documents" disabled={disabled} loading={files.isLoading} showSearch={{ optionFilterProp: 'label' }} value={field.document?.id} options={usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.document = { id, name: usable.find((d) => d.id === id)?.name ?? '' }; })} />
+      <Select aria-label="PDF in Documents" disabled={disabled} loading={loading} showSearch={{ optionFilterProp: 'label' }} value={field.document?.id} options={usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.document = { id, name: usable.find((d) => d.id === id)?.name ?? '' }; })} />
     </Row>
   );
 }
@@ -196,7 +213,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
   const spanish = hasSpanish(def);
   const set = (change: (f: FormField, draft: FormDefinition) => void) => mutate((draft) => { const found = findField(draft, fieldKey); if (found) change(found.field, draft); });
   const isChoice = CHOICE_TYPES.includes(field.type);
-  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf'].includes(field.type);
+  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf', 'video'].includes(field.type);
   const isResult = field.type === 'calculated' || field.type === 'score';
   const prefill = def.prefill?.find((m) => m.field === field.key);
   const writeback = def.writeback?.find((m) => m.field === field.key);
@@ -211,6 +228,8 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
     if (type === 'calculated') f.formula = f.formula ?? '0'; else delete f.formula;
     if (type === 'score') f.score = fresh.score; else delete f.score;
     if (type === 'lookup') f.lookup = f.lookup ?? fresh.lookup; else delete f.lookup;
+    if (type !== 'pdf') delete f.document;
+    if (type !== 'video') delete f.video;
     delete f.validation;
   });
   const scored = (def.scoring ?? []).filter((s) => s.items?.some((i) => i === field.key || i.startsWith(`${field.key}.`)));
@@ -228,18 +247,19 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
             <Row label="Field type" htmlFor={id('type')}>
               <Select id={id('type')} disabled={disabled} value={field.type} onChange={changeType} showSearch={{ optionFilterProp: 'label' }} options={FIELD_TYPES.map((t) => ({ value: t.type, label: t.label }))} />
             </Row>
-            {!isStatic && <Row label="Number shown" help="For example 10a" htmlFor={id('number')}><Input id={id('number')} disabled={disabled} maxLength={8} value={field.number ?? ''} onChange={(e) => set((f) => { f.number = e.target.value || undefined; })} /></Row>}
+            {!isStatic && <Row label="Question number" help="For example 10a" htmlFor={id('number')}><Input id={id('number')} disabled={disabled} maxLength={8} value={field.number ?? ''} onChange={(e) => set((f) => { f.number = e.target.value || undefined; })} /></Row>}
           </div>
-          <Row label="Export key" htmlFor={id('key')} help={published ? 'Used in rules, scores and reports. Changing it on a published form starts a new history for this question.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
+          <Row label="Export key" htmlFor={id('key')} help={published ? 'Used in rules, scores, and reports. Changing it on a published form starts a new answer history.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
             <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
           </Row>
           {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
           {field.type === 'date' && <Checkbox disabled={disabled} checked={Boolean(field.showAge)} onChange={(e) => set((f) => { f.showAge = e.target.checked || undefined; })}>Show the age beside it (a date of birth)</Checkbox>}
           {field.type === 'pdf' && <PdfChoice field={field} disabled={disabled} set={set} />}
-          {field.type === 'file' && <Row label="Taken with" htmlFor={id('capture')}><Select id={id('capture')} disabled={disabled} value={field.capture ?? 'file'} onChange={(v) => set((f) => { f.capture = v === 'file' ? undefined : (v as FormField['capture']); })} options={[{ value: 'file', label: 'Any file' }, { value: 'photo', label: 'Camera' }, { value: 'audio', label: 'Audio recording' }, { value: 'video', label: 'Video recording' }]} /></Row>}
-          {field.type === 'rating' && <div className="clb-grid2"><Row label="Shown as" htmlFor={id('icon')}><Select id={id('icon')} disabled={disabled} value={field.icon ?? 'stars'} onChange={(v) => set((f) => { f.icon = v; f.scale = { min: 1, max: 5 }; })} options={[{ value: 'stars', label: 'Stars' }, { value: 'smileys', label: 'Faces' }]} /></Row>{field.icon !== 'smileys' && <Row label="Most" htmlFor={id('most')}><InputNumber id={id('most')} disabled={disabled} min={3} max={10} value={field.scale?.max ?? 5} onChange={(v) => set((f) => { f.scale = { min: 1, max: v ?? 5 }; })} /></Row>}</div>}
+          {field.type === 'video' && <VideoChoice field={field} disabled={disabled} set={set} />}
+          {field.type === 'file' && <Row label="Capture method" htmlFor={id('capture')}><Select id={id('capture')} disabled={disabled} value={field.capture ?? 'file'} onChange={(v) => set((f) => { f.capture = v === 'file' ? undefined : (v as FormField['capture']); })} options={[{ value: 'file', label: 'Any file' }, { value: 'photo', label: 'Camera' }, { value: 'audio', label: 'Audio recording' }, { value: 'video', label: 'Video recording' }]} /></Row>}
+          {field.type === 'rating' && <div className="clb-grid2"><Row label="Shown as" htmlFor={id('icon')}><Select id={id('icon')} disabled={disabled} value={field.icon ?? 'stars'} onChange={(v) => set((f) => { f.icon = v; f.scale = { min: 1, max: 5 }; })} options={[{ value: 'stars', label: 'Stars' }, { value: 'smileys', label: 'Faces' }]} /></Row>{field.icon !== 'smileys' && <Row label="Maximum" htmlFor={id('most')}><InputNumber id={id('most')} disabled={disabled} min={3} max={10} value={field.scale?.max ?? 5} onChange={(v) => set((f) => { f.scale = { min: 1, max: v ?? 5 }; })} /></Row>}</div>}
           {field.type === 'slider' && <div className="clb-grid2"><Row label="Lowest" htmlFor={id('lo')}><InputNumber id={id('lo')} disabled={disabled} value={field.scale?.min ?? 0} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), min: v ?? 0 }; })} /></Row><Row label="Highest" htmlFor={id('hi')}><InputNumber id={id('hi')} disabled={disabled} value={field.scale?.max ?? 100} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), max: v ?? 100 }; })} /></Row></div>}
-          {field.type === 'grid' && <Row label="Each cell takes" htmlFor={id('cell')}><Select id={id('cell')} disabled={disabled} value={field.grid?.cell ?? 'single'} onChange={(cell) => set((f) => { f.grid = { cell, ...(cell === 'text' || cell === 'dropdown' ? { cols: f.grid?.cols ?? [{ key: 'col_1', label: 'First column' }] } : {}) }; })} options={[{ value: 'single', label: 'One tick per line' }, { value: 'checkbox', label: 'Any number of ticks' }, { value: 'text', label: 'Text' }, { value: 'dropdown', label: 'A choice from a list' }]} /></Row>}
+          {field.type === 'grid' && <Row label="Cell input type" htmlFor={id('cell')}><Select id={id('cell')} disabled={disabled} value={field.grid?.cell ?? 'single'} onChange={(cell) => set((f) => { f.grid = { cell, ...(cell === 'text' || cell === 'dropdown' ? { cols: f.grid?.cols ?? [{ key: 'col_1', label: 'First column' }] } : {}) }; })} options={[{ value: 'single', label: 'One tick per line' }, { value: 'checkbox', label: 'Any number of ticks' }, { value: 'text', label: 'Text' }, { value: 'dropdown', label: 'A choice from a list' }]} /></Row>}
           {field.type === 'grid' && field.grid?.cols && <Row label="Columns, separated by commas" htmlFor={id('cols')}><Input id={id('cols')} disabled={disabled} defaultValue={field.grid.cols.map((x) => text(x.label)).join(', ')} onBlur={(e) => set((f) => { const names = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (names.length) f.grid = { ...f.grid!, cols: names.map((label, i) => ({ key: f.grid!.cols![i]?.key ?? `col_${i + 1}`, label })) }; })} /></Row>}
           {(field.type === 'image' || field.type === 'body_map') && <Row label={field.type === 'image' ? 'Picture' : 'Own drawing (optional)'} help="PNG or JPG, under 400 KB"><PicturePick disabled={disabled} value={field.image} onChange={(image) => set((f) => { f.image = image; })} clearable={field.type === 'body_map'} /></Row>}
           {!isStatic && !isResult && (
@@ -321,12 +341,12 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
       children: (
         <div className="clb-props">
           <Row label="Show when"><ConditionEditor def={def} value={field.showIf} avoid={field.key} disabled={disabled} emptyText="Always shown." onChange={(c) => set((f) => { f.showIf = c; })} /></Row>
-          {!isStatic && !isResult && <Row label="Required when" help={field.required ? 'This question is always required, so this rule adds nothing.' : undefined}><ConditionEditor def={def} value={field.requiredIf} avoid={field.key} disabled={disabled} emptyText="No extra rule." onChange={(c) => set((f) => { f.requiredIf = c; })} /></Row>}
+          {!isStatic && !isResult && <Row label="Required when" help={field.required ? 'This question is already required, so this rule has no effect.' : undefined}><ConditionEditor def={def} value={field.requiredIf} avoid={field.key} disabled={disabled} emptyText="No extra rule." onChange={(c) => set((f) => { f.requiredIf = c; })} /></Row>}
           {!isStatic && !isResult && <Row label="Locked when"><ConditionEditor def={def} value={field.readOnlyIf} avoid={field.key} disabled={disabled} emptyText="Never locked." onChange={(c) => set((f) => { f.readOnlyIf = c; })} /></Row>}
           {['short_text', 'number', 'single_choice', 'dropdown', 'yes_no', 'hidden'].includes(field.type) && (
             <Row label="Set the answer when">
               <ConditionEditor def={def} value={field.valueIf?.[0]?.when} avoid={field.key} disabled={disabled} emptyText="Never set by a rule." onChange={(c) => set((f) => { f.valueIf = c ? [{ when: c, value: f.valueIf?.[0]?.value ?? '' }] : undefined; })} />
-              {field.valueIf?.[0] && <Input disabled={disabled} aria-label="Answer to set" placeholder="Answer to set" value={String(field.valueIf[0].value ?? '')} onChange={(e) => set((f) => { f.valueIf![0]!.value = e.target.value; })} />}
+              {field.valueIf?.[0] && <Input disabled={disabled} aria-label="Set answer to" placeholder="Set answer to" value={String(field.valueIf[0].value ?? '')} onChange={(e) => set((f) => { f.valueIf![0]!.value = e.target.value; })} />}
             </Row>
           )}
           {['single_choice', 'multi_choice', 'dropdown'].includes(field.type) && <ChoiceRules def={def} field={field} disabled={disabled} onChange={(options) => set((f) => { f.options = options; })} />}
@@ -343,7 +363,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
           </Row>
           {prefill && <Checkbox disabled={disabled} checked={prefill.editable !== false} onChange={(e) => mutate((draft) => { const m = draft.prefill?.find((x) => x.field === field.key); if (m) m.editable = e.target.checked; })}>Staff can change the filled-in value</Checkbox>}
           <Row label="Save to record field" htmlFor={id('writeback')}>
-            <Select id={id('writeback')} disabled={disabled} allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Nowhere" value={writeback?.target} options={WRITEBACK_TARGETS.some((t) => t.value === writeback?.target) || !writeback ? WRITEBACK_TARGETS : [...WRITEBACK_TARGETS, { value: writeback.target, label: writeback.target }]} onChange={(target) => mutate((draft) => { const rest = (draft.writeback ?? []).filter((m) => m.field !== field.key); draft.writeback = target ? [...rest, { field: field.key, target, mode: writeback?.mode ?? 'review' }] : rest.length ? rest : undefined; })} />
+            <Select id={id('writeback')} disabled={disabled} allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="None" value={writeback?.target} options={WRITEBACK_TARGETS.some((t) => t.value === writeback?.target) || !writeback ? WRITEBACK_TARGETS : [...WRITEBACK_TARGETS, { value: writeback.target, label: writeback.target }]} onChange={(target) => mutate((draft) => { const rest = (draft.writeback ?? []).filter((m) => m.field !== field.key); draft.writeback = target ? [...rest, { field: field.key, target, mode: writeback?.mode ?? 'review' }] : rest.length ? rest : undefined; })} />
           </Row>
           {writeback && (
             <Row label="Save mode" htmlFor={id('wbmode')}>
@@ -360,7 +380,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
           <Row label="Width">
             <Segmented disabled={disabled} value={field.layout?.span ?? 0} onChange={(span) => set((f) => { const layout = { ...(f.layout ?? {}) }; if (span) layout.span = span as 1 | 2 | 3 | 4; else delete layout.span; f.layout = Object.keys(layout).length ? layout : undefined; })} options={[{ value: 0, label: 'Automatic' }, { value: 1, label: 'Quarter' }, { value: 2, label: 'Half' }, { value: 3, label: 'Three quarters' }, { value: 4, label: 'Full' }]} />
           </Row>
-          {field.type === 'single_choice' && <Checkbox disabled={disabled} checked={Boolean(field.layout?.group)} onChange={(e) => set((f) => { const layout = { ...(f.layout ?? {}) }; if (e.target.checked) layout.group = 'matrix'; else delete layout.group; f.layout = Object.keys(layout).length ? layout : undefined; })}>Show as one grid with the questions next to it that have the same choices</Checkbox>}
+          {field.type === 'single_choice' && <Checkbox disabled={disabled} checked={Boolean(field.layout?.group)} onChange={(e) => set((f) => { const layout = { ...(f.layout ?? {}) }; if (e.target.checked) layout.group = 'matrix'; else delete layout.group; f.layout = Object.keys(layout).length ? layout : undefined; })}>Group with adjacent questions that share these choices</Checkbox>}
         </div>
       ),
     }] : []),

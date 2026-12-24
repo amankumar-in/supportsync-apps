@@ -17,7 +17,7 @@ defineAction({
     if (!m) throw notFound('Message');
     await threadFor(ctx, m.thread_id, 'edit');
     const file = m.attachments.find((f) => f.id === input.file_id);
-    if (!file || m.direction !== 'in') throw badRequest('Only a file that came in can be marked as checked.');
+    if (!file || m.direction !== 'in') throw badRequest('Only a received file can be marked as checked.');
     await query(`update msg_message set meta = jsonb_set(meta, '{verified}', coalesce(meta->'verified', '{}'::jsonb) || jsonb_build_object($3::text, jsonb_build_object('name', $4::text, 'at', $5::timestamptz))) where id = $1 and agency_id = $2`,
       [input.message_id, ctx.agency.id, input.file_id, ctx.user.name, now()]);
     await addEvent(ctx.agency.id, m.thread_id, `${ctx.user.name} checked the file ${file.name}.`, { id: ctx.user.id, name: ctx.user.name });

@@ -254,7 +254,7 @@ async function mediaAllowed(agency: AgencyRow, visit: { sensitive_tags?: unknown
   const provider = mediaProvider();
   if (!provider.carriesMedia) return;
   const problem = await processorProblem(agency, 'media', provider.key);
-  if (problem) throw conflict(`Video visits with real members are held. ${problem} Use a phone visit, or ask your administrator.`);
+  if (problem) throw conflict(`Video visits with real members are on hold. ${problem} Use a phone visit, or contact your administrator.`);
   // The words are the same for everybody and name no reason: a guest reads them too.
   if (await taggedProblem(agency, 'media', provider.key, (visit.sensitive_tags as string[] | null) ?? [])) throw conflict('Video is not available for this visit. Use a phone visit.');
 }
@@ -420,9 +420,9 @@ export async function publicJoin(room: string, input: JoinInput, userAgent?: str
     if (seat && seat.state !== 'removed' && (seat.state !== 'left' || (seat.last_seen_at && at.getTime() - seat.last_seen_at.getTime() < settings.rejoinMinutes * 60_000))) return { ...ticketOut(visit, seat), resumed: true };
   }
   if (visit.locked) throw conflict('This visit is locked. Contact your care team.');
-  if (visit.passcode_hash && !sameHash(visit.passcode_hash, hashPass(visit.id, input.passcode ?? ''))) throw forbidden('That passcode is not right.');
+  if (visit.passcode_hash && !sameHash(visit.passcode_hash, hashPass(visit.id, input.passcode ?? ''))) throw forbidden('Incorrect passcode.');
   const name = input.name.trim();
-  if (!name) throw badRequest('Enter the name to show.');
+  if (!name) throw badRequest('Enter your display name.');
   let guestRole: string | null = null;
   if (input.guest) {
     const [link] = await query<{ token: string; role_label: string }>(`update visit_guest_link set used_at = $3 where token = $1 and visit_id = $2 and used_at is null and expires_at > $3 returning token, role_label`, [input.guest, visit.id, at]);
@@ -480,7 +480,7 @@ export async function startSession(ctx: Ctx, id: string, input: { people?: Perso
   return visitView(ctx, id);
 }
 export async function setPeople(ctx: Ctx, id: string, people: Person[]) {
-  const { visit } = await hostVisit(ctx, id); if (visit.place === 'video') throw badRequest('The people in a video visit are those who joined it.');
+  const { visit } = await hostVisit(ctx, id); if (visit.place === 'video') throw badRequest('Participants in a video visit are added when they join.');
   const next = cleanPeople(people); await query(`update video_visit set people = $2 where id = $1`, [visit.id, JSON.stringify(next)]);
   await writeLog(visit, { kind: 'people_changed', label: ctx.user.name, userId: ctx.user.id, detail: { people: next.map((p) => `${p.name} (${p.role})`) } });
   const added = next.filter((p) => !(visit.people ?? []).some((q) => q.name === p.name)); const { newcomersHere } = await import('./here.js'); await newcomersHere(ctx, visit, added);
@@ -488,7 +488,7 @@ export async function setPeople(ctx: Ctx, id: string, people: Person[]) {
 }
 export async function endSession(ctx: Ctx, id: string) {
   const { visit } = await hostVisit(ctx, id);
-  if (visit.place === 'video') throw badRequest('End a video visit from its room.');
+  if (visit.place === 'video') throw badRequest('End a video visit from inside the visit.');
   if (visit.status !== 'open') throw conflict('This session is not running.');
   const { stopHere } = await import('./here.js'); await stopHere(ctx, visit, 'the session ended');
   await query(`update video_visit set status = 'ended', ended_at = $2, ended_by = $3 where id = $1 and status = 'open'`, [visit.id, now(), ctx.user.id]);
@@ -499,17 +499,17 @@ export async function endSession(ctx: Ctx, id: string) {
 /** A call that was made on another phone. It is kept and shown as entered by hand. */
 export async function enterCall(ctx: Ctx, id: string, input: { started_at: string; minutes: number; phone: string; people: Person[]; ask_consent?: boolean }) {
   const { visit } = await hostVisit(ctx, id); const start = new Date(input.started_at); const at = now();
-  if (visit.place !== 'phone') throw badRequest('Only a phone visit can be entered by hand.');
+  if (visit.place !== 'phone') throw badRequest('Only phone visits can be entered manually.');
   if (visit.outcome) throw conflict('This visit already has an outcome.');
   if (Number.isNaN(start.getTime()) || start > at) throw fieldError('started_at', 'Start time cannot be in the future.');
-  const end = new Date(start.getTime() + input.minutes * 60_000); if (end > at) throw fieldError('minutes', 'The call cannot end in the future.');
+  const end = new Date(start.getTime() + input.minutes * 60_000); if (end > at) throw fieldError('minutes', 'End time can’t be in the future.');
   if (input.phone.replace(/\D/g, '').length < 10) throw fieldError('phone', 'Phone number is required.');
   const people = cleanPeople(input.people); if (!people.length) throw fieldError('people', 'Enter who took part.');
   await consentBlock(ctx, visit, input.ask_consent === true);
   const row: ByHand = { start: start.toISOString(), minutes: input.minutes, phone: input.phone.trim(), people, by: ctx.user.id, byName: ctx.user.name, at: at.toISOString() };
   await query(`update video_visit set status = 'ended', started_at = $2, ended_at = $3, ended_by = $4, host_id = coalesce(host_id, $4), people = $5, by_hand = $6 where id = $1`, [visit.id, start, end, ctx.user.id, JSON.stringify(people), JSON.stringify(row)]);
   await writeLog(visit, { kind: 'entered_by_hand', label: ctx.user.name, userId: ctx.user.id, detail: { start: row.start, minutes: row.minutes, phone: row.phone, people: people.map((p) => `${p.name} (${p.role})`) } });
-  await auditAction(ctx, visit, 'entered_by_hand', `Phone visit entered by hand: ${input.minutes} min`);
+  await auditAction(ctx, visit, 'entered_by_hand', `Phone visit entered manually: ${input.minutes} min`);
   return visitView(ctx, id);
 }
 
@@ -518,7 +518,7 @@ export async function setLock(ctx: Ctx, id: string, locked: boolean) {
   const { visit } = await hostVisit(ctx, id);
   await query(`update video_visit set locked = $2 where id = $1`, [visit.id, locked]);
   await writeLog(visit, { kind: locked ? 'locked' : 'unlocked', label: ctx.user.name, userId: ctx.user.id });
-  await auditAction(ctx, visit, locked ? 'lock' : 'unlock', locked ? 'Visit locked: nobody else can enter' : 'Visit unlocked');
+  await auditAction(ctx, visit, locked ? 'lock' : 'unlock', locked ? 'Visit locked: no one else can enter' : 'Visit unlocked');
   return { locked };
 }
 export async function setPasscode(ctx: Ctx, id: string, code: string | null) {
@@ -542,7 +542,7 @@ export async function guestLink(ctx: Ctx, id: string, roleLabel: string) {
   if (!visitSettings(ctx.agency).features.guests) throw conflict('Guest invitations are turned off for this agency.');
   if (visit.status === 'ended') throw conflict('This visit has ended.');
   const label = roleLabel.trim().slice(0, 60);
-  if (!label) throw badRequest('Say who the guest is, for example “Interpreter”.');
+  if (!label) throw badRequest('Enter the guest’s role, for example “Interpreter”.');
   const value = token(18);
   await query(`insert into visit_guest_link (token, visit_id, agency_id, role_label, created_by, expires_at) values ($1,$2,$3,$4,$5,$6)`, [value, visit.id, visit.agency_id, label, ctx.user.id, new Date(now().getTime() + 24 * 3600_000)]);
   await writeLog(visit, { kind: 'guest_invited', label: ctx.user.name, userId: ctx.user.id, detail: { guest: label } });
@@ -596,8 +596,8 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
   const stamp = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() };
   if (input.identity) {
     const ticked = input.identity.identifiers.filter((x) => identifiersOn(settings, visit).includes(x));
-    if (needed && ticked.length < needed) throw badRequest(`This ${slot.row.program_id && settings.identifiersByProgram[slot.row.program_id] !== undefined ? 'program' : 'agency'} asks for ${needed} ways of confirming who the member is. ${ticked.length} ${ticked.length === 1 ? 'is' : 'are'} ticked.`);
-    if (!ticked.length) throw badRequest('Tick what you checked.');
+    if (needed && ticked.length < needed) throw badRequest(`This ${slot.row.program_id && settings.identifiersByProgram[slot.row.program_id] !== undefined ? 'program' : 'agency'} requires ${needed} forms of identity verification. ${ticked.length} ${ticked.length === 1 ? 'is' : 'are'} checked.`);
+    if (!ticked.length) throw badRequest('Select the checks you completed.');
     await query(`update video_visit set identity_check = $2 where id = $1`, [visit.id, JSON.stringify({ identifiers: ticked, ...stamp })]);
     await writeLog(visit, { kind: 'identity_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { identifiers: ticked } });
   }
@@ -615,7 +615,7 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
   }
   if (input.consent) {
     const note = input.consent.note.trim().slice(0, 500);
-    if (!note) throw badRequest('Say how consent was handled.');
+    if (!note) throw badRequest('Enter how consent was handled.');
     await query(`update video_visit set consent_check = $2 where id = $1`, [visit.id, JSON.stringify({ note, ...stamp })]);
     await writeLog(visit, { kind: 'consent_noted', label: ctx.user.name, userId: ctx.user.id, detail: { note } });
   }
@@ -626,7 +626,7 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
 export async function setModality(ctx: Ctx, id: string, modality: 'video' | 'audio_only') {
   const { visit } = await hostVisit(ctx, id);
   if (visit.status === 'ended') throw conflict('This visit has ended.');
-  if (visit.place !== 'video') throw badRequest('Only a video visit can change between video and phone.');
+  if (visit.place !== 'video') throw badRequest('Only video visits can switch between video and phone.');
   if (visit.modality === modality) return visitView(ctx, id);
   await query(`update video_visit set modality = $2, consent_check = null, consent_ask_at = null where id = $1`, [visit.id, modality]);
   await writeLog(visit, { kind: 'modality_changed', label: ctx.user.name, userId: ctx.user.id, detail: { from: visit.modality, to: modality } });
@@ -647,7 +647,7 @@ export async function markSession(visit: Pick<VisitRow, 'id' | 'agency_id' | 'ev
   if (visit.occurrence) return;
   const agency = await agencyOf(visit.agency_id); if (!agency) return;
   const { updateRecord } = await import('../../platform/engine.js'); const { systemCtxFor } = await import('../workflow/store.js');
-  await updateRecord(systemCtxFor(agency), 'calendar_event', visit.event_id, { session_state: state }, { system: true }).catch((e) => logFailure('The session state was not put on the appointment')(e));
+  await updateRecord(systemCtxFor(agency), 'calendar_event', visit.event_id, { session_state: state }, { system: true }).catch((e) => logFailure('The session status wasn’t saved to the appointment')(e));
 }
 
 /** The appointment on the calendar follows the visit, so the day sheet, the calendar and the member's chart agree. */
@@ -710,7 +710,7 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   if (!(input.outcome in OUTCOMES)) throw badRequest('Choose an outcome.');
   if (visit.outcome === input.outcome && (visit.outcome_note ?? '') === (input.note ?? '').trim()) return visitView(ctx, id);
   const note = (input.note ?? '').trim().slice(0, 1000) || null;
-  if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Say why it is being changed.');
+  if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Enter why you’re changing it.');
   if (['completed', 'interrupted'].includes(input.outcome)) {
     const came = (await isGroupVisit(visit)) ? await (await import('./group.js')).groupPresent(visit) : null;
     const missing = (await consentMissing(ctx.agency, visit)).filter((m) => !m.waiting && (!came || came.has(m.id)));
@@ -730,7 +730,7 @@ export async function correctLog(ctx: Ctx, id: string, input: { entryId: number;
   const { visit } = await hostVisit(ctx, id);
   const [entry] = await query<{ id: number }>(`select id from visit_log where id = $1 and visit_id = $2`, [input.entryId, visit.id]);
   if (!entry) throw notFound('Log entry');
-  if (!input.reason.trim() || !input.correction.trim()) throw badRequest('Say what is wrong and why it is being corrected.');
+  if (!input.reason.trim() || !input.correction.trim()) throw badRequest('Enter what’s wrong and why you’re correcting it.');
   await writeLog(visit, { kind: 'correction', label: ctx.user.name, userId: ctx.user.id, correctionOf: entry.id, detail: { correction: input.correction.trim().slice(0, 1000), reason: input.reason.trim().slice(0, 500) } });
   return visitView(ctx, id);
 }

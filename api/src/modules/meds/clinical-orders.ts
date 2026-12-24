@@ -46,7 +46,7 @@ export async function createOrder(ctx: Ctx, input: OrderInput): Promise<RecordRo
   if (input.ordered_on > today) throw badRequest('Order date cannot be in the future.');
   if (input.ordered_by && !(await mayDo(ctx.agency.id, input.ordered_by, 'orders.sign'))) throw badRequest('Ordering provider: choose a person whose role can sign orders.');
   if (!input.ordered_by && !input.ordering_name?.trim()) throw badRequest('Ordering provider is required.');
-  if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, input.responsible_id])).length) throw badRequest('Responsible staff: choose a person who works at the agency.');
+  if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, input.responsible_id])).length) throw badRequest('Responsible staff: choose a staff member.');
   if (input.repeat_every && !input.repeat_unit) throw badRequest('Choose weeks or months for the standing order.');
   if (input.repeat_every && !input.repeat_until) throw badRequest('Repeat until is required for a standing order.');
   if (input.repeat_until && input.repeat_until <= input.ordered_on) throw badRequest('Repeat until must be after the order date.');
@@ -192,7 +192,7 @@ export async function requisition(ctx: Ctx, id: string): Promise<{ bytes: Uint8A
     '## Ordering provider', ...lines(['Name', r.ordering_name], ['NPI', provider?.npi], ['Order date', us(r.ordered_on)], ['Signed electronically', r.signed_at ? `${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.signed_at)))}` : null]), ...(r.signed_at ? [] : ['Signature: ______________________________________']), '',
     ...(r.collected_at ? ['## Collection', ...lines(['Collected', new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso(r.collected_at)))], ['Specimen', r.specimen]), ''] : []),
     '## Send results to', ...lines(['Agency', ctx.agency.name], ['Phone', ctx.agency.phone])].join('\n');
-  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
+  const bytes = await textToPdf({ title: `Order ${r.number}`, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'order', memberId: r.member_id as string | null, episodeId: r.episode_id as string | null }), footer: String(r.number) }); const name = `Order ${r.number}.pdf`;
   await createDocumentFromBuffer(ctx, bytes, { name, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), memberId: m.id, sensitive: r.sensitive === true, links: [{ object: ORDER, recordId: id }], text: body });
   return { bytes, name };
 }

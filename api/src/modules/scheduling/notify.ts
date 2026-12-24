@@ -4,6 +4,7 @@
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
+import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
 import { query } from '../../db/client.js';
@@ -27,7 +28,7 @@ import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
 registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 'A reminder I set is due', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.arrival', group: 'Calendar', label: 'A member arrives for my appointment', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.booking', group: 'Calendar', label: 'Someone books, confirms, moves or cancels online', defaults: { push: true } });
-registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an entry I am on', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an event I’m on', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'My outside calendar needs attention', defaults: { push: true } });
 const EVENT_OF: Record<string, string> = { reminder: 'calendar.reminder', arrival: 'calendar.arrival', booking: 'calendar.booking', cancellation: 'calendar.booking', calendar: 'calendar.change' };
 
@@ -84,7 +85,8 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   ];
   if (!people.length) return 0;
   const tz = row.time_zone || agency.timezone;
-  const when = formatWhen(row.start_at, tz, row.all_day === true);
+  // A time kept in another zone than the agency's is said with the zone's name.
+  const when = formatWhen(row.start_at, tz, row.all_day === true, 'en', tz !== agency.timezone);
   const subjectFor = (title: string) => (what === 'cancelled' ? `Canceled: ${title} (${when.text})` : what === 'updated' ? `Updated: ${title} (${when.text})` : `Invitation: ${title} (${when.text})`);
   // An appointment with a member leaves the agency as "Appointment" and its time: no member, program or service name and no notes,
   // unless the agency has recorded the agreement that allows fuller detail.
@@ -110,6 +112,28 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
     sent++;
   }
   return sent;
+}
+
+/** Tells someone who booked on a booking page that staff moved or canceled their time. The words say the kind of appointment and nothing else. */
+export async function emailBooker(agency: AgencyRow, row: EventRow, what: 'updated' | 'cancelled'): Promise<void> {
+  const asked = row.booking_answers as { contact?: { first_name?: string; email?: string } | null; language?: string | null; time_zone?: string | null } | null | undefined;
+  const who = asked?.contact;
+  if (!who?.email) return;
+  const es = asked?.language === 'es';
+  const tz = asked?.time_zone || row.time_zone || agency.timezone;
+  const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true).text;
+  const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const join = what === 'updated' ? videoLink(row) : null;
+  const [from] = row.booking_page_id ? await query<{ slug: string }>(`select slug from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, agency.id]) : [];
+  const demo = await demoOf(agency, from?.slug, row); const mine = demo ? capital(yours(demo, es)) : es ? 'Su cita' : 'Your appointment';
+  const lines = what === 'cancelled'
+    ? [es ? `${mine}${demo ? withHost(demo, es) : ''} del ${when} fue cancelada.` : `${mine}${demo ? withHost(demo, es) : ''} on ${when} was canceled.`]
+    : [es ? `${mine}${demo ? withHost(demo, es) : ''} ahora es el ${when}.` : `${mine}${demo ? withHost(demo, es) : ''} is now on ${when}.`, ...(join ? ['', es ? `Para entrar a la visita por video: ${join}` : `To join the video call: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`];
+  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: demo ? calendarTitle(demo, es) : es ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
+  await queueOutbox({ agencyId: agency.id, channel: 'email', to: who.email, eventId: row.id, kind: `booking_${what === 'cancelled' ? 'canceled' : 'moved'}`, at: now(),
+    subject: demo ? (what === 'cancelled' ? `${mine} ${es ? 'fue cancelada' : 'was canceled'}: ${agency.name}` : `${es ? 'Nueva hora de' : 'New time for'} ${yours(demo, es)}: ${agency.name}`) : what === 'cancelled' ? (es ? `Cita cancelada: ${agency.name}` : `Appointment canceled: ${agency.name}`) : es ? `Nueva hora de su cita: ${agency.name}` : `New time for your appointment: ${agency.name}`,
+    body: [es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`, '', ...lines].join('\n'),
+    attachments: [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] });
 }
 
 export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; safe_phone?: string | null; email: string | null; ok_text: boolean | null; unsafe_to_text?: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; staff_assisted?: boolean | null; notices_off?: string[] | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
@@ -184,10 +208,10 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const hours = schedulingSettings(agency);
   const sendAfter = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.contact_to, quiet_end: hours.contact_from }, at, agency.timezone);
   if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { ok: false, reason: 'quiet_hours' };
-  const tz = agency.timezone;
+  const tz = (row.time_zone as string | null) || agency.timezone;
   const start = options.start ?? row.start_at;
   const lang = messageLanguage(member.written_language);
-  const when = formatWhen(start, tz, row.all_day === true, lang);
+  const when = formatWhen(start, tz, row.all_day === true, lang, tz !== agency.timezone);
   const to = channel === 'sms' ? phone! : member.email!;
   // A visit of a case tagged sensitive, substance use or minor consent is told the same way (PORT-183). The answer is only used to choose the words.
   const taggedCase = (row.sensitive_tags as string[] | null | undefined)?.length ? true : row.episode_id ? (await openTags('case privacy', () => query(`select 1 from o_episode where agency_id = $1 and id = $2 and sensitive_tags is not null`, [agency.id, row.episode_id]))).length > 0 : false;

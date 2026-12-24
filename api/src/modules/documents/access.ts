@@ -66,5 +66,5 @@ export async function fileLevel(ctx: Ctx, folders: FolderRow[], doc: { id: strin
 }
 
 export function assertLevel(have: Level | null, need: Level, what: string): void {
-  if (!atLeast(have, need)) throw forbidden(`You have ${have ? `${have} access` : 'no access'} to ${what}. ${need === 'manager' ? 'Sharing' : 'This'} needs ${need} access.`);
+  if (!atLeast(have, need)) throw forbidden(`You have ${have ? `${have} access` : 'no access'} access to ${what}. ${need === 'manager' ? 'Sharing' : 'This'} requires ${need} access.`);
 }

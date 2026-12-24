@@ -7,6 +7,7 @@
 .wf-page { display: flex; flex-direction: column; gap: 12px; }
 .wf-head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .wf-person { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.wf-person > .ant-avatar { flex: none; }
 .wf-person-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .wf-person-text .ant-typography { font-size: 12px; }
 .wf-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -81,6 +82,24 @@
 .wf-level-add { min-width: 26ch; }
 .wf-clear { list-style: none; margin: 0 0 var(--ss-12); padding: 0; }
 .wf-clear li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.wf-worker + .wf-worker { margin-top: var(--ss-16); }
+.wf-worker-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+.wf-worker-head h4 { margin: 0; }
+.wf-none { color: var(--ss-ink-2); margin: 0; }
 .wf-clear-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .wf-clear-on { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
 .wf-clear-roles { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); margin: var(--ss-8) 0 var(--ss-12); }
+
+/* Credentials beside training on a staff profile: two columns while the page is wide enough for two tables. */
+.wf-beside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.ss-stack td[data-place='value'] .wf-sub { margin-inline-start: var(--ss-8); }
+.wf-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.wf-total { color: var(--ant-color-text-secondary); }
+.wf-filters-above { margin-bottom: 12px; }
+.wf-why.ant-btn { padding-inline: 0; height: auto; white-space: normal; text-align: left; }
+@media (max-width: 1200px) { .wf-beside { grid-template-columns: minmax(0, 1fr); } }
+.wf-field { display: flex; flex-direction: column; gap: 6px; }
+.wf-prewrap { white-space: pre-wrap; }
+.wf-plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.wf-code-select { min-width: 220px; }
+.wf-choices { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }

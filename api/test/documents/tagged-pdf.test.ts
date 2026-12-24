@@ -1,6 +1,7 @@
-import { PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, StandardFonts, type PDFHexString } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { saveTagged, tagged } from '../../src/lib/tagged-pdf.js';
+import { drawLine } from '../../src/lib/any-script.js';
 import { listAs, pagesOf } from '../../src/modules/reports/export.js';
 
 /** What a screen reader finds, as names in reading order. */
@@ -27,6 +28,10 @@ describe('PDFs for a screen reader', () => {
     for (let i = 0; i < 2; i += 1) { const one = await PDFDocument.load(await letter()); for (const p of await packet.copyPages(one, one.getPageIndices())) packet.addPage(p); }
     const plain = await PDFDocument.create(); plain.addPage().drawText('Scan'); const from = await PDFDocument.load(await plain.save()); for (const p of await packet.copyPages(from, [0])) packet.addPage(p);
     expect(await outline(await saveTagged(packet))).toBe(`Document(${LETTER} ${LETTER} P)`);
+  });
+  it('gives the words of a line in another script, which is drawn as outlines', async () => {
+    const doc = await PDFDocument.create(); tagged(doc); const page = doc.addPage(); drawLine(page, '你好 ZZTEST', { x: 50, y: 700, size: 11, font: await doc.embedFont(StandardFonts.Helvetica) }); const out = await PDFDocument.load(await saveTagged(doc));
+    const spoken = out.context.enumerateIndirectObjects().flatMap(([, o]) => (o instanceof PDFDict && o.has(PDFName.of('ActualText')) ? [(o.lookup(PDFName.of('ActualText')) as PDFHexString).decodeText()] : [])); expect(spoken).toEqual(['你好 ZZTEST']);
   });
   it('names the head cells of a report and repeats no head over pages', async () => {
     const made = await listAs({ title: 'ZZTEST list', header: ['Name', 'Units'], types: ['text', 'number'], rows: Array.from({ length: 90 }, (_, i) => [`ZZTEST ${i}`, i]), phi: false, agencyName: 'ZZTEST Agency', preparedBy: 'ZZTEST Person', timezone: 'America/Los_Angeles' }, 'pdf');

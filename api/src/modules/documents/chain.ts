@@ -35,7 +35,7 @@ export function verifyChain(events: StoredEvent[], start: string = GENESIS): Cha
   let previous = start;
   for (let index = 0; index < events.length; index++) {
     const event = events[index]!;
-    if (event.prevHash !== previous) return { ok: false, checked: index, brokenAt: index, reason: 'An event does not point to the one before it. Events were removed, added or reordered.' };
+    if (event.prevHash !== previous) return { ok: false, checked: index, brokenAt: index, reason: 'An event doesn’t link to the previous one. Events were removed, added, or reordered.' };
     if (eventHash(event.prevHash, event) !== event.hash) return { ok: false, checked: index, brokenAt: index, reason: 'An event was changed after it was recorded.' };
     previous = event.hash;
   }

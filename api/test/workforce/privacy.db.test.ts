@@ -72,4 +72,47 @@ describe.skipIf(!url)('workforce: who reads staff records, and a trainee’s dis
     await expect(assertDisclosed(trainee, member.id)).resolves.toBeUndefined();
     await expect(assertDisclosed(cara, member.id)).resolves.toBeUndefined();
   });
+
+  it('closes a member with a safety hold to a trainee until the supervisor of record grants access, and only within the placement', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/workforce/trainee-grants.js');
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST Hana', last_name: 'Hold', date_of_birth: '1988-02-02', status: 'active', owner_id: tia.user.id, care_manager_id: tia.user.id }, { system: true });
+    await db.query(`update o_staff_profile set can_supervise = true where agency_id = $1 and user_id = $2`, [admin.agency.id, sam.user.id]);
+    await engine.createRecord(admin, 'supervision_assignment', { supervisee_id: tia.user.id, supervisor_id: sam.user.id, supervisee_type: 'mft_trainee', is_primary: true, start_date: plus(-30), agreement_end: plus(20) }, { system: true });
+    expect((await engine.getRecord(tia, 'member', m.id)).id).toBe(m.id);
+    await engine.updateRecord(admin, 'member', m.id, { safety_hold: true }, { system: true });
+    expect((await error(() => engine.getRecord(tia, 'member', m.id))).statusCode).toBe(404);
+    expect((await engine.listRecords(tia, 'member', {})).records.map((r) => r.id)).not.toContain(m.id);
+    // Their supervisor is asked to decide.
+    await expect.poll(async () => (await db.query<{ assignee_id: string }>(`select assignee_id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [admin.agency.id, `trainee_hold:${m.id}:${tia.user.id}`]))[0]?.assignee_id).toBe(sam.user.id);
+    const give = (as: Ctx, ends: string) => runAction(as, 'grant_trainee_access', { trainee_id: tia.user.id, member_id: m.id, tags: ['safety_hold'], reason: 'ZZTEST co-leads the visits', ends_on: ends }) as Promise<{ id: string }>;
+    expect((await error(() => give(cara, plus(5)))).statusCode).toBe(403); expect((await error(() => give(tia, plus(5)))).statusCode).toBe(403);
+    expect((await error(() => give(sam, plus(21)))).message).toMatch(/placement ends/);
+    const grant = await give(sam, plus(5)); expect((await engine.getRecord(tia, 'member', m.id)).id).toBe(m.id);
+    const list = (await runAction(sam, 'list_trainee_grants', { trainee_id: tia.user.id })) as { placement_end: string; grants: Array<{ state: string; tags: string[] }> };
+    expect(list).toMatchObject({ placement_end: plus(20), grants: [{ state: 'active', tags: ['Safety hold'] }] });
+    await runAction(sam, 'end_trainee_access', { grant_id: grant.id }); expect((await error(() => engine.getRecord(tia, 'member', m.id))).statusCode).toBe(404);
+  });
+
+  it('gives a trainee’s sending step to the supervisor, once', async () => {
+    const { assertMaySend, sendKey } = await import('../../src/modules/workforce/trainee-grants.js');
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST Sol', last_name: 'Send', date_of_birth: '1990-05-05', status: 'active', owner_id: tia.user.id }, { system: true });
+    for (let n = 0; n < 2; n++) expect((await error(() => assertMaySend(tia, 'member', m.id))).statusCode).toBe(409);
+    const tasks = await db.query<{ assignee_id: string }>(`select assignee_id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [admin.agency.id, sendKey('member', m.id)]);
+    expect(tasks).toEqual([{ assignee_id: sam.user.id }]); await assertMaySend(sam, 'member', m.id);
+  });
+
+  it('opens a staff certificate only to its person, their supervisor and who keeps staff records', async () => {
+    const { copyClause } = await import('../../src/modules/documents/copy-access.js');
+    const [doc] = await db.query<{ id: string }>(`insert into o_document (agency_id, number, name) values ($1, 'DOC-ZZ1', 'ZZTEST certificate') returning id`, [admin.agency.id]); const course = await engine.createRecord(admin, 'training_course', { title: 'ZZTEST Fire safety', active: true }, { system: true });
+    await db.query(`insert into o_training_completion (agency_id, user_id, course_id, completed_on, document_id) values ($1, $2, $3, $4, $5)`, [admin.agency.id, cara.user.id, course.id, today, doc!.id]);
+    await db.query(`update o_staff_profile set supervisor_id = $3 where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id, sam.user.id]);
+    const opens = async (as: Ctx) => { const values: unknown[] = [doc!.id]; const clause = copyClause(as, 'd', (v) => { values.push(v); return `$${values.length}`; }); return (await db.query(`select 1 from o_document d where d.id = $1${clause ? ` and ${clause}` : ''}`, values)).length === 1; };
+    expect([await opens(cara), await opens(sam), await opens(admin), await opens(tia)]).toEqual([true, true, true, false]);
+  });
+
+  it('gives the executive director and the grants manager their steps and nobody else', async () => {
+    const roles = await db.query<{ key: string; permissions: string[] }>(`select key, permissions from role where agency_id = $1`, [admin.agency.id]); const who = (p: string) => roles.filter((r) => r.permissions.includes(p)).map((r) => r.key).sort();
+    expect(who('contracts.manage')).toContain('executive_director'); expect(who('grants.budget')).toContain('grants_manager');
+    for (const p of ['funding.manage', 'grants.budget', 'contracts.manage', 'reports.approve']) expect(who(p).filter((k) => ['care_manager', 'trainee', 'outreach_marketing', 'auditor', ...(p === 'reports.approve' ? [] : ['clinician'])].includes(k))).toEqual([]); // who co-signs notes could always approve a report, and still can
+  });
 });

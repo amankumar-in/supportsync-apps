@@ -63,6 +63,8 @@ export function SupervisorHome() {
           { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
         ])}
       </Section>
+      {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
+      {can('reports.view') && can('member.view') && <Section title="Quality"><Link to="/reports/quality">Care gaps by measure</Link></Section>}
       <div className="hm-two hm-below">
         <Section title="Open referrals">
           {lines([

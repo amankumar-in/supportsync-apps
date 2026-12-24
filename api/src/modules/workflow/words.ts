@@ -25,7 +25,7 @@ async function fieldAt(agencyId: string, object: string, path: string, related: 
 }
 export const fieldName = async (agencyId: string, object: string, path: string, related?: Record<string, string>): Promise<string> => (await fieldAt(agencyId, object, path, related)).label;
 
-const SPECIAL: Record<string, string> = { $today: 'today', $me: 'the person who made the change', me: 'the person who made the change', today: 'today', yesterday: 'yesterday', tomorrow: 'tomorrow', past: 'the past', before_now: 'the past, with today', future: 'the future', month_to_date: 'this month until today' };
+const SPECIAL: Record<string, string> = { $today: 'today', $me: 'the person who made the change', me: 'the person who made the change', today: 'today', yesterday: 'yesterday', tomorrow: 'tomorrow', past: 'the past', before_now: 'past dates, including today', future: 'the future', month_to_date: 'this month to date' };
 const RANGE = /^(last|next|this|past)_(?:(\d+)_)?(day|week|month|quarter|year)s?$/;
 /** One stored value as a person reads it: the label of a list, a name, a date, Yes or No. */
 async function oneValue(agencyId: string, field: FieldDef | null, value: unknown): Promise<string> {

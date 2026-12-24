@@ -2,6 +2,7 @@
 // fingerprints, the definitions they were counted with and the agency's own list of what was left out. A second person decides on that copy, and only that copy
 // leaves. It never changes: corrected data makes a new copy beside it. The state's rule for small numbers is in suppress.ts. A copy that names members is a
 // disclosure: what it may hold and what it writes is in release-members.ts, and only somebody who manages compliance (the privacy officer) decides on it.
+import { assertExport } from '../../platform/record-rights.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -57,8 +58,8 @@ const decides = (ctx: Ctx, r: { names_members: boolean }) => (r.names_members ? 
 const termsOf = (r: ReleaseRow): MemberTerms => ({ recipient: r.recipient, organizationId: r.recipient_organization_id, state: r.recipient_state, basis: r.legal_basis!, basisDetail: r.basis_detail, categories: r.categories ?? [], purpose: r.disclosure_purpose! });
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 /** The agency says once, in writing, that and how it shares totals outside. Without it nothing is released. */
-const NEEDS_APPROVAL = 'Your agency has not recorded its written approval for sharing totals outside yet. An approver records it on the Outside sharing page of Reports.';
-export const NOT_DEIDENTIFIED = 'Leaving out small numbers is not by itself de-identification under 45 CFR 164.514.';
+const NEEDS_APPROVAL = 'Your agency hasn’t recorded written approval for sharing totals externally. An approver can record it under Reports > Outside sharing.';
+export const NOT_DEIDENTIFIED = 'Suppressing small numbers alone isn’t de-identification under 45 CFR 164.514.';
 
 /** Words that point to one person: the name of a member on file, a client index number, a Social Security number or a member's date of birth. */
 export async function identifiersIn(agencyId: string, text: string): Promise<string[]> {
@@ -82,13 +83,13 @@ export async function buildCopy(ctx: Ctx, report: ReportRow, period: { from: str
   if (report.audience !== 'outside') throw badRequest('Only reports for readers outside the agency need an approval.');
   const settings = await getSettings(ctx.agency.id); const objects = await loadObjects(ctx); const def = report.definition; assertTotals(def, objects);
   const words = await identifiersIn(ctx.agency.id, [report.name, report.description, ...def.measures.map((m) => m.label), ...def.rows.map((g) => g.label), ...def.cols.map((g) => g.label), ...def.calcs.map((c) => c.label), ...def.buckets.flatMap((b) => [b.label, ...b.ranges.map((r) => r.label)])].filter(Boolean).join(' \n '));
-  if (words.length) throw badRequest(`The words of this report hold ${words.join(' and ')}. Take that out first.`);
+  if (words.length) throw badRequest(`The report text contains ${words.join(' and ')}. Remove it first.`);
   const date = period.from || period.to ? ([period.from, period.to] as [string | null, string | null]) : null; const earlier = await earlierCopies(ctx.agency.id, def.object, period.from, period.to);
   const result = await runReport(totalsCtx(ctx), def, { dashboard: date ? { date } : null, details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold, hideZeros: report.hide_zeros, earlier, seconds: 300 });
-  if (result.missing) throw badRequest(result.missing.message); if (date && result.notApplied.includes('date range')) throw badRequest('This report has no date to choose a period by. Leave the period empty.');
+  if (result.missing) throw badRequest(result.missing.message); if (date && result.notApplied.includes('date range')) throw badRequest('This report has no date field to filter by. Leave the period empty.');
   const root = objects.get(def.object)!; const how = await howCounted(ctx, def, dashboardField(objects, root, def, 'date'), 'outside'); const cautions: string[] = []; const left = suppressionLogOf(result);
   if (result.hidden && result.hidden.of && result.hidden.cells / result.hidden.of > 0.5) cautions.push(`${result.hidden.cells} of ${result.hidden.of} numbers are not shown. Use wider groups or a longer period.`);
-  if (left.some((x) => x.reason === 'differencing')) cautions.push('Some numbers are not shown because an earlier released copy would give them away.');
+  if (left.some((x) => x.reason === 'differencing')) cautions.push('Some numbers are hidden because an earlier released copy would reveal them.');
   return { settings, result, how, cautions, left, metrics: await metricVersions(ctx.agency.id, def), practice: isFictionalOnly(ctx.agency) };
 }
 
@@ -108,10 +109,10 @@ export async function requestRelease(ctx: Ctx, report: ReportRow, input: Release
   if (names?.basis === 'required_by_law' && !ctx.can('compliance.manage') && !ctx.can('phi.sensitive')) throw forbidden('A disclosure required by law is asked for by the privacy officer or a supervisor.');
   if (input.organizationId) await getRecord(ctx, 'organization', input.organizationId);
   if (names && report.audience !== 'internal') throw badRequest('A report of totals is never shared with names.'); if (report.kind === 'pack') throw badRequest('Share the reports of a pack one by one.');
-  if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
+  assertExport(ctx, report.definition.object);
   const pending = await query(`select 1 from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 and report_version = $3 and status = 'requested' and recipient = $4`, [ctx.agency.id, report.id, report.version, input.recipient]);
   if (pending.length) throw badRequest('This version of the report is already waiting for approval for this recipient.');
-  const personal = await identifiersIn(ctx.agency.id, `${input.recipient} \n ${input.purpose}`); if (personal.length) throw badRequest(`The request holds ${personal.join(' and ')}. Take that out first.`);
+  const personal = await identifiersIn(ctx.agency.id, `${input.recipient} \n ${input.purpose}`); if (personal.length) throw badRequest(`The request contains ${personal.join(' and ')}. Remove it first.`);
   const settings = await getSettings(ctx.agency.id); if (!names && !settings.outside) throw badRequest(NEEDS_APPROVAL);
   const range = input.date ? resolveDateRange(input.date, todayIn(ctx.agency.timezone, now()), settings.fiscalStart) : null; const { periodText } = await import('./service.js');
   const period = { from: range?.[0] ?? null, to: range?.[1] ?? null, text: range ? periodText(ctx, [range[0], range[1]], settings.fiscalStart) : null };
@@ -159,8 +160,8 @@ const mayNotDecide = (ctx: Ctx, r: ReleaseRow, copy: Copy | null): string | null
 
 export async function decideRelease(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null; expiresOn?: string | null }) {
   const r = await find(ctx, id); if (r.status !== 'requested') throw badRequest('This request has already been decided.'); const copy = await copyOf(ctx, id); const why = mayNotDecide(ctx, r, copy); if (why) throw forbidden(why);
-  if (!input.approve && !input.note?.trim()) throw badRequest('Say why the request is declined.');
-  if (input.approve && !copy) throw badRequest('This request was made before sealed copies. Decline it and ask for a new one.');
+  if (!input.approve && !input.note?.trim()) throw badRequest('Decline reason is required.');
+  if (input.approve && !copy) throw badRequest('This request predates sealed copies. Decline it and ask for a new one.');
   if (input.approve && !r.names_members && !(await getSettings(ctx.agency.id)).outside) throw badRequest(NEEDS_APPROVAL);
   if (input.approve && r.names_members) await askAgain(ctx, r, copy!);
   const record = await updateRecord(ctx, 'report_release', id, { status: input.approve ? 'approved' : 'declined', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: input.note?.trim() || null, expires_on: input.approve ? input.expiresOn ?? null : null }, { system: true, reason: input.approve ? 'Approved for outside sharing' : 'Declined for outside sharing' });
@@ -225,7 +226,7 @@ defineAction({
   run: async (ctx, i) => {
     if (i.approved_by && !/^\d{4}-\d{2}-\d{2}$/.test(i.approved_on ?? '')) throw fieldError('approved_on', 'Approval date is required.'); if (i.approved_on && i.approved_on > todayIn(ctx.agency.timezone, now())) throw fieldError('approved_on', 'The approval date can’t be in the future.');
     const outside = i.approved_by ? { approved_by: i.approved_by, approved_on: i.approved_on!, method: i.method, note: i.note || null, recorded_by: ctx.user.name, recorded_at: now().toISOString() } : null; await saveSettings(ctx.agency.id, { outside });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'report_settings', summary: outside ? `Recorded the approval for sharing totals outside, signed by ${outside.approved_by}` : 'Took back the approval for sharing totals outside', ip: ctx.ip, userAgent: ctx.userAgent }); return { outside };
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'report_settings', summary: outside ? `Recorded the approval for sharing totals outside, signed by ${outside.approved_by}` : 'Revoked the approval for sharing totals outside', ip: ctx.ip, userAgent: ctx.userAgent }); return { outside };
   },
 });
 /** The newest approved copy of a report, for its page. */

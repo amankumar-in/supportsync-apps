@@ -1,6 +1,7 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
 import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
+import { htmlWords } from '../../lib/safe-html.js';
 import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
@@ -167,7 +168,7 @@ function show(ctx: Ctx, f: FieldDef, r: RecordRow, labels: Labels): string | nul
     case 'date': return day(v);
     case 'datetime': return moment(ctx, v);
     case 'currency': return `$${Number(v).toFixed(2)}`;
-    default: return String(v);
+    default: return f.type === 'richtext' && f.custom ? htmlWords(String(v)) : String(v);
   }
 }
 /** A line that starts like a heading or list mark in the record's own text must not change the layout. */
@@ -299,7 +300,7 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   }
   const withheld = all.some((i) => i.state === 'withheld') && r.requester === 'member';
   const listed = [...new Set(items.map((i) => i.section))].map((s) => `## ${sections.get(s) ?? s}\n${items.filter((i) => i.section === s).map((i) => `- ${plain(i.label)}${i.item_date ? `, ${day(i.item_date)}` : ''}${separate.includes(i.label) ? ' (separate file)' : ''}`).join('\n')}`).join('\n');
-  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, letterhead: { ...await letterheadOf(ctx.agency), footer: null }, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
+  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, letterhead: { ...await letterheadOf(ctx.agency, { paper: 'records' }), footer: null }, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
   marks.push({ title: 'Contents', page: 0, level: 0 });
   // Substance use treatment records leave with the federal notice and the scope of the consent (42 CFR 2.32).
   if (part2ConsentId) { marks.push({ title: 'Notice to the recipient', page: doc.getPageCount(), level: 0 }); await append(await part2Page(ctx, String(r.member_id), part2ConsentId)); }

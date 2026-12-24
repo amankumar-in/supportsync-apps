@@ -23,7 +23,7 @@ function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (inst
   const save = async (v: Record<string, unknown>) => { setBusy(true); try { const r = await act<{ instance_id: string }>('record_past_group_session', v); onDone(r.instance_id); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <Modal open title="Record a past session" okText="Record session" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
-      <p className="nt-hint">For a session that was not on the calendar. It is put there with its members. The roll call and the notes follow.</p>
+      <p className="nt-hint">For a session that wasn’t on the calendar. It’s added with its members, then you take roll and write notes.</p>
       <Form form={form} layout="vertical" initialValues={{ date: agencyToday(), staff_id: meta.user.id }} onFinish={(v) => void save(v as Record<string, unknown>)}>
         <Form.Item name="title" label="Group name" rules={[{ required: true, whitespace: true, message: 'Group name is required.' }]}><Input maxLength={200} autoComplete="off" /></Form.Item>
         <div className="nt-three">
@@ -44,7 +44,7 @@ export function GroupSessionsPage() {
   const { can, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient(); const [params, setParams] = useSearchParams(); const [recording, setRecording] = useState(params.get('record') === '1'); const tab = params.get('tab') ?? 'open';
   const q = useQuery({ queryKey: ['clinical', 'group-sessions'], queryFn: () => act<{ sessions: Session[] }>('list_group_sessions', { days: 60 }) }); const all = useMemo(() => q.data?.sessions ?? [], [q.data]); const todo = useMemo(() => all.filter(open), [all]);
   const start = async (instance: string) => { try { const r = await act<{ id: string }>('open_group_notes', { event_id: instance }); void client.invalidateQueries({ queryKey: ['clinical', 'group-sessions'] }); void navigate(`/notes/groups/${r.id}`); } catch (e) { void message.error(errorText(e)); } };
-  const state = (s: Session) => (!s.over ? <Status tone="none">Not held yet</Status> : !s.marked ? <Status tone="warn">Roll call missing</Status> : !s.came ? <Status tone="none">Nobody came</Status> : s.notes < s.came ? <Status tone="warn">{s.notes ? `${s.came - s.notes} without a note` : 'Notes to write'}</Status> : s.unsigned ? <Status tone="warn">{`${s.unsigned} to sign`}</Status> : <Status tone="good">Signed</Status>);
+  const state = (s: Session) => (!s.over ? <Status tone="none">Not held yet</Status> : !s.marked ? <Status tone="warn">Roll call missing</Status> : !s.came ? <Status tone="none">No one came</Status> : s.notes < s.came ? <Status tone="warn">{s.notes ? `${s.came - s.notes} without a note` : 'Notes to write'}</Status> : s.unsigned ? <Status tone="warn">{`${s.unsigned} to sign`}</Status> : <Status tone="good">Signed</Status>);
   return (
     <Page>
       <Head title="Group sessions" back={{ to: '/notes', label: 'Notes' }} actions={can('calendar_event.create') && can('note.create') && <Button onClick={() => setRecording(true)}>Record a past session</Button>} />

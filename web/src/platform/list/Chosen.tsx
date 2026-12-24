@@ -1,11 +1,14 @@
 // What can be done with the records chosen in a list, on the page or in the whole list. Every dialog says how many and names the first ones before it
 // runs, and what could not be done is listed with its reason and stays chosen (precedents: Salesforce mass edit, HubSpot bulk actions).
-import { App, Button, Dropdown, Form, Input, Modal, Progress, Segmented, Select } from 'antd';
+import { App, Button, Dropdown, Form, Input, Modal, Segmented, Select } from 'antd';
+import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { bulkActionFor } from '../../modules/registry';
 import { api, ApiError, download } from '../../lib/api';
+import { act as action } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
+import { restore, useUndo } from '../../lib/undo';
 import { useInvalidateRecords } from '../../lib/records';
 import type { ObjectDef, Sort } from '../../lib/types';
 import { Choose, searchBox } from '../../ui/Choose';
@@ -19,7 +22,7 @@ export const GROUPED = ['member', 'contact', 'lead', 'organization'];
 const AddToGroup = lazy(() => import('../../modules/members/GroupsPage').then((m) => ({ default: m.AddToGroup })));
 /** Whom a broadcast can go to from a list. A list of members or leads can be narrowed by diagnosis or plan, and nobody is chosen for a broadcast by that. */
 const REACHED = ['contact', 'organization'];
-/** Records sent to the server at once. */
+/** Up to this many are changed while the person waits. */
 const PART = 200;
 interface Result { id: string; ok: boolean; message?: string; name?: string }
 type Act = 'delete' | 'update';
@@ -29,7 +32,7 @@ const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.mes
 export const words = (def: ObjectDef, n: number) => `${n.toLocaleString('en-US')} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
-export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can('data.export') || tasks || GROUPED.includes(def.key); }
+export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
 
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
@@ -95,15 +98,21 @@ export function TasksDialog({ total, names = [], owner, save, onClose }: { total
 }
 
 export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onIds, all }: ChosenProps) {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
-  const [open, setOpen] = useState<'owner' | 'edit' | 'group' | 'tasks' | null>(null); const [at, setAt] = useState<number | null>(null); const [failed, setFailed] = useState<{ act: Act; done: number; list: Result[] } | null>(null); const clear = () => onIds([]);
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
+  const [open, setOpen] = useState<'owner' | 'edit' | 'group' | 'tasks' | null>(null); const [failed, setFailed] = useState<{ act: Act; done: number; list: Result[] } | null>(null); const clear = () => onIds([]);
 
   const run = async (act: Act, patch?: Record<string, unknown>) => {
-    setOpen(null); const results: Result[] = []; if (ids.length > PART) setAt(0);
-    try { for (let i = 0; i < ids.length; i += PART) { results.push(...(await api<{ results: Result[] }>(`/api/o/${object}/bulk`, { json: { ids: ids.slice(i, i + PART), action: act, patch } })).results); if (ids.length > PART) setAt(results.length); } }
-    catch (e) { void message.error(errorText(e, 'Could not change the records.')); }
-    const bad = results.filter((r) => !r.ok); const done = results.length - bad.length; setAt(null); invalidate(object); const did = new Set(results.filter((r) => r.ok).map((r) => r.id)); onIds(ids.filter((id) => !did.has(id)));
-    if (bad.length) setFailed({ act, done, list: bad }); else if (done) void message.success(`${words(def, done)} ${act === 'delete' ? 'deleted' : 'updated'}`);
+    setOpen(null);
+    // A large change runs on the server, and the bar above the page says how far it is.
+    if (ids.length > PART) {
+      try { await action('start_bulk_change', { object, ids, action: act, ...(patch ? { patch } : {}) }); await client.invalidateQueries({ queryKey: ['bulk-changes'] }); clear(); }
+      catch (e) { void message.error(errorText(e, 'Could not change the records.')); }
+      return;
+    }
+    let results: Result[]; try { results = (await api<{ results: Result[] }>(`/api/o/${object}/bulk`, { json: { ids, action: act, patch } })).results; } catch (e) { void message.error(errorText(e, 'Could not change the records.')); return; }
+    const bad = results.filter((r) => !r.ok); const good = results.filter((r) => r.ok).map((r) => r.id); invalidate(object); onIds(bad.map((r) => r.id));
+    if (bad.length) setFailed({ act, done: good.length, list: bad }); const said = `${words(def, good.length)} ${act === 'delete' ? 'deleted' : 'updated'}`;
+    if (good.length && act === 'delete') undo(said, () => restore(object, good)); else if (good.length && !bad.length) void message.success(said);
   };
   const remove = () => modal.confirm({ title: `Delete ${words(def, ids.length)}?`, content: <><Which names={names} total={ids.length} />An administrator can restore deleted records.</>, okText: 'Delete', okButtonProps: { danger: true }, onOk: () => { void run('delete'); } });
   const exportAs = (format: 'csv' | 'xlsx' | 'pdf') => void download(`/api/o/${object}/export`, { filters: [{ field: 'id', op: 'in', value: ids }], sort, columns, format }).catch((e: unknown) => message.error(errorText(e, 'Could not export.')));
@@ -118,7 +127,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
-  const shown = items.filter((x) => x !== false); const files = can('data.export') ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
+  const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
   const front = phone ? shown.slice(0, 1) : shown;
   return (
     <>
@@ -136,7 +145,6 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
       {open === 'group' && <Suspense fallback={null}><AddToGroup of={object} ids={ids} onClose={(done) => { setOpen(null); if (done) clear(); }} /></Suspense>}
       {open === 'tasks' && <TasksDialog total={ids.length} names={names} owner={object === 'member' ? 'Lead care manager' : 'Owner'} save={makeTasks} onClose={(done) => { setOpen(null); if (done) clear(); }} />}
       {failed && <Problems def={def} act={failed.act} done={failed.done} failed={failed.list} onClose={() => setFailed(null)} />}
-      {at !== null && <Modal open title={`${at.toLocaleString('en-US')} of ${ids.length.toLocaleString('en-US')} done`} footer={null} closable={false} width={400}><Progress percent={Math.round((at / ids.length) * 100)} showInfo={false} /></Modal>}
     </>
   );
 }

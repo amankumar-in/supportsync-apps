@@ -13,6 +13,7 @@ describe('where a member can be reached', () => {
     expect(memberReach(m, 'mail').address).toMatchObject({ street: 'PO Box 9', from: 'mailing' });
     expect(memberReach(m, 'plan_file').address).toBeNull();
     expect(memberReach({ ...base, confidential_address: true }, 'mail').address).toBeNull();
+    // On screen the real address has a step of its own (address-reveal.ts); the one that may be used stands in its place.
     expect(memberReach(m, 'screen').address).toMatchObject({ street: 'PO Box 9' }); // the confidential one has a step of its own
   });
   it('takes an address without a street for no address when something is mailed', () => {

@@ -23,7 +23,7 @@ export const OWNED: Owned[] = [
   { fact: 'Consent in force', columns: ['o_consent.status', 'o_consent.revocation_received_on'], by: ['modules/clinical/consents.ts', 'objects/clinical.ts'], owner: 'Forms' },
   { fact: 'Care plan in force', columns: ['o_care_plan.status', 'o_care_plan.approved_at'], by: ['modules/clinical/'], owner: 'Clinical' },
   { fact: 'Appointment', columns: ['o_calendar_event.status', 'o_calendar_event.start_at', 'o_calendar_event.end_at'], by: ['modules/scheduling/'], starts: ['modules/clinical/group-notes.ts'], owner: 'Calendar' },
-  { fact: 'Referral decision', columns: ['o_referral.status', 'o_referral.decided_at'], by: ['modules/intake/'], starts: ['modules/crm/convert.ts', 'modules/exchange/inbound.ts', 'modules/programs/decisions.ts'], owner: 'Members' },
+  { fact: 'Referral decision', columns: ['o_referral.status', 'o_referral.decided_at'], by: ['modules/intake/'], starts: ['modules/crm/convert.ts', 'modules/exchange/inbound.ts', 'modules/programs/decisions.ts', 'modules/programs/from-contact.ts'], owner: 'Members' },
   { fact: 'Referral status sent to the plan', columns: ['referral_status_entry.status'], by: ['modules/intake/loop.ts'], owner: 'Members' },
   { fact: 'Outgoing referral', columns: ['o_referral_out.loop_status', 'o_referral_out.status_history'], by: ['modules/clinical/referrals.ts'], owner: 'Clinical' },
   { fact: 'Supervisor', columns: ['o_staff_profile.supervisor_id'], by: ['modules/workforce/'], owner: 'Workforce' },

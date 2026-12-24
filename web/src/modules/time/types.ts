@@ -1,4 +1,5 @@
 // The shapes the time routes return, and how times and hours are written on every time screen.
+import type { CostCodeDefault, CostCodeOption } from './CostCode';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import dayjs from 'dayjs';
 
@@ -23,12 +24,12 @@ export interface TeamView { period: Range; today: string; previous: Range; next:
 export interface Source { id: string; name: string; type: string; cost_code: string | null; payer_id: string | null; grant_id: string | null; active: boolean }
 export interface GridRow { activity: string; funding_source_id: string; program_id: string | null; cost_code: string | null; note: string | null; minutes: Record<string, number> }
 export interface Program { id: string; name: string; code: string | null }
-export interface WeekView { days: string[]; today: string; mine: boolean; approver: boolean; clock: boolean; clocked: Record<string, number>; rows: GridRow[]; last_week: GridRow[]; from_notes: GridRow[]; sources: Source[]; programs: Program[]; locked: string[] }
+export interface WeekView { days: string[]; today: string; mine: boolean; approver: boolean; clock: boolean; clocked: Record<string, number>; rows: GridRow[]; last_week: GridRow[]; from_notes: GridRow[]; sources: Source[]; programs: Program[]; locked: string[]; cost_codes: CostCodeOption[]; cost_defaults: CostCodeDefault[] }
 export interface Expense {
   id: string; number: string; user_id: string; person: string; type: string; date: string; description: string; from_place: string | null; to_place: string | null; miles: number | null; rate: number | null; amount: number; funding_source_id: string; funding_source: string; funding_type: string; grant_id: string | null; program_id: string | null; program: string | null; cost_code: string | null;
   calendar_event_id: string | null; receipt_name: string | null; status: string; submitted_at: string | null; decided_at: string | null; decided_by: string | null; decision_note: string | null; exported_at: string | null; grant_expense_id: string | null;
 }
-export interface ExpensesView { on: boolean; today: string; mine: Expense[]; team: Expense[]; is_approver: boolean; can_export: boolean; sources: Source[]; programs: Program[]; rates: Array<{ from: string; rate: number }>; budget_lines: Array<{ id: string; grant_id: string; code: string | null; name: string }> }
+export interface ExpensesView { on: boolean; today: string; mine: Expense[]; team: Expense[]; is_approver: boolean; can_export: boolean; sources: Source[]; programs: Program[]; cost_codes: CostCodeOption[]; cost_defaults: CostCodeDefault[]; rates: Array<{ from: string; rate: number }>; budget_lines: Array<{ id: string; grant_id: string; code: string | null; name: string }> }
 export interface Trip { id: string; date: string; start_at: string; location_type: string; place: string | null; program_id: string | null; funding_source_id: string | null }
 export interface FileRow { id: string; period_start: string; period_end: string; rows: number; people: number; by_name: string; at: string }
 

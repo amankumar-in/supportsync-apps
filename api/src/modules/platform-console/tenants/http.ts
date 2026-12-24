@@ -1,6 +1,8 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { endOperator } from '../end-operator.js';
 import { secondStepLacks, twoStepRule } from '../two-step.js';
+import { worksHere } from '../../../auth/devices.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -8,6 +10,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../../env.js';
 import { query } from '../../../db/client.js';
+import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
@@ -39,7 +42,7 @@ export async function tenantRoutes(app: FastifyInstance) {
 
   app.get('/api/console/me', async (request) => {
     const o = await requireOperator(request, undefined, { beforeTwoStep: true });
-    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off };
+    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off, /** A passkey is offered to somebody with a place in an agency. */ passkeys: await worksHere(o.user.id) };
     const company = await companyAgency();
     return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });
@@ -89,8 +92,10 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { company: false, requests: [] };
     const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
     await getRecord(ctx, 'opportunity', id);
-    const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
-    return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    return across('sales', async () => {
+      const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
+      return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    });
   });
   // The order form and BAA of a sale: the file, its signature request and whether both sides have signed (SCRM-234, 235).
   app.get('/api/sales/papers', async (request) => {
@@ -112,7 +117,8 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { agencies: [], requests: [], renewal: null };
     const id = z.uuid().parse((request.query as { organization?: string }).organization);
     await getRecord(ctx, 'organization', id); assertCan(ctx, 'opportunity.view');
-    return (await import('../sales/account.js')).accountOf(ctx.agency.id, id);
+    const { accountOf } = await import('../sales/account.js');
+    return across('sales', () => accountOf(ctx.agency.id, id));
   });
   app.post('/api/sales/requests', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -121,7 +127,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const body = z.object({ opportunityId: z.uuid(), days: z.number().int().min(1).max(90), warnDays: z.number().int().min(1).max(30).optional(), note: z.string().max(1000).nullish() }).parse(request.body);
     await getRecord(ctx, 'opportunity', body.opportunityId);
     reply.code(201);
-    return { id: await openRequest('demo', body, ctx.user) };
+    return { id: await across('sales', () => openRequest('demo', body, ctx.user)) };
   });
 
   // ---- onboarding projects ----
@@ -213,14 +219,23 @@ export async function tenantRoutes(app: FastifyInstance) {
     await consoleAudit(o, { action: 'operator.change', area: 'operators', target: request.params.user, summary: `The access of ${before.name} was changed.`, before: { role: before.role }, after: { role: b.role, keys: b.keys } });
     return { ok: true };
   });
+  // A lost device: another Operator takes its passkeys away, and the person signs in with password and code and adds a new one.
+  app.post<P>('/api/console/operators/:user/passkeys/remove', async (request) => {
+    const o = await requireOperator(request, 'operators.manage'); await requireConfirmed(request, o);
+    if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own passkeys.');
+    const [them] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]); if (!them) throw notFound('Operator');
+    if (them.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
+    await query(`delete from passkey where user_id = $1`, [request.params.user]);
+    await consoleAudit(o, { action: 'operator.passkeys.remove', area: 'operators', target: request.params.user, summary: `The passkeys of ${them.name} were removed.` });
+    return { ok: true };
+  });
   app.delete<P>('/api/console/operators/:user', async (request) => {
     const o = await requireOperator(request, 'operators.manage');
     const [before] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]);
     if (!before) throw notFound('Operator');
     if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own access.');
     if (before.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can remove an administrator.');
-    await query(`delete from platform_admin where user_id = $1`, [request.params.user]);
-    await query(`delete from pc_operator where user_id = $1`, [request.params.user]);
+    await endOperator(request.params.user!, { id: o.user.id, name: o.user.name, ip: request.ip });
     await consoleAudit(o, { action: 'operator.remove', area: 'operators', target: request.params.user, summary: `${before.name} is no longer an Operator.` });
     return { ok: true };
   });

@@ -89,7 +89,7 @@ export const grievanceSteps: Step[] = [
       { ...text('plan_reference', 'Health plan reference'), either: 'plan_proof_id' }, file('plan_proof_id', 'Proof of sending', { either: 'plan_reference', help: 'The reference or a file is enough.' }),
     ],
     run: async (ctx, r, v) => {
-      if (String(v.plan_filed_on) < day(r.received_on)!) throw badRequest('Date sent is before the received date.');
+      if (String(v.plan_filed_on) < day(r.received_on)!) throw badRequest('Date sent can’t be before the received date.');
       if (v.consent_on && String(v.consent_on) > String(v.plan_filed_on)) throw badRequest('The member’s consent must be signed before it is sent.');
       const levels: Level[] = r.kind === 'appeal' ? [{ level: 'health_plan', filed_on: String(v.plan_filed_on), reference: (v.plan_reference as string) ?? null }] : [];
       const patch = { ...v, status: 'with_plan', levels, ...(await clocks(ctx, { ...r, ...v, status: 'with_plan' })) };
@@ -101,7 +101,7 @@ export const grievanceSteps: Step[] = [
     key: 'plan_decision', label: 'Record health plan decision', primary: true, open: (r, ctx) => r.status === 'with_plan' && works(r, ctx),
     asks: (r, ctx) => [told('plan_decided_on', 'Date on the decision', ctx), { ...pick('outcome', 'Outcome', 'grievance_outcome', { required: true }), choices: outcomes(r) }, { ...area('resolution', 'What the health plan decided', { required: true, help: 'The member reads this on the member website.' }), rows: 5 }, file('plan_decision_id', 'Decision letter')],
     run: async (ctx, r, v) => {
-      if (String(v.plan_decided_on) < day(r.plan_filed_on)!) throw badRequest('Date on the decision is before the date sent.');
+      if (String(v.plan_decided_on) < day(r.plan_filed_on)!) throw badRequest('Decision date can’t be before the date sent.');
       const levels = levelsOf(r).map((l) => (l.level === 'health_plan' && !l.decided_on ? { ...l, decided_on: String(v.plan_decided_on), outcome: String(v.outcome), note: String(v.resolution), document_id: (v.plan_decision_id as string) ?? null } : l));
       const patch = { ...v, levels, status: 'resolved', resolved_on: v.plan_decided_on, resolved_by: null, ...(await clocks(ctx, { ...r, ...v, status: 'resolved' })) };
       await endAllTasks(ctx, O, r.id);
@@ -128,7 +128,7 @@ export const grievanceSteps: Step[] = [
     asks: (r, ctx) => [told('decided_on', 'Date on the decision', ctx), { ...pick('outcome', 'Outcome', 'grievance_outcome', { required: true }), choices: outcomes(r) }, { ...area('note', 'What was decided', { required: true, help: 'The member reads this on the member website.' }), rows: 5 }, file('document_id', 'Decision letter')],
     run: async (ctx, r, v) => {
       const levels = levelsOf(r); const last = levels.at(-1)!;
-      if (String(v.decided_on) < last.filed_on) throw badRequest('Date on the decision is before the date the member asked.');
+      if (String(v.decided_on) < last.filed_on) throw badRequest('Decision date can’t be before the date the member asked.');
       await endAllTasks(ctx, O, r.id);
       return { patch: { levels: [...levels.slice(0, -1), { ...last, decided_on: String(v.decided_on), outcome: String(v.outcome), note: String(v.note), document_id: (v.document_id as string) ?? null }], status: 'resolved', outcome: v.outcome, resolution: v.note, resolved_on: v.decided_on } };
     },
@@ -198,7 +198,7 @@ export const grievanceSteps: Step[] = [
     key: 'handling', label: 'Change who decides', open: (r, ctx) => ['received', 'acknowledged', 'under_review'].includes(String(r.status)) && manages(ctx),
     asks: (r) => [{ ...pick('handled_by', 'Decided by', 'grievance_handling', { required: true }), initial: byPlan(r) ? 'agency' : 'plan' }, { ...ref('payer_id', 'Health plan', 'payer', { required: true, visibleWhen: { field: 'handled_by', in: ['plan'] } }), initial: r.payer_id }, area('reason', 'Reason', { required: true })],
     run: async (ctx, r, v) => {
-      if (v.handled_by === (r.handled_by ?? 'agency')) throw badRequest(v.handled_by === 'plan' ? 'The health plan decides it already.' : 'The agency decides it already.');
+      if (v.handled_by === (r.handled_by ?? 'agency')) throw badRequest(v.handled_by === 'plan' ? 'The health plan is already deciding it.' : 'The agency is already deciding it.');
       const next = { ...r, handled_by: v.handled_by, payer_id: v.payer_id ?? r.payer_id, status: 'received' } as RecordRow; const patch = { handled_by: v.handled_by, payer_id: next.payer_id, status: 'received', ...(await clocks(ctx, next)) };
       await endAllTasks(ctx, O, r.id); await nextTask(ctx, { ...next, ...patch }, r.assigned_to as string);
       return { patch, note: String(v.reason) };

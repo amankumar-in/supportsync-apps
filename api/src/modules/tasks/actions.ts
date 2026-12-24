@@ -39,7 +39,7 @@ async function copyTask(ctx: Ctx, input: { task_id: string; assignee_ids: string
   if (input.files) {
     const linked = await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'task' and record_id = $2`, [ctx.agency.id, task.id]);
     for (const { document_id } of linked) if (await getDocument(ctx, document_id).catch(ifMissing)) files.push(document_id);
-    if (files.length && !ctx.can('document.edit')) throw fieldError('files', 'Your role cannot attach files, so untick Files.');
+    if (files.length && !ctx.can('document.edit')) throw fieldError('files', 'Your role can’t attach files. Clear the Files checkbox.');
   }
   const ids: string[] = [];
   for (const assignee of people) {

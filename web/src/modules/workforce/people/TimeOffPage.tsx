@@ -133,7 +133,7 @@ function Decide({ rows }: { rows: Request[] }) {
         <p>{deciding?.row.person}, {deciding ? range(deciding.row) : ''}</p>
 {deciding && <Notice of={[
           (deciding.row.also_off?.length ?? 0) > 0 && { tone: 'info', title: `Also off: ${deciding.row.also_off!.map((x) => x.person).join(', ')}` },
-          deciding.approve && (deciding.row.appointments?.length ?? 0) > 0 && { tone: 'info', title: `${count(deciding.row.appointments!.length, 'appointment')} on these days`, why: 'A task to reschedule is made when you approve.', details: <Visits list={deciding.row.appointments!} /> },
+          deciding.approve && (deciding.row.appointments?.length ?? 0) > 0 && { tone: 'info', title: `${count(deciding.row.appointments!.length, 'appointment')} on these days`, why: 'Approving creates a task to reschedule.', details: <Visits list={deciding.row.appointments!} /> },
         ]} />}
         <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={deciding?.approve ? [] : [{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
       </Modal>

@@ -35,7 +35,7 @@ async function documentOf(ctx: Ctx, object: (typeof OBJECTS)[number], id: string
 }
 
 defineAction({
-  name: 'hold_pen', title: 'Hold the pen of a draft', effect: 'change', permission: [], description: 'Takes or keeps the right to write in a draft document while its window is open. Answers who holds it. Used by the writing screen only.',
+  name: 'hold_pen', title: 'Lock a draft for editing', effect: 'change', permission: [], description: 'Takes or keeps the right to write in a draft document while its window is open. Answers who holds it. Used by the writing screen only.',
   input: z.object({ ...input, take: z.boolean().optional().describe('True to take the pen from the person who holds it.') }),
   run: async (ctx, i): Promise<Pen> => {
     // Reading the draft is checked by the record itself; writing needs the right to edit it.
@@ -53,7 +53,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'release_pen', title: 'Put the pen down', effect: 'change', permission: [], description: 'Frees a draft for others when its writing window closes. Used by the writing screen only.', input: z.object(input),
+  name: 'release_pen', title: 'Stop editing', effect: 'change', permission: [], description: 'Frees a draft for others when its writing window closes. Used by the writing screen only.', input: z.object(input),
   run: async (ctx, i) => { await query(`delete from writing_pen where agency_id = $1 and object = $2 and record_id = $3 and user_id = $4 and tab = $5`, [ctx.agency.id, i.object, i.record_id, ctx.user.id, i.tab]); return { free: true }; },
 });
 

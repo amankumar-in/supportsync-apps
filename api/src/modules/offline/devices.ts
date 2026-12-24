@@ -29,7 +29,7 @@ export const hashOf = (token: string) => createHash('sha256').update(token).dige
 
 /** A trainee's device keeps nothing (WORK-135), whatever a role was given; everybody else needs the permission, which no role has by itself (NFR-171). */
 export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && !isTrainee(ctx);
-export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(isTrainee(ctx) ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
+export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(isTrainee(ctx) ? 'Trainee devices don’t store member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
 
 /** The device this request names, when it is this person's and still allowed. */
 export async function myDevice(ctx: Ctx, id: string, token: string): Promise<Device> {
@@ -57,7 +57,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'unlock_offline_device', title: 'Open the offline store of this device', effect: 'change', permission: [], description: 'Gives the signed-in person the server’s half of the key of their own device. A device that was removed gets nothing and erases what it keeps.',
+  name: 'unlock_offline_device', title: 'Open offline storage on this device', effect: 'change', permission: [], description: 'Gives the signed-in person the server’s half of the key of their own device. A device that was removed gets nothing and erases what it keeps.',
   input: z.object(deviceInput),
   run: async (ctx, i) => {
     const [d] = await query<Device>(`select id, user_id, name, secret, removed_at from offline_device where agency_id = $1 and id = $2 and user_id = $3 and token_hash = $4`, [ctx.agency.id, i.device_id, ctx.user.id, hashOf(i.device_token)]);
@@ -92,7 +92,7 @@ defineAction({
   input: z.object({ id: z.uuid().describe('The device.') }),
   run: async (ctx, i) => {
     const [d] = await query<{ user_id: string }>(`select user_id from offline_device where agency_id = $1 and id = $2`, [ctx.agency.id, i.id]); if (!d) throw notFound('Device'); if (d.user_id !== ctx.user.id && !ctx.can('setup.users')) throw notFound('Device');
-    return { removed: await removeDevices(ctx.agency.id, d.user_id, { ...ctx.user, ip: ctx.ip }, d.user_id === ctx.user.id ? 'Removed by the person.' : 'Removed by an administrator.', i.id) };
+    return { removed: await removeDevices(ctx.agency.id, d.user_id, { ...ctx.user, ip: ctx.ip }, d.user_id === ctx.user.id ? 'Removed by the user.' : 'Removed by an administrator.', i.id) };
   },
 });
 

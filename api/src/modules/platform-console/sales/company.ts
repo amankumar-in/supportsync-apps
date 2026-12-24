@@ -145,14 +145,14 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
     }, SYS);
   }
   await ensureSalesReports({ ...ctx, user: { id: operator.user.id, name: operator.user.name, email: operator.user.email } });
-  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was made.' });
+  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was created.' });
   return { id, created };
 }
 
 /** Gives an Operator a place in the sales workspace, as its administrator. */
-export async function joinCompany(agencyId: string, userId: string): Promise<void> {
+export async function joinCompany(agencyId: string, userId: string, roleKey = 'agency_admin'): Promise<void> {
   const { ensureProfiles } = await import('../../workforce/identity.js');
-  await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', $3, $3 from role where agency_id = $1 and key = 'agency_admin' on conflict (agency_id, user_id) do update set status = 'active'`, [agencyId, userId, now()]);
+  await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', $3, $3 from role where agency_id = $1 and key = $4 on conflict (agency_id, user_id) do update set status = 'active'`, [agencyId, userId, now(), roleKey]);
   await ensureProfiles(agencyId);
 }
 
@@ -190,7 +190,7 @@ setVisitorHandler({
     const campaign = Object.entries(d.campaign).map(([k, v]) => `${k.replace('utm_', '')}: ${v}`).join(', ');
     const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
     const { leadId } = await takeInquiry(ctx, {
-      leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
+      leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign, ...(booked ? {} : { ask: true }) },
       facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n') },
     });
     const answered = await onlyMissing(await getRecord(ctx, 'lead', leadId, SYS), discoveryFrom(d.answers));
@@ -271,7 +271,7 @@ onOpportunitySave(async (ctx, next, existing) => {
   const signed = existing?.id ? await signedPapers(ctx.agencyId, String(existing.id), ctx.query) : new Set<string>();
   const missing = missingToWin((key) => (next[key] !== undefined ? next[key] : existing?.[key]), signed);
   if (!missing.length) next.c_signed_on = dayIn((await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]))[0]!.timezone, now());
-  if (missing.length) throw badRequest(`Before this can be won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
+  if (missing.length) throw badRequest(`Before marking this as won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
 });
 
 onRecordEvent(async ({ type, object, record, changes, ctx }) => {

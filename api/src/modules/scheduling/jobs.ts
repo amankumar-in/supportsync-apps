@@ -77,7 +77,8 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
         continue;
       }
       const staff = [...new Set([row.staff_id, row.organizer_id, ...(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no').map((a) => a.user_id)].filter((id): id is string => Boolean(id) && id !== 'system'))];
-      const when = formatWhen(instance.start, agency.timezone, row.all_day === true);
+      const zone = row.time_zone || agency.timezone;
+      const when = formatWhen(instance.start, zone, row.all_day === true, 'en', zone !== agency.timezone);
       for (const userId of staff) {
         if (!(await claim(agency.id, row.id, occurrence, tag, `user:${userId}`, 'handled'))) continue;
         if (reminder.channel === 'in_app') {
@@ -177,6 +178,8 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
   setInterval(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000).unref();
   setInterval(guarded('record copies', async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await fileRecordCopies(typeof x === 'string' ? x : x.id); }); }), 60_000).unref();
+  setInterval(guarded('viewers', async () => { const { forgetViewers } = await import('../../platform/live.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => forgetViewers()); }), 30 * 60_000).unref();
+  setInterval(guarded('bulk changes', async () => { const { resumeBulk } = await import('../../platform/bulk.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => resumeBulk(x.id)); }), 60_000).unref();
   setInterval(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000).unref();
   setInterval(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
   setInterval(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();

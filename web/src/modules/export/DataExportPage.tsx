@@ -17,7 +17,7 @@ import type { ExportList, ExportRow, State } from './data';
 import { SentToFields, sentTo } from './SentToFields';
 import '../../styles/export.css';
 
-const STATE: Record<State, [string, Tone]> = { waiting: ['Waiting for approval', 'warn'], queued: ['In line', 'info'], running: ['Running', 'info'], ready: ['Ready', 'good'], failed: ['Stopped', 'bad'], declined: ['Declined', 'bad'], cancelled: ['Canceled', 'none'], expired: ['Expired', 'none'] };
+const STATE: Record<State, [string, Tone]> = { waiting: ['Waiting for approval', 'warn'], queued: ['Queued', 'info'], running: ['Running', 'info'], ready: ['Ready', 'good'], failed: ['Stopped', 'bad'], declined: ['Declined', 'bad'], cancelled: ['Canceled', 'none'], expired: ['Expired', 'none'] };
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 
 export function DataExportPage() {
@@ -82,7 +82,7 @@ function ExportDialog({ row: r, title, onClose }: { row: ExportRow; title: strin
       ]} /></div>
       {r.problem && <Alert type="error" showIcon title={r.problem} />}
       {checked && <Alert className="ss-gap-bottom" type={checked.problems.length ? 'error' : 'success'} showIcon title={checked.problems.length ? 'Some files differ' : `All ${checked.files} files match their fingerprints and format ${checked.format}`} description={checked.problems.length ? <ul className="de-list">{checked.problems.map((p) => <li key={p}>{p}</li>)}</ul> : undefined} />}
-      {r.can_decide && <Form layout="vertical"><Form.Item label="Comments, if you decline"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
+      {r.can_decide && <Form layout="vertical"><Form.Item label="Reason for declining (optional)"><Input.TextArea rows={2} maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} /></Form.Item></Form>}
       {r.state === 'ready' && r.kind === 'agency' && <DataTable size="small" rowKey="name" dataSource={r.files ?? []} opens={null} pagination={false} columns={[{ title: 'File', render: (_, f) => <><strong>{f.name}</strong><br /><Typography.Text type="secondary">{f.type}</Typography.Text></> }, { title: 'Entries', align: 'right', dataIndex: 'count' }, { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) }, { title: '', key: 'd', render: (_, f) => <Button size="small" onClick={() => setFile(f.name)}>Download</Button> }]} />}
       {file && (
         <Ask title={`Download ${file}`} ok="Download" done="File downloaded" onClose={() => setFile(null)} run={async (v) => { const f = await fetchBytes(`/api/data-exports/${r.id}/files/${encodeURIComponent(file)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: v.password }) }); saveBytes(f.data, f.type, f.name); }}>

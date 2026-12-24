@@ -15,7 +15,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, requireOperator, type Operator } from './access.js';
 
 registerDdl(
-  `create table if not exists pc_barrier (id uuid primary key default gen_random_uuid(), number text not null unique, key_hash text not null unique, came_from text not null, agency_id uuid references agency(id) on delete set null, user_id text, lang text not null default 'en', page text, doing text not null, problem text not null,
+  `create table if not exists pc_barrier (id uuid primary key default gen_random_uuid(), number text not null unique, key_hash text not null unique, came_from text not null, from_agency uuid references agency(id) on delete set null, user_id text, lang text not null default 'en', page text, doing text not null, problem text not null,
     uses text[] not null default '{}', stops boolean not null default false, state text not null default 'new', owner_id text, due_on date not null, answer text, answered_at timestamptz, closed_at timestamptz, created_at timestamptz not null, updated_at timestamptz not null)`,
   `create table if not exists pc_barrier_event (id bigserial primary key, barrier_id uuid not null references pc_barrier(id) on delete cascade, at timestamptz not null, by_name text not null, what text not null, note text)`,
 );
@@ -44,18 +44,18 @@ export async function sendReport(input: z.infer<typeof report>, who: { from: key
   const s = await barrierSettings(); const owner = await ownerNow(s.owner_id); const key = randomBytes(18).toString('base64url'); const at = now(); const due = addDays(dayIn(ZONE, at), s.days);
   const number = await transaction(async () => {
     const [n] = await query<{ n: number }>(`insert into pc_pack_setting (key, value, updated_at) values ('barrier_number', '1', $1) on conflict (key) do update set value = to_jsonb((pc_pack_setting.value::text)::int + 1), updated_at = excluded.updated_at returning (value::text)::int as n`, [at]); const given = `AB-${String(n!.n).padStart(4, '0')}`;
-    const [made] = await query<{ id: string }>(`insert into pc_barrier (number, key_hash, came_from, agency_id, user_id, lang, page, doing, problem, uses, stops, owner_id, due_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) returning id`,
+    const [made] = await query<{ id: string }>(`insert into pc_barrier (number, key_hash, came_from, from_agency, user_id, lang, page, doing, problem, uses, stops, owner_id, due_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) returning id`,
       [given, hash(key), who.from, who.agencyId, who.userId, input.lang, screenOf(input.page), input.doing, input.problem, input.uses, input.stops, owner, due, at]);
     await query(`insert into pc_barrier_event (barrier_id, at, by_name, what) values ($1,$2,$3,'Reported')`, [made!.id, at, FROM[who.from]]); return given;
   });
   return { number, key, due_on: due };
 }
 
-interface Row { id: string; number: string; came_from: keyof typeof FROM; agency_id: string | null; agency: string | null; user_id: string | null; page: string | null; doing: string; problem: string; uses: Array<keyof typeof USES>; stops: boolean; state: BarrierState; owner_id: string | null; owner: string | null; due_on: string; answer: string | null; answered_at: Date | null; closed_at: Date | null; created_at: Date }
+interface Row { id: string; number: string; came_from: keyof typeof FROM; from_agency: string | null; agency: string | null; user_id: string | null; page: string | null; doing: string; problem: string; uses: Array<keyof typeof USES>; stops: boolean; state: BarrierState; owner_id: string | null; owner: string | null; due_on: string; answer: string | null; answered_at: Date | null; closed_at: Date | null; created_at: Date }
 const done = (s: BarrierState) => s === 'fixed' || s === 'closed';
 export async function listBarriers() {
   const today = dayIn(ZONE, now()); const rows = await query<Row & { events: unknown }>(`select b.*, b.due_on::text, a.name as agency, u.name as owner, (select coalesce(jsonb_agg(jsonb_build_object('at', e.at, 'by_name', e.by_name, 'what', e.what, 'note', e.note) order by e.id desc), '[]') from pc_barrier_event e where e.barrier_id = b.id) as events
-    from pc_barrier b left join agency a on a.id = b.agency_id left join "user" u on u.id = b.owner_id order by b.state in ('fixed', 'closed'), b.due_on, b.created_at limit 1000`);
+    from pc_barrier b left join agency a on a.id = b.from_agency left join "user" u on u.id = b.owner_id order by b.state in ('fixed', 'closed'), b.due_on, b.created_at limit 1000`);
   return { barriers: rows.map(({ user_id: _user, ...r }) => ({ ...r, key_hash: undefined, from: FROM[r.came_from], state_name: BARRIER_STATES[r.state], uses: r.uses.map((u) => USES[u]), overdue: !done(r.state) && r.due_on < today })), states: BARRIER_STATES, settings: await barrierSettings(),
     owners: await query(`select a.user_id as value, u.name as label from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id where o.ends_on is null or o.ends_on >= $1 order by u.name`, [today]) };
 }
@@ -67,7 +67,7 @@ export async function workBarrier(o: Operator, id: string, i: z.infer<typeof cha
   if (what === 'Note' && !i.note) throw badRequest('Nothing was changed.');
   await query(`update pc_barrier set state = $2, owner_id = $3, due_on = $4, answer = $5, answered_at = case when $5::text is distinct from answer then $6 else answered_at end, closed_at = case when $7 then coalesce(closed_at, $6) end, updated_at = $6 where id = $1`, [id, i.state, i.owner_id, i.due_on, answer, at, done(i.state)]);
   await query(`insert into pc_barrier_event (barrier_id, at, by_name, what, note) values ($1,$2,$3,$4,$5)`, [id, at, o.user.name, what, i.note || null]); await consoleAudit(o, { action: 'barrier.work', area: 'operations', target: id, summary: `${b.number}: ${what}.` });
-  if (b.user_id && b.agency_id && (answer !== b.answer || (done(i.state) && i.state !== b.state))) { const { notifyMany } = await import('../messaging/notify.js'); await inAgency(b.agency_id, () => notifyMany(b.agency_id!, [b.user_id], { title: `Answer to your accessibility report ${b.number}`, body: answer ?? BARRIER_STATES[i.state], link: '/accessibility' })); }
+  if (b.user_id && b.from_agency && (answer !== b.answer || (done(i.state) && i.state !== b.state))) { const { notifyMany } = await import('../messaging/notify.js'); await inAgency(b.from_agency, () => notifyMany(b.from_agency!, [b.user_id], { title: `Answer to your accessibility report ${b.number}`, body: answer ?? BARRIER_STATES[i.state], link: '/accessibility' })); }
 }
 /** Late reports, and new ones nobody took up: one alert each for the Operators. */
 export async function barrierFindings(): Promise<Array<{ key: string; agency: null; severity: 2 | 3; title: string; n: number }>> {

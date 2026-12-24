@@ -1,5 +1,6 @@
 // Shared helpers for the billing services: settings, record access on the system's behalf,
 // control numbers and small conversions.
+import { defaultCostCode } from '../time/cost-codes.js';
 import { licenseProblem } from '../workforce/logic.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
@@ -70,6 +71,10 @@ export interface BillingSettings {
   autoSecondary: boolean;
   overpaymentReturnDays: number;
   noResponseDays: number;
+  /** The first month of the financial year, 1 for January. Its periods are the months. */
+  financialYearStart: number;
+  /** An entry dated in a closed month is refused, or goes to the first day of the open one. */
+  lateEntries: 'refuse' | 'move';
   /** Ask payers by itself about sent claims without a decision after this many days, and once a week from then on. Empty: only when a person asks. */
   statusCheckAfterDays: number | null;
   claimsPerBatch: number;
@@ -99,7 +104,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {}, chargePolicy: 'contract',
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'service_date', billUnreachedAttempts: false,
   filingWarnDays: 30, holdEscalationDays: 7, claimTargetDays: 7, chargeApproval: false, confirmNoteUnits: false, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: false, autoPostPayers: {}, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, statusCheckAfterDays: null, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
+  autoPost: false, autoPostPayers: {}, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, financialYearStart: 1, lateEntries: 'refuse', statusCheckAfterDays: null, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 
@@ -129,7 +134,11 @@ export const find = async (ctx: Ctx, object: string, id: unknown): Promise<Recor
   if (!isUuid(id)) return null;
   return get(ctx, object, id).catch(ifMissing(null));
 };
-export const create = (ctx: Ctx, object: string, data: Row) => openTags('billing', () => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys));
+export async function create(ctx: Ctx, object: string, data: Row): Promise<RecordRow> {
+  // A new charge starts with the cost code of its health plan and program.
+  const coded = object === 'service_line' && !data.cost_code && data.payer_id && data.program_id ? { cost_code: await defaultCostCode(ctx.agency.id, data.payer_id, data.program_id) } : {};
+  return openTags('billing', () => createRecord(ctx, object, { ...data, ...coded, [SYSTEM_WRITE]: true }, sys));
+}
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */
 export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => openTags('billing', () => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason }));
 

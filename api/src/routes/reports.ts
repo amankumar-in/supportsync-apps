@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
 import { RELEASE_BASES, RELEASE_PURPOSES } from '../modules/reports/release-members.js';
@@ -215,7 +216,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ fiscalStart: z.number().int().min(1).max(12).optional(), suppressThreshold: z.number().int().min(MIN_SUPPRESSION_THRESHOLD, `Small numbers are hidden below ${MIN_SUPPRESSION_THRESHOLD} at least. The number can be raised but not lowered.`).max(1000).optional(),
-      agingDays: z.array(z.number().int().min(1, 'Aging ranges start at 1 day or more.').max(3650)).min(1, 'At least one aging range is required.').max(8, 'An aging has eight ranges at most.').refine((v) => v.every((x, i) => x > (v[i - 1] ?? 0)), 'Enter the days of the aging ranges from the smallest to the largest.').optional() }).parse(request.body ?? {});
+      agingDays: z.array(z.number().int().min(1, 'Aging ranges start at 1 day or more.').max(3650)).min(1, 'At least one aging range is required.').max(8, 'You can add up to eight aging ranges.').refine((v) => v.every((x, i) => x > (v[i - 1] ?? 0)), 'Enter the days of the aging ranges from the smallest to the largest.').optional() }).parse(request.body ?? {});
     const before = await getSettings(ctx.agency.id);
     const saved = await saveSettings(ctx.agency.id, body);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'report_settings', summary: 'Changed report settings', changes: { fiscalStart: { from: before.fiscalStart, to: saved.fiscalStart }, suppressThreshold: { from: before.suppressThreshold, to: saved.suppressThreshold }, agingDays: { from: before.agingDays, to: saved.agingDays } }, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -357,7 +358,7 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.build');
     const old = await reportVersion(ctx, request.params.id, Number(request.params.version)); const current = await getReport(ctx, request.params.id);
     if (current.kind === 'report') await checkAudience(ctx, old.definition, current.audience);
-    return updateReport(ctx, request.params.id, { name: old.name, description: old.description, definition: old.definition, note: `Went back to version ${old.version}` });
+    return updateReport(ctx, request.params.id, { name: old.name, description: old.description, definition: old.definition, note: `Restored version ${old.version}` });
   });
 
   app.post<{ Params: { id: string } }>('/api/reports/:id/run', async (request) => {
@@ -409,7 +410,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
     const body = z.object({
-      recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), organizationId: z.uuid().nullable().optional(), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000),
+      recipient: z.string().trim().min(2, 'Recipient is required.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), organizationId: z.uuid().nullable().optional(), purpose: z.string().trim().min(5, 'Reason for sharing is required.').max(2000),
       date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
       names: z.object({ basis: z.enum(RELEASE_BASES), basisDetail: z.string().max(500).nullable().optional(), categories: z.array(z.string().max(60)).max(20), purpose: z.enum(RELEASE_PURPOSES) }).nullable().optional(),
     }).parse(request.body ?? {});
@@ -695,6 +696,7 @@ export async function reportRoutes(app: FastifyInstance) {
     try { await stat(run.file_path); } catch { throw notFound('File'); }
     // A copy from last month is closed too when the person's role has changed since.
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
+    if (run.target_kind === 'report') { const report = await getReport(ctx, run.target_id); if (report.kind === 'report') assertExport(ctx, report.definition.object); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
   });

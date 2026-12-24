@@ -27,7 +27,7 @@ export function Deliveries({ d }: { d: CaseWorkView }) {
           { title: 'Days', key: 'days', render: (_, r) => <b>{formatDate(day(r.delivered_on))}{day(r.delivered_to) && day(r.delivered_to) !== day(r.delivered_on) ? ` to ${formatDate(day(r.delivered_to))}` : ''}</b> },
           { title: 'Quantity', key: 'amount', render: (_, r) => <>{amount(r) || <span className="pr-quiet">None</span>}{Number(r.cost) > 0 && <small className="pr-sub">{formatMoney(r.cost)}</small>}</> },
           ...(phone ? [] : [{ title: 'Staff', key: 'staff', render: (_: unknown, r: RecordRow) => personName(r.staff_id) }]),
-          { title: 'Outcome', key: 'outcome', render: (_, r) => <><Status tone={TONE[String(r.outcome)] ?? 'none'}>{option('delivery_outcome', r.outcome)?.label ?? String(r.outcome)}</Status>{r.need_open === true && <small className="pr-sub">Need still open</small>}</> },
+          { title: 'Outcome', key: 'outcome', render: (_, r) => <><Status tone={TONE[String(r.outcome)] ?? 'none'}>{option('delivery_outcome', r.outcome)?.label ?? String(r.outcome)}</Status>{r.need_open === true && <small className="pr-sub">Need still unmet</small>}</> },
         ]} />
       {open && <DeliveryPanel row={open === 'new' ? null : open} d={d} onClose={() => setOpen(null)} />}
     </Section>
@@ -56,7 +56,7 @@ function DeliveryFields({ row, today, memberId }: { row: RecordRow | null; today
       {v.outcome !== 'delivered' && <Form.Item name="reason" label={v.outcome === 'partial' ? 'What is still missing' : 'Reason'} rules={v.outcome === 'partial' ? [] : need('Reason')}><Input maxLength={300} /></Form.Item>}
       {given && (
         <>
-          <Form.Item name="evidence" label="Evidence" dependencies={['document_id', 'note_id']} rules={proof}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} placeholder="What shows that it was delivered" /></Form.Item>
+          <Form.Item name="evidence" label="Evidence" dependencies={['document_id', 'note_id']} rules={proof}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} placeholder="Proof of delivery" /></Form.Item>
           <Form.Item name="document_id" label="Evidence document"><LookupInput object="document" filters={mine} initialLabel={row?._labels?.document_id} /></Form.Item>
           <Form.Item name="note_id" label="Note"><LookupInput object="note" filters={mine} initialLabel={row?._labels?.note_id} /></Form.Item>
           <Form.Item name="household_ids" label="Household members who also received it"><FieldInput field={{ ...field('service_delivery', 'household_ids')!, placeholder: 'Search members' }} /></Form.Item>

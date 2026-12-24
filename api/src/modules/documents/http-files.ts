@@ -163,7 +163,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const [versions, links, requests, sends, drafts, earlier, newer] = await Promise.all([
       listVersions(ctx, document.id), documentLinks(ctx, document.id),
       ctx.can('signature_request.view') ? query(`select id, number, title, status, progress, sent_at, completed_at, signed_document_id from o_signature_request where agency_id = $1 and deleted_at is null and (document_id = $2 or signed_document_id = $2) order by created_at desc`, [ctx.agency.id, document.id]) : [],
-      ctx.can('document_send.view') ? query(`select id, number, destination, route, status, sent_at, sent_by, ack_reference, document_version from o_document_send where agency_id = $1 and deleted_at is null and document_id = $2 order by sent_at desc`, [ctx.agency.id, document.id]) : [],
+      ctx.can('document_send.view') ? query(`select id, number, destination, route, status, sent_at, sent_by, ack_reference, proof_document_id, document_version from o_document_send where agency_id = $1 and deleted_at is null and document_id = $2 order by sent_at desc`, [ctx.agency.id, document.id]) : [],
       query(`select id, version, status, template_id from doc_draft where agency_id = $1 and (document_id = $2 or final_document_id = $2) order by created_at desc limit 5`, [ctx.agency.id, document.id]),
 copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     ]);
@@ -195,7 +195,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const q = z.object({ version: z.coerce.number().int().min(1).optional(), download: flag, neutral: flag, reason: z.string().max(300).optional(), print: flag }).parse(request.query);
     const doc = await getDocument(ctx, request.params.id, { deleted: true });
     // Sensitive files are opened only with a stated reason, which is kept in the audit trail.
-    if (doc.sensitive && !q.reason?.trim()) throw new HttpError(428, 'reason_required', 'Say why you are opening this sensitive document. Your reason is recorded.');
+    if (doc.sensitive && !q.reason?.trim()) throw new HttpError(428, 'reason_required', 'Enter why you’re opening this sensitive document. Your reason is recorded.');
     let file = { sha256: doc.sha256, mime: doc.mime, name: doc.name, version: doc.version };
     if (q.version && q.version !== doc.version) {
       const [old] = await query<{ sha256: string; mime: string; name: string; version: number }>(`select sha256, mime, name, version from doc_version where agency_id = $1 and document_id = $2 and version = $3`, [ctx.agency.id, doc.id, q.version]);
@@ -221,7 +221,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
       if (!file) throw badRequest('Choose the new version of the file.');
       const doc = await getDocument(ctx, request.params.id);
       const type = assertAllowedType(ctx, file.name, file.received.head);
-      if (type.mime !== doc.mime && !(fields.allow_type_change === 'true')) throw badRequest(`The new version is a different kind of file (${type.extension.toUpperCase()}) from the current one (${(doc.extension ?? '').toUpperCase()}). Upload it as a new document, or confirm the change.`);
+      if (type.mime !== doc.mime && !(fields.allow_type_change === 'true')) throw badRequest(`The new version is a different file type (${type.extension.toUpperCase()}) from the current one (${(doc.extension ?? '').toUpperCase()}). Upload it as a new document, or confirm the change.`);
       const kept = await keepBlob(ctx.agency.id, file.received, type.mime);
       files.shift();
       reply.code(201);
@@ -241,7 +241,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const ctx = await requireMember(request);
     const doc = await getDocument(ctx, request.params.id, { deleted: true });
     // The access log is for those who audit, and for the person the file belongs to.
-    if (!ctx.can('audit.view') && (doc.owner_id ?? doc.created_by) !== ctx.user.id) throw forbidden('The access log is for people who may see the audit trail.');
+    if (!ctx.can('audit.view') && (doc.owner_id ?? doc.created_by) !== ctx.user.id) throw forbidden('Only people with audit trail access can see the access log.');
     return { activity: await documentActivity(ctx, request.params.id) };
   });
 
@@ -294,7 +294,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const body = z.object({ ids: z.array(z.string().uuid()).min(1).max(200), reason: z.string().max(300).optional() }).parse(request.body);
     const docs: DocumentRow[] = [];
     for (const id of body.ids) docs.push(await getDocument(ctx, id));
-    if (docs.some((d) => d.sensitive) && !body.reason?.trim()) throw new HttpError(428, 'reason_required', 'Some of these documents are sensitive. Say why you are downloading them. Your reason is recorded.');
+    if (docs.some((d) => d.sensitive) && !body.reason?.trim()) throw new HttpError(428, 'reason_required', 'Some of these documents are sensitive. Enter why you’re downloading them. Your reason is recorded.');
     if (docs.reduce((sum, d) => sum + Number(d.size), 0) > 300 * 1024 * 1024) throw badRequest('These files are more than 300 MB together. Download fewer at a time.');
     const names = uniqueNames(docs.map((d) => d.name));
     const entries = [];
@@ -411,7 +411,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     return reply.code(204).send();
   });
   app.post('/api/o/document', async () => { throw badRequest('To add a document, upload a file on the Documents page.'); });
-  app.all('/api/o/document/*', async () => { throw new HttpError(403, 'forbidden', 'This is done on the Documents page, where each file’s access rules apply.'); });
+  app.all('/api/o/document/*', async () => { throw new HttpError(403, 'forbidden', 'Do this on the Documents page, where each file’s access rules apply.'); });
   // Records of what was sent and what was signed are never deleted, only corrected or cancelled.
   for (const object of ['document_send', 'signature_request']) {
     const refuse = async () => { throw badRequest(object === 'document_send' ? 'Records of what was sent are never deleted. Add a note or record the result instead.' : 'Signature requests are never deleted. Cancel the request instead; it stays on file.'); };

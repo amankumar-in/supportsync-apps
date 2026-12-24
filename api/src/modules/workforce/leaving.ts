@@ -80,7 +80,7 @@ defineAction({
 defineAction({
   name: 'set_access_end', title: 'Set the day access ends', effect: 'final', permission: ['setup.users'], description: 'Sets or clears the last day on which a staff member can sign in, for example the end of a placement, an audit or a consulting contract. Their access then ends by itself.', input: z.object({ user_id: PERSON, ends_on: DAY('The last day of access, or empty for no end.') }),
   run: async (ctx, i) => {
-    if (i.user_id === ctx.user.id) throw forbidden('Somebody else must set the end of your own access.'); const m = await personOf(ctx, i.user_id); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'Access ends: choose today or a later day.');
+    if (i.user_id === ctx.user.id) throw forbidden('Someone else must set the end of your own access.'); const m = await personOf(ctx, i.user_id); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'Access ends: choose today or a later day.');
     if (i.ends_on && !(await adminsOf(ctx.agency.id, i.user_id)).length) throw conflict('This is the only person who can manage users and roles. Give that access to someone else first.');
     await query(`update membership set access_ends_on = $3, updated_at = $4 where agency_id = $1 and user_id = $2`, [ctx.agency.id, i.user_id, i.ends_on ?? null, now()]); await log(ctx, i.user_id, m.name, i.ends_on ? 'Set the day access ends' : 'Removed the day access ends', { access_ends_on: { from: m.access_ends_on, to: i.ends_on ?? null } }); return { ok: true };
   },

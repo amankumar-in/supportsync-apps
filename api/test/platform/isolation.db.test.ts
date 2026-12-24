@@ -13,7 +13,7 @@ const sources = files(src).map((path) => ({ path: relative(src, path).replace(/\
 
 describe('the ways around the agency rule, in the code', () => {
   const uses = (pattern: RegExp) => sources.filter((f) => pattern.test(f.text)).map((f) => f.path).sort();
-  it('works with the account that owns the tables only at start-up, and to delete an agency for good', () => {
+  it('works with the account that owns the tables only at start-up, and to delete a closed agency', () => {
     expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts']);
   });
   it('takes a connection of its own only for a lock', () => {

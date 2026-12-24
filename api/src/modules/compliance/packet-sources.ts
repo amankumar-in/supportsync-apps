@@ -69,7 +69,7 @@ export const NOT_RECORDS: Record<string, string> = {
   authorization_request: 'The plan’s decision is on the authorization', eligibility_check: 'What was found is on the coverage', coverage_change: 'What was decided is on the coverage', auth_flag: 'Billing work; the service is on the charge',
   remittance_line: 'Posted to the ledger', payment_batch_item: 'Posted to the ledger', overpayment_case: 'Between the agency and the health plan', work_item: 'Billing work', processor_transaction: 'The receipt is included', payment_method: 'Payment details kept by the processor',
   task: 'Staff work, not used to decide about the member', review_item: 'Supervision of staff work', sticky_note: 'A reminder between staff', recall: 'Scheduling work', waitlist_entry: 'Scheduling work', appointment_request: 'Scheduling work; the appointment is included', schedule_contact: 'Scheduling work', visit_feedback: 'The member’s rating of the agency',
-  grievance: 'Kept apart from the chart; the member has the letters', incident_report: 'Safety review, kept apart from the chart', records_request: 'This request', legal_hold: 'Not about care or payment',
+  grievance: 'Kept separate from the chart; the member has the letters', incident_report: 'Safety review, kept apart from the chart', records_request: 'This request', legal_hold: 'Not about care or payment',
   med_supply: 'Stock kept by the agency', med_movement: 'Stock kept by the agency', foster_offer: 'Names other families; the placement is included', legacy_open_item: 'Billing work from the prior system',
 };
 

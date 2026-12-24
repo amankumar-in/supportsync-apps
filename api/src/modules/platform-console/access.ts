@@ -1,6 +1,8 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { auth } from '../../auth/auth.js';
+import { fromNodeHeaders } from 'better-auth/node';
 import { secondStepLacks } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
@@ -28,20 +30,20 @@ registerDdl(
 
 /** Separate keys, so duties can be split between people. The platform_admin role "admin" holds every key. */
 export const OPERATOR_KEYS: Record<string, string> = {
-  'sales.work': 'Work the sales pipeline, tasks and demo calendar',
+  'sales.work': 'Manage the sales pipeline, tasks, and demo calendar',
   'sales.settings': 'Change sales stages, availability, email templates and assignment',
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
-  'readiness.manage': 'Work onboarding questionnaires, health plan readiness and go-live checklists',
-  'forms.map': 'Add health plans’ forms and decide what each box is filled from',
+  'readiness.manage': 'Manage onboarding questionnaires, health plan readiness, and go-live checklists',
+  'forms.map': 'Add health plan forms and map their fields',
   'forms.approve': 'Approve form maps and new editions, and take forms out of use',
   'golive.approve': 'Approve go-live for SupportSync',
   'production.switch': 'Switch production on for a health plan',
   'packs.manage': 'Export and install configuration packs',
   'imports.manage': 'Run data import and migration jobs',
   'support.request': 'Ask an agency for time-limited support access',
-  'operations.manage': 'Publish announcements and release notes, work health alerts',
+  'operations.manage': 'Publish announcements and release notes, and manage health alerts',
   'operators.manage': 'Add Operators and change their keys',
   'audit.view': 'Read and export the console audit trail',
 };

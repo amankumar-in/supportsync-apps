@@ -13,7 +13,7 @@ import { api, ApiError, activeAgency } from './lib/api';
 import type { Meta } from './lib/types';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { startWords } from './lib/own-words';
-import { BrandContext } from './lib/brand';
+import { BrandContext, setPageIcon } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
 import { people, sweep, useAlone } from './lib/offline';
@@ -24,6 +24,7 @@ import './modules/guidance';
 
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
+import { ClosedPage } from './shell/Service';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -40,6 +41,7 @@ const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then(
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
 const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const OpenFormPage = lazy(() => import('./modules/clinical/forms/OpenFormPage').then((m) => ({ default: m.OpenFormPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPublicPage').then((m) => ({ default: m.CheckInPublicPage })));
@@ -68,6 +70,9 @@ export type Appearance = 'light' | 'dark' | 'system';
 /** Wording and behavior shared by every component: US English, "25 per page", close buttons on the right of drawers. */
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
+/** The button of a search box and the one with the tabs that did not fit are pictures: here they get their names (WCAG 4.1.2). */
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
@@ -104,7 +109,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   const location = useLocation();
   const { data, error, isLoading, refetch } = useMetaQuery();
   useEffect(() => {
-    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
+    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);
   // Light or dark and the spacing are kept with the person, so they are the same on every device; this browser keeps a copy for the pages before sign-in.
   const client = useQueryClient(); const look = data?.membership.preferences.look as { appearance?: Appearance; compact?: boolean } | undefined;
@@ -159,10 +164,11 @@ export function App() {
   useEffect(() => { void sweep().catch(() => undefined); }, []);
   const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
+        {!/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
@@ -196,6 +202,7 @@ export function App() {
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/connect/:id" element={<ConnectPage />} />
             <Route path="/shared/:slug" element={<SharedRecordPage />} />
+            <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />

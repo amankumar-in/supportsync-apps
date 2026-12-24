@@ -71,6 +71,7 @@
 .as-tools { display: flex; align-items: center; gap: 2px; }
 .as-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 .as-care { margin: 6px 0 0; text-align: center; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
+.as-about { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ant-margin-xxs); }
 .as-history { list-style: none; margin: 0; padding: 0; }
 .as-history li { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .as-history li:hover { background: var(--ant-color-fill-tertiary); }

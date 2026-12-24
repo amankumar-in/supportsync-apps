@@ -60,7 +60,7 @@ export async function sendCode(agency: AgencyRow, key: string, to: string): Prom
 }
 /** The try is counted before the answer is known, and a code is used up in one step, so that guesses made at the same moment cannot share it. */
 export async function useCode(agencyId: string, key: string, code: string): Promise<void> {
-  const at = now(); const wrong = () => badRequest('This code is not right or has expired. Ask for a new one.');
+  const at = now(); const wrong = () => badRequest('That code is wrong or has expired. Send a new code.');
   const [row] = await query<{ id: string }>(`select id from partner_code where agency_id = $1 and for_key = $2 and used_at is null and expires_at > $3 order by created_at desc limit 1`, [agencyId, key, at]); if (!row) throw wrong();
   const [tried] = await query<{ code_hash: string }>(`update partner_code set attempts = attempts + 1 where id = $1 and attempts < 5 and used_at is null returning code_hash`, [row.id]);
   if (!tried || tried.code_hash !== hashOf(`${key}:${code.replace(/\s/g, '')}`)) throw wrong();

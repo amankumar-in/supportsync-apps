@@ -93,8 +93,8 @@ describe.skipIf(!url)('foster care', () => {
     const needs = await homes.requirementsOf(agencyId, 'placement_id', placementA); expect(needs.find((n) => n.rule === 'needs_plan')?.due_on).toBe('2026-11-04');
     const plan = needs.find((n) => n.rule === 'needs_plan')!; await homes.decideRequirement(worker, plan.id, { ...none, result: 'complete', done_on: '2026-10-05' });
     expect((await homes.requirementsOf(agencyId, 'placement_id', placementA)).filter((n) => n.rule === 'needs_plan').map((n) => n.due_on).sort()).toEqual(['2026-11-04', '2027-04-05']);
-    // No outreach or care plan work of another program is asked for. Every enrolled case names a backup, this one too.
-    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1 and deleted_at is null`, [child]); expect(tasks.every((t) => /placement|PL-|PR-|^Name a backup care manager$/i.test(t.subject)), JSON.stringify(tasks)).toBe(true);
+    // No outreach or care plan work of another program is asked for. Every enrolled case names a backup and offers the state's sharing form, this one too.
+    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1 and deleted_at is null`, [child]); expect(tasks.every((t) => /placement|PL-|PR-|^Name a backup care manager$|sharing form/i.test(t.subject)), JSON.stringify(tasks)).toBe(true);
   });
 
   it('reports an absence and an incident the next business day', async () => {
@@ -156,7 +156,7 @@ describe.skipIf(!url)('foster care', () => {
   });
 
   it('ends a placement with who the child went to, and then lets the approval end', async () => {
-    await expect(step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'x' })).rejects.toThrow(/child/);
+    await expect(step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'x' })).rejects.toThrow(/current or planned placement/);
     await expect(step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', representative_told_on: '2027-01-04' })).rejects.toThrow(/Released to/);
     await step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', released_to: 'Zztest Parent', released_relationship: 'Mother', released_address: '2 Test St', representative_told_on: '2027-01-03' });
     expect(await db.query(`select 1 from o_member_contact where member_id = $1 and revoked_on is null`, [child])).toHaveLength(0);

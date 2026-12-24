@@ -60,7 +60,7 @@ function Availability() {
         {data.isPending ? <Loading /> : data.error ? <Failed error={data.error} retry={() => void data.refetch()} /> : (
           <>
             {schedules.length === 0 && (
-              <Alert type="info" showIcon title="No working hours set" description="Until hours are set, scheduling treats this person as always available, and booking pages don’t offer them."
+              <Alert type="info" showIcon title="No working hours set" description="Until hours are set, this person shows as always available and isn’t offered on booking pages."
                 action={<Button type="primary" onClick={() => void save({ name: 'Regular hours', hours: STANDARD, time_zone: null })}>Use weekdays 9 to 5</Button>} />
             )}
             {schedules.map((s) => <ScheduleCard key={s.id} schedule={s} format={format} weekStart={boot?.settings.week_start ?? 0} onSave={(body) => save({ ...body, id: s.id })} onDelete={() => void remove(`/api/calendar/availability/${s.id}`)} />)}

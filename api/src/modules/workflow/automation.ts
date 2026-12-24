@@ -438,24 +438,25 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
 }
 
 /** Tries a rule on a chosen record without changing anything, and says what would happen. */
-export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordId: string, rule?: RuleRow): Promise<RunOutcome & { triggerNote: string }> {
+export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordId: string, rule?: RuleRow): Promise<RunOutcome & { triggerNote: string; unseen: string[] }> {
   const system = systemCtxFor(ctx.agency);
-  // The person testing must be allowed to see the record themselves.
-  await getRecord(ctx, object, recordId);
-  const record = await getRecord(system, object, recordId, { system: true });
+  // The person testing must be allowed to see the record themselves, and the test reads what they may read: a hidden field or a closed record tells nothing here either (CUST-005).
+  const record = await getRecord(ctx, object, recordId); const whole = await getRecord(system, object, recordId, { system: true }); const used = JSON.stringify(body); const def = getObject(object);
+  const unseen = (def?.fields ?? []).filter((f) => new RegExp(`[".]${f.key}\\b`).test(used) && JSON.stringify(whole[f.key] ?? null) !== JSON.stringify(record[f.key] ?? null)).map((f) => f.label);
   const stand: RuleRow = rule ? { ...rule, body } : { id: '00000000-0000-0000-0000-000000000000', agency_id: ctx.agency.id, name: 'Unsaved rule', description: null, object, category: 'automation', enabled: false, version: 0, body, seed_key: null, run_count: 0, last_run_at: null, last_status: null, created_at: now(), updated_at: now() };
   const options = evalOptions(system, ctx.user.id);
-  const { scope, relatedObjects } = await recordScope(system, object, record, body);
+  const { scope, relatedObjects } = await recordScope(system, object, record, body, undefined, ctx);
+  for (const f of def?.fields ?? []) if (f.type === 'lookup' && f.key.endsWith('_id') && whole[f.key] && f.key.slice(0, -3) in scope.related! && !scope.related![f.key.slice(0, -3)]) unseen.push(f.label);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
   const triggerNote = (await Promise.all([body.trigger, ...(body.more ?? [])].map((t) => describeTrigger(ctx.agency.id, t, object)))).join(', or ');
-  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
+  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote, unseen: [...new Set(unseen)] };
   const setup = await agencySetup(ctx.agency.id);
   const use = conditionsMet ? stand : asOtherwise(stand); const own = await envOf(use, system, { triggerType: 'test', triggeredBy: ctx.user.id });
   const env: ActionEnv = { ...own, object, record: { ...record }, scope, options, calendar: setup.calendar, timezone: ctx.agency.timezone, dryRun: true, triggeringUserId: ctx.user.id, relatedObjects, source: { kind: 'automation', key: `rule:${stand.id}`, label: `Automation rule “${stand.name}”` } };
   const outcome = await executeActions(use.body.actions, env);
   const runId = rule ? await logRun(stand, recordId, { triggerType: 'test', dryRun: true, triggeredBy: ctx.user.id }, 'dry_run', outcome.results) : null;
-  return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote };
+  return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote, unseen: [...new Set(unseen)] };
 }
 
 export async function describeTrigger(agencyId: string, trigger: Trigger, object: string): Promise<string> {
@@ -620,7 +621,7 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
           const outcome = await runRule(rule, record, { triggerType: 'schedule', dedupeKey: `${record.id}:${today}` });
           if (outcome.runId) ran += 1;
         }
-        await query(`update auto_run set status = 'success', finished_at = $2, steps = $3 where id = $1`, [marker, now(), JSON.stringify([{ index: 0, type: 'schedule', status: 'done', detail: `Looked at ${list.records.length} of ${list.total} records and ran on ${ran}.${list.total > list.records.length ? ' Only the first 1,000 were looked at; narrow the conditions.' : ''}` }])]);
+        await query(`update auto_run set status = 'success', finished_at = $2, steps = $3 where id = $1`, [marker, now(), JSON.stringify([{ index: 0, type: 'schedule', status: 'done', detail: `Checked ${list.records.length} of ${list.total} records and ran on ${ran}.${list.total > list.records.length ? ' Only the first 1,000 were looked at; narrow the conditions.' : ''}` }])]);
         result.scheduleRuns += ran;
       }
     } catch (error) {
@@ -666,7 +667,7 @@ registerNotificationEvent({ key: 'automation.failed', group: 'Automation', label
 
 export const starterRules: SeedRule[] = [
   {
-    seedKey: 'lead_website_round_robin', name: 'New website lead: share out to intake and call within 1 business day', object: 'lead', category: 'assignment', enabled: true,
+    seedKey: 'lead_website_round_robin', name: 'New website lead: assign to intake and call within 1 business day', object: 'lead', category: 'assignment', enabled: true,
     description: 'Each new lead from the website goes to the next intake coordinator in turn, with a task to call within one business day.',
     body: {
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'source', op: 'eq', value: 'website_form' }] },
@@ -678,7 +679,7 @@ export const starterRules: SeedRule[] = [
   },
   {
     seedKey: 'referral_not_acknowledged', name: 'Referral not acknowledged in 2 business days: tell the supervisor', object: 'referral', category: 'escalation', enabled: true,
-    description: 'Two business days after a referral arrives, if nobody has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
+    description: 'Two business days after a referral arrives, if no one has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
     body: {
       trigger: { type: 'date_reached', field: 'received_at', offset: { amount: 2, unit: 'business_days', direction: 'after' } },
       conditions: { match: 'all', conditions: [{ field: 'acknowledged_at', op: 'is_empty' }, { field: 'status', op: 'in', value: ['new', 'in_review'] }, { field: 'direction', op: 'ne', value: 'out' }] },
@@ -687,7 +688,7 @@ export const starterRules: SeedRule[] = [
   },
   {
     seedKey: 'referral_new_review', name: 'New referral: give to the least busy intake coordinator with a review task', object: 'referral', category: 'assignment', enabled: false,
-    description: 'Turned off to begin with. When on, each new incoming referral goes to the intake coordinator with the fewest open tasks.',
+    description: 'Off by default. When on, assigns each new referral to the intake coordinator with the fewest open tasks.',
     body: {
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'direction', op: 'ne', value: 'out' }] },
       actions: [

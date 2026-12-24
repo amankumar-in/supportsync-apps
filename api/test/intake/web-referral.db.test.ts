@@ -34,7 +34,7 @@ describe.skipIf(!url)('a referral sent from the website', () => {
   it('asks in English or Spanish, and what is sent arrives once in the referral inbox', async () => {
     const es = await forms.showForm(token, 'es'); expect(es.questions.map((q) => q.key)).toContain('sender'); expect(JSON.stringify(es)).toContain('Fecha de nacimiento'); expect(es.questions.map((q) => q.key)).not.toContain('program_id');
     await expect(forms.submitForm(token, { ...answers, consent: false }, from)).rejects.toThrow(/Consent/);
-    await expect(forms.submitForm(token, { ...answers, referrer_phone: '' }, from)).rejects.toThrow(/Your phone/);
+    await expect(forms.submitForm(token, { ...answers, referrer_phone: '' }, from)).rejects.toMatchObject({ fields: [{ path: 'referrer_phone' }] });
     const first = await forms.submitForm(token, answers, from); const again = await forms.submitForm(token, answers, from);
     expect(again.reference).toBe(first.reference);
     expect(await rows()).toEqual([{ number: first.reference, arrived_by: 'web_form', origin: 'self_or_family', status: 'new', referrer_name: 'Ana Friend', member_aware: 'yes' }]);

@@ -1,6 +1,7 @@
 // The responses to one form: the table with chosen questions as columns, a summary of each question, export, comments, correction and deletion.
 // Precedent: Jotform Tables and REDCap's data exports.
 import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
+import { assertExport } from '../../platform/record-rights.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -17,7 +18,8 @@ import { writeXlsx } from '../exchange/table.js';
 import { toCsv } from '../workforce/service.js';
 import { checkLookups, hideLookups } from './lookup.js';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
-import { plain, wrap } from './pdf.js';
+import { wrap } from './pdf.js';
+import { drawLine, simplified } from '../../lib/any-script.js';
 import { rulesOf } from './rules.js';
 
 export interface ResultsQuery { from?: string; to?: string; programId?: string; status?: string }
@@ -96,7 +98,7 @@ export async function formSummary(ctx: Ctx, formId: string, q: ResultsQuery = {}
 
 /** A file of the responses, with labels as read or the stored codes. Every export is written down. */
 export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & { format: 'csv' | 'xlsx' | 'pdf'; values: 'labels' | 'codes' }): Promise<{ name: string; mime: string; bytes: Buffer }> {
-  assertCan(ctx, 'data.export');
+  assertExport(ctx, 'form_response');
   const form = await getRecord(ctx, 'form_definition', formId);
   const fields = [...(await fieldsOf(ctx, formId)).values()];
   const rows = await rowsOf(ctx, formId, q);
@@ -124,7 +126,7 @@ export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & 
 const STATUS_WORDS: Record<string, string> = { draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' };
 
 async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
-  const doc = await PDFDocument.create(); doc.setTitle(plain(title)); const tags = tagged(doc);
+  const doc = await PDFDocument.create(); doc.setTitle(simplified(title)); const tags = tagged(doc);
   const font = await doc.embedFont(StandardFonts.Helvetica); const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const [head = [], ...body] = table; const KEEP = 2; const PER = 7; const WIDE = 792; const HIGH = 612; const EDGE = 36; const SIZE = 8;
   const groups: number[][] = [];
@@ -132,12 +134,12 @@ async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
   for (const columns of groups.length ? groups : [head.map((_, i) => i)]) {
     const width = (WIDE - EDGE * 2) / columns.length;
     let page = doc.addPage([WIDE, HIGH]); let y = HIGH - EDGE;
-    tags.as('H1', () => page.drawText(plain(title), { x: EDGE, y, size: 11, font: bold })); y -= 20; tags.now('Table');
+    tags.as('H1', () => drawLine(page, title, { x: EDGE, y, size: 11, font: bold })); y -= 20; tags.now('Table');
     const line = (cells: string[], face: typeof font) => {
-      const wrapped = columns.map((c) => wrap(plain(cells[c] ?? ''), face, SIZE, width - 6).slice(0, 12));
+      const wrapped = columns.map((c) => wrap(cells[c] ?? '', face, SIZE, width - 6).slice(0, 12));
       const tall = Math.max(1, ...wrapped.map((w) => w.length)) * (SIZE + 2) + 4;
       if (y - tall < EDGE) { page = doc.addPage([WIDE, HIGH]); y = HIGH - EDGE; if (face !== bold) tags.quiet(() => line(head, bold)); }
-      tags.as('TR', () => wrapped.forEach((words, i) => tags.as(face === bold ? 'TH' : 'TD', () => words.forEach((w, n) => page.drawText(w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face })))));
+      tags.as('TR', () => wrapped.forEach((words, i) => tags.as(face === bold ? 'TH' : 'TD', () => words.forEach((w, n) => drawLine(page, w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face, width: width - 6 })))));
       y -= tall;
     };
     line(head, bold); for (const row of body) line(row, font); tags.now(null);
@@ -165,7 +167,7 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   const response = await getRecord(ctx, 'form_response', id);
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   if (response.status !== 'completed') throw badRequest(response.status === 'draft' ? 'This form is not completed yet.' : 'A signed form is changed only by an amendment.');
-  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form does not allow changes after it is sent in. Add an amendment instead.');
+  if (!rulesOf(form).editAfterSubmit) throw badRequest('This form can’t be edited after submission. Add an amendment instead.');
   if (response.signature_request_id) throw badRequest('This form was sent for signature. Add an amendment instead.');
   if (reason.trim().length < 3) throw fieldError('reason', 'Reason is required.');
   const [version] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);

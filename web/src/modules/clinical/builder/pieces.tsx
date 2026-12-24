@@ -22,11 +22,11 @@ export function TextField({ label, value, onChange, spanish, multiline, help, id
   const extra = multiline ? { autoSize: { minRows: 2, maxRows: 8 } } : {};
   return (
     <Row label={label} help={help} htmlFor={id}>
-      <Box id={id} disabled={disabled} placeholder={placeholder} value={text(value)} onChange={(e) => onChange(setLText(value, 'en', e.target.value, spanish))} {...extra} />
+      <Box id={id} disabled={disabled} placeholder={placeholder} value={text(value)} onChange={(e) => onChange(setLText(value, 'en', e.target.value))} {...extra} />
       {spanish && (
         <div className="clb-es">
           <Tag className="clb-es-tag">Spanish</Tag>
-          <Box aria-label={`${typeof label === 'string' ? label : 'Text'} in Spanish`} lang="es" disabled={disabled} placeholder="Spanish text" value={esText(value)} onChange={(e) => onChange(setLText(value, 'es', e.target.value, spanish))} {...extra} />
+          <Box aria-label={`${typeof label === 'string' ? label : 'Text'} in Spanish`} lang="es" disabled={disabled} placeholder="Spanish text" value={esText(value)} onChange={(e) => onChange(setLText(value, 'es', e.target.value))} {...extra} />
         </div>
       )}
     </Row>

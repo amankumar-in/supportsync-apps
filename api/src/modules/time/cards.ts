@@ -142,8 +142,8 @@ async function settle(ctx: Ctx, card: Card) {
 }
 
 export async function approveCard(ctx: Ctx, userId: string, day: string, note?: string | null) {
-  if (userId === ctx.user.id) throw forbidden('Another person approves your time card.');
-  if (!(await mayApprove(ctx, userId))) throw forbidden('This person’s supervisor or a time card manager approves this.');
+  if (userId === ctx.user.id) throw forbidden('You can’t approve your own time card.');
+  if (!(await mayApprove(ctx, userId))) throw forbidden('Only the supervisor or a time card manager can approve this.');
   const card = await one(ctx, userId, day); if (card.status === 'approved') throw conflict('This time card is already approved.');
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) throw badRequest('This person is still clocked in, or a clock-out is missing.');
   if (card.requests) throw badRequest('Approve or deny the waiting hours first.');
@@ -154,7 +154,7 @@ export async function approveCard(ctx: Ctx, userId: string, day: string, note?: 
   await settle(ctx, card); await closeTask(ctx, `time_card:${card.period.start}:${userId}`); await notify(ctx, userId, 'Your time card was approved', 'Open it to see the approved hours.', link(card));
 }
 export async function returnCard(ctx: Ctx, userId: string, day: string, note: string) {
-  if (!(await mayApprove(ctx, userId))) throw forbidden('This person’s supervisor or a time card manager does this.');
+  if (!(await mayApprove(ctx, userId))) throw forbidden('Only the supervisor or a time card manager can do this.');
   const card = await one(ctx, userId, day); if (!note.trim()) throw badRequest('Comments is required.');
   if (!['submitted', 'approved'].includes(card.status)) throw conflict('This time card is not waiting for approval.');
   const reopened = card.status === 'approved';
@@ -163,7 +163,7 @@ export async function returnCard(ctx: Ctx, userId: string, day: string, note: st
   await settle(ctx, card); await notify(ctx, userId, 'Your time card was returned', 'Open it to see the comments.', link(card));
 }
 export async function decideMeal(ctx: Ctx, input: { user_id: string; day: string; premium: boolean; note?: string | null }) {
-  if (!(await mayApprove(ctx, input.user_id))) throw forbidden('This person’s supervisor or a time card manager decides this.');
+  if (!(await mayApprove(ctx, input.user_id))) throw forbidden('Only the supervisor or a time card manager can decide this.');
   const card = await one(ctx, input.user_id, input.day); if (card.status === 'approved') throw badRequest('Reopen the time card to change this.');
   if (!card.days.find((d) => d.day === input.day)?.meals.length) throw badRequest('This day has no meal period finding.');
   if (!input.premium && !input.note?.trim()) throw badRequest('Reason is required when no premium is owed.');

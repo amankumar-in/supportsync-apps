@@ -1,17 +1,23 @@
 // Admin, Documents: storage, sharing rules, Trash, file types, categories with their folders, tag colors, and what left
 // the agency. Precedent: the Drive and Box admin consoles.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
+import { UserInput } from '../../platform/FieldInput';
+import { ListInput } from '../../platform/ListInput';
+import { FormPanel } from '../programs/FormPanel';
 import '../../styles/documents-files.css';
 import { act, errorText, formatBytes } from './api';
 
-interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string> }
+interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string>; access: Array<{ type: 'role' | 'team' | 'user'; id: string; name: string }> }
+interface CategoryForm { required_fields?: string[]; folders?: Record<string, string>; role?: string[] | null; team?: string[]; user?: string[] }
+const WHO = ['role', 'team', 'user'] as const;
+const idsOf = (c: Category, type: string) => c.access.filter((a) => a.type === type).map((a) => a.id);
 interface Setup {
   settings: { public_links: boolean; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
   usage: { bytes: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
@@ -22,7 +28,7 @@ const COLORS = ['blue', 'green', 'gold', 'orange', 'red', 'purple', 'cyan'].map(
 
 export function DocumentAdminPage() {
   const { message } = App.useApp();
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'rules';
@@ -37,7 +43,7 @@ export function DocumentAdminPage() {
     finally { setBusy(false); }
   };
 
-  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings">An administrator can.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Documents" /><Nothing title="Your role can’t change document settings">An administrator can do this.</Nothing></Page>;
   if (q.isLoading) return <Page><Head title="Documents" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !q.data) return <Page><Head title="Documents" /><Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;
   const d = q.data;
@@ -46,7 +52,7 @@ export function DocumentAdminPage() {
     <Page>
       <Head title="Documents" />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
-        { key: 'rules', label: 'Sharing and keeping', children: (
+        { key: 'rules', label: 'Sharing and retention', children: (
           <Form key={JSON.stringify(d.settings)} layout="vertical" className="dx-admin" initialValues={d.settings} onFinish={(v: Partial<Setup['settings']>) => void run(async () => {
             // Only what the form shows is sent; every other setting stays as it is.
             await act('update_library_settings', v);
@@ -55,7 +61,7 @@ export function DocumentAdminPage() {
               <Form.Item name="public_links" label="Links for anyone, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
               <Form.Item name="upload_links" label="Upload links for outside people" valuePropName="checked"><Switch /></Form.Item>
             </Section>
-            <Section title="Keeping">
+            <Section title="Retention">
               <Form.Item name="trash_days" label="Days in Trash before permanent delete" rules={[{ required: true, message: 'Days in Trash is required.' }]}><InputNumber min={1} max={3650} /></Form.Item>
               <Form.Item name="blocked_types" label="Refused file types"><Select mode="multiple" options={d.types.map((t) => ({ value: t, label: `.${t}` }))} placeholder="None" /></Form.Item>
             </Section>
@@ -64,8 +70,9 @@ export function DocumentAdminPage() {
         ) },
         { key: 'categories', label: 'Categories and tags', children: (
           <>
-            <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Required details']} columns={[
+            <DataTable<Category> opens={{ run: setEditing }} rowKey="value" dataSource={d.categories} pagination={false} cards={['Who can open it', 'Required details']} columns={[
               { title: 'Category', dataIndex: 'label', render: (v: string) => <b>{v}</b> },
+              { title: 'Who can open it', width: '30%', render: (_, c) => c.access.map((a) => a.name).join(', ') || 'Everyone who can open documents' },
               { title: 'Required details', render: (_, c) => c.required_fields.map((f) => DETAILS.find((x) => x.value === f)?.label).join(', ') },
               { title: 'Member folder', render: (_, c) => c.folders.member },
             ]} />
@@ -94,13 +101,23 @@ export function DocumentAdminPage() {
         { key: 'reports', label: 'Outside sharing', children: <Report /> },
       ]} />
       {editing && (
-        <Drawer open title={editing.label} onClose={() => setEditing(null)} destroyOnHidden>
-          <Form layout="vertical" initialValues={{ required_fields: editing.required_fields, folders: editing.folders }} onFinish={(v: { required_fields: string[]; folders?: Record<string, string> }) => void run(() => act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) }), 'Category saved').then((ok) => { if (ok) setEditing(null); })}>
+        <FormPanel title={editing.label} ok="Save" done="Category saved" onClose={() => setEditing(null)} initial={{ required_fields: editing.required_fields, folders: editing.folders, role: idsOf(editing, 'role'), team: idsOf(editing, 'team'), user: idsOf(editing, 'user') }}
+          run={async (v: CategoryForm) => {
+            const access = WHO.flatMap((type) => (v[type] ?? []).map((id) => ({ type, id }))); const words = (list: Array<{ type: string; id: string }>) => list.map((a) => `${a.type}:${a.id}`).sort().join();
+            if (words(access) !== words(editing.access)) await act('set_document_category_access', { category: editing.value, access });
+            await act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) });
+          }}>
+          <Section title="Who can open it">
+            <p className="rl-note">Without a role, team, or person here, everyone who can open documents opens this category. Whoever added a document can always open it.</p>
+            <Form.Item name="role" label="Roles"><ListInput listOf="role" placeholder="None" /></Form.Item>
+            <Form.Item name="team" label="Teams"><Select mode="multiple" allowClear placeholder="None" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} showSearch={{ optionFilterProp: 'label' }} notFoundContent="No teams" /></Form.Item>
+            <Form.Item name="user" label="People"><UserInput multiple placeholder="None" /></Form.Item>
+          </Section>
+          <Section title="Details and folders" className="rl-gap">
             <Form.Item name="required_fields" label="Required details"><Select mode="multiple" options={DETAILS} placeholder="None" /></Form.Item>
             {CHARTS.map((c) => <Form.Item key={c.key} name={['folders', c.key]} label={c.label}><Input maxLength={80} placeholder={editing.label} /></Form.Item>)}
-            <div className="dx-row-end"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save category</Button></div>
-          </Form>
-        </Drawer>
+          </Section>
+        </FormPanel>
       )}
     </Page>
   );
@@ -133,7 +150,7 @@ function Report() {
         {r.sends.length ? <DataTable pagination={false} opens={{ to: () => '/o/document_send' }} rowKey="number" dataSource={r.sends} cards={['Recipient', 'Sent']} columns={[{ title: 'Send', render: (_, x) => <b>{x.number}</b> }, { title: 'Document', dataIndex: 'document' }, { title: 'Recipient', dataIndex: 'destination' }, { title: 'Sent', render: (_, x) => formatDate(x.sent_at) }, { title: 'By', dataIndex: 'by_name' }]} /> : <p className="dx-quiet">No sends</p>}
       </Section>
       <Section title="Links" count={r.links.length}>
-        {r.links.length ? <DataTable pagination={false} opens={null} rowKey="id" dataSource={r.links} cards={['Ends', 'Made by']} columns={[{ title: 'Link', render: (_, x) => <b>{x.kind === 'view' ? `Anyone: ${x.document ?? 'document'}` : 'Upload link'}</b> }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Used', align: 'right', render: (_, x) => x.opens + x.uploads }, { title: 'Ends', render: (_, x) => (x.revoked_at ? 'Turned off' : formatDate(x.expires_at)) }, { title: '', render: (_, x) => (x.revoked_at ? null : <Button onClick={() => void off(x.id)}>Turn off</Button>) }]} /> : <p className="dx-quiet">No links</p>}
+        {r.links.length ? <DataTable pagination={false} opens={null} rowKey="id" dataSource={r.links} cards={['Ends', 'Made by']} columns={[{ title: 'Link', render: (_, x) => <b>{x.kind === 'view' ? `Public link: ${x.document ?? 'document'}` : 'Upload link'}</b> }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Used', align: 'right', render: (_, x) => x.opens + x.uploads }, { title: 'Ends', render: (_, x) => (x.revoked_at ? 'Turned off' : formatDate(x.expires_at)) }, { title: '', render: (_, x) => (x.revoked_at ? null : <Button onClick={() => void off(x.id)}>Turn off</Button>) }]} /> : <p className="dx-quiet">No links</p>}
       </Section>
       <Section title="Large downloads" count={r.downloads.length}>
         {r.downloads.length ? <DataTable pagination={false} opens={null} rowKey={(x) => `${x.at}-${x.record_label}`} dataSource={r.downloads} cards={['User', 'Date and time']} columns={[{ title: 'Document', render: (_, x) => <b>{x.record_label}</b> }, { title: 'User', dataIndex: 'user_name' }, { title: 'Date and time', render: (_, x) => formatDateTime(x.at) }, { title: 'Size', align: 'right', render: (_, x) => (x.size ? formatBytes(x.size) : null) }]} /> : <p className="dx-quiet">No large downloads</p>}

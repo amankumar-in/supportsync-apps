@@ -18,13 +18,13 @@ import '../../../styles/health-record.css';
 const PARTS: Array<[string, string]> = [['problems', 'Problems'], ['medications', 'Medications'], ['allergies', 'Allergies'], ['vitals', 'Vital signs'], ['labs', 'Lab results'], ['immunizations', 'Immunizations'], ['procedure', 'Surgeries and procedures'], ['family', 'Family history'], ['social', 'Social history'], ['stays', 'Hospital, ED and facility stays']];
 const VITAL: Record<string, string> = { systolic: 'Blood pressure, upper (mm Hg)', diastolic: 'Blood pressure, lower (mm Hg)', pulse: 'Pulse (per minute)', respirations: 'Respirations (per minute)', temperature_f: 'Temperature (°F)', oxygen_saturation: 'Oxygen saturation (%)' };
 interface Settings { settings: { healthSections: Record<string, string[]>; vitalRanges: VitalRange[] | null }; vitalRanges: VitalRange[] }
-const TABS = [{ key: 'parts', label: 'Parts by program' }, { key: 'ranges', label: 'Normal ranges' }, { key: 'material', label: 'Education material' }];
+const TABS = [{ key: 'parts', label: 'Sections by program' }, { key: 'ranges', label: 'Normal ranges' }, { key: 'material', label: 'Education material' }];
 
 export function HealthSetupPage() {
   const [params, setParams] = useSearchParams(); const tab = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab')! : 'parts'; const q = useClinical<Settings>(['settings', 'health'], '/settings'); const [adding, setAdding] = useState(false); const { can } = useMeta();
   return (
     <Page>
-      <Head title="Health record" actions={tab === 'material' ? can('education_material.create') && <Button type="primary" onClick={() => setAdding(true)}>Add material</Button> : <Button type="primary" htmlType="submit" form={`hr-${tab}`}>{tab === 'parts' ? 'Save parts' : 'Confirm and save ranges'}</Button>} />
+      <Head title="Health record" actions={tab === 'material' ? can('education_material.create') && <Button type="primary" onClick={() => setAdding(true)}>Add material</Button> : <Button type="primary" htmlType="submit" form={`hr-${tab}`}>{tab === 'parts' ? 'Save sections' : 'Confirm and save ranges'}</Button>} />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={TABS} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : !q.data ? <Skeleton active /> : tab === 'parts' ? <Parts saved={q.data.settings.healthSections ?? {}} /> : tab === 'ranges' ? <Ranges key={q.data.settings.vitalRanges ? 'own' : 'shipped'} rows={q.data.vitalRanges} own={Boolean(q.data.settings.vitalRanges)} /> : <Material adding={adding} onAdded={() => setAdding(false)} />}
     </Page>
@@ -36,8 +36,8 @@ function Parts({ saved }: { saved: Record<string, string[]> }) {
   const programs = useRecords('program', { filters: [{ field: 'status', op: 'eq', value: 'active' }], sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 }); const [now, setNow] = useState(saved); const save = useSave(); const every = PARTS.map(([k]) => k);
   const set = (id: string, keys: string[]) => setNow((was) => { const next = { ...was }; if (keys.length === every.length) delete next[id]; else next[id] = keys; return next; });
   return (
-    <form id="hr-parts" onSubmit={(e) => { e.preventDefault(); void save({ healthSections: now }, 'Parts saved'); }}>
-      <p className="hr-hint">A member in two programs sees the parts of both. A part that already holds something is always shown.</p>
+    <form id="hr-parts" onSubmit={(e) => { e.preventDefault(); void save({ healthSections: now }, 'Sections saved'); }}>
+      <p className="hr-hint">Members in two programs see the sections of both. Sections with data are always shown.</p>
       <DataTable<RecordRow> rowKey="id" opens={null} loading={programs.isLoading} dataSource={programs.data?.records ?? []} pagination={false} locale={{ emptyText: 'No programs' }} columns={[
         { title: 'Program', key: 'p', render: (_, p) => <b>{String(p.name)}</b> },
         { title: 'Parts of the health record', key: 'k', render: (_, p) => <Checkbox.Group className="hr-parts" value={now[p.id] ?? every} onChange={(v) => set(p.id, v as string[])} options={PARTS.map(([value, label]) => ({ value, label }))} /> },
@@ -54,7 +54,7 @@ function Ranges({ rows, own }: { rows: VitalRange[]; own: boolean }) {
   const units = [{ value: 1, label: 'months' }, { value: 12, label: 'years' }];
   return (
     <Form form={form} id="hr-ranges" layout="vertical" requiredMark={false} initialValues={{ rows: start }} onFinish={(v) => void save({ vitalRanges: v.rows.map((r) => ({ vital: r.vital, from: Math.round(r.from_n * r.from_u), to: r.to_n == null ? null : Math.round(r.to_n * r.to_u), low: r.low ?? null, high: r.high ?? null, source: r.source })) }, 'Ranges confirmed')} scrollToFirstError>
-      <Notice of={[!own && { tone: 'warn', title: 'Not confirmed by your agency', why: 'These are published values. A clinician checks them and saves them; until then the health record says so.' }]} />
+      <Notice of={[!own && { tone: 'warn', title: 'Not confirmed by your agency', why: 'Published values, not yet confirmed. A clinician must review and save them.' }]} />
       <Form.List name="rows">{(fields, { add, remove }) => <>
         <ul className="hr-ranges">{fields.map(({ key, name }) => (
           <li key={key}>
@@ -76,7 +76,7 @@ function Material({ adding, onAdded }: { adding: boolean; onAdded: () => void })
   const { can, option, personName } = useMeta(); const [editing, setEditing] = useState<RecordRow | null>(null); const q = useRecords('education_material', { pageSize: 200 }); const close = () => { setEditing(null); onAdded(); };
   return (
     <>
-      <DataTable<RecordRow> rowKey="id" loading={q.isLoading} opens={can('education_material.edit') ? { run: setEditing } : null} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No material of your own. Staff still get the pages of MedlinePlus.' }} cards={['Language', 'Review']} columns={[
+      <DataTable<RecordRow> rowKey="id" loading={q.isLoading} opens={can('education_material.edit') ? { run: setEditing } : null} dataSource={q.data?.records ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No agency materials. Staff still see MedlinePlus pages.' }} cards={['Language', 'Review']} columns={[
         { title: 'Title', key: 't', render: (_, r) => <b>{String(r.title)}</b> }, { title: 'Language', key: 'l', render: (_, r) => option('language', r.language)?.label ?? '' },
         { title: 'For', key: 'f', render: (_, r) => [...((r.codes ?? []) as string[]), ...((r.medications ?? []) as string[])].join(', ') },
         { title: 'Review', key: 'r', render: (_, r) => (r.active === false ? <Status tone="none">Not in use</Status> : r.reviewed_on ? `${personName(r.reviewed_by)}, ${formatDate(r.reviewed_on)}` : <Status tone="warn">Not reviewed, not offered</Status>) },

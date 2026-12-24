@@ -43,12 +43,12 @@ defineAction({
     const a = await memberAccount(ctx, i.member_id); if (i.amount > a.unapplied_credit + 0.005) throw fieldError('amount', a.unapplied_credit > 0.005 ? `The member has ${dollars(a.unapplied_credit)} of credit. Enter an amount up to that.` : 'The member has no credit. Move the payment off its charge first.');
     await needSecond(ctx, 'member_refund');
     const r = await create(ctx, 'member_refund', { member_id: i.member_id, amount: round2(i.amount), method: i.method, reason: i.reason, status: 'requested', requested_by: ctx.user.id });
-    await createTask(ctx, { subject: `Decide refund ${String(r.number)} of ${dollars(i.amount)}`, assignee_id: await deciderOf(ctx, 'member_refund'), due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
+    await createTask(ctx, { subject: `Review refund ${String(r.number)} of ${dollars(i.amount)}`, assignee_id: await deciderOf(ctx, 'member_refund'), due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
     return { id: r.id, number: r.number };
   }),
 });
 defineAction({
-  name: 'decide_member_refund', title: 'Decide a member refund', effect: 'final', permission: [], description: 'A second person approves or returns a refund to a member. The person who asked cannot approve it.',
+  name: 'decide_member_refund', title: 'Approve or deny a member refund', effect: 'final', permission: [], description: 'A second person approves or returns a refund to a member. The person who asked cannot approve it.',
   input: z.object({ member_refund_id: REFUND, approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(300).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
     if (!canApproveRefund(ctx)) throw forbidden('Approving a refund needs a supervisor or administrator.'); const first = await get(ctx, 'member_refund', i.member_refund_id);
@@ -78,8 +78,8 @@ defineAction({
   run: async (ctx, i) => {
     const first = await get(ctx, 'member_refund', i.member_refund_id);
     return moneyAtOnce(ctx, [String(first.member_id)], async () => {
-      const r = await inState(ctx, i.member_refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date paid can’t be in the future.'); await assertPeriodOpen(ctx, i.sent_on); if (i.method === 'cash') await assertTillOpen(ctx, 'cash', i.sent_on);
-      await create(ctx, 'billing_transaction', { type: 'member_credit', status: 'posted', amount: round2(-n(r.amount)), posted_on: i.sent_on, member_id: r.member_id, reference: r.number, reason_text: `Refund by ${i.method === 'bank' ? 'bank transfer' : i.method}, ${i.proof}: ${r.reason}`.slice(0, 250), requested_by: r.requested_by, approved_by: r.decided_by, approved_at: r.decided_at });
+      const r = await inState(ctx, i.member_refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date paid can’t be in the future.'); const postedOn = await assertPeriodOpen(ctx, i.sent_on); if (i.method === 'cash') await assertTillOpen(ctx, 'cash', i.sent_on);
+      await create(ctx, 'billing_transaction', { type: 'member_credit', status: 'posted', amount: round2(-n(r.amount)), posted_on: postedOn, member_id: r.member_id, reference: r.number, reason_text: `Refund by ${i.method === 'bank' ? 'bank transfer' : i.method}, ${i.proof}: ${r.reason}`.slice(0, 250), requested_by: r.requested_by, approved_by: r.decided_by, approved_at: r.decided_at });
       await update(ctx, 'member_refund', r.id, { status: 'sent', method: i.method, sent_on: i.sent_on, sent_by: ctx.user.id, proof: i.proof }, `Refund paid on ${usDay(i.sent_on)}`); await closeTask(ctx, taskKey(r.id, 'send')); return { status: 'sent' };
     });
   },

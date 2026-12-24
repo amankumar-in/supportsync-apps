@@ -61,7 +61,7 @@ function CarePage({ kind }: { kind: Kind }) {
   const area = { path: (id: string) => `/api/clinical/${BASE[kind]}/${id}/case`, home: '/clinical/hospital-follow-ups', homeName: 'transitions of care' };
   const reload = () => { void client.invalidateQueries(); };
   const run = async (work: () => Promise<unknown>, said: string) => { try { await work(); void message.success(said); reload(); } catch (e) { void message.error(errorText(e)); } };
-  const wrong = (c: Contact) => { let reason = ''; modal.confirm({ title: 'Mark as entered in error?', content: <><p>The entry stays in the log and no longer counts toward a deadline.</p><Input aria-label="Reason" placeholder="Reason" maxLength={500} onChange={(e) => { reason = e.target.value; }} /></>, okText: 'Mark as error', onOk: async () => { try { await act('correct_transition_contact', { contact_id: c.id, reason }); reload(); } catch (e) { void message.error(errorText(e)); throw e; } } }); };
+  const wrong = (c: Contact) => { let reason = ''; modal.confirm({ title: 'Mark as entered in error?', content: <><p>The entry stays in the log and no longer counts toward a deadline.</p><Input aria-label="Reason" placeholder="Reason" maxLength={500} onChange={(e) => { reason = e.target.value; }} /></>, okText: 'Mark as entered in error', onOk: async () => { try { await act('correct_transition_contact', { contact_id: c.id, reason }); reload(); } catch (e) { void message.error(errorText(e)); throw e; } } }); };
 
   return <CaseFrame<CareDetail> object={kind} area={area} back={stay ? '/clinical/hospital-follow-ups' : '/clinical/hospital-follow-ups?tab=pregnancies'}>{(d, step) => {
     const r = d.record; const s = (k: string) => (r[k] ? String(r[k]) : '');
@@ -72,7 +72,7 @@ function CarePage({ kind }: { kind: Kind }) {
     return {
       title: stay ? [pickLabel('transition_type', r.type), s('facility')].filter(Boolean).join(', ') : 'Pregnancy support',
       actions: [
-        ...(stay && g?.canTakeOver && !closed ? [{ key: 'take', icon: <UserSwitchOutlined />, label: 'Take over', onClick: () => void run(() => cPost(`/transitions/${r.id}/take-over`), 'The transition is yours') }] : []),
+        ...(stay && g?.canTakeOver && !closed ? [{ key: 'take', icon: <UserSwitchOutlined />, label: 'Take over', onClick: () => void run(() => cPost(`/transitions/${r.id}/take-over`), 'You’re assigned to this transition') }] : []),
         ...(stay && d.can_edit && can('medication_reconciliation.create') && r.discharge_date ? [{ key: 'recon', icon: <SwapOutlined />, label: 'Reconcile medications', onClick: () => void cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId: r.member_id, transitionEventId: r.id }).then((x) => setRecon(x.reconciliation)).catch((e: unknown) => message.error(errorText(e))) }] : []),
       ],
       banner: <>
@@ -102,7 +102,7 @@ function CarePage({ kind }: { kind: Kind }) {
         ]} /> }] : []),
         ...(stay && d.qualifies ? [{ key: 'plan', label: 'Discharge plan', children: <>
           <Part title="Discharge risk assessment" extra={step('assess')}>{facts([['Assessed', by(s('assessed_on'), r.assessed_by ? personName(String(r.assessed_by)) : '')], ['Shared with', s('assessment_shared_with')], ['Destination and support', s('destination')], ['Home safety', s('safety_barriers')], ['Medical needs', s('medical_barriers')], ['Social barriers', s('social_barriers')]])}</Part>
-          <Part title="Discharge summary and plan" extra={step('plan')}>{facts([['Summary requested', formatDate(r.summary_requested_on)], ['Summary received', formatDate(r.summary_received_on)], ['Language', s('plan_language')], ['Member agrees', answer(r.plan_accepted)], ['Member explained it back', answer(r.plan_understood)], ['Sent to primary care', formatDate(r.pcp_sent_on)], ['Primary care confirmed', formatDate(r.pcp_received_on)], ['Sent to the next facility', formatDate(r.facility_sent_on)], ['Next facility confirmed', formatDate(r.facility_received_on)]])}</Part>
+          <Part title="Discharge summary and plan" extra={step('plan')}>{facts([['Summary requested', formatDate(r.summary_requested_on)], ['Summary received', formatDate(r.summary_received_on)], ['Language', s('plan_language')], ['Member agrees', answer(r.plan_accepted)], ['Member repeated it back (teach-back)', answer(r.plan_understood)], ['Sent to primary care', formatDate(r.pcp_sent_on)], ['Primary care confirmed', formatDate(r.pcp_received_on)], ['Sent to the next facility', formatDate(r.facility_sent_on)], ['Next facility confirmed', formatDate(r.facility_received_on)]])}</Part>
           <Part title="Medication reconciliation" extra={<Space wrap>{step('facility_meds')}{step('licensed_meds')}</Space>}>{facts([['By the facility at discharge', by(s('facility_med_review_on'), s('facility_med_review_by'))], ['By a licensed person after discharge', by(s('licensed_med_review_on'), s('licensed_med_review_by'))], ['Agency medication review', r.medication_reconciliation_id ? <><CheckCircleOutlined /> Complete</> : null], ['Problems found', s('med_barriers')]])}</Part>
         </> }] : []),
       ],
@@ -118,7 +118,7 @@ function CarePage({ kind }: { kind: Kind }) {
         {g?.carePlan && <Side label="Care plan"><Link to={`/care-plans/${g.carePlan.id}`}>{g.carePlan.number}, version {g.carePlan.version}</Link></Side>}
         {later.length > 0 && <Side label="Other transitions">{later.map((x) => <div key={x.id}><Link to={`/clinical/hospital-follow-ups/${x.id}`}><MedicineBoxOutlined /> {x.number}</Link>{x.on ? `, ${formatDate(x.on)}` : ''}</div>)}</Side>}
         {closed && <Side label="Closed">{formatDate(r.closed_on)}, {personName(String(r.closed_by))}<div className="ss-longtext">{s('closing_note')}</div></Side>}
-        {d.open_points.length > 0 && <Side label="Needed before closing"><ul className="cls-plain">{d.open_points.map((x) => <li key={x}>{x}</li>)}</ul>{!can('notes.cosign') && <Typography.Text type="secondary">A supervisor can close it with these open.</Typography.Text>}</Side>}
+        {d.open_points.length > 0 && <Side label="Needed before closing"><ul className="cls-plain">{d.open_points.map((x) => <li key={x}>{x}</li>)}</ul>{!can('notes.cosign') && <Typography.Text type="secondary">A supervisor can close it with these items open.</Typography.Text>}</Side>}
         {d.qualifies && <Side label="Source">{d.source}</Side>}
         {support && <SupportForm kind={kind} id={r.id} support={support} onClose={() => setSupport(null)} onSaved={reload} />}
         {recon && <ReconcileModal reconciliation={recon} meds={((recon.items as Array<{ medication_id: string; name: string }> | null) ?? []).map((m) => ({ id: m.medication_id, name: m.name }) as unknown as RecordRow)} onClose={() => setRecon(null)} onDone={() => { setRecon(null); reload(); }} />}
