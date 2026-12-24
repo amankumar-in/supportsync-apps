@@ -409,7 +409,7 @@
 .chat-record { white-space: nowrap; }
 
 .msg-picture img { display: block; max-width: min(20em, 100%); max-height: 15em; border-radius: var(--ant-border-radius); border: 1px solid var(--ant-color-border-secondary); margin-top: var(--ant-margin-xxs); }
-.chat-action-menu { display: grid; gap: var(--ant-margin-xxs); max-width: 16em; }
+.chat-action-menu { display: grid; gap: var(--ant-margin-xxs); }
 .chat-action-menu .ant-btn-block { justify-content: flex-start; }
 .chat-message-more.ant-btn { flex: none; min-width: 44px; min-height: 44px; }
 .notice-from { min-width: var(--ss-menu); }

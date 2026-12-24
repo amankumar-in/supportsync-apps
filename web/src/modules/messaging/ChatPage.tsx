@@ -10,6 +10,7 @@ import { api } from '../../lib/api';
 import { initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
+import { Drop } from '../../ui/Drop';
 import { Attachments } from './Bits';
 import { type Attachment, dayLabel, encodeMentions, errorText, fileSize, fullWhen, mentionParts, uploadFile } from './data';
 import { setPageTitle } from '../../lib/title';
@@ -130,12 +131,12 @@ function MessageRow({ m, me, records, readOnly, found, onChanged, onThread, inTh
           {!inThread && m.reply_count > 0 && <Button size="small" type="link" icon={<CommentOutlined />} onClick={() => onThread?.(m)}>{m.reply_count} {m.reply_count === 1 ? 'reply' : 'replies'}</Button>}
         </div>
       </div>
-      {!readOnly && phone && <Popover trigger="click" open={acting} onOpenChange={setActing} placement="bottomRight" content={<div className="chat-action-menu">
+      {!readOnly && phone && <Drop title="Message" open={acting} onOpen={setActing} content={<div className="chat-action-menu">
         <Space size={2} wrap>{EMOJI.map((e) => <Button key={e} type="text" size="large" onClick={() => { setActing(false); void patch({ react: e }); }} aria-label={`React with ${e}`}>{e}</Button>)}</Space>
         {!inThread && <Button block size="large" type="text" icon={<CommentOutlined />} onClick={() => { setActing(false); onThread?.(m); }}>Reply in thread</Button>}
         {m.user_id === me && <Button block size="large" type="text" icon={<EditOutlined />} onClick={() => { setActing(false); startEdit(); }}>Edit</Button>}
         {m.user_id === me && <Button block size="large" type="text" danger icon={<DeleteOutlined />} onClick={() => { setActing(false); void remove(); }}>Delete</Button>}
-      </div>}><Button type="text" className="chat-message-more" icon={<MoreOutlined />} aria-label="Message actions" /></Popover>}
+      </div>}><Button type="text" className="chat-message-more" icon={<MoreOutlined />} aria-label="Message actions" /></Drop>}
       {!readOnly && !phone && <Space size={0} className="chat-message-actions">
         <Popover trigger="click" content={<Space size={2} wrap>{EMOJI.map((e) => <Button key={e} type="text" onClick={() => void patch({ react: e })} aria-label={`React with ${e}`}>{e}</Button>)}</Space>}><Button size="small" type="text" icon={<SmileOutlined />} aria-label="Add reaction" /></Popover>
         {!inThread && <Tooltip title="Reply in thread"><Button size="small" type="text" icon={<CommentOutlined />} onClick={() => onThread?.(m)} aria-label="Reply in thread" /></Tooltip>}
