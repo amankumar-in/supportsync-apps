@@ -28,6 +28,7 @@ export const FAMILIES: Family[] = [
   { of: 'balances_by_member', first: 'All open', views: [['balances_denied', 'Denied only'], ['balances_unpaid', 'No payer payment']] },
   { of: 'follow_up_aging', first: 'By payer', views: [['follow_up_by_provider', 'By provider'], ['follow_up_denials', 'Denials only']] },
   { of: 'diagnosis_utilization', first: 'Primary diagnosis', views: [['diagnosis_by_position', 'By position']] },
+  { of: 'plan_forms_rejected', first: 'By form', views: [['plan_forms_rejected_why', 'By reason']] },
   { of: 'plan_forms_due', first: 'Due and overdue', views: [['plan_forms_on_time', 'Sent on time']] },
   { of: 'top_denial_reasons', first: 'Denials and rejections', views: [['denials_by_code', 'Denials, by payer code'], ['denials_by_payer', 'Denials, by payer'], ['rejection_analysis', 'Rejections, by cause'], ['rejections_by_attempt', 'Rejections, by attempt']] },
   { of: 'procedure_utilization', first: 'By service code', views: [['procedure_by_modifier', 'By code and modifier'], ['procedure_by_staff', 'By staff member'], ['procedure_by_site', 'By site'], ['procedure_by_payer', 'By payer'], ['drug_code_use', 'By drug code']] },

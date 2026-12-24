@@ -54,7 +54,7 @@ export function RequiredReportPage() {
       <Stages label="Steps of the report" at={AT[d.status]} items={[{ key: 'write', label: 'Prepare' }, { key: 'approve', label: 'Approve' }, { key: 'send', label: 'Send' }]} />
       <Columns side={<>
         {!phone && todo && <Side title="To finish">{todo}</Side>}
-        <Side title="About"><Facts items={[['Owner', d.report.owner ?? 'No owner'], d.report.source && ['Source', d.report.source], d.asked_by && d.status !== 'open' && ['Prepared by', d.asked_by], d.decided_by && ['approved', 'sent'].includes(d.status) && ['Approved by', <>{d.decided_by}{d.decided_at && `, ${formatDateTime(d.decided_at)}`}</>],
+        <Side title="About"><Facts items={[['Owner', d.report.owner ?? 'No owner'], d.report.edition && ['Guide and edition', d.report.edition], d.report.source && ['Source', d.report.source], d.asked_by && d.status !== 'open' && ['Prepared by', d.asked_by], d.decided_by && ['approved', 'sent'].includes(d.status) && ['Approved by', <>{d.decided_by}{d.decided_at && `, ${formatDateTime(d.decided_at)}`}</>],
           d.sent && ['Sent', <>{formatDate(d.sent.on)}{`, ${HOW.find((h) => h.value === d.sent!.how)?.label ?? 'other'}, by ${d.sent.by}`}</>], d.sent && ['Proof', <>{d.sent.proof} {d.sent.proof_id && <ProofLink id={d.sent.proof_id} label="File" />}</>]]} /></Side>
       </>}>
         {phone && todo && <Section title="To finish">{todo}</Section>}

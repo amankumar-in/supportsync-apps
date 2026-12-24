@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
-import { saveCsv } from '../../lib/csv';
+import { useSaveRows } from '../../platform/save-rows';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -16,7 +16,7 @@ interface Data { incidents: Row[]; privacy: Row[]; requests: Row[] }
 type Column = [title: string, key: string, list?: string];
 
 export function Reports() {
-  const { option } = useMeta(); const today = agencyToday(); const year = Number(today.slice(0, 4));
+  const save = useSaveRows(); const { option } = useMeta(); const today = agencyToday(); const year = Number(today.slice(0, 4));
   const [from, setFrom] = useState(`${year}-01-01`); const [to, setTo] = useState(today); const [logYear, setLogYear] = useState(year);
   const q = useQuery({ queryKey: ['compliance', 'reports', from, to], queryFn: () => api<Data>(`/api/compliance/reports?from=${from}&to=${to}`), enabled: Boolean(from && to) });
   const log = useQuery({ queryKey: ['compliance', 'breach-log', logYear], queryFn: () => api<{ rows: Row[] }>(`/api/compliance/breach-log?year=${logYear}`) });
@@ -24,7 +24,7 @@ export function Reports() {
     const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]);
     return (
       <section className="cp-part">
-        <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Space>{extra}<Button size="small" icon={<DownloadOutlined />} disabled={!rows?.length} onClick={() => saveCsv(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c))))}>Export</Button></Space></div>
+        <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Space>{extra}{save && <Button size="small" icon={<DownloadOutlined />} disabled={!rows?.length} onClick={() => save(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c))))}>Export</Button>}</Space></div>
         <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c) => ({ title: c[0], render: (_: unknown, r: Row) => read(r, c) }))} />
       </section>
     );

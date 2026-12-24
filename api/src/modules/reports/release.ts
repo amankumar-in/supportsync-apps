@@ -18,7 +18,7 @@ import { audit } from '../../platform/audit.js';
 import { RESTRICTED } from '../../platform/program-name.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, updateRecord, visibleNames } from '../../platform/engine.js';
-import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { isFictionalOnly, mustBeFictional } from '../platform-console/tenant-info.js';
 import { assertTotals, totalsCtx } from './audience.js';
 import { CONTENT_TYPES, PHI_NOTE, toPdf, toXlsx, type ExportMeta } from './export.js';
 import { howCounted, metricVersions, type HowCounted } from './metrics.js';
@@ -169,8 +169,10 @@ const askAgain = async (ctx: Ctx, r: ReleaseRow, copy: Copy) => {
 };
 
 /** The approved copy, byte for byte. A file that no longer matches its fingerprint is not given out. The first time a copy with names leaves, each member in it gets an entry in the disclosure log. */
+/** A demo or practice agency holds invented people. Nothing of it may reach somebody outside who would take it for real. */
+const refuseDemo = (ctx: Ctx) => { if (mustBeFictional(ctx.agency)) throw badRequest('This agency has no real records, so its reports can’t be taken out to share.'); };
 export async function releasedFile(ctx: Ctx, id: string, format: 'pdf' | 'xlsx', route?: string | null): Promise<{ buffer: Buffer; fileName: string; contentType: string; rowCount: number; format: 'pdf' | 'xlsx' }> {
-  const r = await find(ctx, id); if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.'); const copy = await copyOf(ctx, id);
+  refuseDemo(ctx); const r = await find(ctx, id); if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.'); const copy = await copyOf(ctx, id);
   if (r.status !== 'approved' || !copy) throw forbidden('An approver has to approve this copy before it can be downloaded.');
   if (r.expires_on && r.expires_on < todayIn(ctx.agency.timezone, now())) throw forbidden('This approval has ended. Ask for a new one.');
   const buffer = await readFile(path.resolve(env.UPLOAD_DIR, format === 'pdf' ? copy.pdf_path : copy.data_path)); const print = sha(buffer); if (print !== (format === 'pdf' ? copy.pdf_sha256 : copy.data_sha256)) throw badRequest('This file no longer matches the copy that was approved, so it can’t be used. Ask for a new release.');

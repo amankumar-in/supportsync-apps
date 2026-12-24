@@ -56,7 +56,7 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   report('plan_forms_rejected', 'Plan forms the plan rejected', 'Care management', 'How many answers were rejections, by form, and why.', {
     object: 'plan_form', filters: [f('answer', 'in', ['accepted', 'rejected'])], rows: [g('form_title')], measures: [count('Answers'), count('Rejected', [f('answer', 'eq', 'rejected')], 'rejected'), rate('rejected_rate', 'Rejected', 'rejected', 'count')], chart: chart('bar', 'rejected_rate'),
-    columns: cols('number', 'form_title', 'payer_id', 'answered_on', 'answer', 'answer_note'), showDetails: true, dashboardFields: { date: 'answered_on' },
+    columns: cols('number', 'form_title', 'payer_id', 'answered_on', 'answer', 'rejection_reason', 'answer_note'), showDetails: true, dashboardFields: { date: 'answered_on' },
   }),
   report('closure_reasons', 'Closure reasons', 'Care management', 'Why services ended, by DHCS reason.', {
     object: 'episode', filters: [f('stage', 'in', ['closed'])], rows: [g('closure_reason')], measures: [count('Episodes closed'), { id: 'share', fn: 'count', label: 'Share', show: 'pct_total' }], chart: chart('donut'), dashboardFields: { date: 'closed_on' },

@@ -21,7 +21,7 @@ type Line = Sum & { key: string; label: string };
 
 export function ExpectedChargesPage() {
   const { can } = useMeta(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const allowed = can('reports.view') && can('service_line.view'); const amounts = can('rate.view');
-  const days = DAYS.some((d) => d.value === Number(params.get('days'))) ? Number(params.get('days')) : 28; const only = params.get('tab') === 'missing';
+  const days = DAYS.some((d) => d.value > 0 && d.value === Number(params.get('days'))) ? Number(params.get('days')) : 28; const only = params.get('tab') === 'missing';
   const set = (changes: Record<string, string | null>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }, { replace: true });
   const from = params.get('from'); const to = params.get('to'); const own = Boolean(from && to); const asked = own ? { from, to } : { days }; const by = GROUPS.some((x) => x.value === params.get('by')) ? params.get('by')! : 'week'; const today = agencyToday();
   const q = useQuery({ queryKey: ['billing', 'expected', asked], queryFn: () => act<Expected>('get_expected_charges', asked), enabled: allowed, placeholderData: keepPreviousData }); const r = q.data;

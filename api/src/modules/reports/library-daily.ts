@@ -79,6 +79,9 @@ export const DAILY_REPORTS: LibraryReport[] = [
     object: 'plan_form_due', filters: [f('sent_on', 'is_empty')], calcs: [dueCalc('due_on')], rows: [g('form')], cols: [g('calc:due_status')], measures: [count('Forms')], chart: chart('stacked_bar'), columns: FORM_COLUMNS, detailSort: [{ field: 'due_on', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, careManager: 'care_manager_id' },
     prompts: [{ field: 'payer_id' }, { field: 'program_id' }, { field: 'care_manager_id' }, { field: 'form_status' }],
   }),
+  report('plan_forms_rejected_why', 'Plan form rejections by reason', 'Care management', 'Forms that a health plan rejected, by kind of reason and form.', {
+    object: 'plan_form', filters: [f('answer', 'eq', 'rejected')], rows: [g('rejection_reason')], cols: [g('form_kind')], measures: [count('Rejected')], sort: { by: 'count', dir: 'desc' }, chart: chart('stacked_bar', 'count'), columns: cols('number', 'form_title', 'member_id', 'payer_id', 'answered_on', 'rejection_reason', 'answer_note'), detailSort: [{ field: 'answered_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'answered_on' },
+  }),
   report('plan_forms_on_time', 'Plan forms sent on time', 'Care management', 'Assessments, care plans and discontinuations sent to a health plan, and the share sent by their due date.', {
     object: 'plan_form_due', filters: [f('sent_on', 'is_not_empty')], calcs: [{ id: 'on_time', label: 'On time', formula: 'IF([sent_on] <= [due_on], 1, 0)' }], rows: [g('form')], measures: [count('Sent', undefined, 'sent'), measure('on_time', 'sum', 'calc:on_time', 'On time'), rate('share', 'On time, share', 'on_time', 'sent')], chart: chart('bar', 'share'),
     columns: cols('member_id', 'form', 'due_on', 'sent_on', 'care_manager_id', 'plan_form_id'), detailSort: [{ field: 'sent_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'sent_on', careManager: 'care_manager_id' },
