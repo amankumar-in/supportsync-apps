@@ -138,6 +138,22 @@ defineObject({
   },
 });
 
+// ----- Staff documents (WORK-011): filed under a category with an optional expiry. HR-only ones are read by HR and the person alone. -----
+list('wf_document_category', 'Staff document category', [c('hiring', 'Hiring'), c('agreement', 'Agreement'), c('identification', 'Identification'), c('health', 'Health'), c('performance', 'Performance'), c('policy', 'Policy'), c('other', 'Other')]);
+defineObject({
+  key: 'staff_document', label: 'Staff document', plural: 'Staff documents', group: 'workforce', icon: 'file', hidden: true, everyoneViews: true, writePermission: 'workforce.hr',
+  description: 'Document kept about a staff member',
+  nameField: 'title',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), text('title', 'Title', { required: true, searchable: true }), pick('category', 'Category', 'wf_document_category', { required: true }),
+    date('expires_on', 'Expires on'), bool('hr_only', 'Only HR and the person', { default: true }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'expires_on', 'hr_only', 'notes'] }],
+  listColumns: ['title', 'category', 'expires_on', 'hr_only'],
+  defaultSort: { field: 'created_at', dir: 'desc' },
+  rowFilter: (ctx, param) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or (t.hr_only is not true and t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)))`),
+});
+
 // ----- Credentials -----
 list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
 // Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
