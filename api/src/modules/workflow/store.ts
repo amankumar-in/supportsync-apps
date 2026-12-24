@@ -79,7 +79,7 @@ async function createTables(): Promise<void> {
     // The next version of a rule waits here until its time comes or somebody who may turn it on does so. The key of an incoming call is kept as a fingerprint only.
     `alter table auto_rule add column if not exists next_version int, add column if not exists activate_at timestamptz, add column if not exists call_key_hash text, add column if not exists alerted_at timestamptz`,
     `alter table auto_rule_version add column if not exists note text`,
-    `alter table auto_run add column if not exists attempt int not null default 1, add column if not exists rerun_of uuid, add column if not exists skip_done int[] not null default '{}'`,
+    `alter table auto_run add column if not exists attempt int not null default 1, add column if not exists rerun_of uuid, add column if not exists skip_done int[] not null default '{}', add column if not exists branch text`,
     `create unique index if not exists auto_run_rerun_idx on auto_run (rerun_of) where rerun_of is not null`,
     `create index if not exists auto_run_record_idx on auto_run (rule_id, record_id)`,
     `create table if not exists auto_destination (

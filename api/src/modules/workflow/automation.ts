@@ -32,9 +32,13 @@ export interface RuleRow {
   id: string; agency_id: string; name: string; description: string | null; object: string; category: string; enabled: boolean; version: number; body: RuleBody; seed_key: string | null;
   run_count: number; last_run_at: Date | null; last_status: string | null; created_at: Date; updated_at: Date;
   /** A newer version that waits for its time (`activate_at`) or for somebody who may turn it on. */
+  /** Set on a run of the other branch, and kept in the log, so that a wait or a second try goes on there. */
+  branch?: 'otherwise' | null;
   next_version?: number | null; activate_at?: Date | null; call_key_hash?: string | null; alerted_at?: Date | null; created_by?: string | null; updated_by?: string | null;
 }
 
+/** Starts that can stand beside each other in one rule. */
+const CHANGES: Array<Trigger['type']> = ['record_created', 'record_updated', 'field_changed', 'stage_changed'];
 const TIMED: Array<Trigger['type']> = ['date_reached', 'schedule', 'inactivity', 'comment_added'];
 /** Looked up every minute instead of heard with a save. */
 const isTimed = (rule: RuleRow) => TIMED.includes(rule.body.trigger.type) || (rule.body.trigger.type === 'platform_event' && !ruleEvent(rule.body.trigger.event)?.when);
@@ -72,11 +76,20 @@ export function checkRule(object: string, raw: unknown): RuleBody {
     const field = def.fields.find((f) => f.key === trigger.field) ?? (['created_at', 'updated_at'].includes(trigger.field) ? { type: 'datetime' } : null);
     if (!field || !['date', 'datetime'].includes(field.type)) throw badRequest('Choose a date field for the trigger.');
   }
-  const missing = messageProblems([...body.actions, ...body.actions.flatMap((a) => (a as { onFail?: { actions?: Action[] } }).onFail?.actions ?? [])])[0]; if (missing) throw badRequest(missing);
+  const all = [...body.actions, ...(body.otherwise ?? [])];
+  const missing = messageProblems([...all, ...all.flatMap((a) => (a as { onFail?: { actions?: Action[] } }).onFail?.actions ?? [])])[0]; if (missing) throw badRequest(missing);
   const start = triggerRefusal(object, trigger, Boolean(body.conditions?.conditions.length)); if (start) throw badRequest(start);
-  const no = actionRefusals(object, trigger, body.actions)[0]; if (no) throw badRequest(no);
+  // Several starts are all changes of one record: a date, a schedule, a button or a call is a rule of its own.
+  if (body.more?.length && [trigger, ...body.more].some((t) => !CHANGES.includes(t.type))) throw badRequest('Only a new or changed record can be one of several starts. Make a rule of its own for the other start.');
+  for (const t of body.more ?? []) {
+    if (t.type === 'field_changed' && !fields.has(t.field)) throw badRequest(`The field this rule waits for no longer exists on ${def.plural.toLowerCase()}. Choose it again.`);
+    if (t.type === 'stage_changed' && !def.stageField) throw badRequest(`${def.plural} do not have stages.`);
+  }
+  if (body.otherwise?.length && !body.conditions?.conditions.length) throw badRequest('“Otherwise” needs conditions: without them it never runs.');
+  if (body.otherwise?.length && trigger.type === 'conditions_met') throw badRequest('A rule that starts when conditions become true has no “Otherwise”.');
+  const no = actionRefusals(object, trigger, all)[0]; if (no) throw badRequest(no);
   if (body.settings?.runAs?.type === 'person' && !byPerson(trigger)) throw badRequest('Nobody sets this rule off, so it cannot run with that person’s access. Choose another access.');
-  if (body.actions.filter((a) => a.type === 'wait').length > 5) throw badRequest('A rule can wait at most five times.');
+  if ([body.actions, body.otherwise ?? []].some((list) => list.filter((a) => a.type === 'wait').length > 5)) throw badRequest('A rule can wait at most five times.');
   return body;
 }
 
@@ -84,7 +97,7 @@ export interface RuleInput { name: string; description?: string | null; object: 
 /** What only the rules of an agency can answer: that a rule it runs, an access and its templates exist. */
 async function checkReferences(ctx: Ctx, id: string | null, object: string, body: RuleBody): Promise<void> {
   await checkRunAs(ctx.agency.id, body);
-  for (const a of body.actions) if (a.type === 'run_rule') {
+  for (const a of [...body.actions, ...(body.otherwise ?? [])]) if (a.type === 'run_rule') {
     if (a.ruleId === id) throw badRequest('A rule cannot run itself.');
     const [other] = await query<{ object: string; name: string }>(`select object, name from auto_rule where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, a.ruleId]);
     if (!other) throw badRequest('The rule this one runs no longer exists. Choose it again.'); if (other.object !== object) throw badRequest(`“${other.name}” is about another record type, so this rule cannot run it.`);
@@ -92,7 +105,7 @@ async function checkReferences(ctx: Ctx, id: string | null, object: string, body
 }
 
 export async function saveRule(ctx: Ctx, id: string | null, input: RuleInput, source: SetupSource = 'change'): Promise<RuleRow> {
-  const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, body.actions))[0]; if (wording) throw badRequest(wording); await checkReferences(ctx, id, input.object, body);
+  const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, [...body.actions, ...(body.otherwise ?? [])]))[0]; if (wording) throw badRequest(wording); await checkReferences(ctx, id, input.object, body);
   const at = now(); const note = input.note?.trim() || null; const mayTurnOn = ctx.can('automation.activate');
   if (input.activateAt && input.activateAt <= at) throw badRequest('Choose a time in the future.');
   if ((input.activateAt || input.enabled) && !mayTurnOn) throw forbidden('Your role can build rules but not turn them on.');
@@ -125,6 +138,8 @@ export async function saveRule(ctx: Ctx, id: string | null, input: RuleInput, so
 async function ruleStates(rule: RuleRow): Promise<Said> {
   const told = { agencyId: rule.agency_id, object: rule.object };
   const steps = Object.fromEntries(await Promise.all(rule.body.actions.map(async (a, i) => [`Step ${i + 1}`, await actionWords(told, a)] as const)));
+  for (const [i, a] of (rule.body.otherwise ?? []).entries()) steps[`Otherwise, step ${i + 1}`] = await actionWords(told, a);
+  for (const [i, t] of (rule.body.more ?? []).entries()) steps[`Also starts ${i + 1}`] = await describeTrigger(rule.agency_id, t, rule.object);
   return { Name: rule.name, Description: rule.description ?? '', 'Record type': await typeName(rule.agency_id, rule.object), Starts: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), 'Only if': (await conditionWords(rule.agency_id, rule.object, rule.body.conditions)) || 'Always', ...steps, ...(await settingStates(rule)), On: rule.enabled ? 'Yes' : 'No' };
 }
 
@@ -230,16 +245,19 @@ const forLog = (results: ActionResult[]): ActionResult[] => results.map((r) => {
 async function logRun(rule: RuleRow, recordId: string | null, input: RunInput, status: string, results: ActionResult[], extra: { error?: string; resumeAt?: Date | null; nextIndex?: number; chain?: ChainLink[]; attempt?: number } = {}): Promise<string | null> {
   const at = now();
   const rows = await query<{ id: string }>(
-    `insert into auto_run (agency_id, rule_id, rule_version, object, record_id, trigger_type, status, dry_run, started_at, finished_at, steps, error, resume_at, next_index, chain, dedupe_key, triggered_by, attempt, rerun_of, skip_done)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) on conflict (rule_id, dedupe_key) where dedupe_key is not null do nothing returning id`,
+    `insert into auto_run (agency_id, rule_id, rule_version, object, record_id, trigger_type, status, dry_run, started_at, finished_at, steps, error, resume_at, next_index, chain, dedupe_key, triggered_by, attempt, rerun_of, skip_done, branch)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) on conflict (rule_id, dedupe_key) where dedupe_key is not null do nothing returning id`,
     [rule.agency_id, rule.id, rule.version, rule.object, recordId, input.triggerType, status, Boolean(input.dryRun), at, status === 'waiting' || status === 'running' ? null : at, JSON.stringify(forLog(results)), extra.error ?? null,
-      extra.resumeAt ?? null, extra.nextIndex ?? 0, JSON.stringify(extra.chain ?? []), input.dedupeKey ?? null, input.triggeredBy ?? null, extra.attempt ?? 1, input.rerunOf ?? null, input.skip ?? []],
+      extra.resumeAt ?? null, extra.nextIndex ?? 0, JSON.stringify(extra.chain ?? []), input.dedupeKey ?? null, input.triggeredBy ?? null, extra.attempt ?? 1, input.rerunOf ?? null, input.skip ?? [], rule.branch ?? null],
   );
   if (!input.dryRun && rows[0]) await query(`update auto_rule set run_count = run_count + 1, last_run_at = $2, last_status = $3 where id = $1`, [rule.id, at, status]);
   return rows[0]?.id ?? null;
 }
 
 const statusOf = (results: ActionResult[]) => (results.some((r) => r.status === 'failed') ? (results.some((r) => r.status === 'done') ? 'partial' : 'failed') : results.length > 0 && results.every((r) => r.status === 'skipped') ? 'no_action' : 'success');
+
+/** The rule as its other branch: the actions for a record that does not meet the conditions. */
+const asOtherwise = (rule: RuleRow): RuleRow => ({ ...rule, branch: 'otherwise', body: { ...rule.body, conditions: undefined, actions: rule.body.otherwise ?? [], otherwise: undefined } });
 
 /** Runs one rule on one record: conditions, then actions in order. Returns what happened; also written to the run log. */
 export async function runRule(rule: RuleRow, record: Record<string, unknown>, input: RunInput): Promise<RunOutcome> {
@@ -251,6 +269,10 @@ export async function runRule(rule: RuleRow, record: Record<string, unknown>, in
   const { scope, relatedObjects } = await recordScope(ctx, rule.object, record, rule.body, input.event);
   const conditions = explain(rule.body.conditions, scope, options);
   const conditionsMet = input.skipConditions || evaluate(rule.body.conditions, scope, options);
+  if (!conditionsMet && rule.body.otherwise?.length) {
+    // The other branch is a run like any other: the same loop checks, log and history.
+    return runRule(asOtherwise(rule), record, input);
+  }
   if (!conditionsMet) {
     // A record that does not match is not logged for ordinary saves (it would bury the log); test runs show why.
     return { runId: null, status: 'conditions_not_met', conditionsMet: false, conditions, results: [] };
@@ -355,16 +377,17 @@ export async function callRule(rule: RuleRow, named: string): Promise<void> {
 
 /** Runs a failed run again from the action that failed (CUST-117). Uses the rule as it is now when it still has the same actions, so that a corrected rule helps. */
 export async function rerun(ctx: Ctx, runId: string): Promise<RunOutcome> {
-  const [run] = await query<{ id: string; rule_id: string; rule_version: number; record_id: string | null; status: string; steps: ActionResult[]; triggered_by: string | null; dry_run: boolean; skip_done: number[] }>(`select * from auto_run where agency_id = $1 and id = $2`, [ctx.agency.id, runId]); if (!run) throw notFound('Run');
+  const [run] = await query<{ id: string; rule_id: string; rule_version: number; record_id: string | null; status: string; steps: ActionResult[]; triggered_by: string | null; dry_run: boolean; skip_done: number[]; branch: string | null }>(`select * from auto_run where agency_id = $1 and id = $2`, [ctx.agency.id, runId]); if (!run) throw notFound('Run');
   if (run.dry_run || !run.record_id || !['failed', 'partial', 'stopped_limit', 'stopped_loop'].includes(run.status)) throw badRequest('Only a run that failed or was stopped can be run again.');
   if ((await query(`select 1 from auto_run where rerun_of = $1`, [runId])).length) throw conflict('This run was already run again.');
   const rule = await getRule(ctx.agency.id, run.rule_id); if (!rule.enabled) throw badRequest('Turn the rule on first.');
-  const [old] = await query<{ body: RuleBody }>(`select body from auto_rule_version where rule_id = $1 and version = $2`, [rule.id, run.rule_version]); const kinds = (b?: RuleBody) => b?.actions.map((a) => a.type).join();
+  const [old] = await query<{ body: RuleBody }>(`select body from auto_rule_version where rule_id = $1 and version = $2`, [rule.id, run.rule_version]); const other = run.branch === 'otherwise'; const kinds = (b?: RuleBody) => (other ? b?.otherwise : b?.actions)?.map((a) => a.type).join();
   const use = !old || kinds(old.body) === kinds(rule.body) ? rule : { ...rule, body: old.body, version: run.rule_version };
   const record = await getRecord(systemCtxFor(ctx.agency), rule.object, run.record_id, { system: true }).catch(ifMissing(null)); if (!record) throw badRequest('The record no longer exists.');
   const done = [...new Set([...(run.skip_done ?? []), ...run.steps.filter((s) => !s.after && ['done', 'skipped'].includes(s.status)).map((s) => s.index)])];
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: rule.id, recordLabel: rule.name, summary: `Ran a failed run of the automation rule ${rule.name} again`, ip: ctx.ip });
-  return runRule(use, record, { triggerType: 'rerun', triggeredBy: run.triggered_by, rerunOf: run.id, skipConditions: run.steps.length > 0, skip: done });
+  // A run that stopped before its first action decides the branch anew.
+  return runRule(other && run.steps.length ? asOtherwise(use) : use, record, { triggerType: 'rerun', triggeredBy: run.triggered_by, rerunOf: run.id, skipConditions: run.steps.length > 0, skip: done });
 }
 
 /** The records that would enter the rule now (CUST-113): those that meet its conditions, and for a rule that waits for a date or for silence only those whose time has come. */
@@ -394,7 +417,7 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
   // Assignment rules run in their order, and the first one that assigns a new record ends it (precedent: Salesforce lead assignment rules).
   let assigned = false;
   for (const rule of rules) {
-    const start = rule.body.trigger; if (start.type === 'platform_event' ? !eventFits(start.event, event.object, start.form, trigger) : !matchesTrigger(start, trigger, stageField)) continue;
+    const start = rule.body.trigger; if (start.type === 'platform_event' ? !eventFits(start.event, event.object, start.form, trigger) : ![start, ...(rule.body.more ?? [])].some((t) => matchesTrigger(t, trigger, stageField))) continue;
     // "When conditions become true": a record that met them before this save does not enter again.
     if (start.type === 'conditions_met' && event.type === 'updated' && event.previous) { const { scope } = await recordScope(systemCtxFor(event.ctx.agency), event.object, event.previous, rule.body.conditions); if (evaluate(rule.body.conditions, scope, evalOptions(event.ctx))) continue; }
     const assigns = event.type === 'created' && rule.category === 'assignment' && rule.body.actions.some((a) => a.type === 'assign_owner' || a.type === 'assign_queue');
@@ -425,12 +448,12 @@ export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordI
   const { scope, relatedObjects } = await recordScope(system, object, record, body);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
-  const triggerNote = await describeTrigger(ctx.agency.id, body.trigger, object);
-  if (!conditionsMet) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
+  const triggerNote = (await Promise.all([body.trigger, ...(body.more ?? [])].map((t) => describeTrigger(ctx.agency.id, t, object)))).join(', or ');
+  if (!conditionsMet && !body.otherwise?.length) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
   const setup = await agencySetup(ctx.agency.id);
-  const own = await envOf(stand, system, { triggerType: 'test', triggeredBy: ctx.user.id });
+  const use = conditionsMet ? stand : asOtherwise(stand); const own = await envOf(use, system, { triggerType: 'test', triggeredBy: ctx.user.id });
   const env: ActionEnv = { ...own, object, record: { ...record }, scope, options, calendar: setup.calendar, timezone: ctx.agency.timezone, dryRun: true, triggeringUserId: ctx.user.id, relatedObjects, source: { kind: 'automation', key: `rule:${stand.id}`, label: `Automation rule “${stand.name}”` } };
-  const outcome = await executeActions(body.actions, env);
+  const outcome = await executeActions(use.body.actions, env);
   const runId = rule ? await logRun(stand, recordId, { triggerType: 'test', dryRun: true, triggeredBy: ctx.user.id }, 'dry_run', outcome.results) : null;
   return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote };
 }
@@ -612,7 +635,7 @@ async function resumeWaiting(agencyId?: string): Promise<number> {
   const due = await query<{ id: string }>(`select id from auto_run where status = 'waiting' and resume_at <= $1 ${agencyId ? 'and agency_id = $2' : ''} order by resume_at limit 100`, agencyId ? [now(), agencyId] : [now()]);
   let resumed = 0;
   for (const { id } of due) {
-    const [run] = await query<{ id: string; rule_id: string; rule_version: number; record_id: string | null; next_index: number; steps: ActionResult[]; chain: ChainLink[]; triggered_by: string | null; agency_id: string; attempt: number; skip_done: number[] }>(`update auto_run set status = 'running', resume_at = null where id = $1 and status = 'waiting' returning *`, [id]);
+    const [run] = await query<{ id: string; rule_id: string; rule_version: number; record_id: string | null; next_index: number; steps: ActionResult[]; chain: ChainLink[]; triggered_by: string | null; agency_id: string; attempt: number; skip_done: number[]; branch: string | null }>(`update auto_run set status = 'running', resume_at = null where id = $1 and status = 'waiting' returning *`, [id]);
     if (!run || !run.record_id) continue;
     try {
       const [rule] = await query<RuleRow>(`select * from auto_rule where id = $1 and deleted_at is null`, [run.rule_id]);
@@ -621,7 +644,7 @@ async function resumeWaiting(agencyId?: string): Promise<number> {
       // Turning a rule off asks what happens to its waiting runs, so one that is still waiting finishes.
       if (!rule || !agency) { await query(`update auto_run set status = 'cancelled', finished_at = $2, error = $3 where id = $1`, [id, now(), 'The rule was removed while this run was waiting.']); continue; }
       // The run continues on the version of the rule it started with.
-      const pinned: RuleRow = { ...rule, body: version?.body ?? rule.body, version: run.rule_version };
+      const whole: RuleRow = { ...rule, body: version?.body ?? rule.body, version: run.rule_version }; const pinned = run.branch === 'otherwise' ? asOtherwise(whole) : whole;
       const ctx = systemCtxFor(agency);
       const record = await getRecord(ctx, rule.object, run.record_id, { system: true }).catch(ifMissing(null));
       if (!record) { await query(`update auto_run set status = 'cancelled', finished_at = $2, error = $3 where id = $1`, [id, now(), 'The record no longer exists.']); continue; }

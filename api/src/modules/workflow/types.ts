@@ -512,8 +512,9 @@ const ruleSettingsSchema = z.object({
   entry: z.enum(['every', 'once', 'not_waiting']).optional(), runAs: z.union([z.object({ type: z.literal('person') }), z.object({ type: z.literal('access'), id: z.uuid() })]).optional(),
   tries: z.number().int().min(1).max(6).optional(), runsPerHour: z.number().int().min(1).max(10000).optional(), messagesPerDay: z.number().int().min(1).max(10000).optional(), alertUserId: z.string().max(100).optional(),
 });
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[]; settings?: RuleSettings }
-export const ruleBodySchema = z.object({ trigger: triggerSchema, conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(RULE_DEFAULTS.actionsPerRun), settings: ruleSettingsSchema.optional() });
+/** `more`: other changes that also start the rule. `otherwise`: what is done when the conditions are not met. */
+export interface RuleBody { trigger: Trigger; more?: Trigger[]; conditions?: ConditionGroup; actions: Action[]; otherwise?: Action[]; settings?: RuleSettings }
+export const ruleBodySchema = z.object({ trigger: triggerSchema, more: z.array(triggerSchema).max(4).optional(), conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(RULE_DEFAULTS.actionsPerRun), otherwise: z.array(actionSchema).max(RULE_DEFAULTS.actionsPerRun).optional(), settings: ruleSettingsSchema.optional() });
 
 // ---------- Approval processes ----------
 

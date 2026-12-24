@@ -3,8 +3,8 @@
 // "Unable to reach" and "declined" are different answers. Each send and each opening is kept, and a send about a member is a logged disclosure.
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
-import { enterAgency, enterTagsBy, queryAs } from '../../db/scope.js';
+import { query, queryAs } from '../../db/client.js';
+import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -27,7 +27,7 @@ registerDdl(`create table if not exists referrer_status_send (
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export function referrerStatusWords(r: { status?: unknown; loop_closure_reason?: unknown; decline_reason?: unknown }): string {
+export function referrerStatusWords(r: Record<string, unknown>): string {
   const unreached = r.loop_closure_reason === '3' || /(unable|not able|could not|couldn['’]t) (to )?(be )?(reach|contact)/i.test(String(r.decline_reason ?? ''));
   if (unreached && (r.status === 'declined' || r.loop_closure_reason === '3')) return 'Unable to reach';
   return ({ new: 'Received', in_review: 'Being reviewed', waiting: 'Waiting for information', waitlisted: 'On the waitlist', converted: 'Accepted', declined: 'Declined', duplicate: 'Already on file' } as Record<string, string>)[String(r.status)] ?? 'Being reviewed';
