@@ -314,7 +314,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
-  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
+  dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),

@@ -20,7 +20,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const [desk] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'front_desk', 'Front Desk', 'own', permissions || array['scheduling.manage_others'] from role where id = $1 returning id`, [agency.roles.trainee]);
     // A biller of one team or caseload, also an agency's own role: everything a billing specialist may do, for their own members.
     const [part] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, record_access, permissions) select agency_id, 'part_biller', 'Part Biller', 'own', permissions || array['reports.view', 'billing.approve', 'billing.write_off'] from role where id = $1 returning id`, [agency.roles.billing_specialist]);
-    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['nell', 'Nell Ford', agency.roles.care_manager], ['rory', 'Rory Hale', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id], ['part', 'Pat Vale', part!.id]] as const) {
+    for (const [key, name, role] of [['admin', 'Avery Quill', agency.roles.agency_admin], ['ana', 'Ana Ortiz', agency.roles.care_manager], ['nell', 'Nell Ford', agency.roles.care_manager], ['rory', 'Rory Hale', agency.roles.care_manager], ['trainee', 'Theo Lane', agency.roles.trainee], ['outreach', 'Olga Reed', agency.roles.outreach_marketing], ['billing', 'Bo Tran', agency.roles.billing_specialist], ['desk', 'Dee Marsh', desk!.id], ['part', 'Pat Vale', part!.id], ['auditor', 'Una Reyes', agency.roles.auditor]] as const) {
       const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: role!, name: `ZZTEST ${name}`, email, password: PASS });
       const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.9.0.${++n}`, origin: 'http://localhost:5173' }, payload: { email, password: PASS } }); people[key] = { id, cookie: r.cookies.map((c) => `${c.name}=${c.value}`).join('; ') }; expect(people[key]!.cookie).toContain('session');
     }
@@ -230,8 +230,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const [method, route] of routes) if (method === 'GET' && !elsewhere.test(route) && !route.includes(':object') && route.includes(':') && !/members?\/:|:memberId/.test(route)) for (const id of new Set(known.map((o) => ids[o]!))) for (const extra of new Set(['', wayOf.get(route) ?? ''])) tryIt(route, id, () => call('admin', 'GET', at(route, id) + extra));
     const askable = questions.filter((q) => !q.route.includes(':id') || /members\/:id/.test(q.route)); const single = questions.filter((q) => !askable.includes(q)); for (const q of single) first.push(async () => { if ((await call('admin', 'POST', q.path, q.body)).s !== 404) askable.push(q); });
     await inParallel(first);
-    // Nell has no cases at all, Ana has another member.
-    for (const who of ['nell', 'ana', 'trainee', 'outreach', 'part']) {
+    // Nell has no cases at all, Ana has another member, and the auditor was approved for a program in which this member has no case.
+    const other = (await engine.createRecord(sys, 'program', { name: 'ZZTEST other program', type: 'ecm' }, { system: true, skipHooks: true })).id;
+    await db.query(`insert into auditor_access (agency_id, user_id, organization, purpose, program_ids, from_on, to_on, starts_on, ends_on, approved_by, approved_by_name, approved_at) values ($1, $2, 'ZZTEST County', 'Review', $3, '2020-01-01', '2099-01-01', '2020-01-01', '2099-01-01', 'zz', 'ZZTEST Officer', now())`, [agencyId, people.auditor!.id, [other]]);
+    for (const who of ['nell', 'ana', 'trainee', 'outreach', 'part', 'auditor']) {
       const jobs: Array<() => Promise<void>> = [];
       for (const [method, route] of routes) { if (method !== 'GET' || elsewhere.test(route)) continue;
         for (const object of route.includes(':object') ? objects : ['']) for (const id of route.includes(':') ? (object ? [ids[object] ?? ids.member!] : /members?\/:|:memberId/.test(route) ? [ids.member!] : fits.get(route) ?? []) : [''])

@@ -12,7 +12,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
-import { across, enterAgency } from '../db/scope.js';
+import { across, enterAgency, inAgency } from '../db/scope.js';
 import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
 import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
 import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
@@ -20,7 +20,7 @@ import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
-declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 export interface AgencyRow {
@@ -41,6 +41,8 @@ export interface Ctx {
   ip: string;
   userAgent: string;
   /** SupportSync staff who look into a ticket with the agency's approval (platform-console/support-access.ts): they only read. `members`: only these, or null for all. */
+  /** An outside auditor, with what the privacy officer approved (modules/compliance/auditors.ts). */
+  auditor?: import('../platform/auditor-scope.js').AuditorScope;
   support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
   sessionId?: string;
@@ -127,11 +129,14 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !all.roles.some((r) => hours.exemptRoles.includes(r.id)) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
     throw new HttpError(403, 'outside_hours', 'Your agency does not allow access at this time.');
   }
+  const auditors = await import('../modules/compliance/auditors.js'); const auditor = auditors.isAuditor({ key: row.r_key as string, based_on: row.based_on as string | null }) ? await inAgency(agency.id, () => auditors.auditorScope(request, { agency, user, role: roleOfRow(row, all) })) : null;
   return {
+    ...(auditor ? { auditor } : {}),
     user,
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
-    role: roleOfRow(row, all),
+    // An auditor is never treated as somebody who sees the whole agency.
+    role: auditor ? { ...roleOfRow(row, all), record_access: 'own', reach: undefined } : roleOfRow(row, all),
     permissions,
     withheld,
     can: (permission) => permissions.has(permission),

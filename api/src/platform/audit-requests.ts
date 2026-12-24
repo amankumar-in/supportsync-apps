@@ -61,8 +61,8 @@ export async function noteRefusal(request: FastifyRequest, error: HttpError): Pr
 
 async function noteStep(request: FastifyRequest): Promise<void> {
   const who = request.staff!; const found = await stepOf(request); const about = aboutOf(request);
-  // Of SupportSync's own staff the agency reads every page, list and search, each time.
-  if (who.support) return audit({ agencyId: who.agencyId, ...by(request), action: 'view', ...about, object: about.object ?? (request.params as Record<string, string>)?.object ?? null, summary: found?.title ?? 'Opened a page' });
+  // Of SupportSync's own staff and of an outside auditor the agency reads every page, list and search, each time.
+  if (who.support || who.auditor) return audit({ agencyId: who.agencyId, ...by(request), action: 'view', ...about, object: about.object ?? (request.params as Record<string, string>)?.object ?? null, summary: found?.title ?? 'Opened a page' });
   const step = found; if (!step) return;
   const body = request.body && typeof request.body === 'object' ? (request.body as Record<string, unknown>) : {}; const q = (request.query ?? {}) as Record<string, unknown>;
   const typed = [body.q, body.search, q.q, q.search].find((v) => typeof v === 'string' && v.trim().length > 1);

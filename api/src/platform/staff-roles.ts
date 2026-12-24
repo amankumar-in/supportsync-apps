@@ -80,6 +80,7 @@ export function lockOf(role: { key: string; based_on?: string | null }, permissi
     if (TRAINEE_NEVER.has(permission)) return 'Somebody in training never exports, attests or approves.';
     if (permission.startsWith('billing.') || getObject(object)?.group === 'billing') return 'Somebody in training has no access to billing.';
   }
+  if (kind === 'auditor' && ['audit.view', 'reports.view'].includes(permission)) return 'An outside auditor reads the approved cases. Reports and the audit trail cover the whole agency.';
   if (kind === 'auditor' && action !== 'view') return 'An auditor only reads.';
   return null;
 }

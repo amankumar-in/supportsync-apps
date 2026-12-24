@@ -15,7 +15,6 @@ export const USUAL: Record<string, string[]> = {
   prescriber: ['orders_open', 'members_by_medication', 'members_by_diagnosis', 'cosign_waiting'],
   billing_specialist: ['unbilled_charges', 'charges_without_rate', 'denials_open', 'ar_aging', 'top_denial_reasons', 'daily_payments', 'claims_by_status', 'authorization_utilization'],
   privacy_officer: ['record_access_by_user', 'access_with_reason', 'emergency_access_uses', 'exports_log', 'disclosures_log', 'consents_expiring', 'incidents_by_type', 'report_releases'],
-  auditor: ['record_access_by_user', 'record_access_by_member', 'unsigned_notes_aging', 'consents_expiring', 'claims_voided', 'write_offs'],
   outreach_marketing: ['referrals_by_organization', 'referrals_by_source', 'lead_funnel', 'leads_by_source', 'pipeline_by_stage', 'partner_leaderboard'],
 };
 

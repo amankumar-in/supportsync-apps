@@ -6,6 +6,7 @@ import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
+import { auditorClause } from './auditor-scope.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
@@ -423,6 +424,7 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 
 function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
   const sees = def ? reachOf(ctx, def.key) : ctx.role.record_access; if (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+  if (ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v));
   // A trainee stays away from a member with a safety hold also where the agency lets trainees open every member.
   if (sees === 'all') return ctx.role.key === 'trainee' && def && careTeamClause(def, 't', '$0', 'select null') !== null ? traineeHoldClause(def, 't', sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
   if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `t.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }

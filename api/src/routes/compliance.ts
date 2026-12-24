@@ -27,6 +27,7 @@ import * as plans from '../modules/compliance/plans.js';
 import * as privacy from '../modules/compliance/privacy.js';
 import * as program from '../modules/compliance/program.js';
 import * as requests from '../modules/compliance/requests.js';
+import '../modules/compliance/auditors.js';
 import '../modules/compliance/service-incidents.js';
 import { downtimeKit, KIT_PARTS, type KitPart } from '../modules/compliance/downtime.js';
 import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance/rules.js';
