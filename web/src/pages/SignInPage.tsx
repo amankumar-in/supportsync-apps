@@ -8,6 +8,7 @@ import { passkeysWork, signInWithPasskey } from '../lib/passkey';
 import { enter, signIn } from '../lib/sign-in';
 import { hasTyped } from '../lib/typed';
 import { forgetSso, goToSso, lastSso } from '../lib/sso';
+import { Icon } from '../ui/Icon';
 import { AuthLayout } from './AuthLayout';
 import { useSignInWords } from './auth-words';
 
@@ -23,7 +24,7 @@ export function SignInPage() {
   const notice = params.get('reason') === 'session_idle' ? w.idle : params.get('reason') === 'session_expired' ? w.ended : params.get('reason') === 'passkey' ? w.usePasskey : params.get('reason') === 'sso' ? w.ssoNeeded : params.get('reason') === 'agency' ? w.ssoElsewhere : null;
   // The work account this browser used last has a button of its own; everybody else finds theirs by email.
   const [work] = useState(lastSso); const next = params.get('next'); const ssoPage = `/sign-in/sso${next ? `?next=${encodeURIComponent(next)}` : ''}`;
-  const withWork = async () => { if (!work) { navigate(ssoPage); return; } setBusy(true); setError(null); try { await goToSso(work, 'sign_in', { next }); } catch (e) { setBusy(false); if (e instanceof ApiError && e.code === 'SSO_OFF') { forgetSso(); navigate(ssoPage); } else say(e); } };
+  const withWork = async () => { if (!work) return; setBusy(true); setError(null); try { await goToSso(work, 'sign_in', { next }); } catch (e) { setBusy(false); if (e instanceof ApiError && e.code === 'SSO_OFF') { forgetSso(); navigate(ssoPage); } else say(e); } };
   const kept = hasTyped() ? w.kept : null;
   // The server's own sentence where it knows more: this way in stopped working, or the agency allows no sign-in from here.
   const refused = (e: unknown) => e instanceof ApiError && ['METHOD_OFF', 'OUTSIDE_US', 'PROVIDER_UNREACHABLE'].includes(e.code);
@@ -44,7 +45,7 @@ export function SignInPage() {
   };
 
   return (
-    <AuthLayout title={w.signIn} greet>
+    <AuthLayout title={w.signIn}>
       <h1 className="ss-auth-title">{w.signIn}</h1>
       {(notice || kept) && !error && <Alert type="info" showIcon title={[notice, kept].filter(Boolean).join(' ')} className="ss-gap-bottom" />}
       {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
@@ -52,17 +53,20 @@ export function SignInPage() {
         <Form.Item label={w.email} name="email" rules={[{ required: true, message: w.emailNeeded }, { type: 'email', message: w.emailBad }]}>
           <Input autoComplete="username" inputMode="email" autoFocus />
         </Form.Item>
-        <Form.Item label={w.password} name="password" rules={[{ required: true, message: w.passwordNeeded }]} className="ss-auth-password">
-          <Input.Password autoComplete="current-password" />
-        </Form.Item>
-        <div className="ss-auth-forgot-row">
+        <div className="ss-auth-password">
+          <Form.Item label={w.password} name="password" rules={[{ required: true, message: w.passwordNeeded }]}>
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
           <Link to="/forgot-password" className="ss-auth-forgot">{w.forgot}</Link>
         </div>
         <Button type="primary" htmlType="submit" block loading={busy}>{w.signIn}</Button>
       </Form>
-      {passkeysWork() && <Button size="large" block className="ss-gap-top" disabled={busy} onClick={() => void withPasskey()}>{w.passkey}</Button>}
-      <Button size="large" block className="ss-gap-top" disabled={busy} onClick={() => void withWork()}>{work ? w.signInWith(work.name) : w.sso}</Button>
-      <p className="ss-auth-note"><Link to="/my/cant-sign-in">{w.cantSignIn}</Link></p>
+      {passkeysWork() && <Button size="large" block className="ss-auth-other" icon={<Icon name="face" size={20} />} disabled={busy} onClick={() => void withPasskey()}>{w.passkey}</Button>}
+      {work && <Button size="large" block className="ss-auth-other" disabled={busy} onClick={() => void withWork()}>{w.signInWith(work.name)}</Button>}
+      <div className="ss-auth-ways">
+        {!work && <Link to={ssoPage}>{w.sso}</Link>}
+        <Link to="/my/cant-sign-in">{w.cantSignIn}</Link>
+      </div>
     </AuthLayout>
   );
 }

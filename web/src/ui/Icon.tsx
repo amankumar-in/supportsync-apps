@@ -1,6 +1,6 @@
 /* One icon component for the whole product, drawn with Phosphor. Names say what a thing is on our screens, so a different
    drawing is changed here once. 16 px icons are bold and 20 px and larger are regular, so every line is about 1.5 px. */
-import { ListBullets, ListNumbers, Quotes, ArrowBendDoubleUpLeft, ArrowBendUpRight,
+import { ScanSmiley, ListBullets, ListNumbers, Quotes, ArrowBendDoubleUpLeft, ArrowBendUpRight,
   ArrowBendUpLeft, ArrowClockwise, ArrowDown, ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsDownUp, ArrowsLeftRight, ArrowUp, ArrowUUpLeft, Bank, Bell, Buildings, CalendarBlank, CalendarCheck, CalendarX, Camera, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, Check,
   CheckCircle, CheckSquare, ClipboardText, Clock, ClockCountdown, ClockCounterClockwise, Columns, Copy, CurrencyCircleDollar, Database, DotsSixVertical, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, FileText, FirstAidKit, Flag, FloppyDisk, FolderSimple, FunnelSimple, GearSix, Globe,
   Handshake, Heartbeat, House, HouseLine, IdentificationCard, Info, Kanban, LinkSimple, List, Lock, MagnifyingGlass, MapPin, Microphone, Moon, Notepad, Palette, Paperclip, PaperPlaneTilt, PencilSimple, Phone, Pill, Plugs, Plus, Printer, PushPin, Question, Repeat, ShareNetwork, ShieldCheck,
@@ -9,6 +9,7 @@ import { ListBullets, ListNumbers, Quotes, ArrowBendDoubleUpLeft, ArrowBendUpRig
 } from '@phosphor-icons/react';
 
 const DRAWINGS = {
+  face: ScanSmiley,
   home: House, inbox: Tray, tasks: CheckSquare, calendar: CalendarBlank, members: UsersThree, referrals: ShareNetwork, clinical: Stethoscope, billing: CurrencyCircleDollar, documents: FolderSimple, reports: ChartBar, staff: IdentificationCard, partners: Handshake,
   search: MagnifyingGlass, plus: Plus, bell: Bell, ai: Sparkle, help: Question, settings: GearSix, admin: SlidersHorizontal, menu: List, sidebar: SidebarSimple, signout: SignOut, appearance: Palette, dark: Moon, density: SquaresFour, office: Buildings, bank: Bank, shop: Storefront, automation: TreeStructure, data: Database, plugs: Plugs, globe: Globe, person: User,
   down: CaretDown, up: CaretUp, left: CaretLeft, right: CaretRight, back: ArrowLeft, next: ArrowRight, rise: ArrowUp, fall: ArrowDown, more: DotsThree, close: X, check: Check, swap: ArrowsLeftRight, sort: ArrowsDownUp, list: ListBullets, numbers: ListNumbers, quote: Quotes, drag: DotsSixVertical,

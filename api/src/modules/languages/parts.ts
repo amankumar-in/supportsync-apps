@@ -17,6 +17,7 @@ export const PART_KEYS = Object.keys(PARTS) as Part[];
 
 /** Which part a file belongs to. The first that fits counts. */
 const HOMES: Array<[RegExp, Part]> = [
+  [/modules\/setup\/brand/, 'messages'],
   [/portal\/(rights|rights-words)|compliance\/member-app/, 'rights'],
   [/documents\/sign|modules\/documents\/(esign|sign-after|who-signs|basis)|documents\/PdfPages|modules\/consents\/|compliance\/downtime/, 'consents'],
   [/pages\/auth-words|auth\/|portal\/(recovery|security|step-up|setup|invite)/, 'signin'],

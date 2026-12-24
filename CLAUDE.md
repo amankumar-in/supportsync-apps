@@ -30,6 +30,7 @@ Never invent a rule, rate, deadline, route, signature or clinical judgment. What
 setting that says "Not confirmed". When an outside company is needed, our side is built in full and shows "Not connected".
 
 ## Pages
+- On a phone, content sits straight on the page: no card or box around a whole screen's content. Sign-in and every page like it stand in `pages/AuthShell.tsx`.
 - A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read `docs/design-rules.md` and "Design standard" in
   `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
   `ss-page` and `ss-page-head`, which stand in the same frame.

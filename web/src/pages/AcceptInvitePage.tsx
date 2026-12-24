@@ -1,9 +1,10 @@
-import { Alert, Button, Card, Form, Input, Result, Spin, Typography } from 'antd';
+import { Alert, Button, Form, Input, Spin } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { signIn } from '../lib/sign-in';
+import { AuthLayout } from './AuthLayout';
 
 interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean }
 
@@ -14,9 +15,14 @@ export function AcceptInvitePage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (isLoading) return <div className="ss-center-screen"><Spin size="large" /></div>;
+  if (isLoading) return <AuthLayout title="Invitation" oneLanguage><Spin size="large" /></AuthLayout>;
   if (error || !data) {
-    return <div className="ss-center-screen"><Result status="warning" title="Invitation expired or invalid" extra={<Link to="/sign-in"><Button type="primary">Sign in</Button></Link>} /></div>;
+    return (
+      <AuthLayout title="Invitation expired or invalid" oneLanguage>
+        <h1 className="ss-auth-title">Invitation expired or invalid</h1>
+        <Link to="/sign-in"><Button type="primary" size="large" block>Sign in</Button></Link>
+      </AuthLayout>
+    );
   }
 
   const submit = async (values: { code: string; name?: string; password?: string }) => {
@@ -36,27 +42,25 @@ export function AcceptInvitePage() {
   };
 
   return (
-    <main className="ss-auth">
-      <Card className="ss-auth-card">
-        <Typography.Title level={4} aria-level={1}>Join {data.agency}</Typography.Title>
-        <Typography.Paragraph>Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</Typography.Paragraph>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-        <Form layout="vertical" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
-          <Form.Item label="Enrollment code" name="code" extra="Your administrator gives you this code." rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
-          {!data.hasAccount && (
-            <>
-              <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>
-              <Form.Item label="Password" name="password" extra="At least 12 characters." rules={[{ required: true, message: 'Password is required.' }, { min: 12, message: 'Password must be at least 12 characters.' }]}>
-                <Input.Password autoComplete="new-password" />
-              </Form.Item>
-              <Form.Item label="Confirm password" name="confirm" dependencies={['password']} rules={[{ required: true, message: 'Confirm password is required.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('password') === value ? Promise.resolve() : Promise.reject(new Error('Passwords do not match.'))) })]}>
-                <Input.Password autoComplete="new-password" />
-              </Form.Item>
-            </>
-          )}
-          <Button type="primary" htmlType="submit" block loading={busy}>{data.hasAccount ? 'Join with existing account' : 'Create account'}</Button>
-        </Form>
-      </Card>
-    </main>
+    <AuthLayout title={`Join ${data.agency}`} oneLanguage>
+      <h1 className="ss-auth-title">Join {data.agency}</h1>
+      <p className="ss-auth-lede">Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</p>
+      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+      <Form layout="vertical" size="large" className="ss-auth-form" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
+        <Form.Item label="Enrollment code" name="code" extra="Your administrator gives you this code." rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
+        {!data.hasAccount && (
+          <>
+            <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>
+            <Form.Item label="Password" name="password" extra="At least 12 characters." rules={[{ required: true, message: 'Password is required.' }, { min: 12, message: 'Password must be at least 12 characters.' }]}>
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item label="Confirm password" name="confirm" dependencies={['password']} rules={[{ required: true, message: 'Confirm password is required.' }, ({ getFieldValue }) => ({ validator: (_, value) => (!value || getFieldValue('password') === value ? Promise.resolve() : Promise.reject(new Error('Passwords do not match.'))) })]}>
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+          </>
+        )}
+        <Button type="primary" htmlType="submit" block loading={busy}>{data.hasAccount ? 'Join with existing account' : 'Create account'}</Button>
+      </Form>
+    </AuthLayout>
   );
 }

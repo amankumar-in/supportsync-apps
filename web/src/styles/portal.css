@@ -81,15 +81,9 @@
 .pt-compose-ask { margin: 0; font-weight: 600; font-size: var(--ss-text-section); }
 .pt-app .pt-bubble .pt-link.ant-btn { display: flex; color: inherit; text-decoration: underline; }
 .pt-alert { margin-bottom: 12px; }
-.pt-gate { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; justify-items: center; background: var(--ss-surface); }
-.pt-gate > .pt-head { justify-self: stretch; }
-.pt-gate > .pt-gate-card { align-self: start; margin: var(--ss-32) 0; }
 .pt-face { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
 .pt-face .ss-own-logo img { flex: none; width: auto; height: 32px; object-fit: contain; }
-.pt-gate-card { width: calc(100% - 32px); max-width: 440px; background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: 14px; padding: 24px; }
-.pt-gate-card .pt-hello { margin: 4px 0 16px; }
 .pt-thread-end:focus { outline: none; }
-.pt-gate-lang { display: flex; justify-content: flex-end; }
 .pt-lead { font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
 .pt-gate-alt { margin: 16px 0 0 !important; text-align: center; }
 @media (max-width: 600px) {
@@ -218,9 +212,9 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: var(--ss-48); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); color: var(--ant-color-text); font-size: var(--ss-text-section); font-weight: 600; }
 .pt-notices-all th { font-weight: 600; }
 /* A label belongs to the field under it: the room is above the label, not between it and its field. */
-.pt-app .ant-form-vertical .ant-form-item, .pt-gate .ant-form-vertical .ant-form-item { margin-bottom: var(--ss-24); }
-.pt-app .ant-form-vertical .ant-form-item-label, .pt-gate .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-4); }
-.pt-app .ant-form-vertical .ant-form-item-label > label, .pt-gate .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; }
+.pt-app .ant-form-vertical .ant-form-item, .ss-auth .ant-form-vertical .ant-form-item { margin-bottom: var(--ss-24); }
+.pt-app .ant-form-vertical .ant-form-item-label, .ss-auth .ant-form-vertical .ant-form-item-label { padding-bottom: var(--ss-4); }
+.pt-app .ant-form-vertical .ant-form-item-label > label, .ss-auth .ant-form-vertical .ant-form-item-label > label { min-height: 0; height: auto; }
 .pt-label { margin-top: var(--ss-24); }
 .pt-history summary { min-height: var(--ss-48); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--ant-color-link); }
 .pt-choices { display: flex; flex-direction: column; gap: var(--ss-4); }

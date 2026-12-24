@@ -12,27 +12,32 @@ import { addPasskey } from './security';
 import { BirthDate } from '../platform/BirthDate';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
+import { AuthLanguage, AuthShell } from '../pages/AuthShell';
 import { say } from './say';
+import { Icon } from '../ui/Icon';
 import { hasTyped } from '../lib/typed';
 import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
-/** Every page before sign-in says whose website it is and has Leave quickly, like the pages after it. */
+/** Every page before sign-in says whose website it is and has Leave quickly, like the pages after it. The layout is the one of all sign-in pages (AuthShell). */
 export function Frame({ title, intro, children, agency }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null }) {
   const { lang, setLang, t } = usePortal(); const hint = agencyHint.get();
   const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency; useBrand(face ? face.color : asked.data ? null : undefined);
   useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
-    <div className="pt-gate">
-      <header className="pt-head"><div className="pt-head-in"><div className="pt-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
-      <main className="pt-gate-card">
-        <div className="pt-gate-lang"><Select size="small" value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} /></div>
-        <h1 className="pt-hello">{title}</h1>
-        {intro && <Typography.Paragraph className="pt-lead">{intro}</Typography.Paragraph>}
-        {children}
-      </main>
-      {face?.phone && <footer className="pt-foot"><a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a></footer>}
-    </div>
+    <AuthShell
+      brand={<div className="ss-auth-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div>}
+      tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => setLang(value)} /><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></>}
+      picture={null}
+      footer={<>
+        {face?.phone ? <a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a> : <span />}
+        <nav aria-label="SupportSync" className="ss-auth-links"><Link to="/accessibility">{t.accessibility}</Link></nav>
+      </>}
+    >
+      <h1 className="ss-auth-title">{title}</h1>
+      {intro && <p className="ss-auth-lede">{intro}</p>}
+      {children}
+    </AuthShell>
   );
 }
 
@@ -221,12 +226,14 @@ export function SignInPage() {
       {leads && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
-        <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
+        <div className="ss-auth-password">
+          <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
+          <Link to="/my/forgot-password" className="ss-auth-forgot">{t.forgot}</Link>
+        </div>
         <Button type={leads ? 'default' : 'primary'} htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
-      {passkeysHere() && !leads && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
-      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
-      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
+      {passkeysHere() && !leads && <Button size="large" block className="ss-auth-other" icon={<Icon name="face" size={20} />} disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
+      <div className="ss-auth-ways"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></div>
     </Frame>
   );
 }
