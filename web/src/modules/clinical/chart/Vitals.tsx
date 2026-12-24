@@ -43,7 +43,7 @@ export function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; onAdd: () =
           {v.growth_loaded && <p className="hr-source">Percentiles: {v.growth_source}.</p>}
         </>
       )}
-      {all && <Drawer open size={640} title="All readings" onClose={() => setAll(false)}><DataTable<RecordRow> opens={{ run: (r) => { setAll(false); onEdit(r); } }} rowKey="id" dataSource={v.recent} pagination={{ pageSize: 20, hideOnSinglePage: true }} cards={['Readings']} columns={[{ title: 'Taken', key: 't', render: (_, r) => <b>{formatDateTime(r.taken_at)}</b> }, { title: 'Readings', key: 'r', render: (_, r) => LINES.filter((l) => has(r[l.key])).map((l) => `${l.label} ${words(r, l)}`).join(', ') }, { title: 'By', key: 'b', render: (_, r) => personName(r.taken_by) }]} /></Drawer>}
+      {all && <Drawer open size={640} title="All readings" onClose={() => setAll(false)}><DataTable<RecordRow> opens={{ run: (r) => { setAll(false); onEdit(r); } }} rowKey="id" dataSource={v.recent} pagination={{ pageSize: 20, hideOnSinglePage: true }} cards={['Readings']} columns={[{ title: 'Time taken', key: 't', render: (_, r) => <b>{formatDateTime(r.taken_at)}</b> }, { title: 'Readings', key: 'r', render: (_, r) => LINES.filter((l) => has(r[l.key])).map((l) => `${l.label} ${words(r, l)}`).join(', ') }, { title: 'By', key: 'b', render: (_, r) => personName(r.taken_by) }]} /></Drawer>}
     </Section>
   );
 }

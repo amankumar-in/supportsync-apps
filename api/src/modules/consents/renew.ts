@@ -33,7 +33,7 @@ export async function renewSharingForms(onlyAgency?: string): Promise<number> {
       if (options.waiting.some((w) => w.form_key === row.type)) continue;
       const open = options.signers.filter((s) => !s.blocked);
       const signer = open.find((s) => s.kind === 'member') ?? open.find((s) => s.kind === 'helper');
-      if (!signer) throw new Error('Nobody on the record may sign it.');
+      if (!signer) throw new Error('No one listed on the record can sign it.');
       const delivery = options.agreement.state === 'withdrawn' || (!signer.email && !signer.phone) ? 'paper' as const : 'send' as const;
       const criteria = row.criteria ?? options.criteria;
       // A young child: the last answer about treatment stands, and with it both sign.

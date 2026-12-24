@@ -5,7 +5,7 @@
 //     only when the agency chose a blocking rule for the expired credential's type; otherwise show `message`
 //     as a warning and continue.
 //
-//   trainingGate(agencyId, userId, programId?)
+//   trainingGate(agencyId, userId, programId?, payerIds?)
 //     Call before assigning a person members of a program, or before opening member records when the
 //     agency switched the training gate on. `allowed` is false while a confirmed, gate-blocking, Privacy
 //     Officer-approved requirement is not complete. Safety functions must never be put behind this gate.
@@ -16,6 +16,7 @@ import { badRequest } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { dayOf, evaluateCredentialGate, evaluateTrainingGate, readableDay, type CompletionLike, type CredentialLike, type GateResult, type RequirementLike, type TrainingGateResult } from './logic.js';
 import { loadWorkforceSettings, todayIn } from './settings.js';
+import { planScopes } from './training-scope.js';
 import { clearanceFor, notClearedWords } from './clearance.js';
 
 export async function credentialGate(agencyId: string, userId: string, action: 'schedule' | 'sign', onDate?: string): Promise<GateResult> {
@@ -41,7 +42,7 @@ export async function requirementRows(agencyId: string): Promise<RequirementLike
 export function toRequirement(r: Record<string, unknown>): RequirementLike {
   return {
     id: String(r.id), course_id: String(r.course_id), label: r.candidate_required === true && r.label !== 'required' ? 'required' : (r.label as string | null), roles: (r.roles as string[] | null) ?? [],
-    program_id: (r.program_id as string | null) ?? null, source_type: r.source_type as string | null, source_title: r.source_title as string | null, source_section: r.source_section as string | null,
+    program_id: (r.program_id as string | null) ?? null, payer_id: (r.payer_id as string | null) ?? null, recurrence_months: r.recurrence_months == null ? null : Number(r.recurrence_months), proof_types: (r.proof_types as string[] | null) ?? [], source_type: r.source_type as string | null, source_title: r.source_title as string | null, source_section: r.source_section as string | null,
     source_url: r.source_url as string | null, source_checked_on: dayOf(r.source_checked_on), source_checked_by: r.source_checked_by as string | null, source_verified_by: r.source_verified_by as string | null,
     source_verified_on: dayOf(r.source_verified_on), source_changed: r.source_changed === true, gate_blocking: r.gate_blocking === true, gate_approved_by: r.gate_approved_by as string | null,
     due_days: r.due_days == null ? null : Number(r.due_days), active: r.active !== false,
@@ -50,10 +51,10 @@ export function toRequirement(r: Record<string, unknown>): RequirementLike {
 
 export const toCompletion = (r: Record<string, unknown>, zone: string): CompletionLike & { id: string; user_id: string } => ({
   id: String(r.id), user_id: String(r.user_id), course_id: String(r.course_id ?? ''), completed_on: dayOf(r.completed_on) ?? '', status: r.status as string | null, expires_on: dayOf(r.expires_on),
-  passed: r.passed as boolean | null, created_at: dayOfValue(zone, r.created_at),
+  passed: r.passed as boolean | null, proof_type: r.proof_type as string | null, created_at: dayOfValue(zone, r.created_at),
 });
 
-export async function trainingGate(agencyId: string, userId: string, programId?: string | null): Promise<TrainingGateAnswer> {
+export async function trainingGate(agencyId: string, userId: string, programId?: string | null, payerIds: string[] = []): Promise<TrainingGateAnswer> {
   const settings = await loadWorkforceSettings(agencyId);
   const [person] = await query<{ role_key: string; program_ids: unknown }>(
     `select r.key as role_key, p.program_ids from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
@@ -64,8 +65,9 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
     requirementRows(agencyId),
     query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId]),
   ]);
-  const scope = { roleKey: person.role_key, programIds: Array.isArray(person.program_ids) ? (person.program_ids as string[]) : [] };
-  const result = evaluateTrainingGate(requirements, completions.map((c) => toCompletion(c, settings.timezone)), scope, todayIn(settings.timezone), settings.pendingCertificateGraceDays, programId);
+  const today = todayIn(settings.timezone); const programIds = Array.isArray(person.program_ids) ? (person.program_ids as string[]) : [];
+  const scope = { roleKey: person.role_key, programIds, ...(await planScopes(agencyId, today, userId)).of(userId, programIds) };
+  const result = evaluateTrainingGate(requirements, completions.map((c) => toCompletion(c, settings.timezone)), scope, today, settings.pendingCertificateGraceDays, programId, payerIds);
   const ids = [...new Set(result.missing.map((m) => m.courseId))];
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];
   const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'Certificate pending verification' : 'Not completed' }; });

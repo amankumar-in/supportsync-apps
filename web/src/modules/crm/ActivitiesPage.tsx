@@ -14,7 +14,7 @@ import '../../styles/crm.css';
 
 interface Entry { id: string; object: string; record_id: string; record: string; type: string; subject: string | null; text: string | null; outcome: string | null; occurred_at: string; by: string | null }
 const KINDS = [{ value: 'all', label: 'All kinds' }, { value: 'call', label: 'Calls' }, { value: 'email', label: 'Emails' }, { value: 'meeting', label: 'Meetings' }, { value: 'note', label: 'Notes' }];
-const ONE: Record<string, string> = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note', sms: 'Text', visit: 'Visit', letter: 'Letter', fax: 'Fax', presentation: 'Presentation' };
+const ONE: Record<string, string> = { call: 'Call', email: 'Email', meeting: 'Meeting', note: 'Note', sms: 'Text', visit: 'Visit', letter: 'Letter', fax: 'Fax', presentation: 'Presentation', stage_change: 'Status change', form: 'Form' };
 
 export function ActivitiesPage() {
   const { option } = useMeta();

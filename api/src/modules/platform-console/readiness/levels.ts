@@ -6,7 +6,7 @@ import type { PlanEntry, ProgramEntry } from '../registry.js';
 import { STATEWIDE_COMPONENTS } from '../registry.js';
 import type { PlanResearch } from './defaults.js';
 
-export const BUILD_NOTICE = 'This level measures build coverage. It is not production readiness, legal approval or a plan’s acceptance.';
+export const BUILD_NOTICE = 'This level measures what’s built. It doesn’t mean production readiness, legal approval, or plan acceptance.';
 export const NOT_RESEARCHED = 'not yet researched';
 export const LEVEL_NAMES = ['Manual-assisted', 'Statewide prefill', 'Plan-mapped', 'Route-connected'] as const;
 export const LEVEL_WORKS = [
@@ -104,7 +104,7 @@ export function levelChangeReason(from: number, to: number, result: LevelResult)
 /** A cell is exactly one plan and one program. "ALL", "*" and blanks are refused before any lookup. */
 export function cellRefusal(planId: string, program: string, plans: PlanEntry[], programs: ProgramEntry[]): string | null {
   const wild = (v: string) => !v?.trim() || ['ALL', '*', 'ANY'].includes(v.trim().toUpperCase());
-  if (wild(planId) || wild(program)) return 'A cell is one agency, one health plan and one program. "All plans" or "all programs" is not a cell.';
+  if (wild(planId) || wild(program)) return 'Select one health plan and one program. “All plans” and “all programs” aren’t allowed.';
   if (!plans.some((p) => p.id === planId)) return `"${planId}" is not a health plan in the plan list.`;
   if (!programs.some((p) => p.key === program)) return `"${program}" is not a program in the program list.`;
   return null;

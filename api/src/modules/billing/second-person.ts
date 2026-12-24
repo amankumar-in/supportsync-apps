@@ -33,7 +33,7 @@ export async function deciderOf(ctx: Ctx, step: SecondStep): Promise<string | nu
 /** Refuses a request that nobody could answer. */
 export async function needSecond(ctx: Ctx, step: SecondStep): Promise<void> {
   if (!needed(ctx, step) || (await holders(ctx, step, ctx.user.id)).length) return;
-  throw badRequest(`Nobody else at your agency can approve this. ${ctx.can('setup.roles') ? 'Give a second person' : 'Ask an administrator to give a second person'} the right “${labelOf(STEPS[step][0])}” first.`);
+  throw badRequest(`No one else at your agency can approve this. ${ctx.can('setup.roles') ? 'Give another person' : 'Ask an administrator to give another person'} the “${labelOf(STEPS[step][0])}” permission first.`);
 }
 
 defineAction({
@@ -48,15 +48,15 @@ defineAction({
   },
 });
 defineAction({
-  name: 'name_second_person', title: 'Name a second person', effect: 'final', permission: ['setup.roles'], description: 'Gives a person the right to decide a billing step that needs two people. The right goes to the role of that person, so everyone with the role gets it.',
+  name: 'name_second_person', title: 'Add a second approver', effect: 'final', permission: ['setup.roles'], description: 'Gives a person the right to decide a billing step that needs two people. The right goes to the role of that person, so everyone with the role gets it.',
   input: z.object({ step: STEP, user_id: z.string({ error: 'Person is required.' }).min(1, 'Person is required.').max(100).describe('The person.') }),
   run: async (ctx, i) => {
     if (i.user_id === ctx.user.id) throw fieldError('user_id', 'Choose someone other than yourself.');
     const [who] = await query<{ id: string; key: string; role: string; name: string; permissions: string[] }>(`select r.id, r.key, r.name as role, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
-    if (!who) throw fieldError('user_id', 'This person does not work here any more.'); if (who.key === 'trainee') throw fieldError('user_id', 'A trainee cannot approve this.');
+    if (!who) throw fieldError('user_id', 'This person no longer works here.'); if (who.key === 'trainee') throw fieldError('user_id', 'A trainee cannot approve this.');
     const right = STEPS[i.step][0]; const permissions = [...new Set([...who.permissions, right])]; checkRole(ctx, who, permissions); const before = await roleNow(ctx, who.id);
     await query(`update role set permissions = $3, updated_at = $4 where id = $1 and agency_id = $2`, [who.id, ctx.agency.id, permissions, now()]); await roleChanged(ctx, who.id, before);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: who.id, recordLabel: who.role, summary: `Gave the role ${who.role} the right “${labelOf(right)}”, so that ${who.name} can approve as a second person`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: who.id, recordLabel: who.role, summary: `Gave the role ${who.role} the “${labelOf(right)}” permission so ${who.name} can be a second approver`, ip: ctx.ip });
     return { name: who.name, role: who.role };
   },
 });

@@ -2,6 +2,7 @@
 // (staff and signer sides) and the ledger of what was sent. The logic lives in modules/documents.
 import '../modules/documents/record-copies.js';
 import '../modules/documents/read-action.js';
+import '../modules/documents/file-fields.js';
 import type { FastifyInstance } from 'fastify';
 import { env } from '../env.js';
 import { esignRoutes } from '../modules/documents/http-esign.js';

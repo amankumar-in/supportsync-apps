@@ -66,7 +66,7 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
     await expect(read('record_access_by_user')).rejects.toThrow(/reason/); const { runAction } = await import('../../src/platform/actions.js'); await runAction(admin, 'open_audit_log', { reason: 'ZZTEST monthly check' });
     const seen = await read('record_access_by_user'); expect(seen.rows.find((x) => x[0] === 'Casey Manager')).toEqual(['Casey Manager', 1, 1]); expect((await read('emergency_access_uses')).names[0]!.join(' ')).toContain('Called by the hospital');
     await expect(read('record_access_by_user', manager)).rejects.toThrow(/does not allow you to see audit trail/); expect((await read('record_access_by_user', privacy)).rows.length).toBeGreaterThan(0);
-    const { totalsProblem } = await import('../../src/modules/reports/audience.js'); const objects = await run.loadObjects(admin); expect(totalsProblem(library.LIBRARY_REPORTS.find((r) => r.key === 'exports_log')!.definition, objects)).toMatch(/can’t be in a report of agency totals/);
+    const { totalsProblem } = await import('../../src/modules/reports/audience.js'); const objects = await run.loadObjects(admin); expect(totalsProblem(library.LIBRARY_REPORTS.find((r) => r.key === 'exports_log')!.definition, objects)).toMatch(/agency total reports can’t include them/);
   });
 
   it('takes the period the reader chooses instead of the report’s own, and keeps filters that say what the report is about', async () => {

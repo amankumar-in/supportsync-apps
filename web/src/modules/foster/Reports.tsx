@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
-import { saveCsv } from '../../lib/csv';
+import { useSaveRows } from '../../platform/save-rows';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -18,13 +18,13 @@ interface Data {
 type Column = { title: string; read: (r: Row) => string | number | null; show?: (r: Row) => React.ReactNode };
 
 export function Reports() {
-  const { option } = useMeta(); const today = agencyToday(); const last = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  const save = useSaveRows(); const { option } = useMeta(); const today = agencyToday(); const last = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
   const [from, setFrom] = useState(`${last.slice(0, 7)}-01`); const [to, setTo] = useState(last);
   const q = useQuery({ queryKey: ['foster', 'reports', from, to], queryFn: () => api<Data>(`/api/foster/reports?from=${from}&to=${to}`), enabled: Boolean(from && to && from <= to) }); const d = q.data;
   const col = (title: string, key: string, show?: Column['show']): Column => ({ title, read: (r) => (key.endsWith('_on') || key === 'on' ? formatDate(r[key]) : r[key] ?? null), show });
   const block = (title: string, rows: Row[], columns: Column[], opens: ((r: Row) => string) | null = null) => (
     <section className="cp-part">
-      <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Button size="small" icon={<DownloadOutlined />} disabled={!rows.length} onClick={() => saveCsv(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button></div>
+      <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title>{save && <Button size="small" icon={<DownloadOutlined />} disabled={!rows.length} onClick={() => save(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button>}</div>
       <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in this period' }} columns={columns.map((c, i) => ({ title: c.title, render: (_: unknown, r: Row) => (c.show ? c.show(r) : i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} />
     </section>
   );

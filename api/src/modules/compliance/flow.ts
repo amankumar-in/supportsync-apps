@@ -72,7 +72,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     }
     if (f.type === 'lookup' && !(await query(`select 1 from o_${f.ref} where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: that record no longer exists.`);
     if (f.choices && !f.choices.includes(String(v))) throw badRequest(`${f.label}: choose one of the options.`);
-    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a person who works at the agency.`);
+    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a staff member.`);
     if (['text', 'textarea'].includes(f.type) && String(v).length > (f.maxLength ?? 20_000)) throw badRequest(`${f.label} is too long.`);
     out[f.key] = v;
   }
@@ -111,7 +111,7 @@ export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: 
 /** A letter a named person wrote or approved, filed with the item and never on the member's chart. */
 export async function fileLetter(ctx: Ctx, object: string, r: RecordRow, title: string, body: string): Promise<string> {
   if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
-  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number ?? '') });
+  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: r.member_id as string | null }), footer: String(r.number ?? '') });
   const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${String(r.number ?? '')} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object, recordId: r.id }], text: body });
   return doc.id;
 }

@@ -15,6 +15,7 @@ import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical
 import { checkFileType, cleanName, keepBuffer, readBlob } from '../documents/storage.js';
 import { expandRows, INACTIVE_STATUSES, instanceId, loadRows, parseInstanceId } from '../scheduling/events.js';
 import { programs, sourceFor, sources } from './funding.js';
+import { checkCostCode, costCodes, costDefaults } from './cost-codes.js';
 import { rateOn } from './rules.js';
 import { approverFor, mayApprove, teamOf, timeSettings } from './settings.js';
 
@@ -33,7 +34,7 @@ export async function expenses(ctx: Ctx) {
     team.length ? query<Row>(`${SELECT} and e.user_id = any($2::text[]) and e.status <> 'draft' and (e.status = 'submitted' or e.date >= $3::date) order by e.date desc limit 2000`, [ctx.agency.id, team, addDays(today, -400)]) : [], sources(ctx), programs(ctx),
     ctx.can('grant_budget_line.view') ? query<Record<string, unknown>>(`select id, grant_id, code, name from o_grant_budget_line where agency_id = $1 and deleted_at is null order by position nulls last, name`, [ctx.agency.id]) : [],
   ]);
-  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, rates: s.mileage, budget_lines: isTrainee(ctx) ? [] : lines };
+  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, cost_codes: await costCodes(ctx.agency.id), cost_defaults: await costDefaults(ctx.agency.id), rates: s.mileage, budget_lines: isTrainee(ctx) ? [] : lines };
 }
 /** The person's own past in-person appointments, to fill a mileage entry from. An approver reads the entry, so it says "Member's home", never the address or the name. */
 export async function trips(ctx: Ctx) {
@@ -55,7 +56,7 @@ export async function trips(ctx: Ctx) {
 }
 export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput): Promise<Row> {
   const s = await timeSettings(ctx.agency.id); if (!s.expenses) throw badRequest('Expenses are off for this agency.');
-  const old = id ? await find(ctx, id) : null; if (old && old.user_id !== ctx.user.id) throw forbidden('Only the person who entered an expense changes it.');
+  const old = id ? await find(ctx, id) : null; if (old && old.user_id !== ctx.user.id) throw forbidden('Only the person who entered an expense can change it.');
   if (old && !['draft', 'returned'].includes(old.status)) throw conflict('This expense has been submitted. Withdraw it to change it.');
   if (!(await picklistOptions(ctx.agency.id, 'staff_expense_type')).some((o) => o.value === v.type)) throw badRequest('Type is required.');
   if (v.date > agencyToday(ctx)) throw badRequest('Date cannot be in the future.');
@@ -69,7 +70,7 @@ export async function saveExpense(ctx: Ctx, id: string | null, v: ExpenseInput):
   const event = v.calendar_event_id ? parseInstanceId(v.calendar_event_id).id : null;
   if (event && !(await openTags('calendar', () => query(`select 1 from o_calendar_event where agency_id = $1 and id::text = $2 and staff_id = $3 and deleted_at is null`, [ctx.agency.id, event, ctx.user.id]))).length) throw badRequest('Choose one of your own appointments.');
   const mileage = v.type === 'mileage';
-  const values = { type: v.type, date: v.date, description: v.description.trim(), from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, rate, amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code?.trim() || source.cost_code || null, calendar_event_id: event };
+  const values = { type: v.type, date: v.date, description: v.description.trim(), from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, rate, amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: checkCostCode(await costCodes(ctx.agency.id), v.cost_code, old?.cost_code as string | null) || (v.cost_code === undefined ? source.cost_code : null) || null, calendar_event_id: event };
   const saved = old ? await sysUpdate(ctx, 'staff_expense', old.id, values) : await sysCreate(ctx, 'staff_expense', { ...values, user_id: ctx.user.id, status: 'draft' });
   return find(ctx, saved.id);
 }
@@ -79,7 +80,7 @@ export async function removeExpense(ctx: Ctx, id: string): Promise<void> {
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'staff_expense', recordId: id, recordLabel: String(e.number), summary: 'Deleted an expense' });
 }
 export async function saveReceipt(ctx: Ctx, id: string, file: { name: string; data: Buffer }): Promise<void> {
-  const e = await find(ctx, id); if (e.user_id !== ctx.user.id || !['draft', 'returned'].includes(e.status)) throw forbidden('A receipt is added before the expense is submitted.');
+  const e = await find(ctx, id); if (e.user_id !== ctx.user.id || !['draft', 'returned'].includes(e.status)) throw forbidden('Add receipts before you submit the expense.');
   const { mime } = checkFileType(file.name, file.data.subarray(0, 8192)); if (mime !== 'application/pdf' && !mime.startsWith('image/')) throw badRequest('A receipt is a PDF or a picture.');
   const kept = await keepBuffer(ctx.agency.id, file.data, mime); await sysUpdate(ctx, 'staff_expense', id, { receipt_name: cleanName(file.name), receipt_sha256: kept.sha256, receipt_mime: mime });
 }
@@ -96,7 +97,7 @@ export async function submitExpenses(ctx: Ctx, ids: string[]): Promise<void> {
 }
 export async function withdrawExpense(ctx: Ctx, id: string): Promise<void> { const e = await find(ctx, id); if (e.user_id !== ctx.user.id) throw forbidden(); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.'); await sysUpdate(ctx, 'staff_expense', id, { status: 'draft', submitted_at: null }); await closeTask(ctx, key(id)); }
 export async function decideExpense(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null; budget_line_id?: string | null }): Promise<void> {
-  const e = await find(ctx, id); if (!(await mayApprove(ctx, e.user_id))) throw forbidden('Another person approves your expenses.'); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.');
+  const e = await find(ctx, id); if (!(await mayApprove(ctx, e.user_id))) throw forbidden('You can’t approve your own expenses.'); if (e.status !== 'submitted') throw conflict('This expense is not waiting for approval.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   let posted: string | null = null;
   if (input.approve && input.budget_line_id) {

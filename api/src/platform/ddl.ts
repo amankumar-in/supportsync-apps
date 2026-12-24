@@ -78,6 +78,7 @@ const alone = (statement: string) => query(`select pg_advisory_xact_lock(${LOCKS
 
 async function makeTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
+  await query(`create extension if not exists fuzzystrmatch`); // Names that sound the same (dmetaphone), for the search.
   await alone(AGENCY_DAY_SQL);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
   // Things done once per agency (or once per agency and day), whichever server gets there first.
@@ -103,6 +104,7 @@ async function makeTables(): Promise<void> {
       }
     }
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
+    await query(`create index if not exists ${table}_changed_idx on ${table} (agency_id, updated_at desc)`); // The newest change in a list (platform/live.ts).
   }
   // A view comes after every table: which module is loaded first must not decide whether a new database starts.
   const view = (s: string) => /^\s*create or replace view/i.test(s);

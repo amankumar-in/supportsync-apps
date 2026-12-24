@@ -160,7 +160,10 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     expect([...heldPermissions(sales.agency, ['member.view', 'referral.view', 'claim.view', 'note.view', 'lead.view', 'organization.view']).permissions].sort()).toEqual(['lead.view', 'organization.view']);
     const [org] = await db.query<{ organization_id: string }>(`select organization_id from o_opportunity where id = $1`, [opportunityId]);
     const { accountOf } = await import('../../src/modules/platform-console/sales/account.js');
-    expect(JSON.stringify(await accountOf(companyId, org!.organization_id))).not.toMatch(/"members?"/);
+    // As the route does it: the sales team's own work has a named way to the console's tables, and only that way.
+    const { across, inAgency } = await import('../../src/db/scope.js');
+    const account = await inAgency(companyId, () => across('sales', () => accountOf(companyId, org!.organization_id)));
+    expect(JSON.stringify(account)).not.toMatch(/"members?"/);
   });
 
   it('has the standard sales reports, and they run', async () => {

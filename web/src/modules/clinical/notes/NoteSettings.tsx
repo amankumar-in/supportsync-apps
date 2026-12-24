@@ -39,7 +39,7 @@ function General({ values, form, onSaved }: { values: Values; form: ReturnType<t
       <div className="nt-pair">
         <Form.Item name="noteSignDueHours" label="Sign notes within" rules={[{ required: true, message: 'Sign notes within is required.' }]}><InputNumber min={1} max={2160} precision={0} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="noteLateEntryHours" label="Late entry after" rules={[{ required: true, message: 'Late entry after is required.' }]}><InputNumber min={1} max={720} precision={0} suffix="hours" className="ss-full" /></Form.Item>
-        <Form.Item name="noteFreezeDays" label="Freeze unsigned notes after" extra="Not confirmed. Empty means never."><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>
+        <Form.Item name="noteFreezeDays" label="Freeze unsigned notes after" extra="Not confirmed. Leave blank to never freeze."><InputNumber min={1} max={365} precision={0} suffix="days" className="ss-full" /></Form.Item>
         <Form.Item name="signWithoutPlan" label="Signing without an active care plan" rules={[{ required: true }]}><Choose options={[{ value: 'warn', label: 'Warn' }, { value: 'block', label: 'Not allowed' }, { value: 'off', label: 'Allowed' }]} /></Form.Item>
       </div>
       <h2 className="nt-h">Time and start</h2>
@@ -52,7 +52,7 @@ function General({ values, form, onSaved }: { values: Values; form: ReturnType<t
       <h2 className="nt-h">Co-signature</h2>
       <Form.Item name="cosignRoles" label="Roles that need a co-signature" extra="Trainees always need one."><Select mode="multiple" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>
       <Form.Item name="cosignNoteTypes" label="Note types that need a co-signature"><Select mode="multiple" showSearch={searchBox(types.length)} options={types} /></Form.Item>
-      <Form.Item name="cosignDays" label="Remind the co-signer after" extra="An administrator is told after twice as long. Empty means no reminders."><InputNumber min={1} max={90} precision={0} suffix="days" className="ss-full" /></Form.Item>
+      <Form.Item name="cosignDays" label="Remind the co-signer after" extra="An administrator is notified after twice as long. Leave blank for no reminders."><InputNumber min={1} max={90} precision={0} suffix="days" className="ss-full" /></Form.Item>
     </Form>
   );
 }
@@ -92,7 +92,7 @@ function Templates() {
     <>
       <DataTable<RecordRow> opens={{ run: setOpen }} rowKey="id" size="middle" loading={q.isLoading} pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Status']}
         columns={[
-          { title: 'Template', key: 'name', render: (_, r) => <div className="nt-name"><strong>{String(r.name)}</strong><span>{r.standard ? 'Shipped with SupportSync' : 'Your agency’s own'}</span></div> },
+          { title: 'Template', key: 'name', render: (_, r) => <div className="nt-name"><strong>{String(r.name)}</strong><span>{r.standard ? 'Built in' : 'Your agency’s own'}</span></div> },
           { title: 'Approved by', key: 'by', render: (_, r) => (approved(r) ? `${r._labels?.approved_by ?? ''}, ${formatDate(r.approved_at)}` : '—') },
           { title: 'Status', key: 'status', render: (_, r) => (approved(r) ? <Status tone="good">Approved</Status> : <Status tone="warn">Not approved</Status>) },
           { title: '', key: 'actions', width: 64, align: 'right', render: (_, r) => <MoreActions items={[...(approved(r) ? [] : [{ key: 'approve', label: 'Approve', onClick: () => void approve(r) }]), { key: 'assign', label: 'Assign', onClick: () => setOpen(r) }]} /> },

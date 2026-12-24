@@ -28,7 +28,7 @@ const saveSettings = async (ctx: Ctx, key: string, value: unknown) => {
 // ----- Drafts -----
 defineAction({
   name: 'delete_draft_note', title: 'Delete draft note', effect: 'final', permission: ['note.edit'], description: 'Deletes an unsigned draft. Only its author or a supervisor may, and the reason is kept in the audit log. A signed note is never deleted.',
-  input: z.object({ note_id: noteId, reason: reason('Why the draft is deleted.') }),
+  input: z.object({ note_id: noteId, reason: reason('Reason for deleting the draft.') }),
   run: async (ctx, i) => {
     const note = await loadNote(ctx, i.note_id);
     if (note.status !== 'draft') throw conflict('Only a draft can be deleted. A signed note is corrected or marked as entered in error.');
@@ -41,14 +41,14 @@ defineAction({
 
 defineAction({
   name: 'reopen_frozen_note', title: 'Reopen frozen note', effect: 'change', permission: ['notes.cosign'], description: 'A supervisor lets the author change a draft that was frozen for being unsigned too long. Nothing is signed.',
-  input: z.object({ note_id: noteId, reason: reason('Why it is reopened.') }),
+  input: z.object({ note_id: noteId, reason: reason('Reason for reopening.') }),
   run: async (ctx, i) => {
     const note = await loadNote(ctx, i.note_id);
-    if (!note.frozen_at) throw conflict('This note is not frozen.');
-    if (note.author_id === ctx.user.id) throw forbidden('Another supervisor reopens your own note.');
+    if (!note.frozen_at) throw conflict('This note isn’t locked.');
+    if (note.author_id === ctx.user.id) throw forbidden('Another supervisor must reopen your own note.');
     await sysUpdate(ctx, 'note', note.id, { frozen_at: null, reopened_at: now().toISOString() }, i.reason);
     await closeTask(ctx, `note:${note.id}:frozen`);
-    await logEvent(ctx, 'note', note, 'reopen', 'Reopened after being frozen', i.reason);
+    await logEvent(ctx, 'note', note, 'reopen', 'Reopened after locking', i.reason);
     return { ok: true };
   },
 });
@@ -58,7 +58,7 @@ defineAction({
   input: z.object({ note_id: noteId, section: z.string().min(1).max(60).describe('The key of the copied section.'), confirmed: z.boolean().default(true).describe('False takes the confirmation back.') }),
   run: async (ctx, i) => {
     const note = await loadNote(ctx, i.note_id);
-    if (note.author_id !== ctx.user.id) throw forbidden('Only the author confirms copied text.');
+    if (note.author_id !== ctx.user.id) throw forbidden('Only the author can confirm copied text.');
     if (note.status !== 'draft') throw conflict('This note is already signed.');
     if (!copiedSections(note).some((s) => s.key === i.section)) throw notFound('Copied section');
     const sections = copiedSections(note).map((s) => (s.key === i.section ? { ...s, confirmed: i.confirmed, at: now().toISOString() } : s));
@@ -114,7 +114,7 @@ defineAction({
 
 defineAction({
   name: 'code_note', title: 'Code note', effect: 'change', permission: ['billing.submit'], description: 'Billing adds diagnosis codes and social need (Z) codes to a signed note and confirms its units. The note the author signed does not change.',
-  input: z.object({ note_id: noteId, diagnosis_codes: codes('ICD-10-CM diagnosis codes, the first one primary.'), social_need_codes: codes('').default([]).describe('ICD-10-CM social need codes, Z55 to Z65.'), confirm_units: z.boolean().default(false).describe('True when the units were checked against the plan’s rule.') }),
+  input: z.object({ note_id: noteId, diagnosis_codes: codes('ICD-10-CM diagnosis codes, primary first.'), social_need_codes: codes('').default([]).describe('ICD-10-CM social need codes, Z55 to Z65.'), confirm_units: z.boolean().default(false).describe('True when the units were checked against the plan’s rule.') }),
   run: async (ctx, i) => {
     const note = await codingFacts(ctx, i.note_id);
     const bad = i.diagnosis_codes.find((c) => !ICD10.test(c)); if (bad) throw fieldError('diagnosis_codes', `${bad} is not an ICD-10-CM code.`);
@@ -165,7 +165,7 @@ defineAction({
     const active = async (id: string) => (await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, id]))[0];
     if (!(await active(i.user_id))) throw notFound('Staff member');
     if (i.cosigner_id) {
-      if (i.cosigner_id === i.user_id) throw fieldError('cosigner_id', 'A person can’t co-sign their own notes.');
+      if (i.cosigner_id === i.user_id) throw fieldError('cosigner_id', 'You can’t co-sign your own note.');
       if (!(await active(i.cosigner_id))?.permissions.includes('notes.cosign')) throw fieldError('cosigner_id', 'That person cannot co-sign notes. Choose a supervisor.');
     }
     const all = { ...settingsOf(ctx).cosignStaff };
@@ -242,7 +242,7 @@ defineAction({
     if (i.share && plan.status === 'draft') throw conflict('Complete the plan first.');
     if (i.share && !i.member_agreed) throw fieldError('member_agreed', 'The member’s agreement is required.');
     await sysUpdate(ctx, 'form_response', plan.id, { shared_to_member_at: i.share ? now().toISOString() : null, shared_to_member_by: i.share ? ctx.user.id : null });
-    await logEvent(ctx, 'form_response', plan, 'update', i.share ? 'Shared on the member website; the member agreed' : 'Taken off the member website');
+    await logEvent(ctx, 'form_response', plan, 'update', i.share ? 'Shared on the member website; the member agreed' : 'Removed from the member website');
     return { ok: true };
   },
 });

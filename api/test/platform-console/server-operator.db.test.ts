@@ -18,7 +18,7 @@ describe.skipIf(!url)('an Operator from the server setting', () => {
   });
   it('gives the named permissions and nothing more, and writes who and from where', async () => {
     expect(await m.grantFromServer(` ${email.toUpperCase()} = readiness.manage `)).toBe('added'); expect(await operator()).toEqual({ role: 'operator', keys: ['readiness.manage'] });
-    expect(await log()).toEqual([{ user_id: null, user_name: 'System', summary: `Operator ${email} was added from the server’s configuration, with: Work onboarding questionnaires, health plan readiness and go-live checklists.` }]);
+    expect(await log()).toEqual([{ user_id: null, user_name: 'System', summary: `Operator ${email} was added from the server’s configuration, with: Manage onboarding questionnaires, health plan readiness, and go-live checklists.` }]);
   });
   it('does nothing the second time, also after the Operator was removed', async () => {
     expect(await m.grantFromServer(`${email}=readiness.manage`)).toBe('done_before');

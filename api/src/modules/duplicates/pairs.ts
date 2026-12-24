@@ -22,7 +22,7 @@ type PairObject = (typeof PAIR_OBJECTS)[number];
 
 const name = (alias: string, object: PairObject) => (object === 'organization' ? `${alias}.name` : `concat_ws(', ', ${alias}.last_name, ${alias}.first_name)`);
 /** What tells two records with the same name apart. */
-const detail = (alias: string, object: PairObject) => (object === 'member' ? `concat_ws(' · ', ${alias}.number, to_char(${alias}.date_of_birth, 'MM/DD/YYYY'))` : object === 'organization' ? `${alias}.city` : `${alias}.email`);
+const detail = (alias: string, object: PairObject) => (object === 'member' ? `concat_ws(' · ', ${alias}.number, to_char(${alias}.date_of_birth, 'Mon FMDD, YYYY'))` : object === 'organization' ? `${alias}.city` : `${alias}.email`);
 const same = (column: string) => `(a.${column} is not null and a.${column} <> '' and upper(a.${column}) = upper(b.${column}))`;
 
 /** What makes two records a pair: each rule joins on equal values, so the list stays quick with many records. */

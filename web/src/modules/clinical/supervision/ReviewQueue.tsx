@@ -214,7 +214,7 @@ export function ReviewQueue() {
     dialogOpen.current = true;
     const approving = decision === 'approved';
     const comment = await ask(approving
-      ? { title: item.type === 'cosign' ? `Co-sign ${item.summary ?? 'this note'}?` : `Approve ${item.summary ?? 'this item'}?`, label: 'Comment', okText: item.type === 'cosign' ? 'Co-sign' : 'Approve', rows: 3, intro: item.type === 'cosign' ? undefined : <Typography.Paragraph type="secondary">An approval is not a signature on a plan form.</Typography.Paragraph> }
+      ? { title: item.type === 'cosign' ? `Co-sign ${item.summary ?? 'this note'}?` : `Approve ${item.summary ?? 'this item'}?`, label: 'Comment', okText: item.type === 'cosign' ? 'Co-sign' : 'Approve', rows: 3, intro: item.type === 'cosign' ? undefined : <Typography.Paragraph type="secondary">Approving doesn’t sign the plan form.</Typography.Paragraph> }
       : { title: `Return ${item.summary ?? 'this item'}`, label: 'Comments', okText: 'Return', required: true });
     dialogOpen.current = false;
     if (comment === null) return;

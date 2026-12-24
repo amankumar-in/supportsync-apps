@@ -139,7 +139,7 @@ export interface LineFacts {
   /** The contract's or the agency's billing provider is not in effect on the date of service. */
   providerProblem?: string | null;
   /** What the payer's recorded rules ask of this charge (payer-rules.ts). */
-  payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null } | null;
+  payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null; /** The payer wants a referring provider, and none is on the charge. */ referringMissing?: boolean } | null;
   contract: { found: boolean; hold_other_coverage?: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The day's units stand on an earlier charge, because the contract adds up the day. */ countedIn?: string | null; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
@@ -174,7 +174,8 @@ export interface LineFacts {
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
-  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null;
+    /** Present for community health worker, doula and asthma services: whether the person's qualification is on file, and what is open. */ worker?: { benefit: 'chw' | 'doula' | 'asthma'; payer: string | null; file: boolean; problem: string | null } | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
   /** A visit by video or phone for a payer, other than Medi-Cal ECM, with no rule on file for how it is coded (TELE-067). */
@@ -199,7 +200,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
+export const overridableCodes = [...REVIEWED, 'no_authorization', 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
 /** Programs around a release from custody. Two published sources disagree about their billing, so nothing is billed until the rule is confirmed (PROG-185). */
 export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
 /** The kind of program that service codes are listed under: care after a release is ECM and uses the ECM codes. */
@@ -228,8 +229,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
   let authCounted = false;
   if (f.manualHold) add('manual_hold', 'hold', f.manualHold.reason, `${f.manualHold.label}${f.manualHold.note ? `: ${f.manualHold.note}` : ''}. Put on hold by ${f.manualHold.by_name}.`, 'Billing specialist');
   for (const x of f.extra ?? []) add(x.code, x.level, x.reason, x.message, x.owner);
-  if (f.custody) add('custody_billing_unconfirmed', 'hold', 'payer_rule_missing', 'How Medi-Cal pays for care around a release from custody is not confirmed yet, so this charge waits. Nothing is needed from you.', 'SupportSync');
-  if (f.fundedElsewhere) add('funding_conflict', 'hold', 'funding_source_conflict', `${f.fundedElsewhere} pays for this service, so it is not billed to the plan as well. Correct what pays for it.`, 'Billing specialist');
+  if (f.custody) add('custody_billing_unconfirmed', 'hold', 'payer_rule_missing', 'Medi-Cal hasn\'t confirmed how to pay for care around release from custody, so this charge is on hold. You don\'t need to do anything.', 'SupportSync');
+  if (f.fundedElsewhere) add('funding_conflict', 'hold', 'funding_source_conflict', `${f.fundedElsewhere} pays for this service, so it can't also be billed to the plan. Correct the funding source.`, 'Billing specialist');
   // HCPCS J codes are drugs given by a clinician; Medi-Cal and most payers want the NDC with them.
   if (/^J\d/.test(String(L.service_code ?? '')) && !f.hasDrug) add('ndc_missing', 'warning', 'other', `${L.service_code} is a drug code and the charge has no NDC. Add the drug from its package.`, 'Billing specialist');
   // Workforce: an expired credential the agency chose to block on stops the charge; any other expired essential
@@ -239,21 +240,25 @@ export function checkLine(f: LineFacts): LineCheckResult {
     for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
     if (f.workforce.scope) add('outside_scope', 'warning', 'other', f.workforce.scope, 'Credentialing');
     if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
+    const w = f.workforce.worker;
+    // No file yet is said; a file that shows the person does not qualify holds. For asthma, a worker's general qualification is never enough.
+    if (w?.problem) add('worker_not_qualified', w.file || w.benefit === 'asthma' ? 'hold' : 'warning', 'worker_qualification', `${w.problem} Complete it on the staff page, under Credentials and training.`, 'Credentialing');
+    if (w?.benefit === 'doula' && f.workforce.enrollment && !f.workforce.enrollment.known) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `No participation of the doula with ${w.payer ?? 'the payer'} is on file. An application that was sent does not count. Add it under Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 
   const cs = f.cs ?? null;
-  if (!L.service_code && cs?.noPublishedCode) add('no_published_code', 'hold', 'no_published_code', `DHCS has published no procedure code for ${cs.service ?? 'this service'}, so the charge waits and nothing is sent. Ask the plan how it wants the service reported; when a code is published or the plan confirms one in writing, add it under Service codes and this charge picks it up.`, 'Billing specialist');
+  if (!L.service_code && cs?.noPublishedCode) add('no_published_code', 'hold', 'no_published_code', `DHCS hasn't published a procedure code for ${cs.service ?? 'this service'}, so the charge is on hold and won't be sent. Ask the plan how to report the service. When DHCS publishes a code or the plan confirms one in writing, add it under Service codes and this charge will use it.`, 'Billing specialist');
   else if (!L.service_code) add('no_code', 'hold', 'no_mapping', 'No procedure code could be chosen for this service. Put the code on the charge or add a matching rate to the contract.', 'Billing specialist');
   else if (f.code === 'unknown_code') add('unknown_code', 'refuse', 'other', `Procedure code ${L.service_code} is not in the agency’s code library. Add it under Service codes if it is a real code for this program.`, 'Billing specialist');
-  else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`, 'Billing specialist');
+  else if (f.code === 'unlisted_modifiers') add('unlisted_modifiers', 'refuse', 'other', `${L.service_code} with ${L.modifiers.length ? `modifiers ${L.modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`, 'Billing specialist');
 
   else if (f.edition) add('edition_review', 'hold', 'edition_review', `${f.edition.source ?? 'The code library'} covers ${L.service_code} ${f.edition.from ? `from ${readableDay(f.edition.from)}` : ''}${f.edition.to ? ` to ${readableDay(f.edition.to)}` : ''}, and the date of service is outside it. Check the guidance in force on that date.`.replace('  ', ' '), 'Billing specialist');
 
   if (cs && L.service_code) {
     if (cs.amountRequired && !cs.amountEntered) add('amount_missing', 'refuse', 'other', `${L.service_code} is billed for what was actually spent. Enter the amount on the charge, with the receipt or invoice in the member’s documents.`, 'Billing specialist');
-    if (cs.otherOption.length) add('cs_both_options', 'refuse', 'other', `This service was already billed for this member on ${L.service_date} in its other unit (${cs.otherOption.join(', ')}). DHCS allows the 15-minute code or the per-day code on one day, not both. Keep one of the two charges.`, 'Billing specialist');
+    if (cs.otherOption.length) add('cs_both_options', 'refuse', 'other', `This service was already billed for this member on ${L.service_date} with the other unit type (${cs.otherOption.join(', ')}). DHCS allows the 15-minute code or the per-day code on one day, not both. Keep one of the two charges.`, 'Billing specialist');
     if (cs.telehealthModifier) add('cs_telehealth_modifier', 'warning', 'other', 'This Community Supports charge carries a telehealth modifier. The DHCS table lists it only for housing outreach by phone; check that the service was one that can be given remotely.', 'Billing specialist');
-    if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} is not a combination in the DHCS table. It can be billed only as one plan’s own variation, with that plan’s written confirmation on file. Record the plan and where its confirmation is kept under Service codes.`.replace('  ', ' '), 'Agency administrator');
+    if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} isn't a combination in the DHCS table. Bill it only as a plan-specific variation with the plan’s written confirmation on file. Record the plan and the confirmation’s location under Service codes.`.replace('  ', ' '), 'Agency administrator');
     if (cs.variation === 'other_payer') add('plan_variation_other_payer', 'refuse', 'other', `${L.service_code} ${L.modifiers.join(' ')} is a variation confirmed for a different plan. Use the DHCS table’s code for this plan.`.replace('  ', ' '), 'Billing specialist');
   }
   if (f.noTelehealthRule) add('telehealth_rule_missing', 'hold', 'payer_rule_missing', `This payer has no telehealth coding rule in force on ${L.service_date}. Add the place of service and modifiers from the payer’s current instructions under Billing setup.`, 'Billing specialist');
@@ -261,7 +266,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   const mc = f.medicare ?? null;
   if (mc) {
     if (mc.mbi === 'missing') add('mbi_missing', 'hold', 'medicare_id', 'The member’s Medicare coverage has no Medicare Beneficiary Identifier (MBI). Enter the 11-character MBI from the member’s Medicare card on the coverage.', 'Intake coordinator');
-    else if (mc.mbi === 'looks_like_ssn') add('mbi_is_ssn', 'hold', 'medicare_id', 'The Member ID on the Medicare coverage looks like a Social Security number or an old Medicare number. A claim never carries one. Enter the 11-character MBI from the member’s Medicare card.', 'Intake coordinator');
+    else if (mc.mbi === 'looks_like_ssn') add('mbi_is_ssn', 'hold', 'medicare_id', 'The Member ID on the Medicare coverage looks like a Social Security number or an old Medicare number. Claims can\'t include either. Enter the 11-character MBI from the member’s Medicare card.', 'Intake coordinator');
     else if (mc.mbi === 'bad_format') add('mbi_format', 'hold', 'medicare_id', 'The Member ID on the Medicare coverage is not a valid MBI (11 characters, for example 1EG4-TE5-MK73). Check it against the member’s Medicare card.', 'Intake coordinator');
     if (!mc.agencyEnrolled) add('medicare_agency_enrollment', 'hold', 'medicare_enrollment', `No Medicare enrollment for the billing provider covers ${L.service_date}. Add it in Billing setup, under Medicare.`, 'Agency administrator');
     if (mc.billing.who === 'none') add('supervisor_missing', 'hold', 'supervising_provider', 'The staff member who gave this service is not enrolled in Medicare, and no supervising provider is on the charge. Add the supervising provider.', 'Supervisor');
@@ -286,22 +291,22 @@ export function checkLine(f: LineFacts): LineCheckResult {
     else if (mo.setup === 'other_practitioner') add('initiating_visit_other_practitioner', 'hold', 'initiating_visit', 'The supervising provider on the charge is not the billing practitioner who made the initiating visit. The same practitioner bills the monthly code.', 'Billing specialist');
     if (mo.setup !== 'missing' && !mo.consent) add('consent_missing', 'hold', 'initiating_visit', `The member’s consent for ${mo.label} is not recorded. Add the consent date and type to the CHI/PIN initiation.`, 'Supervisor');
   }
-  if (f.medicareFirst) add('bill_medicare_first', 'hold', 'bill_medicare_first', `The member has Medicare Part B (${f.medicareFirst}) on ${L.service_date}. Bill Medicare first; Medi-Cal is billed second. If Medicare does not cover this service, accept this check with the reason.`, 'Billing specialist');
+  if (f.medicareFirst) add('bill_medicare_first', 'hold', 'bill_medicare_first', `The member has Medicare Part B (${f.medicareFirst}) on ${L.service_date}. Bill Medicare first, then Medi-Cal. If Medicare doesn't cover this service, accept this check and give the reason.`, 'Billing specialist');
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
   if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.
-  if (f.staff?.trainee && !f.payerRules?.supervised) add('trainee_review', 'hold', 'trainee_review', 'The service was given by a trainee. Apply the agency’s trainee rule (for example a co-signed note billed under the supervisor) and release it with the rule as the reason.', 'Billing specialist');
+  if (f.staff?.trainee && !f.payerRules?.supervised) add('trainee_review', 'hold', 'trainee_review', 'A trainee provided this service. Apply the agency’s trainee rule (for example, a co-signed note billed under the supervisor), then release the hold and enter the rule as the reason.', 'Billing specialist');
   if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license under Staff > Credentials.`, 'Supervisor');
   else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
   else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.', 'Supervisor');
-  if (f.placeOfService === null) add('place_of_service_unmapped', 'hold', 'place_of_service_unmapped', 'No place of service could be worked out for this contact. Put it on the note or the charge, or map the contact method in Billing setup.', 'Billing specialist');
+  if (f.placeOfService === null) add('place_of_service_unmapped', 'hold', 'place_of_service_unmapped', 'SupportSync couldn\'t determine the place of service for this contact. Add it on the note or charge, or map the contact method in Billing setup.', 'Billing specialist');
   if (f.badDiagnoses?.length) add('invalid_diagnosis', 'hold', 'invalid_diagnosis', f.badDiagnoses.join(' '), 'Billing specialist');
   if (!L.diagnoses.length) add('missing_diagnosis', 'hold', 'missing_diagnosis', 'No diagnosis code is on this charge.', 'Billing specialist');
 
   // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
   // records (accepts with a reason) that the share of cost was met or certified for that month.
-  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${usMonth(L.service_date)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
+  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${usMonth(L.service_date)}. Medi-Cal pays only after it’s met. Once it’s met or certified for the month, accept this check and enter the date and how you verified it.`, 'Billing specialist');
   if (!f.payerFound) add('no_payer', 'hold', 'coverage_not_verified', 'No payer was found for this member on the date of service. Add their coverage.', 'Intake coordinator');
   else {
     if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');
@@ -315,28 +320,29 @@ export function checkLine(f: LineFacts): LineCheckResult {
   // How the payer wants the provider, the modifiers and the code reported (BILL-005, 007, 020, 041). Without a recorded rule the charge waits.
   const pr = f.payerRules ?? null;
   if (pr?.npi === 'no_npi_rule') add('no_npi_rule', 'hold', 'payer_rule_missing', 'The staff member has no NPI, and nothing is on file about how this payer wants such a service reported. Add the NPI under Staff, or the payer’s rule “Staff without an NPI” in Billing setup.', 'Agency administrator');
-  else if (pr?.npi === 'no_npi_hold') add('no_npi', 'hold', 'payer_rule_missing', 'This payer takes no service from a staff member without an NPI. Add the NPI under Staff.', 'Credentialing');
+  else if (pr?.npi === 'no_npi_hold') add('no_npi', 'hold', 'payer_rule_missing', 'This payer doesn\'t accept services from staff without an NPI. Add the NPI under Staff.', 'Credentialing');
   else if (pr?.npi === 'supervisor_missing') add('supervisor_missing', 'hold', 'supervising_provider', 'This payer wants the service reported with the supervising practitioner, and none is on the charge or on the staff member’s supervision record.', 'Supervisor');
   else if (pr?.npi === 'supervisor_no_npi') add('supervisor_no_npi', 'hold', 'supervising_provider', `${pr.supervisor ?? 'The supervising practitioner'} has no NPI on their staff record, and this payer wants them on the claim.`, 'Credentialing');
-  if (pr?.missingModifiers.length) add('payer_modifier_missing', 'hold', 'payer_rule_missing', `This payer’s rule needs modifier ${pr.missingModifiers.join(', ')}, and the charge already carries four modifiers.`, 'Billing specialist');
+  if (pr?.missingModifiers.length) add('payer_modifier_missing', 'hold', 'payer_rule_missing', `This payer requires modifier ${pr.missingModifiers.join(', ')}, but the charge already has four modifiers.`, 'Billing specialist');
+  if (pr?.referringMissing) add('referring_missing', 'hold', 'payer_rule_missing', 'This payer wants the referring provider on the claim. Add it to the charge.', 'Billing specialist');
   if (pr?.codeOption) add('payer_code_option', 'hold', 'payer_rule_missing', pr.codeOption, 'Billing specialist');
   if (f.providerProblem) add('billing_provider_not_in_effect', 'hold', 'setup_incomplete', f.providerProblem, 'Agency administrator');
 
-  if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member is not enrolled yet. This charge waits until the case moves to Enrolled.', 'Lead care manager');
+  if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member isn’t enrolled yet. This charge is on hold until the case moves to Enrolled.', 'Lead care manager');
   if (!f.contract.found) add('no_contract', 'hold', 'setup_incomplete', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
     // One situation, one line: no rule gives the units, a person typed other units, or the agency wants every note’s units confirmed.
     if (f.units.changed) add('units_changed', 'hold', 'units_to_confirm', f.units.changed, 'Billing specialist');
-    else if (f.units.toConfirm && f.units.ruleKnown) add('units_not_confirmed', 'hold', 'units_to_confirm', 'Nobody has confirmed the units of this note yet. The agency has billing confirm the units of every note.', 'Billing specialist');
-    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'No rule of the contract gives the units. Set the unit rule on the contract, or have billing confirm the units of this charge.', 'Billing specialist');
+    else if (f.units.toConfirm && f.units.ruleKnown) add('units_not_confirmed', 'hold', 'units_to_confirm', 'The units on this note aren’t confirmed yet. Your agency requires billing to confirm units on every note.', 'Billing specialist');
+    if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'No contract rule sets the units. Set the unit rule on the contract, or ask billing to confirm the units for this charge.', 'Billing specialist');
     // Research default (BILL-048, BILL-052): no unit, modifier or rate rule is used for billing until someone confirms it against the signed contract.
-    if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'The contract’s terms (unit rule, rates and filing rule) have not been confirmed against the signed contract, so the charge waits. An administrator confirms them in Billing setup, under Payer contracts.', 'Agency administrator');
+    if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'This charge is on hold: the contract’s unit rule, rates and filing rule aren’t confirmed against the signed contract. An administrator confirms them in Billing setup > Payer contracts.', 'Agency administrator');
 
     const needsAuth = f.contract.auth_required && !(L.is_outreach && f.contract.auth_exempt_outreach);
     if (needsAuth) {
       // While a request is with the plan the charge waits for the plan's number; the service record is kept and care continues.
-      if (f.authorization.pending && !f.authorization.inDates) add('pending_authorization', 'hold', 'pending_authorization', 'A request for authorization is with the plan. This charge waits for the plan’s decision; nothing is sent for payment before it.', 'Lead care manager');
+      if (f.authorization.pending && !f.authorization.inDates) add('pending_authorization', 'hold', 'pending_authorization', 'An authorization request is pending with the plan. The charge won\'t be sent until the plan decides.', 'Lead care manager');
       else if (!f.authorization.found) add('no_authorization', 'hold', 'no_authorization', 'No approved authorization covers this service.', 'Lead care manager');
       else if (!f.authorization.inDates) add('outside_authorization_dates', 'hold', 'outside_authorization_dates', `The date of service is outside the authorization’s dates${f.authorization.window ? ` (${f.authorization.window})` : ''}.`, 'Lead care manager');
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
@@ -349,7 +355,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
       else if (f.authorization.toLink) add('authorization_to_link', 'hold', 'authorization_to_link', `Authorization ${f.authorization.number ?? ''} was approved after this service was flagged and may cover it. Link the service to it under Authorizations.`, 'Lead care manager');
       else authCounted = true;
     } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized) && !f.authorization.limits?.length) authCounted = true;
-    if (needsAuth && f.authorization.inDates && f.authorization.provider && !f.authorization.provider.certain) add('authorization_provider_name', 'warning', 'other', `The plan approved “${f.authorization.provider.approved}”. Check that this is the staff member or the billing provider of this charge.`, 'Billing specialist');
+    if (needsAuth && f.authorization.inDates && f.authorization.provider && !f.authorization.provider.certain) add('authorization_provider_name', 'warning', 'other', `The plan approved “${f.authorization.provider.approved}”. Make sure that is the staff member or billing provider on this charge.`, 'Billing specialist');
   }
 
   for (const b of f.benefit ?? []) add(b.code, b.level, 'benefit_limit', b.message, REVIEWED.includes(b.code) || b.code.endsWith('_minutes') ? 'Billing specialist' : 'Lead care manager');
@@ -363,8 +369,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
   }
   // Back to back is a normal day; only shared time goes to a person. An overlap is never taken for a billable team conference.
   const shared = f.overlaps.filter((o) => o.kind !== 'back_to_back' && !f.duplicates.includes(o.number)); const next = f.overlaps.filter((o) => o.kind === 'back_to_back');
-  if (shared.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `${shared.map((o) => `${o.kind === 'full' ? 'All of the time is shared' : 'Part of the time is shared'} with ${o.number}${o.otherProgram ? ' in another program' : ''}`).join('. ')}. Say which services count.`, 'Supervisor');
-  if (next.length) add('back_to_back', 'info', 'other', `This service touches ${next.map((o) => o.number).join(', ')}: one ends when the other starts.`, 'Supervisor');
+  if (shared.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `${shared.map((o) => `${o.kind === 'full' ? 'All of the time is shared' : 'Part of the time is shared'} with ${o.number}${o.otherProgram ? ' in another program' : ''}`).join('. ')}. Choose which services count.`, 'Supervisor');
+  if (next.length) add('back_to_back', 'info', 'other', `This service overlaps ${next.map((o) => o.number).join(', ')}: one ends as the other starts.`, 'Supervisor');
   if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${count(f.otherUnitsSameDay + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
   if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${count(f.otherUnitsSameMonth + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');
 

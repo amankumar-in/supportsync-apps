@@ -27,7 +27,7 @@ describe('refills and series', () => {
     expect(seriesProblem(three(30), '2026-10-05')).toBeNull();
     expect(seriesProblem(three(31), '2026-10-05')).toMatch(/90 days/);
     expect(seriesProblem([{ days_supply: 30, earliest_fill_on: null }, { days_supply: 30, earliest_fill_on: null }], '2026-10-05')).toMatch(/earliest fill date/);
-    expect(seriesProblem([{ days_supply: 30, earliest_fill_on: null }, { days_supply: 30, earliest_fill_on: '2026-10-05' }], '2026-10-05')).toMatch(/after the one before/);
+    expect(seriesProblem([{ days_supply: 30, earliest_fill_on: null }, { days_supply: 30, earliest_fill_on: '2026-10-05' }], '2026-10-05')).toMatch(/after the previous one/);
   });
 });
 
@@ -49,10 +49,10 @@ describe('DEA registration and license by location', () => {
     expect('dea' in found && found.dea.identifier).toBe('ZZ0000001');
   });
   it('refuses a missing or expired one', () => {
-    expect(credentialsFor([license], site, '2026-10-05')).toEqual({ problem: 'No DEA registration is on file for North office.' });
+    expect(credentialsFor([license], site, '2026-10-05')).toEqual({ problem: 'No DEA registration is recorded for North office.' });
     expect(credentialsFor([row({ expiry_date: '2026-10-04' }), license], site, '2026-10-05')).toEqual({ problem: 'The DEA registration for North office has expired.' });
     expect(credentialsFor([row({ expiry_date: null }), license], site, '2026-10-05')).toMatchObject({ problem: expect.stringContaining('no expiration date') });
-    expect(credentialsFor([row({})], site, '2026-10-05')).toEqual({ problem: 'No state license is on file for North office.' });
+    expect(credentialsFor([row({})], site, '2026-10-05')).toEqual({ problem: 'No state license is recorded for North office.' });
     expect(credentialsFor([row({}), { ...license, name: 'ZZTEST license', verification_status: 'pending' }], site, '2026-10-05')).toEqual({ problem: 'ZZTEST license has not been verified.' });
     expect(credentialsFor([row({ name: 'ZZTEST DEA', verification_status: null }), license], site, '2026-10-05')).toEqual({ problem: 'ZZTEST DEA has not been verified.' }); expect(credentialsFor([row({ name: 'ZZTEST DEA', issue_date: '2026-11-01' }), license], site, '2026-10-05')).toMatchObject({ problem: expect.stringMatching(/^ZZTEST DEA starts on/) });
   });

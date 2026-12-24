@@ -34,7 +34,7 @@ function StayFields({ stay, released }: { stay: RecordRow | null; released: bool
       <Form.Item name="facility_name" label="Facility name" rules={facility ? [] : need('Facility name')}><Input maxLength={160} /></Form.Item>
       <Form.Item name="facility_type" label="Facility type" rules={need('Facility type')}>{f('facility_type')}</Form.Item>
       <div className="pr-pair"><Form.Item name="booked_on" label="Entry date">{f('booked_on')}</Form.Item><Form.Item name="expected_release_on" label="Expected release date">{f('expected_release_on')}</Form.Item></div>
-      <Form.Item name="source" label="Who said so" rules={need('Who said so')}><Input maxLength={200} placeholder="Name and role, or the notice" /></Form.Item>
+      <Form.Item name="source" label="Information source" rules={need('Information source')}><Input maxLength={200} placeholder="Name and role, or the notice" /></Form.Item>
       <Form.Item name="prerelease_coverage" label="Has pre-release Medi-Cal"><Choose options={KNOWN} /></Form.Item>
       <Form.Item name="prerelease_services" label="Received pre-release services" extra="The meetings after release are planned only when the answer is yes."><Choose options={KNOWN} /></Form.Item>
       <Form.Item name="community_ecm_eligible" label="Eligible for community ECM"><Choose options={KNOWN} /></Form.Item>
@@ -53,7 +53,7 @@ function ReleaseDialog({ stay, today, onClose }: { stay: RecordRow; today: strin
   return (
     <Ask title="Record release" ok="Record release" done="Release recorded" onClose={onClose} initial={{ released_on: day(stay.expected_release_on) && day(stay.expected_release_on)! <= today ? day(stay.expected_release_on) : undefined, prerelease_services: known ? stay.prerelease_services : undefined, release_county: stay.release_county ?? undefined }} run={(v) => save.mutateAsync({ id: stay.id, values: { released_on: v.released_on, prerelease_services: v.prerelease_services, release_county: v.release_county ?? null } })}>
       <Form.Item name="released_on" label="Release date" rules={need('Release date')}><DateInput disabledDate={(x) => x.format('YYYY-MM-DD') > today} /></Form.Item>
-      <Form.Item name="prerelease_services" label="Received pre-release services" rules={need('Answer')} extra="With yes, the first and second meetings are planned from the release date."><Choose options={KNOWN} /></Form.Item>
+      <Form.Item name="prerelease_services" label="Received pre-release services" rules={need('Answer')} extra="If yes, the first and second meetings are planned from the release date."><Choose options={KNOWN} /></Form.Item>
       <Form.Item name="release_county" label="County after release"><FieldInput field={field('custody_stay', 'release_county')!} /></Form.Item>
     </Ask>
   );

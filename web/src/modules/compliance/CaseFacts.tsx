@@ -26,6 +26,9 @@ export function FactSection({ title, extra, children, ...facts }: { title: strin
   return any || children ? <Section title={title} extra={extra}>{any && <CaseFacts {...facts} />}{children}</Section> : null;
 }
 
+/** Every page of the registers says so when the agency holds made-up records only. */
+export function TestData() { return useMeta().meta.fictional ? <Status tone="info">Test data</Status> : null; }
+
 export function StatusOf({ list, value }: { list: string; value: unknown }) { const o = useMeta().option(list, value); return value ? <Status tone={toneOf(o?.color)}>{o?.label ?? String(value)}</Status> : null; }
 
 /** A deadline in words: the date, and how it stands today. */

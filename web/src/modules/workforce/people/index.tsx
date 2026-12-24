@@ -2,11 +2,15 @@
 import { lazy } from 'react';
 import { registerModule, registerRecordExtras } from '../../registry';
 import { AssignCareManager } from './AssignDialog';
+import { ContactLog } from './Enrollment';
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
 
 // A case is assigned from the list of people who can take it, with their caseload and capacity.
 registerRecordExtras('episode', (record) => ({ actions: <AssignCareManager episode={record} /> }));
+
+// Calls and messages with the payer stand on the enrollment.
+registerRecordExtras('payer_enrollment', (record) => ({ tabs: [{ key: 'contacts', label: 'Contact log', children: <ContactLog enrollment={record} /> }] }));
 
 registerModule({
   routes: [

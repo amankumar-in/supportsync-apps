@@ -36,7 +36,7 @@ export async function stepsMadeFor(ctx: Ctx, goal: { text: string; objectives: A
 const Written = z.object({ objectives: z.array(z.string().trim().min(3).max(300)).max(4), actions: z.array(z.object({ what: z.string().trim().min(3).max(300), who: z.enum(WHO) })).max(5) });
 async function written(ctx: Ctx, memberId: string, goal: { text: string; domain: string; problem?: string | null; measurable?: string | null }): Promise<Fits> {
   const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers } = await import('../ai/write.js'); const { aiSettings } = await import('../ai/settings.js');
-  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
+  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned off AI writing help.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, memberId);
   const data = { member, goal: goal.text, area: goal.domain, need: goal.problem ?? null, measured_by: goal.measurable ?? null };
   const r = await generate(reader, {
     kind: 'goal_steps', material: { data, pronouns }, schema: Written, form: '{"objectives": ["a small step that can be checked"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}]}',
@@ -60,7 +60,7 @@ defineAction({
     const mine = new Map((await query<Row>(`select id, status from o_care_plan_intervention where agency_id = $1 and goal_id = $2 and deleted_at is null`, [ctx.agency.id, i.goal_id])).map((a) => [String(a.id), a])); if (i.remove_action_ids.some((id) => !mine.has(id))) throw badRequest('One of these actions is not on this goal.');
     await updateRecord(ctx, 'care_plan_goal', i.goal_id, { objectives: i.objectives.length ? i.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? (o.days ? addDays(toDay(plan.start_date) ?? todayOf(ctx), o.days) : null), status: o.status ?? 'not_started' })) : null });
     // An action that was worked on stays on the record as cancelled.
-    for (const id of i.remove_action_ids) await updateRecord(ctx, 'care_plan_intervention', id, { status: 'cancelled' }, { reason: 'Did not fit the goal as reworded' });
+    for (const id of i.remove_action_ids) await updateRecord(ctx, 'care_plan_intervention', id, { status: 'cancelled' }, { reason: 'No longer fit the reworded goal' });
     for (const [k, a] of i.add_actions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: plan.id, goal_id: i.goal_id, member_id: plan.member_id, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, position: mine.size + k + 1 });
     await sysUpdate(ctx, 'care_plan_goal', i.goal_id, { steps_for: goal.goal }); return getCarePlan(ctx, String(plan.id));
   },

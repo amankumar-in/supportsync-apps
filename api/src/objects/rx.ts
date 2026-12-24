@@ -11,7 +11,7 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 
 list('rx_status', 'Prescription status', [c('draft', 'Draft', 'default'), c('pending', 'Pending approval', 'gold'), c('signed', 'Approved, not sent', 'blue'), c('sent', 'Sent', 'blue'), c('verified', 'Verified', 'green', true), c('error', 'Error', 'red'), c('printed', 'Printed', 'green', true), c('faxed', 'Faxed', 'green', true), c('on_chart', 'Added without sending', 'default', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('rx_kind', 'Prescription type', [c('medication', 'Medication'), c('supply', 'Supply'), c('compound', 'Compound')], true);
-list('rx_frequency', 'How often', [c('daily', 'once a day'), c('bid', 'twice a day'), c('tid', 'three times a day'), c('qid', 'four times a day'), c('q4h', 'every 4 hours'), c('q6h', 'every 6 hours'), c('q8h', 'every 8 hours'), c('q12h', 'every 12 hours'), c('bedtime', 'at bedtime'), c('every_other_day', 'every other day'), c('weekly', 'once a week'), c('monthly', 'once a month'), c('as_directed', 'as directed')], true);
+list('rx_frequency', 'Frequency', [c('daily', 'once a day'), c('bid', 'twice a day'), c('tid', 'three times a day'), c('qid', 'four times a day'), c('q4h', 'every 4 hours'), c('q6h', 'every 6 hours'), c('q8h', 'every 8 hours'), c('q12h', 'every 12 hours'), c('bedtime', 'at bedtime'), c('every_other_day', 'every other day'), c('weekly', 'once a week'), c('monthly', 'once a month'), c('as_directed', 'as directed')], true);
 list('rx_route_chosen', 'Sent by', [c('electronic', 'Electronic'), c('print', 'Printed'), c('fax', 'Fax'), c('chart', 'Not sent')], true);
 list('rx_request_kind', 'Request type', [c('renewal', 'Renewal'), c('change', 'Change')], true);
 list('rx_request_status', 'Request status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('denied', 'Denied', 'red', true), c('replaced', 'Replaced', 'default', true)], true);
@@ -22,7 +22,7 @@ const ro = { readOnly: true };
 /** Prescriptions and requests change only through their own steps, so that what the record says happened did happen. */
 const stepsOnly = (what: string): ObjectHooks => ({
   beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest(`${what} cannot be changed here. Open it and choose a step.`); },
-  beforeDelete: () => { throw badRequest(`${what} cannot be deleted. Cancel it, so that the record keeps what happened.`); },
+  beforeDelete: () => { throw badRequest(`${what} can’t be deleted. Cancel it to keep the history.`); },
 });
 const clinical = { group: 'clinical', phi: true, hidden: true, noClone: true } as const;
 
@@ -31,7 +31,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('medication_id', 'Medication on the list', 'medication', ro), ref('med_order_id', 'Medication order', 'med_order', ro),
     pick('status', 'Status', 'rx_status', { ...ro, default: 'draft' }), pick('kind', 'Type', 'rx_kind', { required: true, default: 'medication' }), text('name', 'Medication', { required: true, searchable: true, maxLength: 200 }), text('strength', 'Strength', { maxLength: 80 }), area('ingredients', 'Ingredients', { maxLength: 2000 }),
-    text('sig_text', 'Directions as typed', { maxLength: 1000 }), num('dose_amount', 'Dose', { min: 0 }), pick('dose_unit', 'Dose unit', 'med_unit'), pick('route', 'Route', 'med_route'), pick('frequency', 'How often', 'rx_frequency'), num('duration_days', 'Duration in days', { min: 1 }), bool('as_needed', 'As needed'), text('prn_reason', 'As needed for', { maxLength: 200 }), json('steps_schedule', 'Taper or titration steps'),
+    text('sig_text', 'Directions as typed', { maxLength: 1000 }), num('dose_amount', 'Dose', { min: 0 }), pick('dose_unit', 'Dose unit', 'med_unit'), pick('route', 'Route', 'med_route'), pick('frequency', 'Frequency', 'rx_frequency'), num('duration_days', 'Duration in days', { min: 1 }), bool('as_needed', 'As needed'), text('prn_reason', 'As needed for', { maxLength: 200 }), json('steps_schedule', 'Taper or titration steps'),
     num('dose_per_kg', 'Dose per kilogram', { min: 0 }), num('weight_lb', 'Weight used (lb)', ro), date('weight_on', 'Weight taken on', ro), text('directions', 'Directions', ro),
     num('quantity', 'Quantity', { required: true, min: 0 }), pick('quantity_unit', 'Quantity unit', 'med_unit', { required: true }), num('days_supply', 'Days’ supply', { required: true, min: 1, max: 365 }), num('refills', 'Refills', { required: true, min: 0, max: 12 }), bool('daw', 'Dispense as written'), date('earliest_fill_on', 'Earliest fill date'), area('pharmacy_note', 'Note to the pharmacist', { maxLength: 500 }), text('indication', 'Reason for the medication', { maxLength: 300 }),
     pick('controlled_schedule', 'Controlled substance', 'med_schedule_class'), ref('pharmacy_id', 'Pharmacy', 'rx_pharmacy'), ref('site_id', 'Prescribing location', 'site'),
@@ -81,7 +81,7 @@ defineObject({
   ...clinical, key: 'rx_request', label: 'Pharmacy request', plural: 'Pharmacy requests', icon: 'swap', numberPrefix: 'RXQ', stageField: 'status', dateField: 'received_on', restrictedField: 'sensitive', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Request type', 'rx_request_kind', { required: true }), pick('status', 'Status', 'rx_request_status', { ...ro, default: 'pending' }), ref('medication_id', 'Medication on the list', 'medication'), ref('prescription_id', 'Prescription', 'prescription'), ref('pharmacy_id', 'Pharmacy', 'rx_pharmacy'),
-    user('prescriber_id', 'Prescriber', { required: true }), date('received_on', 'Received', { required: true }), pick('received_how', 'Received by', 'rx_received_how', { required: true }), area('message', 'What the pharmacy asks', { required: true, maxLength: 1000 }),
+    user('prescriber_id', 'Prescriber', { required: true }), date('received_on', 'Received', { required: true }), pick('received_how', 'Received by', 'rx_received_how', { required: true }), area('message', 'Pharmacy request', { required: true, maxLength: 1000 }),
     user('decided_by', 'Answered by', ro), datetime('decided_at', 'Answered', ro), text('deny_reason', 'Denial reason', ro), ref('result_id', 'Resulting prescription', 'prescription', ro), bool('replacing', 'Replacing it', ro), bool('sensitive', 'Restricted'),
   ],
   sections: [{ key: 'main', label: 'Request', columns: 2, fields: ['member_id', 'kind', 'status', 'medication_id', 'prescription_id', 'pharmacy_id', 'prescriber_id', 'received_on', 'received_how', 'message', 'decided_by', 'decided_at', 'deny_reason', 'result_id'] }],

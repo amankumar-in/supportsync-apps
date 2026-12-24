@@ -11,7 +11,7 @@ describe.skipIf(!url)('the agency’s own words', () => {
   afterAll(async () => { await at?.db.pool.end(); });
 
   it('is for those who shape the agency, and names every wrong word at its field', async () => {
-    await expect(at.act(worker, 'save_names', { names: words })).rejects.toThrow(/permission/);
+    await expect(at.act(worker, 'save_names', { names: words })).rejects.toThrow(/does not allow/);
     expect(await refused({ member: { one: '', many: 'Clients' }, site: { one: '<b>', many: 'Offices' } })).toEqual(['names.member.one', 'names.site.one']); expect(await refused({ member: { one: 'Task', many: 'Tasks' } })).toEqual(['names.member.one', 'names.member.many']);
     expect(await refused({ member: { one: 'Client', many: 'Clients' }, site: { one: 'Client', many: 'Offices' } })).toContain('names.site.one'); expect(await engine.agencyWords(at.agency.id)).toBeNull();
   });

@@ -26,7 +26,7 @@ export function RegistryPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Immunization registry</Typography.Title>
-        <div className="ss-record-actions">{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send ready vaccines</Button>}</div></header>
+        <div className="ss-record-actions">{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{data?.on && data.can_send && <Button type="primary" loading={busy} disabled={!data.connected || !n?.ready} onClick={send}>Send vaccines that are ready</Button>}</div></header>
       {data && !data.on && <Alert type="info" showIcon className="ss-gap-bottom" title="Reporting is off" description="Turn it on in Settings after the state registry (CAIR2) confirms your enrollment." action={data.can_set ? <Button size="small" onClick={() => setSettings(true)}>Settings</Button> : undefined} />}
       {data?.on && !data.connected && <Alert type="warning" showIcon className="ss-gap-bottom" title="Not connected" description="Vaccines wait here until the registry’s web address and sign-in are set." />}
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} items={ORDER.map((k) => ({ key: k, label: `${STATE[k][0]}${n?.[k] ? ` (${n[k]})` : ''}` }))} />
@@ -44,7 +44,7 @@ export function RegistryPage() {
 function ReportDialog({ report, canSend, onOpenMember, onClose }: { report: Report; canSend: boolean; onOpenMember: () => void; onClose: () => void }) {
   const { message } = App.useApp(); const [sharing, setSharing] = useState(false);
   const { data } = useQuery({ queryKey: ['immunization-registry', 'message', report.id, report.state], queryFn: () => act<{ sent: boolean; message: string; answer: string | null; sent_at: string | null }>('get_registry_message', { immunization_id: report.id }) });
-  const again = async () => { try { await act('retry_registry_report', { immunization_id: report.id }); void message.success('Back in line'); onClose(); } catch (e) { void message.error(errorText(e)); } };
+  const again = async () => { try { await act('retry_registry_report', { immunization_id: report.id }); void message.success('Requeue'); onClose(); } catch (e) { void message.error(errorText(e)); } };
   const lines = (t: string) => t.split(/\r\n|\r|\n/).filter(Boolean).join('\n'); const needsChoice = report.messages.some((m) => m.message.startsWith('Sharing choice'));
   return (
     <Modal open title={`${report.vaccine}, ${report.member_name}`} width={760} onCancel={onClose} footer={<>{canSend && ['rejected', 'warning'].includes(report.state) && <Button onClick={() => void again()}>Check again</Button>}{needsChoice && <Button onClick={() => setSharing(true)}>Record sharing choice</Button>}<Button type="primary" onClick={onOpenMember}>Open immunizations</Button></>}>

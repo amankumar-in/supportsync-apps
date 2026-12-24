@@ -10,6 +10,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../../../env.js';
 import { query } from '../../../db/client.js';
+import { across } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { assertCan, requireMember } from '../../../lib/context.js';
@@ -91,8 +92,10 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { company: false, requests: [] };
     const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
     await getRecord(ctx, 'opportunity', id);
-    const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
-    return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    return across('sales', async () => {
+      const [platform] = await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id]);
+      return { company: true, operator: Boolean(platform), requests: await listRequests({ opportunityId: id }) };
+    });
   });
   // The order form and BAA of a sale: the file, its signature request and whether both sides have signed (SCRM-234, 235).
   app.get('/api/sales/papers', async (request) => {
@@ -114,7 +117,8 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!platformInfo(ctx.agency).company) return { agencies: [], requests: [], renewal: null };
     const id = z.uuid().parse((request.query as { organization?: string }).organization);
     await getRecord(ctx, 'organization', id); assertCan(ctx, 'opportunity.view');
-    return (await import('../sales/account.js')).accountOf(ctx.agency.id, id);
+    const { accountOf } = await import('../sales/account.js');
+    return across('sales', () => accountOf(ctx.agency.id, id));
   });
   app.post('/api/sales/requests', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -123,7 +127,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     const body = z.object({ opportunityId: z.uuid(), days: z.number().int().min(1).max(90), warnDays: z.number().int().min(1).max(30).optional(), note: z.string().max(1000).nullish() }).parse(request.body);
     await getRecord(ctx, 'opportunity', body.opportunityId);
     reply.code(201);
-    return { id: await openRequest('demo', body, ctx.user) };
+    return { id: await across('sales', () => openRequest('demo', body, ctx.user)) };
   });
 
   // ---- onboarding projects ----
@@ -215,6 +219,16 @@ export async function tenantRoutes(app: FastifyInstance) {
     await consoleAudit(o, { action: 'operator.change', area: 'operators', target: request.params.user, summary: `The access of ${before.name} was changed.`, before: { role: before.role }, after: { role: b.role, keys: b.keys } });
     return { ok: true };
   });
+  // A lost device: another Operator takes its passkeys away, and the person signs in with password and code and adds a new one.
+  app.post<P>('/api/console/operators/:user/passkeys/remove', async (request) => {
+    const o = await requireOperator(request, 'operators.manage'); await requireConfirmed(request, o);
+    if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own passkeys.');
+    const [them] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]); if (!them) throw notFound('Operator');
+    if (them.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can change an administrator.');
+    await query(`delete from passkey where user_id = $1`, [request.params.user]);
+    await consoleAudit(o, { action: 'operator.passkeys.remove', area: 'operators', target: request.params.user, summary: `The passkeys of ${them.name} were removed.` });
+    return { ok: true };
+  });
   app.delete<P>('/api/console/operators/:user', async (request) => {
     const o = await requireOperator(request, 'operators.manage');
     const [before] = await query<{ role: string; name: string }>(`select a.role, u.name from platform_admin a join "user" u on u.id = a.user_id where a.user_id = $1`, [request.params.user]);
@@ -244,7 +258,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
       try {
-        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings();
+        await runTenantEndDates(); await (await import('../sales/company.js')).runRenewals(); await runEndings(); await (await import('./copies.js')).nightlyResets(); await (await import('./closing.js')).runClosings(); await (await import('./deletion.js')).runDeletions();
         const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: DEFAULT_ZONE, hour: 'numeric', hourCycle: 'h23' }).format(now()));
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }

@@ -281,7 +281,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
       completionModes: [
-        { key: 'manual', label: 'A person checks it off' }, { key: 'auto', label: 'Nothing: it passes straight through' }, { key: 'record_event', label: 'A record is added or changed' },
+        { key: 'manual', label: 'Someone checks it off' }, { key: 'auto', label: 'Nothing: it passes straight through' }, { key: 'record_event', label: 'A record is added or changed' },
         { key: 'field_value', label: 'A field has a value' }, { key: 'form_signed', label: 'A form is signed' }, { key: 'timer', label: 'A date arrives' },
       ],
       anchors: [
@@ -368,7 +368,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     canEdit(ctx, definition.subject_object);
     await getRecord(ctx, definition.subject_object, body.recordId);
     if (body.atStep && !ctx.can('setup.customize') && !(await agencySetup(ctx.agency.id)).settings.overrideRoles.includes(ctx.role.key)) throw forbidden('Only a supervisor can start a workflow part-way through.');
-    const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started by hand.' });
+    const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started manually.' });
     if (!result.started) throw badRequest(result.reason ?? 'The workflow could not be started.');
     await idle();
     reply.code(201);
@@ -513,7 +513,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       query(`select d.id, d.name, count(*) filter (where i.status = 'active')::int as running, count(*) filter (where i.status = 'completed')::int as completed from wf_definition d left join wf_instance i on i.definition_id = d.id where d.agency_id = $1 group by 1, 2 order by 2`, [ctx.agency.id]),
     ]);
     const names = await userNames(byPerson.map((p) => p.owner_id));
-    return { today, byPerson: byPerson.map((p) => ({ ...p, name: p.owner_id ? names.get(p.owner_id) ?? 'Someone' : 'Nobody assigned' })), byPhase, byWorkflow };
+    return { today, byPerson: byPerson.map((p) => ({ ...p, name: p.owner_id ? names.get(p.owner_id) ?? 'Someone' : 'No one assigned' })), byPhase, byWorkflow };
   });
 
   // ---------- Automation rules ----------

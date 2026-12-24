@@ -11,6 +11,7 @@ import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import './trainee-grants.js';
 import { closeTask, createTask } from '../clinical/common.js';
 
 registerDdl(`create table if not exists trainee_disclosure (agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null,

@@ -26,7 +26,7 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     if (i.show_until && i.show_until < agencyToday(ctx)) throw fieldError('show_until', 'Choose today or a later day.');
-    if (i.is_alert && i.visibility === 'me') throw fieldError('is_alert', 'An alert is for all staff.');
+    if (i.is_alert && i.visibility === 'me') throw fieldError('is_alert', 'Alerts are visible to all staff.');
     const values = { text: i.text, visibility: i.visibility, show_until: i.show_until ?? null, category: i.category ?? null, is_alert: i.is_alert };
     if (!i.note_id) return { note: await createRecord(ctx, 'sticky_note', { member_id: i.member_id, ...values }, { system: true }) };
     await own(ctx, i.note_id); return { note: await updateRecord(ctx, 'sticky_note', i.note_id, values, { system: true }) };

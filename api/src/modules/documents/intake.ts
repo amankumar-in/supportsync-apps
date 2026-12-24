@@ -192,7 +192,7 @@ export async function splitUnfiled(ctx: Ctx, documentId: string, parts: Array<Fi
 /** Phone photos into one PDF. The photos as taken are kept as version 1; the cropped pages are version 2. */
 export async function saveScan(ctx: Ctx, input: { name: string; pages: Buffer[]; originals: Buffer[]; fields: Record<string, string> }): Promise<DocumentRow> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
-  if (!input.pages.length) throw badRequest('Take at least one page.');
+  if (!input.pages.length) throw badRequest('Add at least one page.');
   const pdfOf = async (pictures: Buffer[]) => { const pdf = await PDFDocument.create(); for (const p of pictures) await addImage(pdf, p); return pdf.save(); };
   const { uploadHome } = await import('./uploads.js');
   const { folderId, link } = await uploadHome(ctx, input.fields);

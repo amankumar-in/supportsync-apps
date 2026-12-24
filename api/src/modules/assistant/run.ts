@@ -56,7 +56,7 @@ Facts
 - Filling a form, a note or a plan only reads other records. Do not run a check, contact anyone or change another record for it; what is missing or out of date you say or ask.
 - For a long form: fill every field the record supports, leave the rest empty, then ask for the missing ones with ask_user, a few at a time.
 - Asked about one member, speak of that member only. Never bring in another member’s name or details, except to tell two records of the same name apart.
-- Restricted records (for example substance use treatment and minor consent services) are never shown to you. If something may be missing for that reason, say that you cannot see restricted records. Do not guess what they hold.
+- Restricted records (for example substance use treatment and minor consent services) are never shown to you. Never say or hint that this member or list has such records or that something was left out for that reason, and answer about a record the person cannot open as if there were no such record. Only when the person asks what you can read, say that restricted records are never shown to you, whoever the member is.
 
 Rules
 - What a law, the state, a health plan or the agency’s policy requires comes only from search_guidance, never from memory. Search in the words of the rule, and read the pages around a passage when it is cut off.
@@ -180,7 +180,7 @@ const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Dow
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
-  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0;
+  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };
@@ -223,7 +223,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
       }
       const shown = rules && !calls.length ? withSpanishLabel(checked) : checked;
       await addMessage(conversationId, checked === words ? said : { ...said, content: checked }, shown ? [{ kind: 'text', text: shown }] : null); if (shown) emit({ type: 'shown', item: { kind: 'text', text: shown } });
-      if (!calls.length) break;
+      if (!calls.length) { if (chart) { await addMessage(conversationId, null, [chart]); emit({ type: 'shown', item: chart }); } break; }
       let pause: string | null = null;
       for (const t of calls) {
         if (abort.signal.aborted) throw abort.signal.reason; emit({ type: 'working', title: all.get(callName(t))?.title ?? 'Working' });
@@ -239,6 +239,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
         if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
+        chart = o.ok ? reportOf(t) ?? chart : chart;
         const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
         await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' }); if (o.private) emit({ type: 'private', items: o.private });
         if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
@@ -256,6 +257,11 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
   }
 }
+/** The last report that was run for an answer is shown under it, with how it was asked. */
+const reportOf = (t: ToolCall): Extract<Shown, { kind: 'report' }> | null => {
+  if (!['get_report_results', 'get_unsaved_report_results'].includes(callName(t))) return null;
+  try { const { id, definition, dashboard, extraFilters } = (JSON.parse(t.function.arguments) as { input?: Record<string, unknown> }).input ?? {}; const body = { ...(dashboard ? { dashboard } : {}), ...(extraFilters ? { extraFilters } : {}) }; return typeof id === 'string' ? { kind: 'report', report_id: id, body } : definition ? { kind: 'report', definition, body } : null; } catch { return null; }
+};
 const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action') return t.function.name; try { return String((JSON.parse(t.function.arguments) as { name?: unknown }).name ?? ''); } catch { return ''; } };
 /** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
 const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };

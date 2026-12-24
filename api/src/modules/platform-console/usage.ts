@@ -31,7 +31,7 @@ export const SEAT_COUNTING = { assigned: 'Every seat assigned at any time in the
 
 // ---------- Seats ----------
 
-const BY_ROLE: Record<string, string> = { agency_admin: 'admin', supervisor: 'full', care_manager: 'full', intake_coordinator: 'full', clinician: 'full', nurse: 'full', prescriber: 'full', outreach_marketing: 'full', billing_specialist: 'billing', privacy_officer: 'admin', trainee: 'trainee', auditor: 'read_only' };
+const BY_ROLE: Record<string, string> = { agency_admin: 'admin', supervisor: 'full', care_manager: 'full', intake_coordinator: 'full', clinician: 'full', nurse: 'full', prescriber: 'full', outreach_marketing: 'full', billing_specialist: 'billing', privacy_officer: 'admin', trainee: 'trainee', executive_director: 'full', grants_manager: 'full', auditor: 'read_only' };
 /** The seat type of a role: chosen by the agency, else the usual one, else full staff for a role the agency made. */
 export const seatTypeOf = (settings: Record<string, unknown>, role: { id: string; key: string }): string => (settings.seat_roles as Record<string, string> | undefined)?.[role.id] ?? BY_ROLE[role.key] ?? 'full';
 export interface SeatRow { user_id: string; name: string; email: string; role: string; role_key: string; role_id: string; status: string; type: string | null; fixed: boolean; ends_on: string | null; assigned_at: Date | null; last_sign_in: Date | null }
@@ -94,7 +94,7 @@ export async function measure(agencyId: string, only: Meter[] | null = null, mon
   if (month) return; for (const l of await query<{ meter: Meter; dim: string; max: string; warn_percent: number }>(`select meter, dim, max, warn_percent from pc_limit where agency_id = $1`, [agencyId])) {
     const [u] = await query<{ n: string }>(`select coalesce(sum(n), 0) as n from pc_usage where agency_id = $1 and meter = $2 and period = $3 and ($4 = '' or dim = $4)`, [agencyId, l.meter, period, l.dim]); const n = Number(u!.n); const max = Number(l.max); const level = n > max ? 'over' : n >= (max * l.warn_percent) / 100 ? 'near' : null; if (!level) continue;
     const made = await query(`insert into pc_usage_notice (agency_id, meter, dim, period, level, n, max, at) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning 1`, [agencyId, l.meter, l.dim, period, level, n, max, now()]); if (!made.length) continue; const what = `${METERS[l.meter][0]}: ${n} of ${max}`;
-    const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [agencyId]); const { notifyMany } = await import('../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title: level === 'over' ? 'Your agency is over a limit' : 'Your agency is close to a limit', body: `${what}. Nothing is stopped.`, link: '/setup/package' });
+    const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [agencyId]); const { notifyMany } = await import('../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title: level === 'over' ? 'Your agency is over a limit' : 'Your agency is close to a limit', body: `${what}. Nothing is blocked.`, link: '/setup/package' });
     if (level === 'over') await consoleAudit(null, { action: 'limit.over', area: 'usage', agencyId, target: l.meter, summary: `${a.name} is over its limit. ${what}.` });
   }
 }

@@ -67,7 +67,7 @@ async function hereToday(ctx: Ctx, eventId: string) {
 export async function placeMember(ctx: Ctx, eventId: string, locationId: string) {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to move members on the room board.');
   const row = await hereToday(ctx, eventId);
-  if (!HERE.includes(row.status)) throw conflict('Only a member who has arrived and whose visit is not finished can be placed. Check the member in first.');
+  if (!HERE.includes(row.status)) throw conflict('Check the member in before assigning a room.');
   const [location] = await query<{ id: string; name: string; capacity: number | null }>(
     `select id, name, capacity from o_schedule_resource where id = $1 and agency_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' and type in ('room', 'waiting_area', 'location')`, [locationId, ctx.agency.id]);
   if (!location) throw badRequest('Choose a room or place from the board.');
@@ -83,6 +83,6 @@ export async function clearMember(ctx: Ctx, eventId: string, reason?: string | n
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change the room board.');
   const row = await hereToday(ctx, eventId);
   if (row.board_cleared_at) return { cleared: false };
-  await updateRecord(ctx, 'calendar_event', eventId, { board_cleared_at: now().toISOString() }, { system: true, reason: `Room board: taken off the board${reason?.trim() ? ` (${reason.trim().slice(0, 150)})` : ''}` });
+  await updateRecord(ctx, 'calendar_event', eventId, { board_cleared_at: now().toISOString() }, { system: true, reason: `Room board: removed from the board${reason?.trim() ? ` (${reason.trim().slice(0, 150)})` : ''}` });
   return { cleared: true };
 }

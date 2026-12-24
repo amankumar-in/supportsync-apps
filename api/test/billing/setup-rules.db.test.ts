@@ -80,7 +80,7 @@ describe.skipIf(!url)('billing setup rules', () => {
       const held = await t.act(t.ctx, 'hold_payer_money', { payer_id: t.payer.id, amount: 15, received_on: '2026-12-01', kind: 'advance', comment: 'ZZTEST advance' }); return t.act(t.ctx, 'request_payer_refund', { credit_id: held.id, amount: 15, reason: 'ZZTEST back' });
     };
     const change = await ask(); expect((change.before as any).contract_id).toBe(t.contract.id); const back = await refund();
-    await expect(c.approveChange(t.ctx, String(change.id))).rejects.toThrow('someone else must approve'); await expect(t.act(t.ctx, 'decide_payer_refund', { refund_id: back.id, approve: true })).rejects.toThrow('someone else');
+    await expect(c.approveChange(t.ctx, String(change.id))).rejects.toThrow(/than the requester must approve|someone else must approve/); await expect(t.act(t.ctx, 'decide_payer_refund', { refund_id: back.id, approve: true })).rejects.toThrow(/someone else|than the requester/i);
     await c.requestSinglePersonException(t.ctx, 'ZZTEST one biller'); await c.approveSinglePersonException(t.approver);
     try { expect(await c.approveChange(t.ctx, String(change.id))).toMatchObject({ status: 'applied' }); await t.act(t.ctx, 'decide_payer_refund', { refund_id: back.id, approve: true }); } finally { await c.turnOffSinglePersonException(t.ctx); }
   });
@@ -155,7 +155,7 @@ describe.skipIf(!url)('billing setup rules', () => {
     const at = (day: string) => clock.setClockOffset(new Date(`${day}T18:00:00Z`).getTime() - Date.now());
     try {
       at('2027-07-31'); expect(await askForNewCodes(t.ctx)).toBe(false); at('2027-08-02'); expect(await askForNewCodes(t.ctx)).toBe(true); expect(await askForNewCodes(t.ctx)).toBe(false);
-      expect(await t.sql(`select subject, due_date::text from o_task where agency_id = $1 and source_key = 'icd10_release:2027'`, [t.ctx.agency.id])).toEqual([{ subject: 'Prepare for the new diagnosis codes on Oct 1, 2027', due_date: '2027-09-15' }]);
+      expect(await t.sql(`select subject, due_date::text from o_task where agency_id = $1 and source_key = 'icd10_release:2027'`, [t.ctx.agency.id])).toEqual([{ subject: 'Prepare for the diagnosis code changes on Oct 1, 2027', due_date: '2027-09-15' }]);
     } finally { clock.setClockOffset(before); }
   });
   it('carries an outside laboratory test on the claim and in the file', async () => {

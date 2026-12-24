@@ -25,7 +25,7 @@ export async function purgeEntry(ctx: Ctx, id: string): Promise<{ deleted: true 
   if (!entry) throw notFound('Deleted entry');
   if (!entry.can_purge) throw conflict('This entry is part of a member’s record, so it can’t be deleted forever. You can restore it.');
   await query(`delete from ${TABLE} where agency_id = $1 and id = $2 and deleted_at is not null`, [ctx.agency.id, id]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'calendar_event', recordId: id, recordLabel: String(entry.title ?? ''), summary: 'Deleted for good from the calendar trash', ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'calendar_event', recordId: id, recordLabel: String(entry.title ?? ''), summary: 'Permanently deleted from the calendar trash', ip: ctx.ip });
   return { deleted: true };
 }
 

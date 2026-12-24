@@ -1,9 +1,10 @@
 // Sign-in with a passkey (face, fingerprint or screen lock) for members, their helpers and staff. For staff it is the first way to sign in: it proves the device and the person
-// at once, so it stands in place of the second step (auth/devices.ts). An account that only runs the console keeps its password and authenticator app.
+// at once, so it stands in place of the second step (auth/devices.ts). The same holds for an Operator of the console (platform-console/two-step.ts).
 import { passkey } from '@better-auth/passkey';
 import { APIError, getSessionFromCtx } from 'better-auth/api';
 import { queryAs } from '../db/client.js';
 import { env } from '../env.js';
+import { now } from '../lib/clock.js';
 import { countryOf, placeOf, recordSignIn } from './events.js';
 import { type From, abroad, mayChangeWays, tellStaff, waysOf, worksHere } from './devices.js';
 import { policyOf } from './policy.js';
@@ -25,12 +26,15 @@ export const passkeyPlugin = () => passkey({
   },
 });
 
-/** Staff, and a member or a helper with an open account. */
+/** Staff, an Operator of the console, and a member or a helper with an open account. */
 export async function mayUsePasskey(userId: string): Promise<boolean> {
-  const [row] = await queryAs<{ ok: boolean }>('sign-in', `select exists (select 1 from membership where user_id = $1 and status = 'active') or
-       (exists (select 1 from portal_account where user_id = $1 and status = 'active') and not exists (select 1 from pc_operator where user_id = $1)) as ok`, [userId]);
+  const [row] = await queryAs<{ ok: boolean }>('sign-in', `select exists (select 1 from membership where user_id = $1 and status = 'active')
+       or exists (select 1 from platform_admin where user_id = $1) or exists (select 1 from portal_account where user_id = $1 and status = 'active') as ok`, [userId]);
   return row?.ok === true;
 }
+
+/** Works at an agency or for SupportSync: the member website's own checks are not theirs. */
+const isStaff = async (userId: string): Promise<boolean> => (await worksHere(userId)) || (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [userId])).length > 0;
 
 type Ctx = Parameters<typeof getSessionFromCtx>[0] & { path: string; body?: unknown; context: { returned?: unknown; newSession?: { user: { id: string; email: string } } | null } };
 
@@ -38,7 +42,7 @@ export async function passkeyBefore(ctx: unknown): Promise<void> {
   const c = ctx as Ctx;
   if (['/passkey/generate-register-options', '/passkey/verify-registration', '/passkey/delete-passkey', '/two-factor/enable', '/two-factor/disable', '/two-factor/generate-backup-codes'].includes(c.path)) {
     const found = await getSessionFromCtx(c).catch(() => null);
-    if (found && (await worksHere(found.user.id))) return staffBefore(c, found);
+    if (found && (await isStaff(found.user.id))) return staffBefore(c, found);
   }
   // Adding or removing a way to sign in asks again who is there.
   // Adding one asks for the password or another proof even straight after signing in: an open page is not enough to add a way in.
@@ -57,7 +61,8 @@ const refuse = (code: string, message: string) => { throw new APIError('FORBIDDE
 async function staffBefore(c: Ctx, found: { session: { id: string; createdAt: Date }; user: { id: string } }): Promise<void> {
   const problem = await mayChangeWays({ id: found.session.id, userId: found.user.id }); if (problem) refuse('SIGN_IN_AGAIN', problem);
   if (!c.path.startsWith('/passkey/')) return; // The others ask for the password themselves.
-  const { provenIn } = await import('../modules/security/signing.js'); if (!(await provenIn(found.user.id, found.session))) refuse('identity_needed', 'Enter your password or use your passkey to go on.');
+  const { provenIn } = await import('../modules/security/signing.js'); const [asked] = await queryAs('sign-in', `select 1 from pc_confirm where user_id = $1 and session_id = $2 and at > $3`, [found.user.id, found.session.id, new Date(now().getTime() - 10 * 60_000)]); // The console asks for the password in its own dialog.
+  if (!asked && !(await provenIn(found.user.id, found.session))) refuse('identity_needed', 'Enter your password or use your passkey to go on.');
   if (c.path !== '/passkey/delete-passkey' || (await waysOf(found.user.id)).passkeys > 1) return;
   const agencies = await queryAs<{ settings: Record<string, unknown> }>('sign-in', `select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [found.user.id]);
   if (agencies.some((a) => !policyOf(a).passwordSignIn)) refuse('LAST_PASSKEY', 'This is your only passkey. Add another one before you remove it.');
@@ -75,7 +80,7 @@ export async function passkeyAfter(ctx: unknown, from: From): Promise<void> {
   if (failed || (c.path !== '/passkey/verify-registration' && c.path !== '/passkey/delete-passkey')) return;
   const session = await getSessionFromCtx(c).catch(() => null);
   if (!session) return;
-  if (await worksHere(session.user.id)) {
+  if (await isStaff(session.user.id)) {
     const added = c.path === '/passkey/verify-registration';
     // The person has just used the new passkey here, so this sign-in counts as one with it.
     if (added) await queryAs('sign-in', `update session_fact set method = 'passkey', key_bound = (select device_type = 'singleDevice' from passkey where user_id = $2 order by created_at desc limit 1) where session_id = $1`, [session.session.id, session.user.id]);

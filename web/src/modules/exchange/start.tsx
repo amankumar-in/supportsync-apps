@@ -57,7 +57,7 @@ export function ReceiveFile({ options, start, onClose }: { options: Options; sta
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ kind: inbound.some((f) => f.id === start.kind) ? start.kind : undefined, payerId: start.payer ?? onlyPlan(options), scope: 'auto' }}>
         <Form.Item label="File" required><Upload.Dragger accept=".csv,.xlsx,.txt" multiple={false} maxCount={1} fileList={file ? [{ uid: '1', name: file.name }] : []} onRemove={() => setFile(null)} beforeUpload={(f) => { void take(f); return false; }}><p className="ant-upload-drag-icon"><Icon name="upload" size={24} /></p><p>Drop a CSV or Excel file, or select one</p></Upload.Dragger></Form.Item>
         <Form.Item name="payerId" label="Health plan" rules={[required('Health plan')]}><PlanSelect options={options} /></Form.Item>
-        <Form.Item name="kind" label="File type" rules={[required('File type')]}><Choose options={inbound.map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>
+        <Form.Item name="kind" label="File type" rules={[required('File type')]}><Select placeholder="Select" options={inbound.map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>
         {kind === 'MIF' && <Form.Item name="scope" label="Lists"><Choose options={[{ value: 'auto', label: 'Read from the file' }, { value: 'full', label: 'All assigned members' }, { value: 'additions', label: 'New members only' }]} /></Form.Item>}
       </Form>
       <FormError>{error}</FormError>
@@ -72,9 +72,9 @@ export function PrepareFile({ options, start, onClose }: { options: Options; sta
   return (
     <FormDialog<{ kind: string; payerId: string; range: [Dayjs, Dayjs] }> title="Prepare file" ok="Prepare" wide onClose={onClose} initial={{ kind: outbound.some((f) => f.id === start.kind) ? start.kind! : undefined, payerId: start.payer ?? onlyPlan(options), range: start.from && start.to ? [dayjs(start.from), dayjs(start.to)] : [last.startOf('month'), last.endOf('month')] }}
       onSave={async (v) => { const view = await api<FileView>('/api/exchange/outbound', { json: { kind: v.kind, payerId: v.payerId, periodStart: v.range[0].format('YYYY-MM-DD'), periodEnd: v.range[1].format('YYYY-MM-DD') } }); refresh(); void navigate(paths.file(view.file.id)); }}>
-      <Form.Item noStyle shouldUpdate>{(f) => <Notice of={[setupGap(options, f.getFieldValue('payerId') as string | undefined, (to) => void navigate(to)), planOf(options, f.getFieldValue('payerId') as string | undefined)?.status === 'not_confirmed' && { tone: 'warn', title: 'The plan has not confirmed its file layout', why: 'The file is made for practice and can’t be sent.' }]} />}</Form.Item>
+      <Form.Item noStyle shouldUpdate>{(f) => <Notice of={[setupGap(options, f.getFieldValue('payerId') as string | undefined, (to) => void navigate(to)), planOf(options, f.getFieldValue('payerId') as string | undefined)?.status === 'not_confirmed' && { tone: 'warn', title: 'The plan has not confirmed its file layout', why: 'This is a practice file. It can’t be sent.' }]} />}</Form.Item>
       <Form.Item name="payerId" label="Health plan" rules={[required('Health plan')]}><PlanSelect options={options} /></Form.Item>
-      <Form.Item name="kind" label="File type" rules={[required('File type')]}><Choose options={outbound.map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>
+      <Form.Item name="kind" label="File type" rules={[required('File type')]}><Select placeholder="Select" options={outbound.map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>
       <Form.Item name="range" label="Reporting period" rules={[required('Reporting period')]}><DatePicker.RangePicker className="ss-full" format={DATE_FORMATS} presets={presets} /></Form.Item>
     </FormDialog>
   );
@@ -94,7 +94,7 @@ export function RecordByHand({ options, onClose }: { options: Options; onClose: 
       {(form) => <>
         <Form.Item name="direction" label="Direction" rules={[required('Direction')]}><Choose options={[{ value: 'outbound', label: 'Sent' }, { value: 'inbound', label: 'Received' }]} onChange={() => form.setFieldValue('kind', undefined)} /></Form.Item>
         <Form.Item name="payer_id" label="Health plan" rules={[required('Health plan')]}><PlanSelect options={options} /></Form.Item>
-        <Form.Item noStyle shouldUpdate={(a, b) => a.direction !== b.direction}>{() => <Form.Item name="kind" label="File type" rules={[required('File type')]}><Choose options={options.files.filter((f) => f.direction === form.getFieldValue('direction')).map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>}</Form.Item>
+        <Form.Item noStyle shouldUpdate={(a, b) => a.direction !== b.direction}>{() => <Form.Item name="kind" label="File type" rules={[required('File type')]}><Select placeholder="Select" options={options.files.filter((f) => f.direction === form.getFieldValue('direction')).map((f) => ({ value: f.id as string, label: f.name }))} /></Form.Item>}</Form.Item>
         <Form.Item name="range" label="Reporting period" rules={[required('Reporting period')]}><DatePicker.RangePicker className="ss-full" format={DATE_FORMATS} /></Form.Item>
         <SentHow />
         <Form.Item name="note" label="Details" extra="What was sent, and who it went to or came from." rules={[required('Details'), { min: 10, message: 'Enter at least 10 characters.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>

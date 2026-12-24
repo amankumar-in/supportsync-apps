@@ -341,7 +341,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const first = r.members.find((m) => m.memberId === m1)!;
     expect(first.billedAndSent).toBe(1);
     expect(first.differences.find((d) => d.date === '2026-02-16')).toMatchObject({ code: 'held', message: expect.stringContaining('ZZTEST no authorization covers this date') });
-    expect(first.differences.find((d) => d.code === 'billed_not_reported')).toMatchObject({ date: '2026-02-20', what: expect.stringContaining(String(byHand.number)), message: expect.stringContaining('entered by hand') });
+    expect(first.differences.find((d) => d.code === 'billed_not_reported')).toMatchObject({ date: '2026-02-20', what: expect.stringContaining(String(byHand.number)), message: expect.stringContaining('entered manually') });
     expect(first.differences.some((d) => d.date === '2026-02-15')).toBe(false);
     expect(r.members.find((m) => m.memberId === m2)).toMatchObject({ inFile: false, differences: [expect.objectContaining({ code: 'billed_member_not_in_file', what: expect.stringContaining(String(stray.number)) })] });
     // The outreach attempts the file counts for the member still in outreach have no charge.
@@ -384,11 +384,11 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(await outbound.changesSinceBuilt(ctx, await engine.getRecord(ctx, 'exchange_file', rtfId))).toEqual({ added: [], removed: [], changed: [] });
     expect(await inPerson()).toBe('1');
     await attempt('2026-02-20');
-    await expect(accept(rtfId)).rejects.toThrow(/Records changed after this file was prepared: 1 row changed/);
+    await expect(accept(rtfId)).rejects.toThrow(/Records changed, so the rows were updated: 1 row changed/);
     expect(await inPerson()).toBe('2');
     await expect(outbound.submitOutbound(ctx, rtfId, {})).rejects.toThrow(/Give a reason for this warning/);
     expect((await accept(rtfId)).status).toBe('awaiting_approval');
-    await expect(outbound.decideOutbound(ctx, rtfId, { approve: true })).rejects.toThrow(/second person/);
+    await expect(outbound.decideOutbound(ctx, rtfId, { approve: true })).rejects.toThrow(/Your agency requires a second approver/);
     // The same after it was sent for approval: the approver cannot approve rows that no longer match the records.
     await attempt('2026-02-21');
     await expect(outbound.decideOutbound(other, rtfId, { approve: true })).rejects.toThrow(/Records changed after this file was submitted: 1 row changed/);
@@ -401,7 +401,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await outbound.decideOutbound(other, rtfId, { approve: false, note: 'Update the rows' });
     await outbound.refreshOutbound(ctx, rtfId);
     await accept(rtfId);
-    await expect(outbound.editRow(ctx, (await fileRows(rtfId))[0]!.id, { excluded: true, reason: 'x' })).rejects.toThrow(/cannot be changed/);
+    await expect(outbound.editRow(ctx, (await fileRows(rtfId))[0]!.id, { excluded: true, reason: 'x' })).rejects.toThrow(/This file is “waiting for approval”, so it can’t be changed/);
     expect((await outbound.decideOutbound(other, rtfId, { approve: true })).status).toBe('approved');
     const made = await outbound.generateOutbound(ctx, rtfId);
     expect(made).toMatchObject({ status: 'generated', practice: true });
@@ -435,7 +435,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(back.missingHeaders).toEqual([]);
     expect(validate.validateRows('ECM_RTF', back.rows).filter((p) => p.level === 'error' && !['ECM_RTF.T5.26', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07'].includes(String(p.column)))).toEqual([]);
     expect(back.rows.find((r) => r['ECM_RTF.T7.06'] === '5')!['ECM_RTF.T7.08']).toBe('1');
-    await expect(outbound.generateOutbound(ctx, rtfId)).rejects.toThrow(/already been made/);
+    await expect(outbound.generateOutbound(ctx, rtfId)).rejects.toThrow(/already generated/);
 
     await expect(outbound.deliverOutbound(ctx, rtfId, { route: 'sftp' })).rejects.toThrow(/No file connection/);
     const sent = await outbound.deliverOutbound(ctx, rtfId, { route: 'portal', reference: 'ZZTEST upload 1' });
@@ -447,7 +447,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const asked = async (like: string) => (await db.query<{ subject: string; status: string }>(`select subject, status from o_task where agency_id = $1 and source_key like $2 and deleted_at is null`, [ctx.agency.id, like])); expect((await asked(`exchange_file:${rtfId}:diff:%`)).length).toBeGreaterThan(0);
     await delivery.followUpSentFiles(ctx); expect(await asked('payer:%:ack_window')).toHaveLength(1); await settings.saveSettings(ctx, { ackDays: { [payer.id]: 2 } }); await db.query(`update o_exchange_file set delivered_at = delivered_at - interval '9 days' where id = $1`, [rtfId]); await delivery.followUpSentFiles(ctx); await delivery.followUpSentFiles(ctx); expect(await asked(`exchange_file:${rtfId}:ack%`)).toHaveLength(2);
     expect((await outbound.acknowledgeOutbound(ctx, rtfId, { reference: 'ZZTEST-ACK-1' })).status).toBe('acknowledged'); expect((await asked(`exchange_file:${rtfId}:ack%`)).map((t) => t.status)).toEqual(['done', 'done']);
-    await expect(act({ answer: 'rejected', note: 'ZZTEST two rows' })).rejects.toThrow('Due date'); await expect(act({ answer: 'rejected', due_on: '2026-03-10' })).rejects.toThrow('Say what is wrong'); expect(await act({ answer: 'rejected', due_on: '2026-03-10', note: 'ZZTEST two rows', reference: 'R-1' })).toEqual({ status: 'rejected' }); expect(await asked(`exchange_file:${rtfId}:correct`)).toMatchObject([{ status: 'open' }]);
+    await expect(act({ answer: 'rejected', note: 'ZZTEST two rows' })).rejects.toThrow('Due date'); await expect(act({ answer: 'rejected', due_on: '2026-03-10' })).rejects.toThrow('Describe the problem'); expect(await act({ answer: 'rejected', due_on: '2026-03-10', note: 'ZZTEST two rows', reference: 'R-1' })).toEqual({ status: 'rejected' }); expect(await asked(`exchange_file:${rtfId}:correct`)).toMatchObject([{ status: 'open' }]);
     const events = await db.query<{ action: string }>(`select action from exchange_event where file_id = $1 order by at`, [rtfId]);
     expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['started', 'rebuilt', 'sent_for_approval', 'approved', 'made', 'sent', 'plan_confirmed']));
   });
@@ -461,7 +461,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     await expect(runAction(ctx, 'correct_referral_status', { entry_id: told!.id, status: 'loop_closed', on: '2026-02-16', closure_reason: '1', reason: 'ZZTEST wrong day' })).rejects.toThrow(/already reported/);
     // The plan rejected the first version, so the same rows again are refused.
     await expect(accept(v2.id)).rejects.toThrow(/Nothing changed since the version that was sent/);
-    await engine.updateRecord(ctx, 'member', await memberId('90000001A'), { phone: '8055557778' }, { system: true }); await db.query(`update audit_log set at = '2026-02-12T18:00:00Z' where agency_id = $1 and object = 'member' and changes ? 'phone' and action = 'update'`, [ctx.agency.id]); await outbound.refreshOutbound(ctx, v2.id);
+    await engine.updateRecord(ctx, 'member', await memberId('90000001A'), { phone: '8055557778' }, { system: true }); await pastTheRules(`update audit_log set at = '2026-02-12T18:00:00Z' where agency_id = $1 and object = 'member' and changes ? 'phone' and action = 'update'`, [ctx.agency.id]); await outbound.refreshOutbound(ctx, v2.id);
     const { comparePeriods } = await import('../../src/modules/exchange/report.js'); expect(await comparePeriods(ctx, await engine.getRecord(ctx, 'exchange_file', v2.id, { system: true }))).toMatchObject({ added: [], removed: [], changed: [{ cells: [{ before: '8055557777', after: '8055557778' }] }] });
     await accept(v2.id);
     await outbound.decideOutbound(other, v2.id, { approve: true });

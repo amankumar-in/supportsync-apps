@@ -46,14 +46,14 @@ export function RestrictedAccessTab() {
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <dl className="sec-facts">
           <dt>Staff</dt><dd>{[picked.user_name, picked.affiliation].filter(Boolean).join(', ')}</dd><dt>Member</dt><dd>{picked.member_name}</dd>
-          <dt>{picked.kind === 'emergency' ? 'Nature of the emergency' : 'Reason'}</dt><dd>{picked.need}</dd>{picked.no_consent && <><dt>No written consent because</dt><dd>{picked.no_consent}</dd></>}
+          <dt>{picked.kind === 'emergency' ? 'Nature of the emergency' : 'Reason'}</dt><dd>{picked.need}</dd>{picked.no_consent && <><dt>Reason written consent can’t be obtained</dt><dd>{picked.no_consent}</dd></>}
           <dt>Date and time</dt><dd>{formatDateTime(picked.created_at)}</dd>
           <dt>Disclosed</dt><dd>{picked.disclosed_at ? `${formatDateTime(picked.disclosed_at)}, by ${picked.disclosed_by_name ?? ''}. Open until ${formatDateTime(picked.closes_at)}` : 'Not opened'}</dd>
           {picked.decision && <><dt>Decision</dt><dd>{DECIDED[picked.decision]?.[0]}, {picked.decided_by_name}, {formatDateTime(picked.decided_at)}{picked.note ? `. ${picked.note}` : ''}</dd></>}
           {picked.incident_id && <><dt>Incident</dt><dd><Link to={`/o/privacy_incident/${picked.incident_id}`}>{picked.incident_number}</Link></dd></>}
         </dl>
         {open && <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={picked.kind === 'request' ? [{ value: 'approved', label: 'Approve, to be opened once' }, { value: 'refused', label: 'Refuse' }] : [{ value: 'in_order', label: 'In order' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
+          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={picked.kind === 'request' ? [{ value: 'approved', label: 'Approve for one-time access' }, { value: 'refused', label: 'Refuse' }] : [{ value: 'in_order', label: 'In order' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
           {decision === 'incident' && <>
             <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={choices('privacy_category')} /></Form.Item>
             <Form.Item name="severity" label="Severity" rules={[{ required: true, message: 'Severity is required.' }]}><Select options={choices('privacy_severity')} /></Form.Item>
@@ -64,8 +64,8 @@ export function RestrictedAccessTab() {
       {setup && q.data && <Modal open title="Medical emergency" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void saveSetup()} onCancel={close} width={520} destroyOnHidden>
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <Form form={setupForm} layout="vertical" requiredMark={false} initialValues={q.data.settings}>
-          <Form.Item name="emergency" label="Let a person who orders open the matching entry" valuePropName="checked" extra="Only the entry that matters for the order opens. You are told each time."><Switch /></Form.Item>
-          <Form.Item name="minutes" label="Stays open for" extra="Not confirmed. Ask counsel." rules={[{ required: true, message: 'Stays open for is required.' }]}><InputNumber min={5} max={240} suffix="minutes" className="ss-full" /></Form.Item>
+          <Form.Item name="emergency" label="Let the ordering provider open the matching entry" valuePropName="checked" extra="Only the entry relevant to the order opens. You’re notified each time."><Switch /></Form.Item>
+          <Form.Item name="minutes" label="Access duration" extra="Not confirmed. Ask counsel." rules={[{ required: true, message: 'Access duration is required.' }]}><InputNumber min={5} max={240} suffix="minutes" className="ss-full" /></Form.Item>
         </Form>
       </Modal>}
     </>

@@ -29,7 +29,7 @@ export function PlaybookPage() {
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the playbook" /> : (
         <DataTable<RecordRow> opens={{ run: (r) => setOpen({ id: r.id }) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'What to do', 'Letter']} locale={{ emptyText: <Nothing title={q ? 'Nothing found' : 'No entries'} /> }} pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'entry', 'entries') }} columns={[
           { title: 'Reason code', key: 'c', render: (_, r) => <><b>{String(r.reason_code)}</b>{r.active === false && <> <Status tone="none">Off</Status></>}</> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'All payers') }, { title: 'Root cause', key: 'r', render: (_, r) => <PickTag list="denial_root_cause" value={r.category} /> },
-          { title: 'What to do', key: 'a', render: (_, r) => <span className="bl-needs">{String(r.action ?? '')}</span> }, { title: 'Letter', key: 'l', render: (_, r) => (r.letter_kind ? <>{LETTER_KINDS.find((k) => k.value === r.letter_kind)?.label}{!r.letter && <span className="bl-under">Standard words</span>}</> : 'None') },
+          { title: 'What to do', key: 'a', render: (_, r) => <span className="bl-needs">{String(r.action ?? '')}</span> }, { title: 'Letter', key: 'l', render: (_, r) => (r.letter_kind ? <>{LETTER_KINDS.find((k) => k.value === r.letter_kind)?.label}{!r.letter && <span className="bl-under">Standard comment</span>}</> : 'None') },
         ]} />
       )}
       {open && <PlaybookPanel id={open.id} onClose={() => setOpen(null)} />}
@@ -51,7 +51,7 @@ function Entry({ record: r, start, onClose }: { record?: RecordRow; start?: Part
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null); const json = { ...v, payer_id: v.payer_id ?? null, category: v.category ?? null, letter_kind: v.letter_kind || null, letter: v.letter_kind ? v.letter?.trim() || null : null };
     try { await api(r ? `/api/o/denial_playbook/${r.id}` : '/api/o/denial_playbook', { ...(r ? { method: 'PATCH' } : {}), json }); refresh(); message.success(r ? 'Entry saved' : 'Added to the playbook'); onClose(); } catch (e) { setError(placeError(form as never, e)); } finally { setBusy(false); }
   };
-  const remove = () => modal.confirm({ title: `Delete the entry for ${String(r!.reason_code)}?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/denial_playbook/${r!.id}`, { method: 'DELETE' }); refresh(); message.success('Entry deleted'); onClose(); } catch (e) { message.error(errorText(e)); } } });
+  const remove = () => modal.confirm({ title: `Delete the entry for ${String(r!.reason_code)}?`, content: 'New denials with this reason get no steps from it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/denial_playbook/${r!.id}`, { method: 'DELETE' }); refresh(); message.success('Entry deleted'); onClose(); } catch (e) { message.error(errorText(e)); } } });
   return (
     <Drawer open size={640} rootClassName="bl-phone-drawer" onClose={close} title={r ? `Reason code ${String(r.reason_code)}` : 'New playbook entry'} extra={r && can('denial_playbook.delete') ? <MoreActions label="More steps for this entry" items={[{ key: 'x', label: 'Delete', danger: true, onClick: remove }]} /> : undefined}
       footer={<div className="bl-dialog-foot"><span /><Button onClick={close}>{canSave ? 'Cancel' : 'Close'}</Button>{canSave && <Button type="primary" loading={busy} onClick={() => void save()}>{r ? 'Save' : 'Add entry'}</Button>}</div>}>
@@ -61,7 +61,7 @@ function Entry({ record: r, start, onClose }: { record?: RecordRow; start?: Part
         <Form.Item name="category" label="Root cause"><Select allowClear placeholder="Select" options={causes} showSearch={searchBox(causes.length)} /></Form.Item>
         <Form.Item name="action" label="What to do" rules={[required('What to do')]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>
         <Form.Item name="letter_kind" label="Letter" required><Choose label="Letter" options={[{ value: '', label: 'None' }, ...LETTER_KINDS]} /></Form.Item>
-        {kind && <Form.Item name="letter" label="What the letter says" extra="The address, claim details and signature are added around it."><MergeEditor groups={LETTER_FIELDS} label="What the letter says" disabled={!canSave} /></Form.Item>}
+        {kind && <Form.Item name="letter" label="Letter text" extra="The address, claim details and signature are added around it."><MergeEditor groups={LETTER_FIELDS} label="Letter text" disabled={!canSave} /></Form.Item>}
         <Form.Item name="active" label="In use" required valuePropName="checked"><Switch aria-label="In use" /></Form.Item>
       </Form>
       <FormError>{error}</FormError>

@@ -11,33 +11,33 @@ import type { FieldType } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Notice, Status } from '../../ui/Page';
-import { TYPE_LABEL, type FieldsData, type SetupField } from './field-model';
+import { TYPE_LABEL, typeWords, type FieldsData, type SetupField } from './field-model';
 import { FieldDrawer } from './FieldDrawer';
 
 const SHOW = [['on', 'Active'], ['own', 'Custom'], ['changed', 'Changed from standard'], ['off', 'Inactive'], ['deleted', 'Deleted']] as const; type Show = (typeof SHOW)[number][0];
 const fits = (f: SetupField, show: Show) => (show === 'deleted' ? f.state === 'deleted' : f.state !== 'deleted' && (show === 'on' ? f.shown : show === 'own' ? f.custom : show === 'changed' ? f.changed : !f.shown));
-const accessWords = (f: SetupField) => { const v = Object.values(f.settings.access ?? {}); const hidden = v.filter((x) => x === 'hidden').length; return !f.custom ? '' : [f.sensitive && 'Sensitive', hidden && `Hidden from ${hidden}`, v.length - hidden && `View only for ${v.length - hidden}`].filter(Boolean).join(', '); };
+const accessWords = (f: SetupField) => { const v = Object.values(f.settings.access ?? {}); const hidden = v.filter((x) => x === 'hidden').length; return [f.settings.kind ? 'Protected' : f.sensitive && 'Sensitive', hidden && `Hidden from ${hidden}`, v.length - hidden && `View only for ${v.length - hidden}`].filter(Boolean).join(', '); };
 
 export function FieldsTab({ object }: { object: string }) {
   const { message, modal } = App.useApp(); const { refresh } = useMeta(); const [params, setParams] = useSearchParams(); const [q, setQ] = useState(''); const [show, setShow] = useState<Show>('on'); const [ask, setAsk] = useState<{ what: 'uses' | 'type'; field: SetupField } | null>(null);
   const query = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) }); const data = query.data; const open = params.get('field');
   const openField = (key: string | null) => setParams((p) => { if (key) p.set('field', key); else p.delete('field'); return p; }, { replace: !key }); const picked = data?.fields.find((f) => f.key === open && f.state !== 'deleted') ?? null;
-  const rows = (data?.fields ?? []).filter((f) => fits(f, show) && `${f.label} ${f.standard_label} ${TYPE_LABEL[f.type]}`.toLowerCase().includes(q.trim().toLowerCase())); const broken = (data?.fields ?? []).filter((f) => f.problem);
+  const rows = (data?.fields ?? []).filter((f) => fits(f, show) && `${f.label} ${f.standard_label} ${typeWords(f)}`.toLowerCase().includes(q.trim().toLowerCase())); const broken = (data?.fields ?? []).filter((f) => f.problem);
   const run = async (name: string, input: Record<string, unknown>, said: string) => { try { await act(name, { object, ...input }); await Promise.all([query.refetch(), refresh()]); message.success(said); } catch (e) { modal.error({ title: e instanceof Error ? e.message : 'Could not save.' }); } };
   const keep = (f: SetupField, shown: boolean) => ({ key: f.key, label: f.label, shown, version: f.version, settings: { ...f.settings, ...(f.custom ? {} : { help: f.help ?? undefined, required: f.required && !f.always_required }) } });
-  const remove = (f: SetupField) => modal.confirm({ title: `Delete “${f.label}”?`, content: 'It leaves every page, list, and form. The values stay on the records and come back when the field is restored.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => run('delete_record_field', { key: f.key }, 'Field deleted') });
+  const remove = (f: SetupField) => modal.confirm({ title: `Delete “${f.label}”?`, content: 'It is removed from every page, list, and form. The values stay on the records and come back when the field is restored.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => run('delete_record_field', { key: f.key }, 'Field deleted') });
   const items = (f: SetupField): MenuProps['items'] => (f.state === 'deleted' ? [{ key: 'restore', label: 'Restore', onClick: () => void run('restore_record_field', { key: f.key }, 'Field restored') }] : [
-    { key: 'uses', label: 'Where it is used', onClick: () => setAsk({ what: 'uses', field: f }) }, ...(f.custom && !f.settings.formula && !f.settings.rollup ? [{ key: 'type', label: 'Change type', onClick: () => setAsk({ what: 'type', field: f }) }] : []),
+    { key: 'uses', label: 'Used in', onClick: () => setAsk({ what: 'uses', field: f }) }, ...(f.custom && !f.settings.formula && !f.settings.rollup ? [{ key: 'type', label: 'Change type', onClick: () => setAsk({ what: 'type', field: f }) }] : []),
     ...(f.always_required ? [] : [{ key: 'off', label: f.shown ? 'Deactivate' : 'Activate', onClick: () => void run('change_record_field', keep(f, !f.shown), f.shown ? 'Field deactivated' : 'Field activated') }]),
     ...(f.changed ? [{ key: 'reset', label: 'Reset to standard', onClick: () => modal.confirm({ title: `Reset “${f.label}” to standard?`, content: `Label, help text, and settings go back to those of “${f.standard_label}”.`, okText: 'Reset', onOk: () => run('change_record_field', { key: f.key, label: f.standard_label, shown: f.standard_shown, settings: {}, version: f.version }, 'Field reset') }) }] : []),
     ...(f.custom ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(f) }] : []),
   ]);
   return <>
-    <Notice of={[broken.length > 0 && { tone: 'bad', title: broken.length === 1 ? `“${broken[0]!.label}” does not work` : `${broken.length} fields do not work`, why: broken[0]!.problem, action: <Button size="small" onClick={() => openField(broken[0]!.key)}>Correct it</Button> }]} />
+    <Notice of={[broken.length > 0 && { tone: 'bad', title: broken.length === 1 ? `“${broken[0]!.label}” has an error` : `${broken.length} fields have errors`, why: broken[0]!.problem, action: <Button size="small" onClick={() => openField(broken[0]!.key)}>Correct it</Button> }]} />
     <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search fields" aria-label="Search fields" className="ss-list-search" value={q} onChange={(e) => setQ(e.target.value)} /><Select aria-label="Fields shown" className="fs-show" value={show} onChange={setShow} options={SHOW.map(([value, label]) => ({ value, label: data ? `${label} (${data.fields.filter((f) => fits(f, value)).length})` : label }))} /><span className="ss-toolbar-spacer" /><Button type="primary" disabled={!data} onClick={() => openField('new')}>New field</Button></div>
     <DataTable<SetupField> rowKey="key" loading={query.isLoading} pagination={false} dataSource={rows} cards={['Type', 'Source']} opens={{ run: (f) => openField(f.key), when: (f) => f.state !== 'deleted' }} locale={{ emptyText: query.error ? (query.error as Error).message : 'No fields' }} columns={[
       { title: 'Label', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, f) => <><strong>{f.label}</strong>{f.changed && f.label !== f.standard_label && <div className="fs-was">{f.standard_label}</div>}</> },
-      { title: 'Type', key: 'type', sorter: (a, b) => (TYPE_LABEL[a.type] ?? '').localeCompare(TYPE_LABEL[b.type] ?? ''), render: (_, f) => `${TYPE_LABEL[f.type] ?? f.type}${f.settings.formula ? ', formula' : f.settings.rollup ? ', total' : ''}` },
+      { title: 'Type', key: 'type', sorter: (a, b) => typeWords(a).localeCompare(typeWords(b)), render: (_, f) => `${typeWords(f)}${f.settings.formula ? ', formula' : f.settings.rollup ? ', total' : ''}` },
       { title: 'Required', key: 'required', render: (_, f) => (f.required ? 'Yes' : '') },
       ...(rows.some((f) => accessWords(f)) ? [{ title: 'Access by role', key: 'access', render: (_: unknown, f: SetupField) => accessWords(f) }] : []),
       { title: 'Source', key: 'from', render: (_, f) => (f.custom ? 'Custom' : f.changed ? 'Standard, changed' : 'Standard') },

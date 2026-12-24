@@ -41,7 +41,7 @@ export function useDeleteRecord(object: string) {
   return useMutation({ mutationFn: (id: string) => api<void>(`/api/o/${object}/${id}`, { method: 'DELETE' }), onSuccess: () => invalidate() });
 }
 
-export interface AggregateResult { rows: Array<{ groups: Array<string | null>; value: number }>; labels: Record<string, string> }
-export function useAggregate(object: string, params: ListParams & { groupBy?: string[]; metric?: string; dateGrain?: string }, enabled = true) {
+export interface AggregateResult { rows: Array<{ groups: Array<string | null>; value: number; sums?: Record<string, number> }>; labels: Record<string, string> }
+export function useAggregate(object: string, params: ListParams & { groupBy?: string[]; metric?: string; sums?: string[]; inOrder?: 'asc' | 'desc'; dateGrain?: string }, enabled = true) {
   return useQuery({ queryKey: ['aggregate', object, params], queryFn: () => api<AggregateResult>(`/api/o/${object}/aggregate`, { json: params }), enabled, placeholderData: keepPreviousData });
 }

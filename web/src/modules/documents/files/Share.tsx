@@ -99,7 +99,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
             {data.inherited.map((e) => row(e, true))}
           </ul>
           {target.type === 'folder' && data.may_share && (
-            <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder limited' : 'Limit removed')} /> Limit to the people listed</label>
+            <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder access restricted' : 'Access restriction removed')} /> Limit to the people listed</label>
           )}
           {data.may_share && (
             <Folds>
@@ -107,7 +107,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
                 <ul className="dx-people">
                   {data.links.map((l) => (
                     <li key={l.id}><Icon name="link" /><span><b>{l.kind === 'view' ? 'Anyone with the link' : `Upload: ${l.title}`}</b><small>Ends {formatDate(l.expires_at)} · {l.kind === 'view' ? count(l.opens, 'open') : count(l.uploads, 'upload')}{l.has_password ? ' · Password' : ''}{l.watermark ? ' · Watermark' : ''}{l.no_download ? ' · No download' : ''}</small></span>
-                      <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'People who have it can’t use it anymore.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
+                      <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'The link stops working for everyone who has it.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
                   ))}
                 </ul>
                 {target.type === 'file' && overview.data?.library.public_links && !data.about_member && <Button onClick={() => { setMade(null); setLink('view'); }}>Make a link for anyone</Button>}
@@ -131,7 +131,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
               ) : (
                 <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
                   {link === 'request' && <Form.Item name="title" label="Requested document" rules={[{ required: true, whitespace: true, message: 'Requested document is required.' }]}><Input maxLength={120} /></Form.Item>}
-                  <Form.Item name="days" label="Ends after (days)" rules={[{ required: true, message: 'Ends after is required.' }]}><InputNumber min={1} max={link === 'view' ? 365 : 90} /></Form.Item>
+                  <Form.Item name="days" label="Expires after (days)" rules={[{ required: true, message: 'Number of days is required.' }]}><InputNumber min={1} max={link === 'view' ? 365 : 90} /></Form.Item>
                   {link === 'view' && (
                     <>
                       <Form.Item name="password" label="Password" rules={[{ min: 8, message: 'Password needs at least 8 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>

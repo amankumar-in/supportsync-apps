@@ -2,7 +2,7 @@
 export function cinNote(value: unknown): string | null {
   const cin = String(value ?? '').toUpperCase().replace(/[\s-]+/g, '');
   if (!cin || /^\d{8}[A-Z]$/.test(cin)) return null;
-  return cin.length === 9 ? 'Not 8 digits and a letter' : `${cin.length} characters, a CIN has 9`;
+  return cin.length === 9 ? 'Enter 8 digits and a letter' : `${cin.length} characters entered. A CIN has 9.`;
 }
 
 /** The same for a Medicare Beneficiary Identifier: Medicare's own pattern, position by position. */

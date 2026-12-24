@@ -52,7 +52,7 @@ export function SharedFilePage() {
             {file.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : file.error || !file.data ? <Nothing title={file.error?.message ?? 'The document could not be opened'} /> :
               info.data.mime === 'application/pdf' ? <PdfPages data={file.data} /> :
               info.data.mime.startsWith('image/') && url ? <img src={url} alt={info.data.name} className="dx-wide" /> :
-              <Nothing title="No preview for this file type">{info.data.can_download ? 'Download it to open it.' : 'Ask the sender for another form of it.'}</Nothing>}
+              <Nothing title="No preview for this file type">{info.data.can_download ? 'Download it to open it.' : 'Ask the sender for a different format.'}</Nothing>}
           </>
         )}
       </div>

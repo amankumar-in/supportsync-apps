@@ -47,22 +47,22 @@ export function MySettings() {
               {list.map((f) => (
                 <div key={f.key} className="msg-signature-row">
                   <Form.Item name={[f.name, 'name']} label="Signature name" rules={[{ required: true, message: 'Signature name is required.' }]}><Input maxLength={40} /></Form.Item>
-                  <Form.Item name={[f.name, 'doc']} label="Words" rules={[{ required: true, message: 'Words is required.' }]}><SignatureField /></Form.Item>
+                  <Form.Item name={[f.name, 'doc']} label="Words" rules={[{ required: true, message: 'Signature text is required.' }]}><SignatureField /></Form.Item>
                   <Button type="link" onClick={() => ops.remove(f.name)}>Remove signature</Button>
                 </div>
               ))}
               {list.length < 10 && <Form.Item extra="Pick one by name while you write an email."><Button onClick={() => ops.add({ name: '', doc: null })}>Add named signature</Button></Form.Item>}
             </>
           )}</Form.List>
-          <Form.Item name="undoSeconds" label="Time to undo sending" extra="Texts and emails wait this long before they leave."><Segmented options={[{ value: 0, label: 'Off' }, ...[5, 10, 20, 30].map((n) => ({ value: n, label: `${n} sec` }))]} /></Form.Item>
+          <Form.Item name="undoSeconds" label="Time to undo sending" extra="Delay before texts and emails are sent."><Segmented options={[{ value: 0, label: 'Off' }, ...[5, 10, 20, 30].map((n) => ({ value: n, label: `${n} sec` }))]} /></Form.Item>
         </Card>
         <Card title="Time away" loading={isLoading}>
-          {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your cover" />}
+          {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your backup" />}
           <Form.Item name="autoReply" label="Automatic reply to people outside" extra="Sent once to a person who emails you while you are away. No health details."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
           <Form.Item name="note" label="Note for colleagues" extra="Shown to whoever writes to you or passes you work while you are away."><Input maxLength={300} /></Form.Item>
-          <Form.Item name="range" label="Away dates" extra="With no cover, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={DATE_FORMATS} allowEmpty={[true, true]} /></Form.Item>
+          <Form.Item name="range" label="Away dates" extra="With no backup, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={DATE_FORMATS} allowEmpty={[true, true]} /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
-            <Form.Item name="coverUserId" label="Cover"><UserInput /></Form.Item>
+            <Form.Item name="coverUserId" label="Backup"><UserInput /></Form.Item>
             <Form.Item name="coverQueueId" label="Cover team inbox"><Select allowClear placeholder="Conversation’s team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           </Space>
         </Card>

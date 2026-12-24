@@ -21,7 +21,7 @@ import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { notify } from '../messaging/notify.js';
 import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
-import { ab133Criteria, formProgram, loadSubject, noAgreement, refusal, transform, type Fix, type Subject } from './facts.js';
+import { ab133Criteria, checksCin, formProgram, loadSubject, noAgreement, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
 import { blankTasks } from '../clinical/assessment-tasks.js';
@@ -38,12 +38,16 @@ import { planOfPayer } from '../platform-console/send-gate.js';
 import { builtInSets, foreignForms, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
 import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
-import { formByMap, freshLibrary, requirementOf } from './library/store.js';
+import { formByMap, freshLibrary } from './library/store.js';
+import { officerFor } from '../compliance/settings.js';
+import { fieldByPath } from './library/fields.js';
+import { askForRule, ruleOf, rulesFor, stewardOf, type CaseRule } from './selection.js';
 import { practice, routeOf, type Via } from './routes-register.js';
 import { afterAnswer, afterSend, ledger, readBackProblem, whoSigns } from './steps.js';
 import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } from './pdf.js';
 
-export interface Entries { text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
+/** What staff put on the form. `by`: who gave each answer last, and when. `suggested`: answers the assistant offers; they are on no form until a person takes them. */
+export interface Entries { /** A single box prints only a Yes; No and Not sure stay on record here. */ answers?: Record<string, 'no' | 'unsure'>; by?: Record<string, { name: string; at: string }>; suggested?: Record<string, { value: string; kind: 'text' | 'check'; at: string }>; text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
   key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; date?: Control['date']; past?: true; one?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
@@ -147,7 +151,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.extra ? { extra: true as const } : {}), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
@@ -155,13 +159,13 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
       if (c.type === 'text') {
         const text = entries.text[c.name] ?? '';
         const day = text && c.date ? dayWritten(text, c.date) : null;
-        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'This day has not come yet.' : 'This is not a date. Choose the day.', kind: 'entry' });
+        if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'Choose a date that isn’t in the future.' : 'This is not a date. Choose the day.', kind: 'entry' });
         if (text) values.text[c.name] = text;
-        else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The plan’s blank came with this filled in. It was cleared. Fill it in if it is true.' : 'The form marks this as required.', kind: 'entry' });
+        else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The blank form came prefilled here, so it was cleared. Fill it in if true.' : 'The form marks this as required.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', text, ...(c.options ? { options: c.options } : {}) });
       } else {
         const checked = Boolean(c.on) && entries.checks[c.name] === c.on;
-        if (checked) values.checks[c.name] = c.on!; else if (c.preset && !entries.checks[c.name]) todo.push({ control: base.key, page: c.page, label: title, message: 'The plan’s blank came with this ticked. It was cleared. Tick it if it is true.', kind: 'entry' });
+        if (checked) values.checks[c.name] = c.on!; else if (c.preset && !entries.checks[c.name]) todo.push({ control: base.key, page: c.page, label: title, message: 'The blank form came with this box checked, so it was cleared. Check it if true.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', checked });
       }
       continue;
@@ -172,7 +176,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
     if (c.type === 'text') {
       let text = ''; let why = fact.ok ? undefined : fact.why;
       if (fact.ok) {
-        const t = transform(c.transform ?? 'text', fact.value);
+        const t = transform(c.transform ?? 'text', fact.value, checksCin(subject));
         if (t.problem && t.problem !== 'missing') why = `“${String(fact.value)}” ${t.problem}.`;
         text = t.text;
       }
@@ -219,7 +223,7 @@ const ties = (s: Subject, record: RecordRow) => ({ member_id: record.member_id ?
 
 const summary = (r: RecordRow) => ({
   id: String(r.id), number: r.number, formId: r.form_id, title: r.form_title, version: Number(r.version ?? 1), status: String(r.status),
-  finalizedAt: r.finalized_at ?? null, sentAt: r.sent_at ?? null, acknowledgeBy: r.acknowledge_by ?? null, acknowledgedAt: r.acknowledged_at ?? null,
+  finalizedAt: r.finalized_at ?? null, sentAt: r.sent_at ?? null, acknowledgeBy: r.acknowledge_by ?? null, acknowledgedAt: r.acknowledged_at ?? null, finalKind: r.final_kind ?? null,
 });
 
 async function chainFor(ctx: Ctx, where: { memberId?: string | null; referralId?: string | null; episodeId?: string | null }): Promise<RecordRow[]> {
@@ -241,12 +245,13 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   const existing = await chainFor(ctx, { memberId: subject.member ? String(subject.member.id) : null, referralId: subject.referral ? String(subject.referral.id) : null, episodeId: subject.episode ? String(subject.episode.id) : null });
   const checks = new Map((await editionChecks()).map((c) => [`${c.form_set}/${c.form_id}`, c]));
   const kept = await storedBlanks();
+  const rules = await rulesFor(ctx, subject); await askForRule(ctx, subject);
   // A plan's forms for other programs are not of interest on this case.
   const forms = subject.sets.flatMap((set) => set.forms.map((form) => ({ set, form }))).filter(({ set, form }) => (!ref.kind || f_kinds(ref.kind).includes(form.kind)) && form.kind !== ('reference' as string) && (!subject.program || !formProgram(form, set) || formProgram(form, set) === subject.program)).map(({ set, form }) => {
     const versions = existing.filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form));
     const check = checks.get(`${set.key}/${form.id}`);
     return {
-      plan: set.plan, statewide: set.statewide === true, set: set.key, url: form.url, blankKept: kept.has(form.sha256), hash: form.sha256.slice(0, 8), mapVersion: form.mapVersion ?? 1, requirement: form.requirement ?? requirementOf(form.id)?.requirement ?? null, requirementSource: form.requirementSource ?? requirementOf(form.id)?.source ?? null,
+      plan: set.plan, statewide: set.statewide === true, set: set.key, url: form.url, blankKept: kept.has(form.sha256), hash: form.sha256.slice(0, 8), mapVersion: form.mapVersion ?? 1, ...neededOf(form, ruleOf(rules, form)),
       id: form.id, title: form.title, number: form.number, language: form.language, kind: form.kind, phase: form.phase, purpose: form.purpose, channel: form.channel, pages: form.pages,
       hasSignature: needsSignedCopy(form), refusal: refusal(subject, form),
       edition: check && !check.matches ? 'changed' : 'current', versions: versions.map(summary),
@@ -257,8 +262,11 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   // One form of a kind is the plan's form. When none or several fit, a named person has a task to settle it.
   const choices = choicesOf(subject, ref.kind ? f_kinds(ref.kind) : ONE_OF); const live = (kind: string) => existing.some((r) => r.form_kind === kind && !['superseded', 'cancelled'].includes(String(r.status)));
   if (ctx.can('plan_form.edit')) await syncChoices(ctx, subject, choices, live);
+  // A form the plan asks for that is not in the library: it is named, never passed over.
+  const absent = rules.filter((r) => (!ref.kind || f_kinds(ref.kind).includes(r.kind)) && r.requirement !== 'optional' && !forms.some((f) => ruleOf([r], f as unknown as FormDef))).map((r) => ({ kind: r.kind, name: r.formName ?? r.formKey, requirement: r.requirement, source: r.source, dueWords: r.dueWords, rule: r.code, proposed: r.proposed }));
   return {
     choices: choices.filter((c) => c.state !== 'one' && !live(c.kind) && (c.kind !== 'discontinuation' || subject.episode?.stage === 'closing') && (c.kind !== 'authorization' || subject.episode)),
+    absent,
     plan: subject.set?.plan ?? subject.sets[0]?.plan ?? null, accepted: subject.set?.accepted ?? false, acceptanceNote: subject.set?.acceptanceNote ?? null, retrieved: subject.set?.retrieved ?? null,
     payer: subject.payer ? { id: subject.payer.id, name: subject.payer.name } : null,
     member: subject.member ? { id: subject.member.id, name: `${String(subject.member.first_name)} ${String(subject.member.last_name)}` } : null,
@@ -268,10 +276,15 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   };
 }
 
+/** Whether the form is needed, by when and where that is written: what was approved with its map, else the plan's selection rule. */
+const neededOf = (form: FormDef, rule: CaseRule | null) => ({
+  requirement: form.requirement ?? rule?.requirement ?? null, requirementSource: form.requirementSource ?? rule?.source ?? null, rule: rule?.code ?? null, ruleProposed: rule?.proposed ?? false, ruleNote: rule?.note ?? null, due: rule?.due ?? null, dueWords: rule?.dueWords ?? null,
+});
+
 /** The plan's rule on language editions. Until the plan has said which it takes, only the English edition is used for a real member (PROG-011). */
 async function editionProblem(ctx: Ctx, subject: Subject, form: FormDef): Promise<string | null> {
   if (!practice(ctx) && form.kind !== 'consent' && subject.payer && subject.sets.some((s) => s.planId && s.forms.includes(form)) && foreignForms(subject.payer, await planOfPayer(ctx.agency, String(subject.payer.id)))) return `${String(subject.payer.name)} has not confirmed that it takes another plan’s forms. Record its written confirmation on the payer.`;
-  if (!subject.episode || form.language.includes('English')) return null; const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'form_language', subject.today); if (rule?.value === 'english') return 'The plan takes the English edition of its forms.';
+  if (!subject.episode || form.language.includes('English')) return null; const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'form_language', subject.today); if (rule?.value === 'english') return 'This plan accepts only the English edition of its forms.';
   return rule && !rule.value && form.kind !== 'consent' && !practice(ctx) ? 'The plan has not said which language editions it takes. Use the English edition, or record the plan’s answer in the program’s rules.' : null;
 }
 
@@ -307,7 +320,8 @@ async function askForHelper(ctx: Ctx, subject: Subject, form: FormDef, start = t
   // A caregiver may stand in this form's boxes; another form may still need the authority, so its task stays.
   if (!start || !gap || gap.ok || !gap.why) return;
   await createTask(ctx, { subject: subject.helper.name ? `Check the authority of ${subject.helper.name} to act for the member` : 'Add the member’s parent or guardian and check their authority', description: `${form.title} asks for a parent, guardian or caregiver. ${gap.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
-    assignee_id: String(subject.episode?.care_manager_id ?? subject.member.care_manager_id ?? ctx.user.id), member_id: String(subject.member.id), episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: key });
+    // Who is missing is found by the care team; whether a person's authority holds is for the privacy officer.
+    assignee_id: (subject.helper.name ? await officerFor(ctx.agency.id) : null) ?? String(subject.episode?.care_manager_id ?? subject.member.care_manager_id ?? ctx.user.id), member_id: String(subject.member.id), episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: key });
 }
 /** Who the form names beside the member, or why nobody, to be read before it goes out. */
 function namedOn(form: FormDef, controls: ControlState[]): { name: string | null; why: string | null } | null {
@@ -321,7 +335,7 @@ function namedOn(form: FormDef, controls: ControlState[]): { name: string | null
 export async function addBlank(ctx: Ctx, setKey: string, formId: string, bytes: Buffer) {
   need(ctx, 'edit');
   const set = formSet(setKey); const form = set ? formDef(set.key, formId) : null;
-  if (!set || !form) throw badRequest('That form is not known.');
+  if (!set || !form) throw badRequest('This form isn’t recognized.');
   await storeBlank(set, form, bytes, ctx.user.name);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Added the blank for ${form.title} (${form.number})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { ok: true };
@@ -339,9 +353,11 @@ async function limits(set: FormSet, form: FormDef): Promise<Record<string, Field
 export async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; set: FormSet; form: FormDef; subject: Subject }> {
   need(ctx, 'view');
   const record = await getRecord(ctx, 'plan_form', id);
-  if (record.form_set === BY_HAND) throw conflict('This form is worked by hand. Record its steps on the form.');
+  if (record.form_set === BY_HAND) throw conflict('This form is completed manually. Record its steps on the form.');
   const { set, form } = await defsOf(record);
   const subject = await loadSubject(ctx, { memberId: record.member_id as string | null, referralId: record.referral_id as string | null, episodeId: record.episode_id as string | null });
+  // The notice a plan wants before services end stands with its selection rules.
+  if (form.kind === 'discontinuation') { const days = (await rulesFor(ctx, subject)).find((r) => r.kind === 'discontinuation')?.noticeDays; if (days) return { record, set, form: { ...form, noticeDays: days }, subject }; }
   return { record, set, form, subject };
 }
 
@@ -398,7 +414,8 @@ export async function view(ctx: Ctx, id: string) {
     rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject) && !(await ruleRefusesEsign(ctx, form, subject)), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
     map: { version: Number(record.form_map_version ?? 1), hash: String(record.blank_sha256 ?? form.sha256) }, exception: record.route_exception ?? null, editionReason: record.edition_reason ?? null,
     answer: record.answer ? { value: record.answer, on: record.answered_on, reference: record.answer_reference, note: record.answer_note } : null, answerBy: record.answer_by ?? null, answerLate: record.status === 'acknowledged' && !record.answer && Boolean(record.answer_by) && String(record.answer_by instanceof Date ? record.answer_by.toISOString() : record.answer_by).slice(0, 10) < today,
-    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
+    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), enteredBy: entriesOf(record).by ?? {}, suggestions: draft ? suggestionsOf(form, subject, entriesOf(record), shown.controls) : [], attested: entriesOf(record).attested,
+    basis: draft ? null : (record.record_values as { basis?: BoxBasis[] } | null)?.basis ?? null, said: entriesOf(record).answers ?? {},
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
@@ -407,12 +424,76 @@ export async function view(ctx: Ctx, id: string) {
     holds: holds.map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), billing: ctx.can('billing.submit') && record.form_kind === 'assessment' && !['superseded', 'cancelled'].includes(String(record.status)), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), send: ctx.can('plan_form.send'), reroute: ctx.can('plan_form.reroute'), billing: ctx.can('billing.submit') && record.form_kind === 'assessment' && !['superseded', 'cancelled'].includes(String(record.status)), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
   };
 }
 
+export interface FormSuggestion { id: string; control: string; page: number; label: string; value: string; now: string | null; from: string; take: boolean; fix?: Fix }
+/** What other records say differently, and what the assistant offers. None of it holds the form up, and none of it is on the form. */
+function suggestionsOf(form: FormDef, subject: Subject, entries: Entries, controls: ControlState[]): FormSuggestion[] {
+  const out: FormSuggestion[] = [];
+  for (const s of subject.suggestions) {
+    const box = form.controls.find((c) => c.fill === 'record' && (factPath(c) === s.path || (s.path === 'member.full_name' && /^member\.(first|last)$/.test(factPath(c))) || (s.path === 'member.address.full' && factPath(c).startsWith('member.address.') && !/no_fixed|frequent/.test(factPath(c)))));
+    if (box) out.push({ id: `record:${s.path}:${s.from}`, control: keyOf(box), page: box.page, label: s.label, value: s.value, now: s.now, from: s.from, take: s.take, fix: s.fix });
+  }
+  for (const [name, x] of Object.entries(entries.suggested ?? {})) {
+    const c = controls.find((k) => k.name === name && (x.kind === 'text' || k.on === x.value)); if (!c || c.mode !== 'entry') continue;
+    out.push({ id: `assistant:${name}`, control: c.key, page: c.page, label: cleanLabel(c.asks ?? c.label) || name, value: x.kind === 'check' ? cleanLabel(c.label) || x.value : x.value, now: x.kind === 'text' ? entries.text[name] ?? null : null, from: 'the assistant', take: true });
+  }
+  return out;
+}
+
+/** A person takes a suggestion over, or sets it aside. A contact detail goes into the member's own record under their name, and the form follows it. */
+export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string, take: boolean) {
+  need(ctx, 'edit'); if (assistantScope()) throw badRequest('A person decides about a suggestion, on the form itself.');
+  const { record, form, subject } = await load(ctx, id); if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
+  const entries = entriesOf(record);
+  if (suggestion.startsWith('assistant:')) {
+    const name = suggestion.slice('assistant:'.length); const s = entries.suggested?.[name]; if (!s) return view(ctx, id);
+    if (take) return save(ctx, id, s.kind === 'text' ? { text: { [name]: s.value } } : { checks: { [name]: s.value } });
+    const { [name]: _gone, ...rest } = entries.suggested!; await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...entries, suggested: rest } })); return view(ctx, id);
+  }
+  const s = suggestionsOf(form, subject, entries, []).find((x) => x.id === suggestion); if (!s || !take) return view(ctx, id);
+  if (!s.take || !subject.member || !suggestion.startsWith('record:member.phone:')) throw badRequest('Change this on the member’s record.');
+  await engineUpdate(ctx, 'member', String(subject.member.id), { phone: s.value }, { reason: `Taken from ${s.from} while completing ${String(record.number)}` });
+  return view(ctx, id);
+}
+
+const VERIFIER: Record<string, string> = { care_team: 'care manager', eligibility: 'eligibility staff', intake: 'intake', administrator: 'administrator' };
+/** One task for each person who can put blanks right, instead of one for each box: its lines name the box and what is wrong with it. It closes by itself when they are filled. */
+export async function assignBlanks(ctx: Ctx, id: string, to: Record<string, string | null | undefined> = {}) {
+  need(ctx, 'edit'); const { record, form, subject } = await load(ctx, id); if (record.status !== 'draft') throw conflict('This form is final.');
+  const todo = compute(form, subject, entriesOf(record)).todo; if (!todo.length) throw badRequest('Nothing is missing on this form.');
+  const groupsOf = blanksByRole(form, todo); const lead = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id); const made: string[] = [];
+  for (const [role, lines] of groupsOf) {
+    const task = await createTask(ctx, { subject: `Complete ${lines.length === 1 ? `“${lines[0]!.label}”` : count(lines.length, 'blank')} on ${form.title}`.slice(0, 200), description: lines.map((l) => l.line).join('\n').slice(0, 4000), assignee_id: to[role] || (role === 'administrator' ? await stewardOf(ctx) : null) || lead, due_date: subject.today, type: 'follow_up',
+      member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: `plan_form:${id}:blanks:${role}` });
+    made.push(String(task.id));
+  }
+  return { tasks: made.length };
+}
+/** The blanks by who can put them right, each in the words of its task. */
+export function blanksByRole(form: FormDef, todo: Todo[]): Map<string, Array<{ label: string; line: string }>> {
+  const out = new Map<string, Array<{ label: string; line: string }>>();
+  for (const t of todo) {
+    const c = form.controls.find((x) => keyOf(x) === t.control); const role = t.kind === 'entry' || !c?.source ? 'care_team' : fieldByPath.get(factPath(c))?.verifier ?? 'care_team';
+    const line = t.kind === 'entry' ? `Answer needed: ${t.label}` : /not been verified|not verified|coverage was last checked|did not show active/i.test(t.message) ? `Unverified: ${t.label}` : t.kind === 'conflict' || /^“/.test(t.message) ? `Invalid ${t.label}: ${t.message}` : `Missing fact: ${t.label}`;
+    out.set(role, [...(out.get(role) ?? []), { label: t.label, line: `${line} (page ${t.page})` }]);
+  }
+  return out;
+}
+/** Tasks for blanks close once nothing of theirs is missing. A form that is complete but for its signature gets one task for that, and a request with short notice one for its reason. */
+async function followUps(ctx: Ctx, record: RecordRow, form: FormDef, subject: Subject, entries: Entries): Promise<void> {
+  const id = String(record.id); const c = compute(form, subject, entries); const open = blanksByRole(form, c.todo); for (const role of Object.keys(VERIFIER)) if (!open.has(role)) await closeTask(ctx, `plan_form:${id}:blanks:${role}`);
+  const task = { member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, assignee_id: String(record.created_by ?? ctx.user.id), due_date: subject.today, type: 'follow_up', source: 'Plan form' } as const;
+  const waits = needsSignedCopy(form) && !c.todo.length && (!needsReview(form) || record.review_status === 'approved') && Object.keys({ ...entries.text, ...entries.checks }).length > 0;
+  if (waits) await createTask(ctx, { ...task, subject: `Get the signature on ${form.title}`.slice(0, 200), source_key: `plan_form:${id}:signature` }); else await closeTask(ctx, `plan_form:${id}:signature`);
+  const short = subject.episode && ruleFindings(form, c.values, subject.today).some((r) => r.level === 'notice' && /days’ notice/.test(r.message)); const key = subject.episode ? `short_notice:${String(subject.episode.id)}` : null;
+  if (short && !(await query(`select 1 from case_closing where agency_id = $1 and episode_id = $2 and coalesce(short_notice_reason, '') <> '' limit 1`, [ctx.agency.id, subject.episode!.id])).length) await createTask(ctx, { ...task, subject: `Record why the notice on ${form.title} is short`.slice(0, 200), source_key: key! }); else if (key && form.kind === 'discontinuation') await closeTask(ctx, key);
+}
+
 /** Saves what staff entered on the form. Prefilled controls and signature lines are not taken from the screen. */
-export async function save(ctx: Ctx, id: string, input: { text?: Record<string, string>; checks?: Record<string, string> }) {
+export async function save(ctx: Ctx, id: string, input: { text?: Record<string, string>; checks?: Record<string, string>; answers?: Record<string, 'no' | 'unsure' | ''> }) {
   need(ctx, 'edit');
   const { record, set, form, subject } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
@@ -422,41 +503,53 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   const entry = new Map(state.controls.filter((c) => c.mode === 'entry').map((c) => [c.key, c]));
   const names = new Set([...entry.values()].map((c) => c.name));
   const max = await limits(set, form);
-  const next: Entries = { text: { ...before.text }, checks: { ...before.checks }, attested: { ...before.attested } };
-  const at = now().toISOString();
+  const next: Entries = { text: { ...before.text }, checks: { ...before.checks }, attested: { ...before.attested }, by: { ...before.by }, suggested: { ...before.suggested }, answers: { ...before.answers } };
+  const at = now().toISOString(); const offered = Boolean(assistantScope());
   for (const [name, raw] of Object.entries(input.text ?? {})) {
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
     const value = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
-    if (value && assistantScope() && forPersonOnly(form, entry.get(name)!)) throw badRequest('Only a person may fill in this box: coverage, authorization, eligibility, a representative or a consent. Leave it empty and say so.');
+    if (value && assistantScope() && forPersonOnly(form, entry.get(name)!)) throw badRequest('Only a person can fill in this box (coverage, authorization, eligibility, representative, or consent). Leave it empty.');
     const limit = max[name]?.maxLength;
     if (limit !== undefined && value.length > limit) throw badRequest(`“${inWords(entry.get(name)!) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
     if (bad.length) throw badRequest(`“${inWords(entry.get(name)!) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
     const shape = entry.get(name)!.date; const day = shape && value ? dayWritten(value, shape) : null;
-    if (value) next.text[name] = shape && day ? writeDay(day, shape) : value; else delete next.text[name];
+    const written = value ? (shape && day ? writeDay(day, shape) : value) : '';
+    // The assistant suggests; only a person puts an answer on the form.
+    if (offered) { if (written && written !== before.text[name]) next.suggested![name] = { value: written, kind: 'text', at }; else delete next.suggested![name]; continue; }
+    if (written) next.text[name] = written; else delete next.text[name];
+    if (written !== (before.text[name] ?? '')) { next.by![name] = { name: ctx.user.name, at }; delete next.suggested![name]; }
   }
   for (const [name, raw] of Object.entries(input.checks ?? {})) {
     if (!names.has(name)) continue;
     const on = String(raw ?? '');
-    if (on && assistantScope() && forPersonOnly(form, { type: 'check', name, page: [...entry.values()].find((c) => c.name === name)!.page })) throw badRequest('Only a person may tick this box: a population of focus, an exclusion or the reason services end. Leave it empty and say so.');
+    if (on && assistantScope() && forPersonOnly(form, { type: 'check', name, page: [...entry.values()].find((c) => c.name === name)!.page })) throw badRequest('Only a person can check this box (population of focus, exclusion, or reason services end). Leave it empty.');
     if (on && !entry.has(`${name}|${on}`)) throw badRequest('That choice is not on the form.');
     if (on === (before.checks[name] ?? '')) continue;
-    if (on) next.checks[name] = on; else delete next.checks[name];
+    if (offered) { if (on) next.suggested![name] = { value: on, kind: 'check', at }; else delete next.suggested![name]; continue; }
+    next.by![name] = { name: ctx.user.name, at }; delete next.suggested![name];
+    if (on) { next.checks[name] = on; delete next.answers![name]; } else delete next.checks[name];
     // One answer only: a new choice takes the earlier one away.
     const one = on ? form.controls.find((c) => c.name === name && c.on === on)?.one : undefined;
     if (one) for (const c of form.controls) if (c.one === one && c.name !== name) { delete next.checks[c.name]; delete next.attested[c.name]; }
     // A tick that states a fact about the member is credited to the person who made it.
-    const attests = form.controls.find((c) => c.name === name && c.attests); if (attests && !ctx.can('plan_form.attest')) throw forbidden('Your role cannot tick what a reviewer attests: a population of focus or an exclusion.');
+    const attests = form.controls.find((c) => c.name === name && c.attests); if (attests && !ctx.can('plan_form.attest')) throw forbidden('Your role can’t check reviewer attestations (population of focus or exclusion).');
     if (attests && on) next.attested[name] = { by: ctx.user.id, name: ctx.user.name, at };
     else delete next.attested[name];
   }
-  const changed = JSON.stringify([next.text, next.checks]) !== JSON.stringify([before.text, before.checks]);
+  for (const [name, said] of Object.entries(input.answers ?? {})) {
+    const c = [...entry.values()].find((x) => x.name === name && x.type === 'check'); if (!c || form.controls.filter((x) => x.name === name).length > 1 || form.controls.find((x) => x.name === name)?.one) continue;
+    if (assistantScope()) throw badRequest('Only a person answers No or Not sure for a box.'); if (said === (before.answers?.[name] ?? '')) continue;
+    next.by![name] = { name: ctx.user.name, at }; delete next.suggested![name]; if (said) { next.answers![name] = said; delete next.checks[name]; delete next.attested[name]; } else delete next.answers![name];
+  }
+  const changed = JSON.stringify([next.text, next.checks, next.answers]) !== JSON.stringify([before.text, before.checks, before.answers ?? {}]);
   // An approval covers what the reviewer read. Changing the form afterwards means it is reviewed again.
   const review = changed && record.review_status === 'approved' ? { review_status: null, reviewed_by: null, reviewed_at: null, review_comment: null } : {};
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
   await askForHelper(ctx, subject, form, false);
   await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict'), ruleFindings(form, compute(form, subject, next).values, subject.today)));
   if (needsReview(form)) await blankTasks(ctx, record, form.title, blankRequired(compute(form, subject, next)), form.pages, false);
+  await followUps(ctx, record, form, subject, next);
   return view(ctx, id);
 }
 
@@ -466,15 +559,15 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
   need(ctx, 'edit');
   const { record, set, form, subject } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('This form is final. Make a correction to change it.');
-  if (form.kind !== 'care_plan' || /DII/.test(form.id)) throw badRequest('The care plan is brought in on the care plan form (Form D).');
+  if (form.kind !== 'care_plan' || /DII/.test(form.id)) throw badRequest('Import the care plan on the care plan form (Form D).');
   if (!subject.member) throw badRequest('This form has no member.');
   if (!ctx.can('care_plan.view')) throw forbidden('Your role cannot see care plans.');
   const before = entriesOf(record);
   let brought;
   try { brought = await fromCarePlan(ctx.agency.id, String(subject.member.id), form, before, await limits(set, form)); }
   catch (e) { throw conflict((e as Error).message); }
-  if (!brought.plan) throw badRequest('The member has no care plan to bring in yet. Build the goals with the member first.');
-  if (brought.placed) await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...before, text: { ...before.text, ...brought.text }, checks: { ...before.checks, ...brought.checks } }, ...ties(subject, record) }), { reason: `Goals brought in from care plan ${brought.plan.number}` });
+  if (!brought.plan) throw badRequest('The member has no care plan to import. Create goals with the member first.');
+  if (brought.placed) await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...before, text: { ...before.text, ...brought.text }, checks: { ...before.checks, ...brought.checks } }, ...ties(subject, record) }), { reason: `Goals imported from care plan ${brought.plan.number}` });
   return { placed: brought.placed, kept: brought.kept, left: brought.left, plan: brought.plan, form: await view(ctx, id) };
 }
 
@@ -487,9 +580,9 @@ const blankRequired = (state: ReturnType<typeof compute>) => state.todo.filter((
 export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null, unansweredReason?: string | null) {
   need(ctx, 'edit');
   const { record, form, subject } = await load(ctx, id);
-  if (!needsReview(form)) throw badRequest('Only the assessment form is sent for review.');
+  if (!needsReview(form)) throw badRequest('Only the assessment form can be submitted for review.');
   if (record.status !== 'draft') throw conflict('This form is already final.');
-  if (record.review_status === 'pending') throw conflict('This form is already waiting for its reviewer.');
+  if (record.review_status === 'pending') throw conflict('This form is already pending review.');
   const no = refusal(subject, form);
   if (no) throw conflict(no);
   const state = compute(form, subject, entriesOf(record));
@@ -501,7 +594,7 @@ export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | 
   const why = (unansweredReason ?? '').trim();
   if (open && !why) throw badRequest(`${count(open, 'question is', 'questions are')} unanswered. Answer them, or say why they are left blank.`);
   await openReview(ctx, { type: 'assessment', object: 'plan_form', record_id: id, summary: `${form.title} ${String(record.number)}`, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, reviewer_id: reviewerId });
-  await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, unanswered_reason: open ? why : null, ...ties(subject, record) }), { reason: open ? `Sent for review with ${count(open, 'unanswered question')}: ${why}` : 'Sent for review' });
+  await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, unanswered_reason: open ? why : null, ...ties(subject, record) }), { reason: open ? `Submitted for review with ${count(open, 'unanswered question')}: ${why}` : 'Sent for review' });
   await blankTasks(ctx, { ...record, ...ties(subject, record), review_requested_by: ctx.user.id }, form.title, blankRequired(state), form.pages, true);
   return view(ctx, id);
 }
@@ -526,12 +619,13 @@ export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 
   const hand = await isByHand(ctx.agency.id, id); const { record, form, subject } = hand ? await handSubject(ctx, id) : await load(ctx, id);
   if (record.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (record.review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   await updateRecord(ctx, 'plan_form', id, internal({ review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null }), { reason: decision === 'approved' ? 'Review: approved' : 'Review: returned for changes' });
   await closeReview(ctx, 'plan_form', id, 'assessment', decision, comment);
   if (decision === 'returned') {
     await createTask(ctx, { subject: `Assessment returned for changes: ${form.title}`, description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
   } else if (hand) await createTask(ctx, { subject: `Have ${form.title} signed`, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Plan form', source_key: `plan_form:${id}:step` });
+  if (!hand && decision === 'approved') { const f = await load(ctx, id); await followUps(ctx, f.record, f.form, f.subject, entriesOf(f.record)); }
   return hand ? viewByHand(ctx, id) : view(ctx, id);
 }
 
@@ -688,7 +782,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   await syncHolds(ctx, record, form, subject, reasonsNow(form, subject, entriesOf(record)));
   const no = refusal(subject, form);
   if (no) throw conflict(no); const agreed = noAgreement(subject, form); if (agreed) throw conflict(`${agreed} This form can’t be made final without the member’s agreement.`);
-  if (needsReview(form) && record.review_status !== 'approved') throw conflict(record.review_status === 'pending' ? 'This assessment is waiting for its reviewer. It can be finalized once it is approved.' : record.review_status === 'returned' ? 'The reviewer returned this assessment. Make the changes and send it for review again.' : 'A second person reviews the assessment before it is signed. Send it for review first.');
+  if (needsReview(form) && record.review_status !== 'approved') throw conflict(record.review_status === 'pending' ? 'This assessment is waiting for its reviewer. It can be finalized once it is approved.' : record.review_status === 'returned' ? 'The reviewer returned this assessment. Make the changes and send it for review again.' : 'A second person must review the assessment before signing. Submit it for review first.');
   if (!input.statement) throw badRequest('Confirm the statement before finalizing.');
   const state = compute(form, subject, entriesOf(record));
   const conflicts = state.todo.filter((t) => t.kind === 'conflict');
@@ -702,37 +796,37 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   // On a signed copy a person may have completed a blank by hand, so missing facts are theirs to accept; on a copy
   // made here they are simply missing.
   if (missing.length && !(hasSignature && input.acceptMissing)) {
-    throw conflict(`${missing.length === 1 ? 'One item is' : `${count(missing.length, 'item')} are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? ' If they were completed by hand on the signed copy, say so when finalizing.' : ''}`);
+    throw conflict(`${missing.length === 1 ? 'One item is' : `${count(missing.length, 'item')} are`} still missing: ${missing.slice(0, 6).map((t) => t.label).join(', ')}${missing.length > 6 ? ' and more' : ''}.${hasSignature ? ' If they were completed by hand on the signed copy, confirm that when finalizing.' : ''}`);
   }
   const made = await fill(await blank(set, form), form, state.values);
   if (made.problems.length) throw conflict(`The form could not be completed: ${made.problems.map((p) => `${p.control}: ${p.message}`).join(' ')}`);
   // Proof the file says what the screen says: every value is read back out of the file that was made.
   const back = await readBack(made.bytes);
   const same = (a: Record<string, string>, b: Record<string, string>) => Object.keys({ ...a, ...b }).every((k) => (a[k] ?? '') === (b[k] ?? ''));
-  if (!form.flatten && (!same(state.values.text, back.text) || !same(state.values.checks, back.checks))) { await readBackProblem(ctx, record, state.values, made.bytes); throw conflict('The filled form did not read back the same as the screen, so it was not finalized. Nothing was changed.'); }
+  if (!form.flatten && (!same(state.values.text, back.text) || !same(state.values.checks, back.checks))) { await readBackProblem(ctx, record, state.values, made.bytes); throw conflict('The filled PDF didn’t match the screen, so it wasn’t finalized. Nothing changed.'); }
   const generatedSha = createHash('sha256').update(made.bytes).digest('hex');
   const stem = `${String(record.number)} ${form.title} v${Number(record.version ?? 1)}`.replace(/[^\w .()-]+/g, ' ').replace(/\s+/g, ' ').trim();
   const links = [{ object: 'plan_form', recordId: id }];
   let finalDoc: { id: string; sha256: string };
   let signedHow: string; let signer: { name: string | null; credential: string | null; at: string | null } = { name: null, credential: null, at: null };
   if (hasSignature) {
-    if (!input.signedDocumentId) throw badRequest(signs ? 'This form has a signature line. Print it, have it signed, and attach the signed copy to finalize. Software never signs.' : 'The plan takes only its own form. Copy the values onto the plan’s blank and add that copy.');
+    if (!input.signedDocumentId) throw badRequest(signs ? 'This form has a signature line. Print it, have it signed, and attach the signed copy to finalize. Software never signs.' : 'This plan accepts only its own form. Copy the values onto the plan’s blank form and add that copy.');
     const signed = await getDocument(ctx, input.signedDocumentId, { viaRecord: true });
     if (!['application/pdf', 'image/png', 'image/jpeg', 'image/tiff'].includes(signed.mime)) throw badRequest('The signed copy must be a PDF or a scan (PNG, JPEG or TIFF).');
     const [same] = await query(`select 1 from audit_log where agency_id = $1 and object = 'plan_form' and record_id = $2 and action = 'export' and changes -> 'draft_copy' ->> 'to' = $3 limit 1`, [ctx.agency.id, id, signed.sha256]);
     const signing = await signingOf(ctx.agency.id, id);
     const electronic = signing?.status === 'completed' && signing.signed_document_id === signed.id ? signing : null;
     if (electronic && electronic.payload?.values !== fingerprint(state.values)) throw conflict('The form was changed after it was signed. Ask for a new signature.');
-    if (same || signed.sha256 === generatedSha) throw badRequest(signs ? 'That file is the unsigned copy made here. Attach the copy a person signed.' : 'That file was made here. Attach the plan’s own form as a person completed it.');
-    if (signed.sha256 === form.sha256) throw badRequest('That file is the empty blank. Attach the completed copy.');
-    if (signs && !(form.kind === 'consent' && !input.consent)) signer = whoSigns(ctx, electronic ? { name: electronic.signers, at: electronic.completed_at } : null, form.kind === 'consent' ? { name: input.consent?.signerName, on: input.consent?.signedOn } : { name: input.signerName, credential: input.signerCredential, on: input.signedOn }, form.kind === 'assessment');
+    if (same || signed.sha256 === generatedSha) throw badRequest(signs ? 'That file is the unsigned copy. Attach the signed copy.' : 'That file was generated by SupportSync. Attach the plan’s own completed form.');
+    if (signed.sha256 === form.sha256) throw badRequest('That file is the blank form. Attach the completed copy.');
+    if (signs && !(form.kind === 'consent' && !input.consent)) signer = whoSigns(ctx, electronic ? { name: electronic.signers, at: electronic.completed_at } : null, form.kind === 'consent' ? { name: input.consent?.signerName, credential: !input.consent?.signers.includes('representative') ? 'Member' : input.consent.signerRelationship || 'Representative', on: input.consent?.signedOn } : { name: input.signerName, credential: input.signerCredential, on: input.signedOn }, form.kind === 'assessment');
     // A signed consent form becomes the consent record, with each answer as the member marked it. The consent's own
     // rules decide whether it is complete; if they refuse, nothing is finalized.
     if (form.kind === 'consent') {
-      if (!input.consent) throw badRequest('Say when the form was signed and who signed it.');
+      if (!input.consent) throw badRequest('Signer name and date signed are required.');
       const answers = consentAnswers(form, entriesOf(record), input.consent);
       if (answers.missing.length) throw badRequest(`Mark the member’s answer for every permission, exactly as they marked the signed form. Missing: ${answers.missing.length} of ${answers.missing.length + Object.keys(answers.choices).length}.`);
-      if (!answers.contactChoice) throw badRequest('Mark the member’s choice about text and phone contact, as on the signed form.');
+      if (!answers.contactChoice) throw badRequest('Mark the member’s text and phone contact choice, as on the signed form.');
       const phone = entriesOf(record).text['Phone Number optional'] ?? state.values.text['Phone Number optional'] ?? (subject.member?.phone as string | null) ?? null;
       await recordConsent(ctx, {
         member_id: subject.member!.id, episode_id: subject.episode?.id ?? null, type: form.consentType, form_number: form.number.split(' (')[0], form_edition: /\(([^)]+)\)/.exec(form.number)?.[1] ?? null, title: form.title,
@@ -743,7 +837,7 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
         document_id: signed.id, document_sha256: signed.sha256, document_ref: `${String(record.number)} ${form.title}`.slice(0, 200),
       });
     }
-    await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (as completed, unsigned).pdf`, mime: 'application/pdf', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The copy of a plan form as completed here, before signing.', documentDate: subject.today });
+    await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (as completed, unsigned).pdf`, mime: 'application/pdf', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'Plan form as completed in SupportSync, before signing.', documentDate: subject.today });
     await query(`update o_document set locked = true, lock_reason = $3 where id = $1 and agency_id = $2`, [signed.id, ctx.agency.id, 'The signed final copy of a plan form. Corrections make a new version.']);
     finalDoc = { id: signed.id, sha256: signed.sha256 };
     signedHow = electronic ? `Signed electronically by ${electronic.signers ?? 'the signer'}` : signs ? (input.signedHow ?? '').trim() || 'Signed by hand; scanned copy attached' : 'Completed on the plan’s own form';
@@ -755,24 +849,39 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
   await updateRecord(ctx, 'plan_form', id, internal({
     ...ties(subject, record), status: 'finalized', finalized_at: now().toISOString(), finalized_by: ctx.user.id, attestation: STATEMENT, final_document_id: finalDoc.id, final_sha256: finalDoc.sha256, signed_how: signedHow, final_kind: signs ? 'signed' : 'attested', signer_name: signer.name, signer_credential: signer.credential, signed_at: signer.at,
     authorization_id: form.needsAuth ? subject.authorization?.id ?? null : record.authorization_id ?? null,
-    record_values: { values: state.values, controls: state.controls.map((c) => ({ ...c, mode: c.mode === 'never' ? 'never' : 'record', fix: undefined, why: undefined })), generatedSha256: generatedSha, factsSha256: fingerprint(state.values), blankSha256: form.sha256, mapVersion: form.mapVersion ?? 1, acceptedMissing: hasSignature && missing.length ? missing.map((t) => t.label) : [] },
+    record_values: { values: state.values, controls: state.controls.map((c) => ({ ...c, mode: c.mode === 'never' ? 'never' : 'record', fix: undefined, why: undefined })), basis: basisOf(form, subject, entriesOf(record), state.controls), generatedSha256: generatedSha, factsSha256: fingerprint(state.values), blankSha256: form.sha256, mapVersion: form.mapVersion ?? 1, acceptedMissing: hasSignature && missing.length ? missing.map((t) => t.label) : [] },
   }));
   // The case's own dates follow the signed form: the assessment is complete when its form is final, and so is the care plan.
   if (subject.episode && !record.correction_of_id) {
     const field = form.kind === 'assessment' ? 'assessment_done' : form.kind === 'care_plan' && !/DII/.test(form.id) ? 'care_plan_done' : null;
     if (field && !subject.episode[field]) await engineUpdate(ctx, 'episode', String(subject.episode.id), { [field]: subject.today }, { system: true, reason: `${form.title} finalized` });
   }
+  await closeOf(ctx, id);
   // The version this corrects stops being the current one only now, when its replacement is final.
   if (record.correction_of_id) await updateRecord(ctx, 'plan_form', String(record.correction_of_id), internal({ status: 'superseded' }), { system: true });
   return view(ctx, id);
+}
+
+/** A form that is final or canceled leaves no task of its boxes open. */
+async function closeOf(ctx: Ctx, id: string): Promise<void> { for (const k of [...Object.keys(VERIFIER).map((v) => `blanks:${v}`), 'signature']) await closeTask(ctx, `plan_form:${id}:${k}`); }
+
+export interface BoxBasis { box: string; page: number; label: string; type: 'payer' | 'checked' | 'person' | 'record'; source: string; by: string | null; on: string | null }
+/** Where every filled box stands on when the form is finished: the payer's answer, the product's own check, the member's record, or the person who entered it. */
+function basisOf(form: FormDef, subject: Subject, entries: Entries, controls: ControlState[]): BoxBasis[] {
+  return controls.filter((c) => c.text || c.checked).map((c) => {
+    const at = { box: c.key, page: c.page, label: cleanLabel(c.label) || c.name };
+    if (c.mode === 'entry') { const e = entries.by?.[c.name]; const a = entries.attested[c.name]; return { ...at, type: 'person' as const, source: 'Entered on the form', by: a?.name ?? e?.name ?? null, on: a?.at ?? e?.at ?? null }; }
+    const control = form.controls.find((x) => keyOf(x) === c.key); const b = control && subject.facts[factPath(control)]?.basis;
+    return b ? { ...at, ...b } : { ...at, type: 'record' as const, source: c.from ?? 'a record', by: null, on: subject.today };
+  });
 }
 
 /** Starts a correction: a new draft version with the same entries. The final copy it corrects is not touched. */
 export async function correct(ctx: Ctx, id: string, reason: string) {
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
-  if (!['finalized', 'sent', 'acknowledged', 'rejected'].includes(String(record.status))) throw conflict(record.status === 'draft' ? 'A draft can simply be changed.' : 'This version has already been replaced.');
-  if (!reason.trim()) throw badRequest('Say what is being corrected and why.');
+  if (!['finalized', 'sent', 'acknowledged', 'rejected'].includes(String(record.status))) throw conflict(record.status === 'draft' ? 'You can edit a draft directly.' : 'This version has already been replaced.');
+  if (!reason.trim()) throw badRequest('Description of the correction and the reason are required.');
   const [open] = await query<{ id: string }>(`select id from o_plan_form where agency_id = $1 and deleted_at is null and correction_of_id = $2 and status = 'draft'`, [ctx.agency.id, id]);
   if (open) return { id: open.id, created: false };
   // The copy that is corrected must still be the file that was finalized. Reading it checks its fingerprint.
@@ -787,15 +896,15 @@ export async function correct(ctx: Ctx, id: string, reason: string) {
 
 /** Records that the final copy went to the plan. The same version is never recorded as sent twice. */
 export async function send(ctx: Ctx, id: string, input: { via: string; reference?: string | null; sentAt?: string | null; proofDocumentId?: string | null; portalUser?: string | null; editionReason?: string | null; categories?: DisclosureCategory[]; part2Notice?: boolean }) {
-  need(ctx, 'edit'); if (!ctx.can('plan_form.finalize')) throw forbidden('Your role cannot record that a form was sent.');
+  need(ctx, 'edit'); if (!ctx.can('plan_form.send')) throw forbidden('Your role cannot record that a form was sent.');
   const { record, form, subject } = await load(ctx, id);
   if (record.status === 'draft') throw conflict('Finalize the form before sending it. Only a final copy is sent.');
   if (record.status === 'superseded' || record.status === 'cancelled') throw conflict('This version was replaced. Send the current version.');
-  if (record.status === 'rejected') throw conflict('The plan rejected this version. A rejected copy is never sent again. Make a correction.');
+  if (record.status === 'rejected') throw conflict('The plan rejected this version, so it can’t be sent again. Make a correction.');
   if (record.sent_at) throw conflict(`This version was already recorded as sent on ${agencyDay(ctx, record.sent_at)}. To send it again after a change, make a correction.`);
   // A safety hold, or an authority that ended, after the form was finalized: the copy on file names someone who may not be named any more.
   const named = namedOn(form, frozen(form, record).controls); const box = namesHelper(form).find((c) => c.source === 'representative.name'); const nowNamed = box && subject.facts[factPath(box)];
-  if (named?.name && nowNamed && !nowNamed.ok) throw conflict(`This form names ${named.name}. ${nowNamed.why ?? 'This person may not be named any more.'} Make a correction and send the new version.`);
+  if (named?.name && nowNamed && !nowNamed.ok) throw conflict(`This form names ${named.name}. ${nowNamed.why ?? 'This person can no longer be named.'} Make a correction and send the new version.`);
   // What was approved is what goes out: coverage and every value taken from the records are looked at once more (PROG-042).
   if (form.kind !== 'consent') {
     if (subject.member && !subject.identity.ok) throw conflict(`This form can’t be sent yet. ${subject.identity.why}`);
@@ -811,11 +920,11 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
       // A time from the person's own device can sit a little behind this server's clock. The same day is taken as
       // "right after it was finalized"; an earlier day is a real mistake.
       const dayOf = (d: Date) => dayIn(ctx.agency.timezone, d);
-      if (dayOf(at) < dayOf(finalized)) throw badRequest('The form cannot have been sent before it was finalized.');
+      if (dayOf(at) < dayOf(finalized)) throw badRequest('The sent date can’t be before the form was finalized.');
       at = finalized;
     }
   }
-  const newer = newerThan(record, form); if (newer && !newer.sameFile && !(ctx.can('notes.cosign') && input.editionReason?.trim())) throw conflict(`The plan has a newer edition of this form${newer.number ? ` (${newer.number})` : ''}. Correct the form to move it to the new edition, or a supervisor sends this one and says why.`);
+  const newer = newerThan(record, form); if (newer && !newer.sameFile && !(ctx.can('notes.cosign') && input.editionReason?.trim())) throw conflict(`The plan has a newer edition of this form${newer.number ? ` (${newer.number})` : ''}. Correct the form to use it, or a supervisor can send this one with a reason.`);
   await ledger(ctx, record, subject, { via: input.via as Via, reference: input.reference, at, proofId: input.proofDocumentId, portalUser: input.portalUser, categories: input.categories, part2Notice: input.part2Notice });
   const days = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   await updateRecord(ctx, 'plan_form', id, internal({
@@ -832,7 +941,7 @@ export async function acknowledge(ctx: Ctx, id: string, input: { reference: stri
   if (!record.sent_at) throw conflict('Record that the form was sent before recording the plan’s confirmation.');
   if (record.status === 'rejected') throw conflict('The plan rejected this version.');
   if (record.acknowledged_at) throw conflict('The plan’s confirmation is already recorded.');
-  if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation number, or say how the plan confirmed it.');
+  if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation number or how the plan confirmed.');
   const at = input.at ? new Date(input.at) : now();
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The confirmation time cannot be in the future.');
   const [payer] = await query<{ days: number | null }>(`select form_answer_days as days from o_payer where id = $1 and agency_id = $2`, [record.payer_id, ctx.agency.id]); const by = Number(payer?.days) > 0 ? addDays(dayIn(ctx.agency.timezone, at), Number(payer!.days)) : null;
@@ -846,8 +955,8 @@ export async function cancel(ctx: Ctx, id: string, reason: string) {
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
   if (record.status !== 'draft') throw conflict('Only a draft can be canceled. A final copy is kept.');
-  if (!reason.trim()) throw badRequest('Say why the draft is canceled.');
-  await updateRecord(ctx, 'plan_form', id, internal({ status: 'cancelled' }), { reason: reason.trim() });
+  if (!reason.trim()) throw badRequest('Cancellation reason is required.');
+  await updateRecord(ctx, 'plan_form', id, internal({ status: 'cancelled' }), { reason: reason.trim() }); await closeOf(ctx, id);
   return { ok: true };
 }
 

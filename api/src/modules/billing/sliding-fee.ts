@@ -70,7 +70,7 @@ defineAction({
     if (!i.id) return { id: (await create(ctx, 'sliding_fee_scale', data)).id };
     const had = await get(ctx, 'sliding_fee_scale', i.id); const [used] = await rows(ctx, 'sliding_fee_grant', 't.scale_id = $2', [i.id], 'limit 1');
     const same = isoDate(had.effective_from) === data.effective_from && n(had.income_one) === data.income_one && n(had.income_more) === data.income_more && JSON.stringify(((had.bands ?? []) as Band[]).map((b) => [b.up_to, b.pays, b.value])) === JSON.stringify(i.bands.map((b) => [b.up_to, b.pays, b.value]));
-    if (used && !same) throw badRequest('Members were measured with this scale, so its figures stay. End it, and add a new scale with the new figures.');
+    if (used && !same) throw badRequest('This scale has been used to assess members, so its amounts can’t change. End it and add a new scale.');
     await update(ctx, 'sliding_fee_scale', i.id, data, 'Sliding fee scale changed'); return { id: i.id };
   },
 });
@@ -91,7 +91,7 @@ async function work(ctx: Ctx, i: z.infer<typeof measure>) {
   return { scale, annual, percent, band, expires_on: addDays(String(isoDate(until)), -1) };
 }
 defineAction({
-  name: 'work_out_sliding_fee', title: 'Work out a sliding fee', effect: 'read', permission: ['billing.post'], description: 'Shows what a household pays on a scale. Saves nothing.', input: measure,
+  name: 'work_out_sliding_fee', title: 'Calculate a sliding fee', effect: 'read', permission: ['billing.post'], description: 'Shows what a household pays on a scale. Saves nothing.', input: measure,
   run: async (ctx, i) => { const w = await work(ctx, i); return { annual_income: w.annual, percent: w.percent, pays: bandWords(w.band), expires_on: w.expires_on }; },
 });
 defineAction({
@@ -100,10 +100,10 @@ defineAction({
   run: async (ctx, i) => {
     const w = await work(ctx, i); const last = i.expires_on ?? w.expires_on;
     if (last < i.starts_on) throw fieldError('expires_on', 'The last day is before the first day.'); if (last > w.expires_on) throw fieldError('expires_on', `This scale allows up to ${n(w.scale.valid_months)} months.`);
-    if (!i.proof_id && !i.no_proof_reason) throw fieldError('proof_id', 'Add the proof of income, or say why there is none.');
+    if (!i.proof_id && !i.no_proof_reason) throw fieldError('proof_id', 'Add proof of income, or enter why there is none.');
     if (i.proof_id) { const [d] = await query(`select 1 from o_document where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, i.proof_id, i.member_id]); if (!d) throw fieldError('proof_id', 'Choose a document of this member.'); }
     // A new one takes over from its first day; the one before it ends the day before.
-    for (const g of await rows(ctx, 'sliding_fee_grant', 't.member_id = $2 and t.expires_on >= $3 and t.starts_on < $3', [i.member_id, i.starts_on])) await update(ctx, 'sliding_fee_grant', g.id, { expires_on: addDays(i.starts_on, -1), end_reason: 'Measured again.' }, 'A new sliding fee takes over');
+    for (const g of await rows(ctx, 'sliding_fee_grant', 't.member_id = $2 and t.expires_on >= $3 and t.starts_on < $3', [i.member_id, i.starts_on])) await update(ctx, 'sliding_fee_grant', g.id, { expires_on: addDays(i.starts_on, -1), end_reason: 'Measured again.' }, 'Replaced by a new sliding fee');
     const made = await create(ctx, 'sliding_fee_grant', { member_id: i.member_id, scale_id: i.scale_id, household_size: i.household_size, income: i.income, income_period: i.income_period, annual_income: w.annual, guideline_percent: w.percent, pays: w.band.pays, pays_value: w.band.value, proof_id: i.proof_id ?? null, no_proof_reason: i.proof_id ? null : i.no_proof_reason, starts_on: i.starts_on, expires_on: last, recorded_by: ctx.user.id });
     return { id: made.id, percent: w.percent, pays: bandWords(w.band), expires_on: last };
   },

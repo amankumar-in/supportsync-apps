@@ -13,7 +13,7 @@ import { memberFor, newNumbers } from './write.js';
 const LAST = 60;
 
 async function open(ctx: Parameters<typeof readerOf>[0], threadId: string) {
-  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.');
+  if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned off AI writing help.');
   const reader = readerOf(ctx); const thread = await threadFor(reader, threadId);
   if (thread.sensitive) throw forbidden('This conversation is marked as sensitive. AI does not read it.');
   return { reader, thread, who: await memberFor(reader, thread.member_id) };

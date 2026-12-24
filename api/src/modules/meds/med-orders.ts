@@ -61,9 +61,9 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
   if (input.dose_amount <= 0) throw badRequest('Dose: enter a number above 0.');
   if (input.ordered_on > today) throw badRequest('Order date cannot be in the future.');
   if (input.schedule === 'prn') {
-    if (!input.prn_symptoms?.trim()) throw badRequest('Symptoms it is for is required for an as-needed medication.');
+    if (!input.prn_symptoms?.trim()) throw badRequest('Indication is required for an as-needed medication.');
     if (!(Number(input.prn_min_hours) > 0)) throw badRequest('Hours between doses is required for an as-needed medication.');
-    if (!(Number(input.prn_max_doses) >= 1)) throw badRequest('Most doses in 24 hours is required for an as-needed medication.');
+    if (!(Number(input.prn_max_doses) >= 1)) throw badRequest('Maximum doses in 24 hours is required for an as-needed medication.');
     if (s.community_care && !input.prn_ability) throw badRequest('Member can say when it is needed: record what the physician stated in writing.');
   }
   const staff = input.origin === 'staff';
@@ -142,9 +142,9 @@ export const medSteps: MedStep[] = [
   },
   {
     key: 'hold', label: 'Hold', open: (r, ctx) => r.status === 'active' && works(ctx),
-    asks: () => [{ ...datetime('from', 'Hold from', { required: true }), initial: now().toISOString() }, datetime('until', 'Until', { help: 'Leave empty to hold until someone resumes it.' }), text('directed_by', 'Directed by', { required: true, maxLength: 160 }), area('reason', 'Reason', { required: true, maxLength: 500 })],
+    asks: () => [{ ...datetime('from', 'Hold from', { required: true }), initial: now().toISOString() }, datetime('until', 'Until', { help: 'Leave empty to hold until resumed.' }), text('directed_by', 'Directed by', { required: true, maxLength: 160 }), area('reason', 'Reason', { required: true, maxLength: 500 })],
     run: async (ctx, r, v) => {
-      if (v.until && String(v.until) <= String(v.from)) throw badRequest('Until must be after Hold from.');
+      if (v.until && String(v.until) <= String(v.from)) throw badRequest('Hold until must be after Hold from.');
       const holds: Hold[] = [...((r.holds as Hold[] | null) ?? []), { from: String(v.from), until: (v.until as string | null) ?? null, reason: String(v.reason) }];
       return { patch: { holds, ...(new Date(String(v.from)) <= now() ? { status: 'held' } : {}) }, note: `${v.reason}. Directed by ${v.directed_by}.` };
     },
@@ -169,7 +169,7 @@ export const medSteps: MedStep[] = [
     key: 'stop', label: 'Stop order', danger: true, open: (r, ctx) => ['active', 'held'].includes(String(r.status)) && works(ctx),
     asks: () => [{ ...datetime('at', 'Last dose before', { required: true }), initial: now().toISOString() }, text('directed_by', 'Directed by', { required: true, maxLength: 160 }), area('reason', 'Reason', { required: true, maxLength: 500 }), { ...bool('list', 'Also stop it on the medication list'), initial: true }],
     run: async (ctx, r, v) => {
-      if (String(v.at) < iso(r.start_at)) throw badRequest('This is before the order started. Cancel is only for orders that never started.');
+      if (String(v.at) < iso(r.start_at)) throw badRequest('This time is before the order started. Cancel only orders that never started.');
       if (v.list && r.medication_id) await listed(ctx, String(r.medication_id), { status: 'stopped', stop_date: dayIn(ctx.agency.timezone, new Date(String(v.at))), stop_reason: String(v.reason).slice(0, 200) }, `Medication order ${r.number}`);
       return { patch: { status: 'stopped', stopped_at: v.at, stop_reason: v.reason }, note: `${v.reason}. Directed by ${v.directed_by}.` };
     },

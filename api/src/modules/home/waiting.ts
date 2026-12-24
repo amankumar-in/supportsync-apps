@@ -42,6 +42,6 @@ export async function waitingWork(ctx: Ctx): Promise<WaitingLine[]> {
 }
 
 defineAction({
-  name: 'get_waiting_work', title: 'See what waits', effect: 'read', permission: [], description: 'The kinds of work that wait for this person, with their counts, by what the role may do.',
+  name: 'get_waiting_work', title: 'See what’s waiting', effect: 'read', permission: [], description: 'The kinds of work that wait for this person, with their counts, by what the role may do.',
   input: z.object({}), run: async (ctx) => ({ lines: await waitingWork(ctx) }),
 });

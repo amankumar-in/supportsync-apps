@@ -42,13 +42,13 @@ export async function listSentCharges(ctx: Ctx, change: Row): Promise<number> {
     const price = await priceOf(ctx, l); const same = price && n(price.charge) === n(l.charge) && n(price.expected) === n(l.expected); if (same && !terms) continue;
     await query(`insert into billing_retro_charge (agency_id, change_id, line_id, claim_id, old_charge, old_expected, new_charge, new_expected) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (change_id, line_id) do nothing`, [ctx.agency.id, change.id, l.id, l.claim_id, l.charge ?? null, l.expected ?? null, price?.charge ?? null, price?.expected ?? null]); found += 1;
   }
-  if (found) await createTask(ctx, { subject: `Decide what to do with ${count(found, 'sent charge')} after change ${String(change.number)}`, description: `The change takes effect on ${usDays(effective)}, before these charges were sent. Follow the plan’s instruction: leave them, correct the claims, or bill them again. Nothing is sent by itself.`, assignee_id: (await billingPeople(ctx, { contractId }))[0] ?? null, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: key(change.id) });
+  if (found) await createTask(ctx, { subject: `Decide what to do with ${count(found, 'sent charge')} after change ${String(change.number)}`, description: `The change takes effect on ${usDays(effective)}, before these charges were sent. Follow the plan’s instruction: leave them, correct the claims, or bill them again. SupportSync doesn’t resend anything automatically.`, assignee_id: (await billingPeople(ctx, { contractId }))[0] ?? null, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: key(change.id) });
   return found;
 }
 
 const DECISION = z.enum(['leave', 'correct', 'rebill']);
 defineAction({
-  name: 'list_retro_charges', title: 'List sent charges a setup change reaches', effect: 'read', permission: ['billing_change.view', 'service_line.view'], description: 'Charges that were already sent when a rate or contract term changed for their date of service, with the old and the new price and what was decided for each.',
+  name: 'list_retro_charges', title: 'List sent charges affected by a setup change', effect: 'read', permission: ['billing_change.view', 'service_line.view'], description: 'Charges that were already sent when a rate or contract term changed for their date of service, with the old and the new price and what was decided for each.',
   input: z.object({ change_id: z.uuid().describe('The billing setup change.') }),
   run: async (ctx, i) => {
     const change = await get(ctx, 'billing_change', i.change_id); const p: unknown[] = [ctx.agency.id, i.change_id]; const open = mine(ctx, 'service_line', 'l.id', p);
@@ -58,7 +58,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'decide_retro_charges', title: 'Decide on sent charges after a setup change', effect: 'change', permission: ['service_line.edit', 'claim.edit'], description: 'Records for sent charges what the plan instructs after a retroactive change: leave them as sent, correct their claims, or bill them again. Correct starts a draft replacement of each claim with the new price; bill again starts a draft of a new first claim, unless the plan paid the old one. A person still approves and sends it.',
+  name: 'decide_retro_charges', title: 'Review sent charges after a setup change', effect: 'change', permission: ['service_line.edit', 'claim.edit'], description: 'Records for sent charges what the plan instructs after a retroactive change: leave them as sent, correct their claims, or bill them again. Correct starts a draft replacement of each claim with the new price; bill again starts a draft of a new first claim, unless the plan paid the old one. A person still approves and sends it.',
   input: z.object({ change_id: z.uuid().describe('The billing setup change.'), charge_ids: z.array(z.uuid()).min(1, 'Choose at least one charge.').max(500).describe('The charges.'), decision: DECISION.describe('leave, correct or rebill.'), instruction: z.string().trim().min(3, 'Plan’s instruction is required.').max(500).describe('What the plan said, who said it and when, or why the charges stay as they are.') }),
   run: async (ctx, i) => {
     const change = await get(ctx, 'billing_change', i.change_id);

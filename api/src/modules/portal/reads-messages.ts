@@ -16,7 +16,7 @@ export async function opensOnWebsite(agencyId: string, person: Reader, scope: Sc
     `select id, member_id, coalesce(is_guardian, false) as is_guardian, coalesce(may_discuss, false) as may_discuss, coalesce(may_schedule, false) as may_schedule, coalesce(may_receive_messages, false) as may_receive_messages,
             coalesce(may_sign, false) as may_sign, valid_from::text as valid_from, valid_until::text as valid_until, revoked_on::text as revoked_on, (deleted_at is not null) as deleted from o_member_contact where agency_id = $1 and id = $2`, [agencyId, person.id]);
   if (!contact) return false;
-  const [member] = await query<MemberFacts>(`select id, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, contact.member_id]);
+  const [member] = await query<MemberFacts>(`select id, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, contact.member_id]);
   if (!member) return false;
   const grants = await query<GrantFacts>(
     `select g.id, g.member_id, g.contact_id, g.account_id, g.scopes, g.basis, g.starts_on::text as starts_on, g.expires_on::text as expires_on, g.revoked_at, g.approved_at from portal_grant g join portal_account a on a.id = g.account_id and a.status = 'active'

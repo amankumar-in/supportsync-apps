@@ -12,7 +12,7 @@ import { readHours } from './hours.js';
 import { TRANSLATED } from './share.js';
 
 type Data = Record<string, unknown>;
-const NAMES: Record<string, string> = { description: 'Services offered', eligibility: 'Who is eligible', documents_needed: 'Documents to bring', how_to_apply: 'How to apply', cost_note: 'Notes on cost', hours_note: 'Notes on hours' };
+const NAMES: Record<string, string> = { description: 'Services offered', eligibility: 'Eligibility requirements', documents_needed: 'Documents to bring', how_to_apply: 'How to apply', cost_note: 'Notes on cost', hours_note: 'Notes on hours' };
 export function listingFields(all: FieldDef[]): FieldDef[] {
   const as = (key: string, label: string, required = false): FieldDef => ({ key, label, type: 'text', required });
   return [...all.filter((x) => !['needs', 'hours', 'translations', 'organization_id', 'source_key', 'owner_id'].includes(x.key)), as('needs', 'Needs', true), as('organization', 'Organization'), as('hours', 'Hours'), as('source_key', 'Source ID'), ...TRANSLATED.map((k) => as(`es_${k}`, `${NAMES[k]} (Spanish)`))];

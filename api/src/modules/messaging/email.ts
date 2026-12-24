@@ -27,7 +27,7 @@ export function readAddress(value: string | null | undefined): { name: string | 
 
 /** Finds who each copy is for. An address nobody can place is refused: nobody could say whether that person may be written to. */
 export async function findCopies(ctx: Ctx, list: CopyInput[]): Promise<{ copies: Copy[]; problems: string[] }> {
-  if (list.length > MAX_COPIES) throw badRequest(`An email can have at most ${MAX_COPIES} copies.`);
+  if (list.length > MAX_COPIES) throw badRequest(`An email can have at most ${MAX_COPIES} Cc recipients.`);
   const copies: Copy[] = []; const problems: string[] = [];
   const staff = async (where: 'id' | 'email', value: string) => (await query<{ id: string; name: string; email: string }>(`select u.id, u.name, u.email from "user" u join membership m on m.user_id = u.id and m.agency_id = $1 and m.status = 'active' where ${where === 'id' ? 'u.id = $2' : 'lower(u.email) = $2'} limit 1`, [ctx.agency.id, value]))[0];
   const add = (copy: Copy) => { if (!copies.some((c) => c.address === copy.address)) copies.push(copy); };
@@ -63,12 +63,12 @@ export async function copyProblems(agency: AgencyRow, copies: Copy[], message: {
     if (copy.address === message.toAddress) return `${copy.name} already gets this email.`;
     if (copy.userId) return (await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agency.id, copy.userId])).length ? null : `${copy.name} no longer works here.`;
     // An organization on an email about a member would be told about them: Forward records that instead.
-    if (copy.object === 'organization') return message.about ? `This conversation is about a member. Use Forward to include ${copy.name}: it records what is shared.` : null;
+    if (copy.object === 'organization') return message.about ? `This conversation is about a member. Use Forward to include ${copy.name}, so the disclosure is recorded.` : null;
     const person = copy.object && copy.id ? await loadPerson(agency.id, copy.object, copy.id) : null; if (!person) return `${copy.name} no longer has a record.`;
     if (addressOf(person, 'email') !== copy.address) return `The email address of ${person.name} changed. Choose them again.`;
     // Everybody on an email sees the others. A copy would tell an outsider that this person is a member.
-    if (message.about && person.memberId !== message.about) return `This conversation is about a member. ${person.name} is not one of their helpers. Use Forward, which records what is shared.`;
-    if (!message.about && person.memberId) return `${person.name} is ${person.kind === 'member' ? 'a member' : 'a member’s helper'}. A copy would show that to everyone on this email. Write to them in their own conversation.`;
+    if (message.about && person.memberId !== message.about) return `${person.name} isn’t one of this member’s helpers. Use Forward so the disclosure is recorded.`;
+    if (!message.about && person.memberId) return `${person.name} is ${person.kind === 'member' ? 'a member' : 'a member’s helper'}. A copy would reveal that to everyone on this email. Message them separately.`;
     const built = await decide(agency, { person, channel: 'email', purpose: message.purpose, body: message.body, subject: message.subject, fromApprovedTemplate: true });
     const stop = built.decision.checks.find((c) => !c.passed && c.effect === 'block' && c.code !== 'details' && c.code !== 'length'); return stop ? `${person.name}: ${stop.message}` : null;
   };
@@ -133,7 +133,7 @@ export function warningsFor(email: Pick<ReceivedEmail, 'from' | 'replyTo' | 'aut
   if (inName && inName !== from.address) out.push(`The name shows ${inName}, but the email came from ${from.address}.`);
   const name = agency.name.trim().toLowerCase();
   if (name.length > 3 && (from.name ?? '').toLowerCase().includes(name) && !agency.domains.includes(domain)) out.push(`The name says ${agency.name}, but the email came from outside.`);
-  const other = email.replyTo.map(readAddress).find((r) => r && siteOf(r.address.split('@')[1]!) !== siteOf(domain)); if (other) out.push(`Answers would go to another address: ${other.address}.`);
+  const other = email.replyTo.map(readAddress).find((r) => r && siteOf(r.address.split('@')[1]!) !== siteOf(domain)); if (other) out.push(`Replies will go to a different address: ${other.address}.`);
   const lie = read?.links.find((l) => { const shown = hostOf(l.text); const real = hostOf(l.href); return shown && real && siteOf(shown) !== siteOf(real); }); if (lie) out.push(`A link shows ${hostOf(lie.text)} but opens ${hostOf(lie.href)}.`);
   const file = email.files.find((f) => /\.(html?|zip|rar|7z|docm|xlsm|pptm|one)$/i.test(f.name)); if (file) out.push(`Open ${file.name} only if you expected it. Files of this kind can carry harmful programs.`);
   return out;

@@ -50,5 +50,5 @@ function RunDrawer({ id, run: r, targets, canBack, onBack, onClose }: { id: stri
 /** Said before anybody rolls back: what goes, and what stays. */
 function RollbackNote({ id, run }: { id: string; run: string }) {
   const q = useQuery({ queryKey: ['migration', id, 'rollback', run], queryFn: () => act<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }>('preview_migration_rollback', { migration_id: id, run_id: run }) }); const d = q.data; if (q.error) return <Alert type="error" showIcon className="ss-gap-bottom" title={errorText(q.error)} />; if (!d) return null;
-  return <><p>{formatNumber(d.removes)} records are removed and {formatNumber(d.restores)} get their earlier values back. Records that people worked on since stay.</p>{d.stays.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="These stay after the rollback" description={d.stays.map((s) => <div key={s.label}>{s.label}: {formatNumber(s.n)}</div>)} />}</>;
+  return <><p>{formatNumber(d.removes)} records are removed and {formatNumber(d.restores)} get their earlier values back. Records that were changed since then are kept.</p>{d.stays.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="Kept after rollback" description={d.stays.map((s) => <div key={s.label}>{s.label}: {formatNumber(s.n)}</div>)} />}</>;
 }

@@ -99,14 +99,14 @@ export function MergeModal({ def, master, duplicateId, others = [], onClose }: {
     <Modal title={`Merge ${def.plural.toLowerCase()}`} open width={ids.length > 2 ? 1100 : 900} onCancel={() => onClose(false)} destroyOnHidden
       onOk={() => void merge()} okText={`Merge ${def.plural.toLowerCase()}`} okButtonProps={{ loading: busy, disabled: !ready }}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <p>Choose the record that stays. Notes, tasks and files of the others move to it. You can undo the merge from the record that stays.</p>
+      <p>Select the record to keep. Notes, tasks, and files from the others move to it. You can undo the merge from that record.</p>
       {failed ? <Nothing title="A record could not load" /> : (
         <DataTable<Row> opens={null} rowKey="key" size="small" loading={!ready} pagination={false} dataSource={ready ? rows : []} locale={{ emptyText: ' ' }}
           columns={[
             { title: 'Field', dataIndex: 'label', width: 170 },
             ...ids.map((id) => {
               const record = records.find((r) => r.id === id);
-              return { key: id, title: <Radio checked={kept === id} onChange={() => { setKept(id); setChoice({}); }}>{kept === id ? 'Stays: ' : 'Keep '}{record?._name ?? ''}{record?.number ? ` ${String(record.number)}` : ''}</Radio>, render: (_: unknown, row: Row) => cell(row, record) };
+              return { key: id, title: <Radio checked={kept === id} onChange={() => { setKept(id); setChoice({}); }}>{kept === id ? 'Keeps: ' : 'Keep '}{record?._name ?? ''}{record?.number ? ` ${String(record.number)}` : ''}</Radio>, render: (_: unknown, row: Row) => cell(row, record) };
             }),
           ]} />
       )}

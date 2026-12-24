@@ -53,10 +53,10 @@ export async function earlierTime(view: View, appointmentId: string, on: boolean
   if (on && !open.length) {
     await engine.createRecord(who(view), 'waitlist_entry', {
       member_id: view.member.id, appointment_type_id: row.appointment_type_id, preferred_staff: row.staff_id ? [row.staff_id] : [], latest_date: dayIn(view.agency.timezone, row.start_at), status: 'waiting',
-      notes: 'Asked on the member website: an earlier time than the appointment on file.',
+      notes: 'Requested on the member website: an earlier time than the current appointment',
     }, { system: true });
   }
-  if (!on) for (const entry of open) await engine.updateRecord(who(view), 'waitlist_entry', entry.id, { status: 'removed', removed_reason: 'The member took themselves off on the member website.' }, { system: true });
+  if (!on) for (const entry of open) await engine.updateRecord(who(view), 'waitlist_entry', entry.id, { status: 'removed', removed_reason: 'The member left the waitlist on the member website.' }, { system: true });
   await note(view, on ? 'waitlist_joined' : 'waitlist_left', { event: row.id });
   return { ok: true };
 }

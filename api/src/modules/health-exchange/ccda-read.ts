@@ -122,7 +122,7 @@ export function readCcda(text: string, zoned: Zoned): Summary {
     const code = attr(one(s, 'code'), 'code') ?? ''; const kind = SECTION_KIND[code]; const read = kind ? reader[kind] : undefined; const title = textOf(one(s, 'title')) || attr(one(s, 'code'), 'displayName') || 'Section'; const before = entries.length;
     if (read) for (const e of all(s, 'entry')) { try { read(e); } catch { warnings.push(`An entry under ${title} could not be read.`); } }
     // A section that is only printed, or of a kind the chart has no place for, is kept for reading.
-    if (entries.length === before && !attr(s, 'nullFlavor')) { const printed = textOf(one(s, 'text')); if (printed && (read || !kind) && !/^no information recorded|^no entries in this summary|^not included/i.test(printed)) { entries.push({ kind: 'text', name: title, data: { text: printed.slice(0, 20_000) } }); if (read && printed.length > 40) warnings.push(`${title} is written as text only. Add anything that is needed by hand.`); } }
+    if (entries.length === before && !attr(s, 'nullFlavor')) { const printed = textOf(one(s, 'text')); if (printed && (read || !kind) && !/^no information recorded|^no entries in this summary|^not included/i.test(printed)) { entries.push({ kind: 'text', name: title, data: { text: printed.slice(0, 20_000) } }); if (read && printed.length > 40) warnings.push(`${title} is written as text only. Add anything that is needed manually.`); } }
   }
   for (const p of all(doc, 'documentationOf', 'serviceEvent', 'performer')) person(p);
 

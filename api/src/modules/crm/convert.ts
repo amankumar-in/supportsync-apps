@@ -145,7 +145,7 @@ defineAction({
   input: z.object({ lead_id: z.uuid().describe('The lead: it needs a name and a date of birth or a Medi-Cal ID'), payer_id: z.uuid().describe('The health plan to ask') }),
   run: async (ctx, i) => {
     const lead = await getRecord(ctx, 'lead', i.lead_id);
-    if (lead.type !== 'member' || lead.status === 'converted') throw badRequest('Eligibility is checked for prospective members.');
+    if (lead.type !== 'member' || lead.status === 'converted') throw badRequest('Eligibility can be checked only for prospective members.');
     if (!lead.last_name || !(lead.date_of_birth || lead.cin)) needs([...(!lead.last_name ? ['the last name'] : []), ...(!(lead.date_of_birth || lead.cin) ? ['the date of birth or Medi-Cal ID'] : [])], 'eligibility can be checked');
     const { check } = await runCheck(ctx, { memberId: '', leadId: lead.id, payerId: i.payer_id, reason: 'on_demand' });
     return { id: check.id, status: check.status, headline: check.headline, plan: check.plan_name, coverage_start: check.coverage_start, coverage_end: check.coverage_end, fix: check.reject_fix };

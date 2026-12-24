@@ -12,6 +12,7 @@ export function normalizeDefinition(partial: Partial<ReportDefinition> & { objec
     measures: partial.measures?.length ? partial.measures : [{ id: 'count', fn: 'count' }], calcs: partial.calcs ?? [], buckets: partial.buckets ?? [], ...(partial.related?.length ? { related: partial.related } : {}), highlights: partial.highlights ?? [],
     sort: partial.sort, limit: partial.limit ?? null, detailSort: partial.detailSort ?? [], showDetails: partial.showDetails ?? false, showSubtotals: partial.showSubtotals ?? true, showTotals: partial.showTotals ?? true,
     chart: partial.chart ?? { type: 'table' }, dashboardFields: partial.dashboardFields,
+    ...(partial.prompts?.length ? { prompts: partial.prompts } : {}), ...(partial.scope ? { scope: partial.scope } : {}), ...(partial.blocks?.length ? { blocks: partial.blocks } : {}),
   };
 }
 

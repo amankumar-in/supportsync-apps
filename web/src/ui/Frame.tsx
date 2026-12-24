@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
+import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
 import { Notices } from './Notices';
 import { Icon, type IconName } from './Icon';
@@ -17,19 +18,25 @@ export interface Menu {
   label: string; areas: MenuArea[]; area?: string; page?: string;
   /** Another menu inside the same frame (Admin, Settings): the way back, and a search over its pages. */
   back?: { label: string; to: string }; find?: ReactNode; empty?: ReactNode;
+  /** Under the areas: what this person keeps at hand. */ kept?: (onGo?: () => void) => ReactNode;
   /** Admin's groups: headings that open and close, not pages of their own. */
   groups?: boolean;
 }
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
 const BarSlot = createContext<HTMLElement | null>(null);
+/** The area and the page of the menu that hold the page on screen: the first steps of the way to it. */
+const Above = createContext<Array<{ to: string; label: string }>>([]);
 /** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
-  const slot = useContext(BarSlot); const { pathname } = useLocation();
+  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation();
   if (!slot) return null;
-  const from = to && !onBack ? cameFrom(pathname) : null; if (from) { to = from.to; label = from.label; }
-  const inside = <><Icon name="back" /><span>{label}</span></>;
-  return createPortal(to ? <Link to={to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>, slot);
+  const shown = (to && !onBack ? cameFrom(pathname) : null) ?? { to, label };
+  const inside = <><Icon name="back" /><span>{shown.label}</span></>;
+  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
+  // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
+  const steps = above.filter((s) => s.to !== shown.to && s.label !== shown.label && s.to !== pathname);
+  return createPortal(<>{back}{steps.length > 0 && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.to}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
 }
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
@@ -75,6 +82,7 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
         {menu.areas.map((a) => (menu.groups && a.pages.length ? <GroupItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} all={all} onGo={onGo} /> : <AreaItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} onGo={onGo} />))}
       </ul>
       {menu.empty}
+      {menu.kept?.(onGo)}
     </>
   );
 }
@@ -105,7 +113,8 @@ export interface FrameProps {
 export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked } = useLocation(); const how = useNavigationType();
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
-  useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []);
+  useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
+  const above = menu.back ? [{ to: menu.areas[0]?.path ?? menu.back.to, label: menu.label }] : at ? [{ to: at.path, label: at.label }, ...at.pages.filter((p) => p.key === menu.page && !p.own).map((p) => ({ to: p.path, label: p.label }))] : [];
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);
@@ -135,7 +144,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
         </header>
         <Notices />
         {going}
-        <main id={mainId} className="ss-content" tabIndex={-1}><BarSlot value={slot}>{children}</BarSlot></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><Above value={above}><BarSlot value={slot}>{children}</BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">

@@ -50,7 +50,7 @@ export function CarePlanPrintPage() {
       {plan.preferences && <section className="cl-print-section"><h4>How I like my care</h4><p className="cl-pre">{plan.preferences}</p></section>}
       {plan.culture && <section className="cl-print-section"><h4>What my team should know and respect</h4><p className="cl-pre">{plan.culture}</p></section>}
       {plan.strengths && <section className="cl-print-section"><h4>My strengths</h4><p className="cl-pre">{plan.strengths}</p></section>}
-      {plan.barriers && <section className="cl-print-section"><h4>What gets in the way</h4><p className="cl-pre">{plan.barriers}</p></section>}
+      {plan.barriers && <section className="cl-print-section"><h4>What makes this hard</h4><p className="cl-pre">{plan.barriers}</p></section>}
       <Typography.Title level={4} className="clp-print-h">My goals</Typography.Title>
       {shown.length ? shown.map(goalBlock) : <p>No goals are written yet.</p>}
       {plan.graduation && <section className="cl-print-section"><h4>I will be ready to finish the program when</h4><p className="cl-pre">{plan.graduation}</p></section>}

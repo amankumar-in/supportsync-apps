@@ -391,7 +391,7 @@
 .msg-secure-line .ant-btn-link { color: inherit; text-decoration: underline; }
 
 .msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
-.msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ss-space-4); padding-block-end: var(--ss-space-2); }
+.msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ant-margin); padding-block-end: var(--ant-margin-xs); }
 .msg-inbox-solo { display: flex; flex-direction: column; }
 
 /* ----- The page behind a secure email ----- */
@@ -418,3 +418,7 @@
 .notice-row .ant-list-item-action { display: flex; flex-wrap: wrap; row-gap: var(--ss-4); max-width: 100%; margin-inline-start: 0; }
 .notice-row { flex-wrap: wrap; }
 @media (max-width: 600px) { .notice-row.ant-list-item .ant-list-item-action { flex-basis: 100%; } .notice-row.ant-list-item .ant-list-item-action > li { padding-inline: 0; } .notice-row.ant-list-item .ant-list-item-action-split { display: none; } .notice-row.ant-list-item .ant-list-item-action .ant-btn-text { padding-inline: var(--ss-8); } }
+.notice-phone { max-width: var(--ss-card); }
+.notice-more { flex-basis: 100%; order: 1; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.notice-more summary { min-height: 24px; cursor: pointer; }
+.msg-uses { display: grid; gap: var(--ant-margin-xxs); margin: 0; padding: 0; list-style: none; }

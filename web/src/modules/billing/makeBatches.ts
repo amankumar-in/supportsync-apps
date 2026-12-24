@@ -20,7 +20,7 @@ export function useMakeBatches(work: (key: string, run: () => Promise<unknown>) 
   /** All approved claims that go electronically and are in no batch yet. Claims for a website, paper or an invoice stay where they are. */
   const batchAll = () => work('batch', async () => {
     const all = (await listAll<Claim>('claim', { filters: [{ field: 'status', op: 'eq', value: 'approved' }] }, 5000)).filter(electronic);
-    if (!all.length) { message.info('Every approved claim is in a batch or goes by hand.'); return; }
+    if (!all.length) { message.info('Every approved claim is in a batch or sent manually.'); return; }
     const groups = new Set(all.map(groupOf)).size;
     modal.confirm({ title: `Create ${count(groups, 'batch', 'batches')} from ${count(all.length, 'approved claim')}?`, okText: groups === 1 ? 'Create batch' : 'Create batches', content: 'One for each payer and billing type. Nothing is sent yet.', onOk: () => makeBatches(all) });
   });

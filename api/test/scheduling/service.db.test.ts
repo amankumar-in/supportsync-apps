@@ -204,7 +204,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('lets a scheduler book on a colleague’s calendar but not a peer with view-only sharing', async () => {
-    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', member_id: memberId, calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/look at, not to change/);
+    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', member_id: memberId, calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/shared with you as view only/);
     const booked = await actions.createEvent(admin, { kind: 'appointment', title: 'Visit', member_id: memberId, staff_id: ana.user.id, start_at: at(5, 9), end_at: at(5, 10) });
     expect(booked.event).toMatchObject({ calendar_id: anaCalendar, staff_id: ana.user.id });
     const told = await db.query<{ title: string }>(`select title from notification where user_id = $1 order by created_at desc limit 1`, [ana.user.id]);
@@ -259,7 +259,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // Not on the board before arriving; a vehicle is never a box.
     expect(Object.values(await names()).flat()).not.toContain(id);
     expect(Object.keys(await names())).not.toContain('ZZTEST Van');
-    await expect(board.placeMember(ana, id, String(waiting.id))).rejects.toThrow(/arrived/);
+    await expect(board.placeMember(ana, id, String(waiting.id))).rejects.toThrow(/Check the member in before assigning a room/);
     // Checked in to the waiting area, then moved to the booked room.
     await actions.changeStatus(ana, id, 'check_in', { location_id: String(waiting.id) });
     expect((await names())['ZZTEST Waiting area']).toEqual([id]);
@@ -289,7 +289,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const planB = await make('payer', { name: 'ZZTEST Plan B', short_name: 'Plan B', payer_id: 'ZZB', type: 'medi_cal_mcp' });
     const other = await make('member', { first_name: 'ZZTEST Rosa', last_name: 'Planb', date_of_birth: '1979-05-05', care_manager_id: cara.user.id });
     await make('coverage', { member_id: other.id, payer_id: planB.id, rank: 1, status: 'active', effective_date: '2027-01-01' });
-    const otherType = await make('appointment_type', { name: 'ZZTEST Intake only', default_duration: 30 });
+    const otherType = await make('appointment_type', { online_bookable: true, name: 'ZZTEST Intake only', default_duration: 30 });
     // Cara works Tuesday afternoons for Plan A members, and for intake only.
     await make('staff_availability', { name: 'Cara plan hours', staff_id: cara.user.id, effective_from: '2027-07-01', hours: { tue: [{ start: '13:00', end: '17:00', payer_ids: [String(planA.id)], appointment_type_ids: [String(otherType.id)] }] } });
     setNow(at(1, 8, 0, 7));
@@ -389,6 +389,43 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const payer = await make('payer', { name: 'ZZTEST Limits Plan', payer_id: 'ZZ003', type: 'medi_cal_mcp' }); const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', max_per_week: 1, service_code: 'G9008' }); const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
     const warned = async (day: number) => { const r = await actions.createEvent(admin, { ...base, start_at: at(day, 8), end_at: at(day, 9) }).then((x) => ({ id: String(x.event!.id), error: null as any }), (error) => ({ id: null, error })); if (r.id) await actions.deleteEvent(admin, r.id); return ((r.error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization').map((w) => w.message); };
     expect(await warned(15)).toEqual([]); const booked = await actions.createEvent(admin, { ...base, start_at: at(15, 8), end_at: at(15, 9) }, { override_reason: 'Test' }); expect(await warned(16)).toEqual(['The authorization allows 1 unit per week. 1 is used or booked in that week, and this visit needs 1.']); expect(await warned(22)).toEqual([]); await actions.deleteEvent(admin, String(booked.event!.id));
+  });
+
+  it('keeps a change of authorization and comment after booking, also on a canceled visit', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Edit Plan', payer_id: 'ZZ004', type: 'medi_cal_mcp' }); const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 5, service_code: 'G9008' });
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'ZZTEST Edited visit', member_id: memberId, start_at: at(29, 8), end_at: at(29, 9) }, { override_reason: 'Test' }); const id = String(made.event!.id);
+    await actions.updateEvent(admin, id, { authorization_id: auth.id }, { override_reason: 'Test' });
+    await actions.cancelEvent(admin, id, { reason: 'member_is_sick', cancelled_by: 'member' });
+    await actions.updateEvent(admin, id, { description: 'ZZTEST called to say so' });
+    const after = await engine.getRecord(admin, 'calendar_event', id);
+    expect(after).toMatchObject({ authorization_id: auth.id, description: 'ZZTEST called to say so', status: 'cancelled_by_member' });
+    await actions.deleteEvent(admin, id);
+  });
+
+  it('keeps a safety check-in, a status and a payment day to that day of a repeating visit', async () => {
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'ZZTEST Daily visit', member_id: memberId, start_at: at(29, 14), end_at: at(29, 15), rrule: 'FREQ=DAILY;COUNT=3' }, { override_reason: 'Test' });
+    const id = String(made.event!.id);
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/scheduling/safety.js');
+    const { localKey } = tz;
+    const key = (day: number) => localKey(tz.toLocal(new Date(at(day, 14)), LA));
+    const first = `${id}_${key(29)}`; const second = `${id}_${key(30)}`;
+    await runAction(admin, 'start_safety_checkin', { event_id: first, minutes: 30, backup_id: ana.user.id });
+    expect(await runAction(admin, 'get_safety_checkin', { event_id: second })).toMatchObject({ started_at: null, ended_at: null });
+    const dayOne = await actions.dayRowId(admin, first);
+    expect(dayOne).not.toBe(id);
+    expect(await runAction(admin, 'get_safety_checkin', { event_id: first })).toMatchObject({ mine: true });
+    const [series] = await db.query<{ safety_started_at: Date | null }>(`select safety_started_at from o_calendar_event where id = $1`, [id]);
+    expect(series!.safety_started_at).toBeNull();
+    await actions.changeStatus(admin, id, 'check_in', { occurrence: second.slice(id.length + 1) });
+    const dayTwo = await actions.dayRowId(admin, second);
+    expect(dayTwo).not.toBe(dayOne);
+    expect((await engine.getRecord(admin, 'calendar_event', dayOne)).status).toBe('scheduled');
+    expect((await engine.getRecord(admin, 'calendar_event', dayTwo)).status).toBe('checked_in');
+    await expect(actions.dayRowId(admin, id)).rejects.toThrow(/which occurrence/);
+    // The member's own link to the series changes nothing: it is for no one day.
+    const [token] = await db.query<{ confirm_token: string }>(`select confirm_token from o_calendar_event where id = $1`, [id]);
+    expect(await booking.publicAppointmentView(token!.confirm_token)).toMatchObject({ can_confirm: false, can_cancel: false, can_reschedule: false });
+    await actions.deleteEvent(admin, id, { scope: 'all' });
   });
 
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
@@ -588,7 +625,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
   it('group session: fills to capacity, waitlists the rest, promotes when a place frees, and keeps attendance per session', async () => {
     const others = await Promise.all(['Alder', 'Birch', 'Cedar'].map((name, i) => make('member', { first_name: 'Zztest', last_name: name, date_of_birth: `198${i}-02-02`, status: 'active', care_manager_id: ana.user.id })));
-    const groupType = await make('appointment_type', { name: 'Parenting group', default_duration: 90, group_allowed: true, capacity: 2 });
+    const groupType = await make('appointment_type', { online_bookable: true, name: 'Parenting group', default_duration: 90, group_allowed: true, capacity: 2 });
     const group = await actions.createEvent(ana, { kind: 'appointment', title: 'Parenting group', appointment_type_id: groupType.id, is_group: true, start_at: at(16, 13), end_at: at(16, 14, 30), rrule: 'FREQ=WEEKLY;COUNT=3' });
     const id = String(group.event!.id);
     expect(group.event).toMatchObject({ is_group: true, capacity: 2 });
@@ -643,7 +680,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const request = async () => (await db.query<{ status: string; type: string; day: string; note: string | null; by: string | null }>(`select status, type, start_date::text as day, decision_note as note, decided_by as by from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ana.agency.id, off.event!.id]))[0];
     expect(await request()).toMatchObject({ status: 'approved', type: 'personal', day: '2027-03-24', note: 'Enjoy', by: admin.user.id });
     await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-23', end_date: '2027-03-24' })).rejects.toThrow(/already covers/);
-    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/does not repeat/);
+    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/Time off can’t repeat/);
     const moved = await actions.updateEvent(anaNow, String(off.event!.id), { start_date: '2027-03-31', end_date: '2027-03-31', all_day: true }); expect(moved.event).toMatchObject({ approval_status: 'pending' }); expect(await request()).toMatchObject({ status: 'pending', day: '2027-03-31', note: null });
     const gone = await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await request()).toMatchObject({ status: 'cancelled' }); await actions.undoAction(anaNow, String(gone.undo_id)); expect(await request()).toMatchObject({ status: 'pending' });
     await actions.deleteEvent(anaNow, String(off.event!.id));
@@ -804,7 +841,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
   it('brings the member\'s chart to the appointment: interpreter, ride, coverage and telehealth consent', async () => {
     const maria = await make('member', { first_name: 'Zztest', last_name: 'Maria', date_of_birth: '1970-02-02', status: 'active', spoken_language: 'spanish', interpreter_needed: true, care_manager_id: ana.user.id });
-    const visitType = (await make('appointment_type', { name: 'Field visit', default_duration: 30, interpreter_task: true, ride_task: true, telehealth_allowed: true })).id;
+    const visitType = (await make('appointment_type', { online_bookable: true, name: 'Field visit', default_duration: 30, interpreter_task: true, ride_task: true, telehealth_allowed: true })).id;
     const booked = await actions.createEvent(ana, { kind: 'appointment', appointment_type_id: visitType, member_id: maria.id, start_at: at(12, 9, 0, 4), end_at: at(12, 9, 30, 4), transportation_needed: true, location_type: 'telehealth' }, { override_reason: 'Test' });
     // The interpreter need and language came from the chart; both tasks were made once, for the person who booked.
     expect(booked.event).toMatchObject({ interpreter_needed: true, language: 'spanish', transportation_needed: true });
@@ -879,7 +916,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const made = await actions.createEvent(boss, { title: 'ZZTEST locked visit', kind: 'appointment', start_at: at(29, 9), end_at: at(29, 10), member_id: memberId }, why);
     const id = String(made.event!.id);
     await actions.changeStatus(ana, id, 'check_in');
-    await expect(actions.updateEvent(ana, id, { start_at: at(29, 11), end_at: at(29, 12) })).rejects.toThrow(/Change its status before moving it/);
+    await expect(actions.updateEvent(ana, id, { start_at: at(29, 11), end_at: at(29, 12) })).rejects.toThrow(/Change its status before moving or reassigning/);
     await expect(actions.deleteEvent(ana, id)).rejects.toThrow(/Change its status before deleting it/);
     // What does not move it can still be changed.
     expect((await actions.updateEvent(ana, id, { description: 'ZZTEST brought the forms' })).event).toMatchObject({ status: 'checked_in' });

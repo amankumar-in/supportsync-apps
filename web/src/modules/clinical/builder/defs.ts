@@ -1,11 +1,12 @@
 // Helpers for editing a form definition in the builder: names for things, new fields, moving and renaming,
 // and turning rules into plain sentences.
-import { allFields, conditionFields, tr, type Condition, type ConditionOp, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection, type LText } from '../forms-eval';
+import { allFields, conditionFields, tr, withText, type Condition, type ConditionOp, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection, type LText } from '../forms-eval';
 
 export interface TypeInfo { type: FormFieldType; label: string; hint: string; group: 'Text and numbers' | 'Choices' | 'Dates' | 'Files and signatures' | 'Special' | 'Layout and results' }
 export const FIELD_TYPES: TypeInfo[] = [
   { type: 'short_text', label: 'Short answer', hint: 'Single line', group: 'Text and numbers' },
   { type: 'long_text', label: 'Long answer', hint: 'Multiple lines', group: 'Text and numbers' },
+  { type: 'rich_text', label: 'Formatted answer', hint: 'Bold, italic, and lists', group: 'Text and numbers' },
   { type: 'number', label: 'Number', hint: 'Number', group: 'Text and numbers' },
   { type: 'phone', label: 'Phone', hint: 'US phone', group: 'Text and numbers' },
   { type: 'email', label: 'Email', hint: 'Email', group: 'Text and numbers' },
@@ -19,7 +20,7 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'yes_no', label: 'Yes or no', hint: 'Yes or No', group: 'Choices' },
   { type: 'scale', label: 'Scale', hint: 'Numeric scale', group: 'Choices' },
   { type: 'matrix', label: 'Statement grid', hint: 'Rows with shared choices', group: 'Choices' },
-  { type: 'grid', label: 'Grid', hint: 'Ticks, text, or lists', group: 'Choices' },
+  { type: 'grid', label: 'Grid', hint: 'Checkboxes, text, or lists', group: 'Choices' },
   { type: 'rating', label: 'Rating', hint: 'Stars or faces', group: 'Choices' },
   { type: 'slider', label: 'Slider', hint: 'Drag to a number', group: 'Choices' },
   { type: 'ranking', label: 'Ranking', hint: 'Put in order', group: 'Choices' },
@@ -34,16 +35,17 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'terms', label: 'Terms', hint: 'Text with “I accept”', group: 'Files and signatures' },
   { type: 'body_map', label: 'Body diagram', hint: 'Mark places', group: 'Special' },
   { type: 'barcode', label: 'Barcode or QR', hint: 'Type or scan', group: 'Special' },
-  { type: 'unique_id', label: 'Unique ID', hint: 'Given by the system', group: 'Special' },
+  { type: 'unique_id', label: 'Unique ID', hint: 'Assigned automatically', group: 'Special' },
   { type: 'sequence', label: 'Number in order', hint: '1, 2, 3', group: 'Special' },
-  { type: 'timestamp', label: 'Sent time', hint: 'When it was sent in', group: 'Special' },
+  { type: 'timestamp', label: 'Sent time', hint: 'Date submitted', group: 'Special' },
   { type: 'hidden', label: 'Hidden value', hint: 'Filled from the record', group: 'Special' },
   { type: 'lookup', label: 'Record lookup', hint: 'Record search', group: 'Special' },
   { type: 'heading', label: 'Heading', hint: 'Section title', group: 'Layout and results' },
   { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
-  { type: 'image', label: 'Picture', hint: 'Shown, not answered', group: 'Layout and results' },
+  { type: 'image', label: 'Picture', hint: 'Display only', group: 'Layout and results' },
   { type: 'pdf', label: 'PDF', hint: 'A file from Documents', group: 'Layout and results' },
-  { type: 'divider', label: 'Divider', hint: 'A line', group: 'Layout and results' },
+  { type: 'video', label: 'Video', hint: 'A file from Documents', group: 'Layout and results' },
+  { type: 'divider', label: 'Divider', hint: 'Horizontal line', group: 'Layout and results' },
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
 ];
@@ -82,11 +84,10 @@ export const FORMULA_FUNCTIONS: Array<[string, string]> = [
 
 export const text = (value: LText | undefined | null) => tr(value, 'en');
 export const hasSpanish = (def: FormDefinition) => def.languages.includes('es');
-export function setLText(current: LText | undefined, lang: 'en' | 'es', value: string, spanish: boolean): LText | undefined {
-  const en = lang === 'en' ? value : tr(current, 'en');
-  const es = lang === 'es' ? value : typeof current === 'object' && current ? current.es ?? '' : '';
-  if (!spanish || !es) return en === '' && !es ? undefined : es ? { en, es } : en;
-  return { en, es };
+export function setLText(current: LText | undefined, lang: 'en' | 'es', value: string): LText | undefined {
+  // The other languages of the text stay with it.
+  const next = withText(current, lang, value);
+  return next === '' ? undefined : next;
 }
 export const esText = (value: LText | undefined) => (typeof value === 'object' && value ? value.es ?? '' : '');
 
@@ -131,6 +132,7 @@ export function newField(type: FormFieldType, def: FormDefinition): FormField {
   if (type === 'image') { field.label = 'Picture'; field.image = BLANK_PICTURE; }
   if (type === 'body_map') field.label = 'Mark where it hurts';
   if (type === 'pdf') field.label = 'Please read';
+  if (type === 'video') field.label = 'Please watch';
   return field;
 }
 
@@ -265,7 +267,7 @@ export function logicLines(def: FormDefinition): LogicLine[] {
         const name = text(field.label) || field.key;
         if (field.showIf) lines.push({ kind: 'Show a question', where: name, sentence: `Show “${name}” when ${describeCondition(def, field.showIf)}.`, uses: names(field.showIf), select: { kind: 'field', key: field.key } });
         if (field.requiredIf) lines.push({ kind: 'Require an answer', where: name, sentence: `“${name}” must be answered when ${describeCondition(def, field.requiredIf)}.`, uses: names(field.requiredIf), select: { kind: 'field', key: field.key } });
-        if (field.type === 'calculated' && field.formula) lines.push({ kind: 'Calculation', where: name, sentence: `“${name}” is worked out as: ${field.formula}`, uses: [], select: { kind: 'field', key: field.key } });
+        if (field.type === 'calculated' && field.formula) lines.push({ kind: 'Calculation', where: name, sentence: `“${name}” is calculated as: ${field.formula}`, uses: [], select: { kind: 'field', key: field.key } });
       }
     }
   }
@@ -275,7 +277,7 @@ export function logicLines(def: FormDefinition): LogicLine[] {
   }
   for (const rule of def.stops ?? []) lines.push({ kind: 'Stop early', where: 'Stop rule', sentence: `Stop the form with no score when ${describeCondition(def, rule.when)}. The person sees: “${text(rule.message)}”`, uses: names(rule.when) });
   for (const rule of def.alerts ?? []) lines.push({ kind: 'Alert', where: 'Alert', sentence: `Raise an alert${rule.task ? ' and create a follow-up task' : ''} when ${describeCondition(def, rule.when)}: “${text(rule.message)}”`, uses: names(rule.when) });
-  for (const rule of def.validations ?? []) lines.push({ kind: rule.level === 'warning' ? 'Warning' : 'Check', where: 'Check across answers', sentence: `${rule.level === 'warning' ? 'Warn' : 'Refuse to finish'} when ${describeCondition(def, rule.when)}: “${text(rule.message)}”`, uses: names(rule.when) });
+  for (const rule of def.validations ?? []) lines.push({ kind: rule.level === 'warning' ? 'Warning' : 'Check', where: 'Check across answers', sentence: `${rule.level === 'warning' ? 'Warn' : 'Block completion'} when ${describeCondition(def, rule.when)}: “${text(rule.message)}”`, uses: names(rule.when) });
   for (const score of def.scoring ?? []) for (const band of score.bands ?? []) if (band.when) lines.push({ kind: 'Score range', where: text(score.label), sentence: `The range “${text(band.label)}” (${band.min} to ${band.max}) applies only when ${describeCondition(def, band.when)}.`, uses: names(band.when) });
   return lines;
 }
@@ -290,6 +292,6 @@ export function downloadJson(name: string, data: unknown) {
 const WHAT: Record<string, string> = {
   type: 'kind of question', label: 'wording', help: 'help text', note: 'printed note', required: 'required', requiredIf: 'required-when rule', showIf: 'show-when rule', options: 'choices or points', validation: 'checks',
   formula: 'formula', rows: 'lines', columns: 'columns', scale: 'scale', scoreMap: 'points', sensitive: 'restricted setting', title: 'title', scoring: 'scoring', alerts: 'alerts', stops: 'stop rules', skips: 'skip rules',
-  validations: 'checks across answers', prefill: 'prefill', writeback: 'save to record', settings: 'settings', languages: 'languages', order: 'order of questions',
+  validations: 'checks across answers', prefill: 'prefill', writeback: 'save to record', settings: 'settings', languages: 'languages', words: 'button and message texts', video: 'video', document: 'PDF', image: 'picture', order: 'order of questions',
 };
 export const changeWord = (prop: string) => WHAT[prop] ?? prop;

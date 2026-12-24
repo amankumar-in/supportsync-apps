@@ -64,7 +64,7 @@ export function refusals(body: WorkflowBody, standard: WorkflowBody | null, know
       if (!step) { say('removed', `${name} is required by law, so it cannot be removed.`); continue; }
       if (!step.source.labels.includes('LAW') || !step.source.confirmed) say('source', `${name} is required by law. Its source cannot be changed.`);
       if (step.informational) say('informational', `${name} is required by law, so it cannot be shown for information only.`);
-      if (step.routine && !law.routine) say('routine', `${name} is required by law, so it has to be finished and cannot become a standing routine.`);
+      if (step.routine && !law.routine) say('routine', `${name} is required by law, so it must be completed and can’t become an ongoing step.`);
       if (before.has(law.key) && !after.has(law.key)) say('unreachable', `${name} is required by law, so a step has to lead to it.`);
       if (easier(law, step)) say('completion', `${name} is required by law, so it has to be proven the same way as before, or more strictly.`);
       const kept = new Map((step.evidence ?? []).map((e) => [e.key, e]));

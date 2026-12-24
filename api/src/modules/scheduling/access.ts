@@ -110,7 +110,7 @@ export async function requireCalendar(ctx: Ctx, id: string, wanted: Level): Prom
   const level = calendarLevel(ctx, calendar);
   if (level === 'none') throw notFound('Calendar');
   if (!atLeast(level, wanted)) {
-    throw forbidden(wanted === 'manage' ? 'Only people who manage this calendar can change its settings or sharing.' : wanted === 'edit' ? 'This calendar is shared with you to look at, not to change.' : 'This calendar is not shared with you.');
+    throw forbidden(wanted === 'manage' ? 'Only people who manage this calendar can change its settings or sharing.' : wanted === 'edit' ? 'This calendar is shared with you as view only.' : 'This calendar is not shared with you.');
   }
   return { ...calendar, level };
 }

@@ -33,12 +33,13 @@ export function NoteEditor({ object, id, start, draft, hint, okText, problem, wo
   const memberId = object === 'member' ? id : null; const mayPhrases = can('note.view');
   const phrases = useQuery({ queryKey: [...phrasesKey(memberId), 'use'], queryFn: () => act<PhraseList>('list_text_phrases', { member_id: memberId }), enabled: mayPhrases, staleTime: 60_000 });
   const people = useMemo(() => meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id), [meta]);
+  const groups = useMemo(() => [...meta.teams.map((t) => ({ key: `team:${t.id}`, name: t.name, more: 'Team' })), ...(meta.roles ?? []).map((r) => ({ key: `role:${r.id}`, name: r.name, more: 'Role' }))], [meta]);
   const suggest = useMemo<Suggest[]>(() => [
-    { sign: '@', options: people.map((p) => ({ key: p.id, label: p.name, more: p.title ?? undefined, text: `@${p.name}` })) },
+    { sign: '@', options: [...people.map((p) => ({ key: p.id, label: p.name, more: p.title ?? undefined, text: `@${p.name}` })), ...groups.map((g) => ({ key: g.key, label: g.name, more: g.more, text: `@${g.name}` }))] },
     // Without a member, a phrase that asks for a member's details has nothing to fill in.
     { sign: '.', options: (phrases.data?.phrases ?? []).filter((p) => !p.text.includes('{{')).map((p) => ({ key: p.id, label: p.shortcut, more: p.text, text: p.text })) },
     { sign: '#', options: (phrases.data?.phrases ?? []).filter((p) => !p.text.includes('{{')).map((p) => ({ key: p.id, label: p.shortcut, more: p.text, text: p.text })) },
-  ], [people, phrases.data]);
+  ], [people, groups, phrases.data]);
   const send = async (next: string) => {
     if (next === last.current) return; last.current = next; setKept('saving');
     try { await api(`/api/o/${object}/${id}/activity/draft`, { method: 'PUT', json: { rich: next } }); setKept(htmlToText(next) ? 'saved' : null); } catch { last.current = ''; setKept(null); }
@@ -52,7 +53,7 @@ export function NoteEditor({ object, id, start, draft, hint, okText, problem, wo
     setBusy(true); setError(null); clearTimeout(wait.current);
     try {
       const ids = []; for (const f of files) ids.push(await putFile(f, object, id));
-      const was = done.current; done.current = true; try { await onSave({ rich: html, ...(ids.length ? { files: ids } : {}), mentions: people.filter((p) => text.includes(`@${p.name}`)).map((p) => p.id) }, hold); } catch (e) { done.current = was; throw e; }
+      const was = done.current; done.current = true; try { await onSave({ rich: html, ...(ids.length ? { files: ids } : {}), mentions: [...people.filter((p) => text.includes(`@${p.name}`)).map((p) => p.id), ...groups.filter((g) => text.includes(`@${g.name}`)).map((g) => g.key)].slice(0, 20) }, hold); } catch (e) { done.current = was; throw e; }
       if (ids.length) void client.invalidateQueries({ queryKey: documentsKey });
     } catch (e) { if (e instanceof Error) setError(e.message); } finally { setBusy(false); }
   };

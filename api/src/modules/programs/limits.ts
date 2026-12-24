@@ -41,7 +41,7 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
   // Community Supports is billed for what was delivered, with its evidence, never from a plan or a canceled delivery (PROG-142).
   if (programType === 'cs' && e && !line.is_outreach) {
     const [d] = await openTags('billing', () => query<Row>(`select number, outcome, quantity::float as quantity from o_service_delivery where agency_id = $1 and episode_id = $2 and deleted_at is null and (note_id = $3::uuid or $4::date between delivered_on and coalesce(delivered_to, delivered_on)) order by (note_id = $3::uuid) desc nulls last, (outcome in ('delivered', 'partial')) desc limit 1`, [ctx.agency.id, e.id, line.note_id ?? null, on]));
-    if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} was not made, so there is nothing to bill.`);
+    if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} wasn’t completed, so there’s nothing to bill.`);
   }
   if (programType === 'reentry' || programType === 'prerelease') { const [rule, limit, modifier] = await Promise.all(['reentry_billing', 'reentry_bundle_limit', 'reentry_modifier'].map((k) => ruleFor(query, ctx.agency.id, line, k, on)));
     if (!(rule?.value === 'yes' && rule.confirmed && limit?.confirmed && limit.value && modifier?.confirmed && modifier.value)) hold('reentry_unconfirmed', 'The reentry billing rules for this plan are not confirmed. An administrator confirms them on the program’s Rules tab.');

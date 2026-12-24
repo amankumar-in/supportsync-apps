@@ -18,7 +18,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
-  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
 import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
@@ -71,7 +71,7 @@ export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ crea
       license_status: def.license?.status ?? 'agency_owned', license_note: licenseText(def) || null, license_confirm_needed: Boolean(def.license?.confirmBeforeUse),
       source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null, min_age: form.minAge ?? null, max_age: form.maxAge ?? null, status: 'draft',
     });
-    if (!pending) await publishVersion(ctx, record, def, 'Standard form as shipped');
+    if (!pending) await publishVersion(ctx, record, def, 'Standard form (unchanged)');
     created.push(def.key);
   }
   await newEditions(ctx);
@@ -125,6 +125,7 @@ export async function getForm(ctx: Ctx, id: string) {
     requested: Boolean(draft) && (form.publish_request as { checksum?: string } | null)?.checksum === hashOf(draft!),
     problems: draft ? checkDefinition(draft) : ['This form has no content yet.'],
     wordingPending: draft ? pendingWording(draft) : [],
+    reviews: draft ? Object.fromEntries(Object.entries((form.translation_reviews ?? {}) as Record<string, TranslationReview>).map(([l, r]) => [l, { reviewer: r.reviewer, at: r.at, current: r.hash === translationHash(draft, asLang(l)) }])) : {},
     missingTranslations: draft ? Object.fromEntries(draft.languages.filter((l) => l !== 'en').map((l) => [l, missingTranslations(draft, l)])) : {},
   };
 }
@@ -188,10 +189,11 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
   if (pending.length) throw badRequest('The wording of this form is not loaded. Record the license and load the wording before publishing.');
   assertLicensed(form, 'publish');
   const reviews = (form.translation_reviews ?? {}) as Record<string, TranslationReview>;
-  if (def.languages.includes('es') && !form.standard) {
-    if (missingTranslations(def, 'es').length) throw badRequest('Some text has no Spanish yet. Add it, or remove Spanish from the form’s languages.');
-    // A shipped standard form keeps the wording it came with; an agency's own words need a named reader.
-    if (reviews.es?.hash !== translationHash(def, 'es')) throw badRequest(reviews.es ? 'The Spanish wording changed after its review. Record a new translator review.' : 'Record who reviewed the Spanish translation before publishing it.');
+  // A shipped standard form keeps the wording it came with; an agency's own words need a named reader, in each language.
+  if (!form.standard) for (const lang of def.languages.filter((l) => l !== 'en')) {
+    const name = languageName(lang); const missing = missingTranslations(def, lang).length;
+    if (missing) throw badRequest(`${count(missing, 'text')} ${missing === 1 ? 'has' : 'have'} no ${name} yet. Add ${missing === 1 ? 'it' : 'them'}, or remove ${name} from the form’s languages.`);
+    if (reviews[lang]?.hash !== translationHash(def, lang)) throw badRequest(reviews[lang] ? `The ${name} wording changed after its review. Record a new translator review.` : `Record who reviewed the ${name} translation before publishing it.`);
   }
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
   await checkEmbedded(ctx, def);
@@ -224,7 +226,7 @@ export async function retireForm(ctx: Ctx, id: string, retire: boolean) {
 /** Records that a person checked the licence terms (and holds any permission needed) before the form is used with members. */
 export async function confirmLicense(ctx: Ctx, id: string, reference: string) {
   assertCan(ctx, 'forms.publish');
-  if (reference.trim().length < 3) throw badRequest('Say where the licence or permission is recorded.');
+  if (reference.trim().length < 3) throw badRequest('Enter where the license or permission is recorded.');
   const form = await getRecord(ctx, 'form_definition', id);
   await sysUpdate(ctx, 'form_definition', id, { license_confirmed_at: now().toISOString(), license_confirmed_by: ctx.user.id, license_reference: reference.trim().slice(0, 250) });
   await logEvent(ctx, 'form_definition', form, 'license_confirmed', `License confirmed: ${reference.trim().slice(0, 200)}`);
@@ -293,7 +295,7 @@ async function loadResponse(ctx: Ctx, id: string): Promise<{ response: RecordRow
   return { response, def: rows[0].definition, facts };
 }
 const evaluateResponse = (ctx: Ctx, def: FormDefinition, answers: Answers, facts: Record<string, unknown>, lang: unknown) =>
-  evaluateForm(def, answers, { ctx: facts, today: todayOf(ctx), lang: (lang === 'es' ? 'es' : 'en') as Lang });
+  evaluateForm(def, answers, { ctx: facts, today: todayOf(ctx), lang: asLang(lang) });
 
 /** Hides answers to sensitive questions from people without access to sensitive information. */
 function maskAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Answers {
@@ -323,13 +325,13 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
     const { assessmentSource } = await import('../planforms/assessment.js');
     const where = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId, memberId: input.memberId });
-    if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, and that form is this member’s assessment. Open it from the member’s assessments so the questions are asked once.`);
+    if (where.source === 'plan') throw badRequest(`${where.planName} has its own assessment form, which serves as this member’s assessment. Open it from the member’s assessments so questions aren’t asked twice.`);
   }
   const published = await publishedForm(ctx, formRecord.id);
   if (formRecord.license_confirm_needed && !formRecord.license_confirmed_at) throw badRequest('Before this form is used with members, an administrator must confirm its license terms (Setup, Forms).');
   const def = published.definition;
   const language = input.language ?? 'en';
-  if (!(def.languages as string[]).includes(language)) throw badRequest('This form is not available in that language yet.');
+  if (!(def.languages as string[]).includes(language)) throw badRequest('This form isn’t available in that language.');
   const { facts, age } = await formContext(ctx, input.memberId, input.episodeId);
   const minAge = formRecord.min_age as number | null; const maxAge = formRecord.max_age as number | null;
   if (minAge !== null || maxAge !== null) {
@@ -396,6 +398,8 @@ function stillCarried(response: RecordRow, next: Answers, confirmed: string[] = 
 export function keepGiven(def: FormDefinition, current: Answers, next: Answers): Answers {
   const out = { ...next };
   for (const field of allFields(def)) if (isSignature(field) || ['unique_id', 'sequence', 'timestamp', 'hidden'].includes(field.type)) { if (current[field.key] === undefined) delete out[field.key]; else out[field.key] = current[field.key]; }
+  // Formatted text is kept as the few parts it may have, whatever was sent.
+  for (const field of allFields(def)) if (field.type === 'rich_text' && out[field.key] !== undefined) { const clean = cleanRich(out[field.key]); if (clean) out[field.key] = clean; else delete out[field.key]; }
   return out;
 }
 /** What is stored once a form is sent in: an answer to a question a rule hid is dropped unless the form keeps it, and the time is stamped. */
@@ -547,7 +551,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
-  if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Say how the answers were given: in person, by phone or by video.');
+  if (String(response.form_key).startsWith('dhcs_8765_') && (!response.answer_source || response.answer_source === 'paper') && response.fill_source !== 'member') throw badRequest('Select how the answers were collected: in person, phone, or video.');
   const open = unansweredOf(response, def, evaluation, unanswered);
   await refuseRepeats(ctx.agency.id, response.form_id, id, def, evaluation.values);
   const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
@@ -640,7 +644,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
   if (response.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (response.completed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (response.signed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   if (decision === 'approved') await assertChecked(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other');
   // Sent back before anybody signed it, the form is open again. The answers as they were sent stay in its history.
   const reopen = decision === 'returned' && response.status === 'completed' && !response.signature_request_id;
@@ -723,7 +727,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_')) throw badRequest('Only the DHCS screening tools have a score override.');
   if (response.status === 'draft') throw badRequest('Complete the screening first.');
-  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. Nobody acts on its result.');
+  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. No one acts on its result.');
   if (response.total_score === null || response.total_score === undefined) throw badRequest('This screening stopped early and has no score to override.');
   const license = await overrideLicense(ctx);
   if (!license) throw badRequest(`A score can be overridden only by one of the license types the state lists. ${(await overrideCheck(ctx)).problem ?? ''}`.trim());
@@ -773,7 +777,7 @@ export async function recordSudOffer(ctx: Ctx, id: string, state: 'offered' | 'a
 // ----- PDF-ready payload -----
 export async function printResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
-  const lang = (response.language === 'es' ? 'es' : 'en') as Lang;
+  const lang = asLang(response.language);
   const evaluation = evaluateForm(def, await hideLookups(ctx, def, (response.answers ?? {}) as Answers), { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang });
   const member = facts.member as Record<string, unknown>;
   // Completed forms print the scores stored at completion, never a fresh calculation.
@@ -816,7 +820,7 @@ export async function ownFacts(row: FillRow, def: FormDefinition): Promise<Answe
     return field && OWN_FACTS.includes(fact) && TYPED.includes(field.type) && !field.sensitive && !field.hidden && !field.readOnly ? [{ key: field.key, fact }] : [];
   });
   if (!wanted.length) return {};
-  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, concat_ws(' ', first_name, last_name) as full_name, preferred_name, date_of_birth::text as date_of_birth, phone, email, street, city, state, zip from o_member where id = $1 and agency_id = $2`, [row.member_id, row.agency_id]);
+  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, concat_ws(' ', first_name, last_name) as full_name, preferred_name, date_of_birth::text as date_of_birth, phone, email, case when confidential_address is true then mailing_street else street end as street, case when confidential_address is true then mailing_city else city end as city, case when confidential_address is true then mailing_state else state end as state, case when confidential_address is true then mailing_zip else zip end as zip from o_member where id = $1 and agency_id = $2`, [row.member_id, row.agency_id]);
   // Written as a person writes it: a stored "+18055550123" means nothing to them.
   const written = (fact: string, value: string) => (fact === 'date_of_birth' ? value.slice(0, 10) : fact === 'phone' ? value.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : value);
   return Object.fromEntries(wanted.flatMap(({ key, fact }) => (m?.[fact] ? [[key, written(fact, m[fact]!)]] : [])));
@@ -866,7 +870,7 @@ function carriedFor(row: FillRow, def: FormDefinition, shown: boolean): Answers 
  * what was carried from their last copy, and that only to someone who has shown who they are (`known`): signed in, or past the link's check.
  */
 export function formFor(row: FillRow, def: FormDefinition, known = false, /** Their own facts from the record (ownFacts). */ facts: Answers = {}) {
-  const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
+  const lang = asLang(row.language);
   const carried = carriedFor(row, def, known);
   const own = memberAnswers(row);
   const words = Object.fromEntries(Object.keys(carried).flatMap((k) => (row.answers[otherKey(k)] !== undefined ? [[otherKey(k), row.answers[otherKey(k)]]] : [])));
@@ -884,12 +888,16 @@ export function formFor(row: FillRow, def: FormDefinition, known = false, /** Th
 export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
 export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[]; /** A helper filling it on the member website, by name. */ helper?: string | null; /** Their own record facts they were shown (ownFacts). */ facts?: Answers } = {}) {
-  const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
-  const at = now();
+/** What somebody outside the agency sent, kept to the questions of the form: no signature, no value the server gives and nothing that was not asked. */
+export function cleanAnswers(def: FormDefinition, answers: Answers): Answers {
   const known = new Set(allFields(def).map((f) => f.key));
+  return wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
+}
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[]; /** A helper filling it on the member website, by name. */ helper?: string | null; /** Their own record facts they were shown (ownFacts). */ facts?: Answers } = {}) {
+  const lang = asLang(row.language);
+  const at = now();
   const before = memberAnswers(row);
-  const clean: Answers = wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
+  const clean = cleanAnswers(def, answers);
   // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
@@ -939,7 +947,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   await query(
     `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
      values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
-    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Check the form the member sent in (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
+    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
       `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);

@@ -213,7 +213,7 @@ class Builder {
       const label = [...labels, field.label].join(' › ');
       const kind = key === 'id' ? 'text' : kindOf(field);
       if ((field.sensitive || field.seenWith) && !this.options.system && !seesField(this.ctx, field)) {
-        if (!allowMasked) throw forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`);
+        if (!allowMasked) throw Object.assign(forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`), { closedField: Boolean(field.seenWith) });
         return { sql: `(case when ${columnExpr(field, alias)} is null then null else '•••••' end)`, kind: 'text', label, masked: true };
       }
       if (field.wholeFile && !this.options.system && this.ctx.role.record_access !== 'all') throw forbidden(`"${field.label}" names several members. Your role cannot use it in a report.`);
@@ -298,7 +298,7 @@ class Builder {
   /** The query over the related records of one row: "notes of this episode in the last 30 days". Same access rules as everywhere. */
   private relatedQuery(spec: RelatedSpec, field?: FieldRef): { from: string; value: Val | null } {
     const target = this.objects.get(spec.object);
-    if (!target) throw badRequest(`"${spec.label}" reads records that are not available.`);
+    if (!target) throw badRequest(`“${spec.label}” uses records that aren’t available.`);
     if (!this.options.system && !mayRead(this.ctx, target.key)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
     if (this.alias !== 't') throw badRequest('Related records cannot be nested.');
     this.relatedCount += 1;
@@ -414,7 +414,7 @@ class Builder {
         const op = { gt: '>', gte: '>=', lt: '<', lte: '<=' }[filter.op];
         return `${target} ${op} ${p(value)}${this.castFor(val)}`;
       }
-      default: throw badRequest('This report uses a filter that is not known.');
+      default: throw badRequest('This report uses an unsupported filter.');
     }
   }
 
@@ -645,9 +645,9 @@ function buildGroup(builder: Builder, spec: GroupSpec): BuiltGroup {
 
 /** A group whose heading alone would point to a person: a name, a number, a single day. Refused when the readers may not see the people. */
 function assertNamesNobody(group: BuiltGroup, objects: Map<string, ResolvedObject>, def: ReportDefinition, spec: GroupSpec): void {
-  const { val, meta } = group; const say = (why: string): never => { throw badRequest(`“${meta.label}” can’t group a report for readers who may not see the records: ${why}`); };
+  const { val, meta } = group; const say = (why: string): never => { throw badRequest(`“${meta.label}” can’t group a report for people who can’t see the records: ${why}`); };
   const coded = (key: string) => /(^|_)code$|^diagnosis_\d+$|^modifier_\d$/.test(key);
-  if (val.kind === 'record' && (!val.ref || objects.get(val.ref)?.base.phi)) say('it names single records.');
+  if (val.kind === 'record' && (!val.ref || objects.get(val.ref)?.base.phi)) say('it identifies single records.');
   if (val.kind === 'number') say('single values can point to one person. Put them into ranges.');
   if (meta.kind === 'date') {
     if (/birth|deceased|death/.test(val.field?.key ?? '') && meta.grain !== 'year') say('use years.');
@@ -714,6 +714,19 @@ export async function withAgingSteps(agencyId: string, def: ReportDefinition): P
   return { ...def, buckets: def.buckets.map((b) => (b.steps === 'aging' ? { ...b, ranges } : b)) };
 }
 
+/** Whoever does not see rates reads the counts of a report about money: the amounts are left out by name. A tile or gauge of one amount has nothing else to show and is refused. */
+function withoutClosedAmounts(builder: Builder, def: ReportDefinition): { def: ReportDefinition; left: string[] } {
+  const closed = new Set<string>(); let refusal: unknown = null;
+  for (const m of def.measures ?? []) {
+    if (m.fn === 'formula') { if ([...formulaRefs(parseFormula(m.formula ?? ''))].some((name) => closed.has(name))) closed.add(m.id); continue; }
+    try { if (m.field) builder.ref(m.field); if (m.filters?.length) builder.filters(m.filters); } catch (error) { if ((error as { closedField?: boolean }).closedField) { closed.add(m.id); refusal = error; } }
+  }
+  if (!closed.size) return { def, left: [] };
+  if (['metric', 'gauge'].includes(def.chart?.type) && (!def.chart.measure || closed.has(def.chart.measure))) throw refusal;
+  const measures = def.measures.filter((m) => !closed.has(m.id)); const chart = { ...def.chart }; if (chart.measure && closed.has(chart.measure)) chart.measure = measures[0]?.id; if (chart.measure2 && closed.has(chart.measure2)) delete chart.measure2;
+  return { def: { ...def, measures, chart, sort: def.sort?.by && closed.has(def.sort.by) ? undefined : def.sort, highlights: def.highlights?.filter((h) => !closed.has(h.target)) }, left: def.measures.filter((m) => closed.has(m.id)).map((m) => m.label?.trim() || 'Amount') };
+}
+
 export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptions = {}): Promise<ReportResult> {
   let options = await withPayersOfCategory(ctx, given);
   const objects = await loadObjects(options.system ? ctx.agency.id : ctx);
@@ -721,19 +734,21 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   const fiscalStart = fiscalStartMonth(options.fiscalStart);
   if (!root) {
     const module = MODULE_OF[def.object] ?? 'matching';
-    return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
+    return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which isn’t turned on.` } };
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
   if (!options.system && root.key === 'audit_entry') await (await import('../security/audit-log.js')).assertAuditOpen(ctx);
   if (def.blocks?.length) return joinBlocks(ctx, def, options, runReport, (key) => options.system || mayRead(ctx, key));
   const asked = askedFilters(def, options.dashboard?.asks); if (asked.length) options = { ...options, extraFilters: [...(options.extraFilters ?? []), ...asked] };
   def = withChosenPeriod(await withAgingSteps(ctx.agency.id, def), objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
+  const open = withoutClosedAmounts(new Builder(ctx, objects, root, def, options), def); def = open.def;
   const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;
   const rowSpecs = (def.rows ?? []).slice(0, 3);
   const colSpecs = (def.cols ?? []).slice(0, 2);
   const result: ReportResult = { ...emptyResult(def, fiscalStart), objectLabel: root.label, objectPlural: root.plural, threshold, suppressed: Boolean(threshold) };
+  if (open.left.length) result.warnings.push(`Your role does not show amounts. Left out: ${open.left.join(', ')}.`);
 
   try {
     // ----- Summary -----
@@ -783,7 +798,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
       if (measure.fn === 'count' && !val) sql = `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}${tail}::float`;
       else {
         if (!val) throw badRequest(`Choose the field to ${measure.fn === 'count_distinct' ? 'count' : 'total'} for "${measure.label ?? measure.id}".`);
-        if (val.kind === 'array' || val.kind === 'json') throw badRequest(`"${val.label}" cannot be totalled.`);
+        if (val.kind === 'array' || val.kind === 'json') throw badRequest(`“${val.label}” can’t be totaled.`);
         const numeric = val.kind === 'number' || val.kind === 'boolean';
         const input = val.kind === 'boolean' ? `(case when ${val.sql} then 1 else 0 end)` : val.sql;
         select.push(`${measure.fn === 'count_distinct' ? `(${input})::text` : val.kind === 'datetime' && measure.fn !== 'count' ? builder.dateSql(val) : input} as v${i}`);
@@ -890,7 +905,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
       ]);
       const columns: DetailColumn[] = specs.map((spec, i) => ({
         id: `c${i}`, field: spec.field, label: spec.label?.trim() || vals[i]!.label,
-        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}),
+        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}), ...(spec.fill ? { fill: spec.fill } : {}),
       }));
       const option = (list: string | undefined, value: unknown) => picklists.get(list ?? '')?.find((o) => o.value === value)?.label ?? (value === null || value === undefined ? null : String(value));
       const detailRows: DetailRow[] = rows.map((row, n) => {
