@@ -347,7 +347,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),

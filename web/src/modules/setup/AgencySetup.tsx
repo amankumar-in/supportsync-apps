@@ -14,7 +14,7 @@ import { Columns, Head, Notice, Page, Section, Side, Status } from '../../ui/Pag
 import { PdfPages } from '../documents/PdfPages';
 
 interface Place { street?: string; unit?: string; city?: string; state?: string; zip?: string }
-interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null }
+interface Profile { name: string; legal_name: string | null; npi: string | null; tax_id: string | null; timezone: string; phone: string | null; fax: string | null; website: string | null; address: Place | null; mailing: Place | null; app_name: string | null; logo_url: string | null; color: string; logo_named: boolean; print_logo: boolean; print_line: string | null; print_footer: string | null; second_color: string | null; icon_url: string | null; sign_in_url: string | null; email_header: string | null }
 interface Data { version: number; profile: Profile; logo_on_paper: boolean; print_line: string; sender: string; sign_in: string; member_site: string }
 interface Check { color: string; ratio: number; passes: boolean; nearest: string; needed: number }
 type Values = Profile & { other_mailing: boolean };
@@ -40,6 +40,7 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
   useEffect(() => { if (!dirty) return undefined; const ask = (e: BeforeUnloadEvent) => e.preventDefault(); window.addEventListener('beforeunload', ask); return () => window.removeEventListener('beforeunload', ask); }, [dirty]);
 
   const put = (patch: Partial<Values>) => { form.setFieldsValue(patch as never); setDirty(true); };
+  const picture = async (key: 'icon_url' | 'sign_in_url', file: File) => { setLoading(true); try { const body = new FormData(); body.append('file', file); const done = await api<{ url: string }>(`/api/setup/agency/logo?use=${key === 'icon_url' ? 'icon' : 'sign_in'}`, { method: 'POST', body }); put({ [key]: done.url }); form.setFields([{ name: key, errors: [] }]); } catch (e) { form.setFields([{ name: key, errors: [failed(e)] }]); } finally { setLoading(false); } };
   const upload = async (file: File) => { setLoading(true); setProblem(null); try { const body = new FormData(); body.append('file', file); const done = await api<{ url: string }>('/api/setup/agency/logo', { method: 'POST', body }); put({ logo_url: done.url, print_logo: true }); form.setFields([{ name: 'logo_url', errors: [] }]); } catch (e) { form.setFields([{ name: 'logo_url', errors: [failed(e)] }]); } finally { setLoading(false); } };
   const save = async (v: Values) => {
     setBusy(true); setProblem(null);
@@ -78,6 +79,9 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="color" label="Brand color" required getValueFromEvent={(c: { toHexString: () => string }) => c.toHexString().slice(0, 7)}><ColorPicker showText disabledAlpha format="hex" disabledFormat presets={[{ label: 'Easy to read', colors: BRAND_CHOICES }]} /></Form.Item>
           {check.data && <div className="ap-check" role="status">{check.data.passes ? <><Status tone="good">Easy to read</Status><span>Contrast {check.data.ratio} to 1</span></> : <><Status tone="bad">Hard to read</Status><span>Contrast {check.data.ratio} to 1, needed {check.data.needed} to 1</span><Button size="small" onClick={() => { put({ color: check.data!.nearest }); form.setFields([{ name: 'color', errors: [] }]); }}>Use {check.data.nearest}</Button></>}</div>}
           {check.data?.passes !== false && <div className="ap-looks">{[false, true].map((dark) => <ConfigProvider key={String(dark)} theme={{ ...buildTheme(color, dark, false), cssVar: { key: dark ? 'ap-dark' : 'ap-light' } }}><div className={dark ? 'ap-dark' : 'ap-light'}><Button type="primary" tabIndex={-1}>Save note</Button><Button type="link" tabIndex={-1}>View member</Button><small>{dark ? 'Dark' : 'Light'}</small></div></ConfigProvider>)}</div>}
+          <Form.Item name="second_color" label="Second color" extra="For the lines under the name on letters and emails." getValueFromEvent={(c: { toHexString: () => string; cleared?: unknown }) => (c.cleared ? null : c.toHexString().slice(0, 7))}><ColorPicker showText allowClear disabledAlpha format="hex" disabledFormat /></Form.Item>
+          <Form.Item name="icon_url" label="Browser icon" extra="A square PNG, JPG or WebP, best at 180 by 180 pixels or more."><Picture url={values.icon_url} what="icon" busy={loading} onFile={(f) => void picture('icon_url', f)} onRemove={() => put({ icon_url: null })} /></Form.Item>
+          <Form.Item name="sign_in_url" label="Sign-in picture" extra="At least 800 by 600 pixels. The edges are cut to fit the screen."><Picture url={values.sign_in_url} what="picture" busy={loading} onFile={(f) => void picture('sign_in_url', f)} onRemove={() => put({ sign_in_url: null })} /></Form.Item>
           <Form.Item name="app_name" label="Name in the menu"><Input maxLength={40} placeholder={logo ? undefined : 'SupportSync'} /></Form.Item>
         </Section>
         <Section title="Letterhead">
@@ -86,6 +90,9 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
           <Form.Item name="print_line" label="Line under the name"><Input maxLength={200} placeholder={data.print_line || 'Address, phone and fax'} /></Form.Item>
           <Form.Item name="print_footer" label="Footer"><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={300} showCount /></Form.Item>
         </Section>
+        <Section title="Emails" extra={<Link to="/messages/setup?tab=rules">Notice under every email</Link>}>
+          <Form.Item name="email_header" label="Line under the name"><Input maxLength={120} /></Form.Item>
+        </Section>
         <Section title="Web pages">
           <Address name="Staff sign-in" url={data.sign_in} /><Address name="Member website" url={data.member_site} />
         </Section>
@@ -93,6 +100,10 @@ function Profile({ data, reload }: { data: Data; reload: () => Promise<unknown> 
     </Form>
   </Page>;
 }
+
+/** One uploaded picture with its two buttons. */
+const Picture = ({ url, what, busy, onFile, onRemove }: { url: string | null; what: string; busy: boolean; onFile: (f: File) => void; onRemove: () => void }) => <div className="ap-logo">{url && <img src={url} alt="" />}
+  <Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={busy} beforeUpload={(f) => { onFile(f as unknown as File); return false; }}><Button loading={busy}>{url ? `Replace ${what}` : `Upload ${what}`}</Button></Upload>{url && <Button type="text" onClick={onRemove}>Remove</Button>}</div>;
 
 const Address = ({ name, url }: { name: string; url: string }) => { const { message } = App.useApp(); return <div className="ap-address"><span>{name}</span><a href={url} target="_blank" rel="noreferrer">{url.replace(/^https?:\/\//, '')}</a><Button type="text" icon={<Icon name="copy" />} aria-label={`Copy the ${name.toLowerCase()} address`} onClick={() => void navigator.clipboard.writeText(url).then(() => message.success('Address copied'))} /></div>; };
 

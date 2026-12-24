@@ -17,7 +17,7 @@ describe.skipIf(!url)('agency profile', () => {
   beforeAll(async () => { at = await setupAgency('Profile'); admin = await at.person('Avery Admin', 'agency_admin'); worker = await at.person('Casey Worker', 'care_manager'); const { keepLogo } = await import('../../src/modules/setup/brand.js'); logo = await keepLogo(at.agency.id, await picture(1600, 400)); }, 120_000);
   afterAll(async () => { await at?.db.pool.end(); });
 
-  it('opens only for those who manage the agency', async () => { await expect(at.act(worker, 'get_agency_profile', {})).rejects.toThrow(/permission/); await expect(at.act(worker, 'save_agency_profile', { profile: { name: 'ZZTEST Other' } })).rejects.toThrow(/permission/); });
+  it('opens only for those who manage the agency', async () => { await expect(at.act(worker, 'get_agency_profile', {})).rejects.toThrow(/role does not allow/); await expect(at.act(worker, 'save_agency_profile', { profile: { name: 'ZZTEST Other' } })).rejects.toThrow(/role does not allow/); });
   it('names every wrong value at its own field and saves nothing', async () => {
     expect(await refused({ name: '', npi: '1234567890', tax_id: '12', phone: '805 555', website: 'nowhere', timezone: 'Mars/Base', address: { zip: '934', state: 'ZZ' }, mailing: { street: '1 Example St' }, color: '#5fc7d1', logo_url: 'https://pictures.example.test/a.png' }))
       .toEqual(['name', 'npi', 'tax_id', 'timezone', 'phone', 'website', 'address.state', 'address.zip', 'mailing.city', 'mailing.state', 'mailing.zip', 'color', 'logo_url']); await reload(); expect(admin.agency.npi).toBeNull();
@@ -32,7 +32,7 @@ describe.skipIf(!url)('agency profile', () => {
     const { applyAgency } = await import('../../src/modules/setup/organization.js'); await expect(applyAgency(admin, 'profile', { branding: { primaryColor: '#ffd400' } }, { source: 'restore' })).rejects.toThrow(/hard to read/);
   });
   it('keeps the logo as a clean picture of a sensible size and refuses other files', async () => {
-    const { keepLogo, logoFile } = await import('../../src/modules/setup/brand.js'); expect(logo).toMatchObject({ width: 1200, height: 300 }); expect((await logoFile(logo.url.slice(-68, -4)))!.subarray(1, 4).toString()).toBe('PNG');
+    const { keepLogo, brandPicture } = await import('../../src/modules/setup/brand.js'); expect(logo).toMatchObject({ width: 1200, height: 300 }); expect((await brandPicture(logo.url.slice(-68, -4)))!.bytes.subarray(1, 4).toString()).toBe('PNG');
     await expect(keepLogo(at.agency.id, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>'))).rejects.toThrow(/PNG, JPG or WebP/); await expect(keepLogo(at.agency.id, Buffer.from('nothing'))).rejects.toThrow(/PNG, JPG or WebP/); await expect(keepLogo(at.agency.id, await sharp({ create: { width: 20, height: 20, channels: 3, background: '#000' } }).png().toBuffer())).rejects.toThrow(/too small/);
   });
   it('puts the logo, the address and the footer on a letter and on the copy of a record', async () => {
@@ -48,11 +48,23 @@ describe.skipIf(!url)('agency profile', () => {
     expect(html).toContain(`src="https://api.example.test${logo.url}"`); expect(html).toContain('#0e6f78'); expect(html).toContain('Hello &lt;b&gt;'); expect(html).toContain('href="https://example.test/a?b=1&amp;c=2"'); expect(html).toContain('ZZTEST own line');
     const quiet = emailHtml({ ...admin.agency, settings: { ...admin.agency.settings, messaging: { displayName: 'ZZTEST Office' } } }, body.replace(admin.agency.name, 'ZZTEST Office'), 'https://api.example.test'); for (const w of [logo.url, '#0e6f78', admin.agency.name, 'own line']) expect(quiet).not.toContain(w);
   });
-  it('turns our own addresses into buttons and shows no long address', async () => {
+  it('keeps a second color, a browser icon and a sign-in picture, and refuses pictures of the wrong shape', async () => {
+    const { keepLogo, brandPicture } = await import('../../src/modules/setup/brand.js'); const plain = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: '#0e6f78' } }).png().toBuffer();
+    await expect(keepLogo(at.agency.id, await plain(400, 200), 'icon')).rejects.toThrow(/square/); await expect(keepLogo(at.agency.id, await plain(400, 300), 'sign_in')).rejects.toThrow(/too small/);
+    const icon = await keepLogo(at.agency.id, await plain(512, 512), 'icon'); expect(icon).toMatchObject({ width: 180, height: 180 }); const wide = await keepLogo(at.agency.id, await plain(2400, 1600), 'sign_in'); expect(wide.url).toMatch(/\.webp$/); expect((await brandPicture(wide.url.slice(-69, -5)))!.mime).toBe('image/webp');
+    expect(await refused({ second_color: 'blue', icon_url: 'https://pictures.example.test/i.png' })).toEqual(['second_color', 'icon_url']); await save({ second_color: '#d98e04', icon_url: icon.url, sign_in_url: wide.url }); const { letterheadOf } = await import('../../src/modules/setup/brand.js'); expect((await letterheadOf(admin.agency)).color).toBe('#d98e04');
+  });
+  it('puts the agency’s line and notice on every email as it leaves, in the plain text too, and only once', async () => {
+    const { emailHtml, withHeader, withNotice } = await import('../../src/modules/messaging/email-html.js'); await save({ email_header: 'ZZTEST Care near you' }); const notice = 'ZZTEST This email is private.'; const a = { ...admin.agency, settings: { ...admin.agency.settings, messaging: { emailNotice: notice } } };
+    for (const words of ['Hello', `Hello\n\n--\n${a.name}`]) { const once = withNotice(a, words); expect(once.split(notice)).toHaveLength(2); expect(withNotice(a, once)).toBe(once); expect(emailHtml(a, once, 'https://api.example.test')).toContain(notice); }
+    expect(withHeader(a, 'Hello')).toBe(`${a.name}\nZZTEST Care near you\n\nHello`); expect(emailHtml(a, 'Hello', '')).toContain('ZZTEST Care near you'); expect(emailHtml(a, 'Hello', '')).toContain('2px solid #d98e04');
+    const neutral = { ...a, settings: { messaging: { displayName: 'ZZTEST Office' } } }; expect(withHeader(neutral, 'Hello')).toBe('Hello'); expect(emailHtml(neutral, 'Hello', '')).not.toContain('Care near you');
+  });
+  it('turns our own addresses into buttons, with the address to copy under each', async () => {
     const { buttonWords, emailHtml } = await import('../../src/modules/messaging/email-html.js'); const base = 'https://api.example.test';
     for (const [given, text, label] of [['Sign in to read it:', '', 'Sign in to read it'], ['Your visit is on Friday. To confirm or cancel, open this link:', 'Your visit is on Friday.', 'Confirm or cancel'], ['Para confirmar o cancelar, abra este enlace:', '', 'Confirmar o cancelar'], ['You have forms to complete:', 'You have forms to complete.', 'Open'], ['Tiene formularios por completar:', 'Tiene formularios por completar.', 'Abrir']]) expect(buttonWords(given!), given).toEqual({ text, label });
     const html = emailHtml(admin.agency, `You have a new message.\n\nSign in to read it: ${base}/my/messages?agency=a\n\nMap: https://maps.example.test/a/b?q=1\n\n--\n${admin.agency.name}\nTo stop getting email from us, open ${base}/api/messaging/unsubscribe/abc`, base); const seen = html.replace(/<[^>]+>/g, ' ');
-    expect(seen).not.toContain('://'); expect(seen).toMatch(/Sign in to read it/); expect(seen).toMatch(/Map: +maps\.example\.test/); expect(seen).toMatch(/open +this page/); expect(html).toContain(`href="${base}/my/messages?agency=a"`);
+    expect(seen.match(/:\/\//g)).toHaveLength(1); expect(seen).toMatch(/Or copy this address: +https:\/\/api\.example\.test\/my\/messages/); expect(seen).toMatch(/Sign in to read it/); expect(seen).toMatch(/Map: +maps\.example\.test/); expect(seen).toMatch(/open +this page/); expect(html).toContain(`href="${base}/my/messages?agency=a"`);
   });
   it('leaves the name out beside a logo that holds it', async () => {
     const { letterheadOf } = await import('../../src/modules/setup/brand.js'); const { emailHtml } = await import('../../src/modules/messaging/email-html.js'); const named = () => emailHtml(admin.agency, 'Hello', 'https://api.example.test').includes(`>${admin.agency.name}</span>`);

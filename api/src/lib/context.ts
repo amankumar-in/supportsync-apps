@@ -26,7 +26,7 @@ export interface SessionUser { id: string; name: string; email: string; image?: 
 export interface AgencyRow {
   id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null;
   timezone: string; phone: string | null; address: Record<string, string> | null;
-  branding: { primaryColor?: string; logoUrl?: string; logoNamed?: boolean; appName?: string }; settings: Record<string, unknown>; status: string;
+  branding: { primaryColor?: string; logoUrl?: string; logoNamed?: boolean; appName?: string; secondColor?: string; iconUrl?: string; signInUrl?: string; emailHeader?: string }; settings: Record<string, unknown>; status: string;
 }
 
 export interface Ctx {

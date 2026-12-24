@@ -2,7 +2,7 @@
 // Mail programs know only old HTML: tables and styles on each element. The plain text always goes along, with every address written out.
 import type { AgencyRow } from '../../lib/context.js';
 import { publicBaseUrl } from '../scheduling/access.js';
-import { type Branding, checkColor, DEFAULT_BRAND, headLine, uploaded } from '../setup/brand.js';
+import { type Branding, checkColor, DEFAULT_BRAND, headLine, secondOf, uploaded } from '../setup/brand.js';
 import { messagingSettings } from './settings.js';
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,6 +27,14 @@ const button = (url: string, label: string, color: string, spanish: boolean) => 
   // The address itself stands under the button, for a reader whose program shows no buttons or who wants to see where it goes.
   + `<p class="ss-quiet" style="margin:0 0 16px;font-size:13px;color:#4f5d73">${spanish ? 'O copie esta dirección:' : 'Or copy this address:'}<br><a href="${esc(url)}" style="color:${color};word-break:break-all">${esc(url)}</a></p>`;
 
+/** What the agency put at the head and the foot of every email, added at the last door, so that whoever wrote the email or its template can neither forget nor remove it (CUST-155). Words that already stand there are not said twice. */
+export function withNotice(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'>, body: string): string {
+  const m = messagingSettings(agency); const notice = m.emailNotice?.trim(); if (!notice || body.includes(notice)) return body;
+  return body.includes('\n\n--\n') ? `${body}\n${notice}` : `${body}\n\n--\n${m.displayName}\n${notice}`;
+}
+/** The plain text beside the email with the logo: the same line stands at its head. */
+export const withHeader = (agency: Pick<AgencyRow, 'name' | 'phone' | 'branding' | 'settings'>, body: string): string => { const line = (agency.branding as Branding | null)?.emailHeader?.trim(); return line && messagingSettings(agency).displayName === agency.name ? `${agency.name}\n${line}\n\n${body}` : body; };
+
 export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>, body: string, base: string, /** An email about SupportSync itself, such as a staff sign-in: its own logo and name. */ product = false): string {
   // An agency may send under a neutral name, so that an email gives nothing away on a shared screen. Then neither its logo nor its address may.
   const own = !product && messagingSettings(agency).displayName === agency.name; const b = (agency.branding ?? {}) as Branding; const color = own && /^#[0-9a-f]{6}$/i.test(b.primaryColor ?? '') ? checkColor(b.primaryColor!).nearest : DEFAULT_BRAND;
@@ -39,12 +47,13 @@ export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'add
   const logo = own && b.logoUrl ? (uploaded(b.logoUrl) ? `${base}${b.logoUrl}` : /^https:\/\//.test(b.logoUrl) ? b.logoUrl : null) : null; const name = `<span class="ss-ink" style="font-size:18px;font-weight:600;color:#0b1f3a">${esc(product ? 'SupportSync' : messagingSettings(agency).displayName)}</span>`;
   const mark = product ? `${publicBaseUrl()}/brand/apple-touch-icon.png` : logo; const named = !product && b.logoNamed; const picture = mark && `<img src="${esc(mark)}" alt="${named ? esc(agency.name) : ''}" height="40" style="display:block;height:40px;max-width:240px;border:0;color:#0b1f3a;font-size:18px;font-weight:600">`;
   const head = !picture ? name : named ? picture : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 12px 0 0">${picture}</td><td>${name}</td></tr></table>`;
+  const under = own && b.emailHeader?.trim() ? `<div class="ss-quiet" style="margin:8px 0 0;font-size:14px;color:#4f5d73">${esc(b.emailHeader.trim())}</div>` : ''; const band = (own && secondOf(b)) || color;
   const line = own && foot ? headLine(agency) : ''; const small = [...foot.split('\n').slice(0, 1), line, ...foot.split('\n').slice(1)].filter((l) => l.trim());
   const tiny = (l: string) => { const f = firstAddress(l); return f && mine(f.url) ? `${esc(f.before)}${anchor(f.url, SPANISH.test(l) ? 'esta página' : 'this page', color)}${esc(f.after)}` : linked(l, color); };
   // Outlook reads only the width written on the table; other programs shrink it on a phone. Programs that follow the reader's dark setting get the dark colors.
   const dark = '<style>@media (prefers-color-scheme: dark){.ss-page{background:#14181f !important}.ss-ink{color:#eef2f8 !important}.ss-quiet{color:#aab6c8 !important}a{color:#8ab4ff !important}.ss-btn{color:#ffffff !important}}</style>';
   return `<!doctype html><html lang="${spanish ? 'es' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">${dark}</head><body class="ss-page" style="margin:0;padding:0;background:#ffffff">`
     + `<table role="presentation" class="ss-page" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"><tr><td align="center" style="padding:24px 16px"><!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]--><table role="presentation" class="ss-ink" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;${FONT};font-size:16px;line-height:1.5;color:#1c2a3d;text-align:left">`
-    + `<tr><td style="padding:0 0 16px;border-bottom:2px solid ${color}">${head}</td></tr><tr><td style="padding:24px 0 8px">${paragraphs}</td></tr>`
+    + `<tr><td style="padding:0 0 16px;border-bottom:2px solid ${band}">${head}${under}</td></tr><tr><td style="padding:24px 0 8px">${paragraphs}</td></tr>`
     + `${small.length ? `<tr><td class="ss-quiet" style="padding:16px 0 0;border-top:1px solid #e3e8ef;font-size:13px;color:#4f5d73">${small.map(tiny).join('<br>')}</td></tr>` : ''}</table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>`;
 }
