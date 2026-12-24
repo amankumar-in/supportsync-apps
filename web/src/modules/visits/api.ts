@@ -113,6 +113,7 @@ export interface NoteDraft {
   id: string; kind: 'note' | 'summary'; status: 'making' | 'ready' | 'failed' | 'approved' | 'rejected' | 'expired'; stage: 'listening' | 'writing' | 'checking' | null; problem: string | null; started_at: string; made_at: string | null; expires_at: string | null;
   member_id: string | null; template: { id: string; name: string } | null; look: Look; banner: string | null; content: DraftContent | null; check: Array<{ section: string; label: string; text: string; why: string | null; from: string[] }>;
   notice: string | null; safety: string | null; edit_class: string | null; decided_by: string | null; decided_at: string | null; rating: 'good' | 'bad' | null; note_id: string | null; sent_at: string | null;
+  /** What the billing rules would bill this session as; null when nothing is billed or the session has no member of its own. */ billing: { code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null;
 }
 export interface Wishes { instructions: string; learn: boolean; habits?: string | null; length: Look['length'] | null; style: Look['style'] | null; person: Look['person'] | null; template: string | null }
 export interface DraftView {

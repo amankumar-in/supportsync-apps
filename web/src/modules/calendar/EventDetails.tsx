@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { OpenHere } from '../security/RestrictedRecords';
@@ -190,13 +191,13 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     if (event.location_type === 'telehealth') {
       // Only a real link is offered. Without one, say so plainly instead of sending people to a page that does not exist.
       const join = event.telehealth_url ?? null;
-      const tooEarly = new Date(event.start_at).getTime() - nowMs > 10 * 60_000;
+      const joinMinutes = boot?.join_minutes ?? 10; const tooEarly = new Date(event.start_at).getTime() - nowMs > joinMinutes * 60_000;
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
             {join
               ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
-              : tooEarly ? <Typography.Text type="secondary">Video visit · Opens 10 minutes before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
+              : tooEarly ? <Typography.Text type="secondary">Video visit · Opens {count(joinMinutes, 'minute')} before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
             {event.telehealth_url && <Tooltip title="Copy link"><Button icon={<LinkOutlined />} aria-label="Copy video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,

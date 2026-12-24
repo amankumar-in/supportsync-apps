@@ -17,7 +17,7 @@ import { errorText } from './Ask';
 import { NewDictation, useMyDictations } from './Dictations';
 import { Brief } from './Brief';
 import { Checks, ConsentFirst, openChecks, SpokenConsent } from './Checks';
-import { Invite } from './Invite';
+import { Invite, SendLinkAgain } from './Invite';
 import { GroupAttendance } from './GroupVisit';
 import { MemberLanguage } from './CallNumber';
 import { LiveVisit, MemberSafety, Notes } from './LiveVisit';
@@ -119,7 +119,7 @@ function Visit({ id }: { id: string }) {
   return (
     <Page>{head}{hold}
       <Columns side={side}>
-        {v.late && v.place !== 'phone' && v.status === 'not_started' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<><Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
+        {v.late && v.place !== 'phone' && <Lead icon="late" tone="warn" title={`${v.member?.name ?? 'The member'} has not arrived`} actions={<>{video && v.can.host && v.member && <SendLinkAgain {...tools} />}<Button onClick={() => void run(() => logFallback(v.id, 'called_callback_number').then(set), 'Call written down')}>I called</Button><Button onClick={() => setAsk('outcome')}>Set outcome</Button></>}>The visit started {formatClock(v.appointment.start)}.</Lead>}
         {waiting.length > 0 && <Lead icon="arrived" tone="here" title={`${waiting.map((s) => s.name).join(', ')} ${waiting.length === 1 ? 'is' : 'are'} waiting`}>Join to let {waiting.length === 1 ? 'them' : 'everyone'} in.</Lead>}
         {video ? <Section title="Camera and audio"><Precall quiet media={media} t={t} lang="en" iceServers={v.media.checkServers} action={v.can.host || v.can.cosign ? <Button type="primary" size="large" block icon={<Icon name="video" />} loading={busy} onClick={() => void start()}>{live ? 'Join visit' : 'Start visit'}</Button> : <Button type="primary" size="large" block loading={busy} onClick={() => void start()}>Ask to join</Button>} /></Section>
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />

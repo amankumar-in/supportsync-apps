@@ -75,6 +75,8 @@ export interface VisitSettings {
   /** What members read for "video visit", per language. */
   visitName: { en: string; es: string };
   quickReplies: string[];
+  /** Group visits: what members read of each other's names. */
+  group: { firstNames: boolean; hideList: boolean };
   features: { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean; breakouts: boolean; /** Files in the chat. */ files: boolean; /** Pictures of the member's video, each with the member's yes. */ snapshots: boolean; /** Sound recording for the visit note, with everyone's consent. Off unless the agency turns it on. */ recording: boolean; captions: boolean };
   /** Where a transcript and captions come from. No service is connected; 'simulator' produces marked test text and works only for an agency with no real members. */
   speechToText: 'none' | 'simulator' | 'self_hosted';
@@ -96,6 +98,7 @@ export const VISIT_DEFAULTS: VisitSettings = {
   scribe: { auto: true, templates: null, leaveOut: {}, length: 'detailed', style: 'narrative', person: 'third', reasons: ['Something was missing', 'Something was wrong', 'Wrong person or speaker', 'Too long', 'Too short', 'Wording'], fields: ['phone', 'phone_alt', 'email', 'address_line1', 'address_line2', 'city', 'zip'], diagnoses: false, memberSummary: false, spanishReviewers: [] },
   identifiersRequired: 0, identifiersByProgram: {}, waiting: [], personalRooms: false, saveChat: false, showNext: true, interpreter: null, visitName: { en: 'Video visit', es: 'Visita por video' },
   quickReplies: ['I am running about 5 minutes late.', 'I will be with you in a moment.', 'Please check that your camera and microphone are on.'],
+  group: { firstNames: true, hideList: false },
   features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, files: true, snapshots: true, recording: false, captions: false }, speechToText: 'none', speechLanguage: 'auto',
   consentText: { en: '', es: '' }, consentApprovedBy: null, consentApprovedOn: null,
   capture: { transcription: false, notes: false, except: { recording: noExcept(), transcription: noExcept(), notes: noExcept() }, stopped: null, tags: {}, onWithdraw: 'ask', keep: [], draftDays: 14, vocabulary: [] },
@@ -163,6 +166,7 @@ export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSetting
     personalRooms: raw.personalRooms === true, saveChat: raw.saveChat === true, showNext: raw.showNext !== false,
     interpreter: interpreterOf(raw.interpreter), visitName: two(raw.visitName, d.visitName),
     quickReplies: list(raw.quickReplies, d.quickReplies),
+    group: { firstNames: (raw.group as { firstNames?: unknown } | undefined)?.firstNames !== false, hideList: (raw.group as { hideList?: unknown } | undefined)?.hideList === true },
     features: { chat: f.chat !== false, screenShare: f.screenShare !== false, guests: f.guests !== false, reactions: f.reactions !== false, whiteboard: f.whiteboard !== false, breakouts: f.breakouts !== false, files: f.files !== false, snapshots: f.snapshots !== false, recording: f.recording === true, captions: f.captions === true },
     speechToText: raw.speechToText === 'simulator' ? 'simulator' : raw.speechToText === 'self_hosted' ? 'self_hosted' : 'none',
     speechLanguage: raw.speechLanguage === 'en' || raw.speechLanguage === 'es' ? raw.speechLanguage : 'auto',

@@ -25,7 +25,7 @@ interface Waiting { for: 'agency' | 'program' | 'staff'; id: string | null; en: 
 interface Interpreter { name: string; phone: string | null; email: string | null; instructions: string | null }
 export interface Settings {
   opensMinutesBefore: number; closesHoursAfter: number; joinButtonMinutes: number; lateAfterMinutes: number; rejoinMinutes: number; endWarningMinutes: number;
-  waitingMessage: TwoLang; closingMessage: TwoLang; identifiers: string[]; identifiersRequired: number; identifiersByProgram: Record<string, number>; quickReplies: string[]; waiting: Waiting[]; personalRooms: boolean; saveChat: boolean; showNext: boolean; visitName: TwoLang; interpreter: Interpreter | null;
+  waitingMessage: TwoLang; closingMessage: TwoLang; identifiers: string[]; identifiersRequired: number; identifiersByProgram: Record<string, number>; quickReplies: string[]; waiting: Waiting[]; personalRooms: boolean; saveChat: boolean; showNext: boolean; group: { firstNames: boolean; hideList: boolean }; visitName: TwoLang; interpreter: Interpreter | null;
   features: Features; speechLanguage: 'auto' | 'en' | 'es'; speechToText: 'none' | 'simulator' | 'self_hosted'; consentText: TwoLang; consentApprovedBy: string | null; consentApprovedOn: string | null;
 }
 export interface Answer { settings: Settings; defaults: Settings; notes: Record<string, string>; canEdit: boolean; media: { provider: string; label: string; topology: string; maxParticipants: number; carriesMedia: boolean; addressDiscovery: boolean; relay: boolean; held: string | null } }
@@ -65,6 +65,10 @@ function Visits({ a, save }: PartProps) {
       <Section title="In-visit features">
         <SwitchRow label="Chat" {...f('chat')} /><SwitchRow label="File sharing" {...f('files')} /><SwitchRow label="Save chat to documents" help="Chat and shared files are filed with the member after the visit. When off, they are not kept." checked={s.saveChat} onChange={(on) => void save({ saveChat: on })} />
         <SwitchRow label="Screen sharing" {...f('screenShare')} /><SwitchRow label="Guest links" {...f('guests')} /><SwitchRow label="Snapshots" help="The member approves each snapshot." {...f('snapshots')} /><SwitchRow label="Whiteboard" {...f('whiteboard')} /><SwitchRow label="Breakout rooms" {...f('breakouts')} /><SwitchRow label="Reactions" {...f('reactions')} /><SwitchRow label="Captions" help="Requires a speech-to-text service." {...f('captions')} />
+      </Section>
+      <Section title="Group visits">
+        <SwitchRow label="Show members first names only" help="Staff always see full names." checked={s.group.firstNames} onChange={(on) => void save({ group: { ...s.group, firstNames: on } })} />
+        <SwitchRow label="Hide the participant list from members" help="Members and their guests see only staff in the list, and no names of other members." checked={s.group.hideList} onChange={(on) => void save({ group: { ...s.group, hideList: on } })} />
       </Section>
       <Section title="Interpreter service" extra={<Button type="text" onClick={() => setService(true)}>{s.interpreter ? 'Change' : 'Add service'}</Button>}>{s.interpreter ? <p><b>{s.interpreter.name}</b> {[s.interpreter.phone, s.interpreter.email].filter(Boolean).join(', ')}{s.interpreter.instructions && <><br />{s.interpreter.instructions}</>}</p> : <p className="vv-quiet">No service. Staff can invite an interpreter with a guest link.</p>}</Section>
       {service && (

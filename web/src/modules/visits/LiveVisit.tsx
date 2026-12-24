@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, Lead, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { Checks, openChecks } from './Checks';
-import { Invite } from './Invite';
+import { Invite, SendLinkAgain } from './Invite';
 import { VisitLog } from './Log';
 import { LiveWords, RecordingRows } from './Recordings';
 import { RoomView, type SideTab } from './RoomView';
@@ -62,7 +62,8 @@ export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools
   if (room.status === 'removed' || room.status === 'invalid') return <Page><Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} /></Page>;
   return (
     <RoomView room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
-      dropped={room.dropped && { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }}
+      dropped={room.dropped ? { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }
+        : v.late && v.can.host && v.member && !waiting ? { title: `${v.member.name} has not arrived`, text: <>Call <CallNumber v={v} /></>, actions: <><SendLinkAgain {...tools} />{logCall}</> } : null}
       recorder={{ level: sound.on ? sound.level : null, quiet: sound.quiet > 15, saving: sound.saving, problem: sound.problem, retry: sound.retry }}
       header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}</>} />
   );
