@@ -34,7 +34,7 @@ export interface Check extends RecordRow {
   pcp: string | null; other_coverage: string | null; medicare: boolean | null; trace_number: string | null;
   reject_code: string | null; reject_reason: string | null; reject_fix: string | null; request_x12?: string | null; response_x12?: string | null;
   changes: Change[] | null; has_changes: boolean | null; change_summary: string | null; previous_check_id: string | null; task_id: string | null; batch_id: string | null;
-  run_by: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
+  run_by: string | null; scheduled_by?: string | null; run_at: string | null; run_reason: string | null; attempts: number | null; duration_ms: number | null;
   evidence_note: string | null; evidence_reference: string | null; evidence_document_id?: string | null; corrects_id?: string | null; correction_reason?: string | null; replaced_by_id?: string | null;
   status_label?: string; payer_name?: string | null; run_by_name?: string | null;
 }

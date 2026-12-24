@@ -420,7 +420,7 @@ defineObject({
     text('trace_number', 'Trace number', { readOnly: true }), text('reject_reason', 'Rejection reason', { readOnly: true }),
     area('request_x12', '270 request', { readOnly: true }), area('response_x12', '271 response', { readOnly: true }),
     { key: 'benefits', label: 'Benefit details', type: 'json', readOnly: true },
-    user('run_by', 'Run by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note', { readOnly: true }),
+    user('run_by', 'Run by', { readOnly: true }), text('scheduled_by', 'Scheduled check, approved by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note', { readOnly: true }),
     text('evidence_reference', 'Evidence reference', { readOnly: true }), ref('evidence_document_id', 'Evidence file', 'document', { readOnly: true }), ref('corrects_id', 'Corrects', 'eligibility_check', { readOnly: true }), text('correction_reason', 'Reason for the correction', { readOnly: true }), ref('replaced_by_id', 'Corrected by', 'eligibility_check', { readOnly: true }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
     bool('medicare', 'Medicare', { readOnly: true }), bool('test_check', 'Test check', { readOnly: true }), bool('has_changes', 'Changed', { readOnly: true }), text('change_summary', 'Changes', { readOnly: true }),
     { key: 'changes', label: 'Changes', type: 'json', readOnly: true }, { key: 'parsed', label: 'Response details', type: 'json', readOnly: true }, { key: 'summary', label: 'Response summary', type: 'json', readOnly: true },
@@ -429,7 +429,7 @@ defineObject({
     text('transport_reference', 'Transport reference', { readOnly: true }), text('reject_code', 'Rejection code', { readOnly: true }), text('reject_fix', 'Recommended action', { readOnly: true }), text('run_reason', 'Run reason', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Check', columns: 2, fields: ['number', 'member_id', 'payer_id', 'coverage_id', 'service_date', 'service_type', 'method', 'run_by', 'run_at'] },
+    { key: 'main', label: 'Check', columns: 2, fields: ['number', 'member_id', 'payer_id', 'coverage_id', 'service_date', 'service_type', 'method', 'run_by', 'scheduled_by', 'run_at'] },
     { key: 'result', label: 'Result', columns: 2, fields: ['status', 'headline', 'active', 'plan_name', 'managed_care_plan', 'coverage_start', 'coverage_end', 'aid_code', 'county_code', 'share_of_cost', 'pcp', 'other_coverage', 'medicare', 'has_changes', 'change_summary', 'previous_check_id', 'task_id', 'trace_number', 'reject_reason', 'reject_fix', 'evidence_note', 'evidence_reference'] },
     { key: 'raw', label: 'Messages', columns: 1, collapsed: true, fields: ['request_x12', 'response_x12'] },
   ],

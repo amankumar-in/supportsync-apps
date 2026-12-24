@@ -49,6 +49,7 @@ export interface EligibilitySettings {
   recheckDays: number;
   /** Re-check every active member at the start of each month. */
   monthlyRecheck: boolean;
+  scheduleApprovedBy: string | null;
   /** Check members this many days before an appointment, every morning. Empty: never. */
   appointmentDays: number | null;
   /** Service type codes asked about when the person running the check does not choose. */
@@ -80,6 +81,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     transport: isTransportName(raw?.transport) ? raw!.transport as TransportName : isTransportName(envTransport) ? envTransport : 'simulator',
     recheckDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : 30,
     monthlyRecheck: raw?.monthlyRecheck !== false,
+    scheduleApprovedBy: typeof raw?.scheduleApprovedBy === 'string' ? raw.scheduleApprovedBy : null,
     appointmentDays: raw?.appointmentDays === null ? null : Number.isInteger(raw?.appointmentDays) && (raw!.appointmentDays as number) >= 1 && (raw!.appointmentDays as number) <= 14 ? raw!.appointmentDays as number : 2,
     defaultServiceTypes: types.length ? types : ['30'],
     fallbackAssigneeId: typeof raw?.fallbackAssigneeId === 'string' ? raw.fallbackAssigneeId : null,
@@ -117,6 +119,8 @@ export interface RunInput {
   force?: boolean;
   batchId?: string | null;
   reason?: 'on_demand' | 'recheck' | 'batch' | 'monthly';
+  /** A check of an automatic run: who approved the schedule it follows (ELIG-089). */
+  scheduledBy?: string | null;
   /** The system is acting on its own (batches and the monthly job): skip the per-person permission checks. */
   system?: boolean;
   background?: boolean;
@@ -357,7 +361,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const key = clientKey ? `k:${String(input.idempotencyKey).slice(0, 120)}` : `a:${ctx.user.id}:${String(member.id)}:${String(payer.id)}:${serviceDate}:${typesKey}`;
   const base = {
     ...(input.leadId ? { lead_id: member.id } : { member_id: member.id }), payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_date_to: input.serviceDateTo && dateOnly(input.serviceDateTo) !== serviceDate ? dateOnly(input.serviceDateTo) : null, service_type: serviceTypes.join(','),
-    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
+    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.scheduledBy !== undefined ? { scheduled_by: input.scheduledBy ?? '' } : input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
   const claimed = await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
@@ -670,7 +674,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
         try {
           const result = await runCheck(ctx, {
             memberId: item.member_id, payerId: str(batch.payer_id) || null, serviceDate: dateOnly(batch.service_date), serviceTypes, batchId, system: true, background: true,
-            reason: monthly ? 'monthly' : 'batch', idempotencyKey: `batch:${batchId}:${item.member_id}`,
+            reason: monthly ? 'monthly' : 'batch', ...((batch.criteria as Row | null)?.automatic ? { scheduledBy: settings.scheduleApprovedBy } : {}), idempotencyKey: `batch:${batchId}:${item.member_id}`,
           }, deps);
           const status = str(result.check.status);
           next.check_id = result.check.id; next.result = status; next.result_label = statusLabels[status] ?? status; next.message = str(result.check.headline) || null; next.changed = result.changes.length > 0;

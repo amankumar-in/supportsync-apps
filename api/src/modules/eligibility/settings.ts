@@ -25,7 +25,9 @@ defineAction({
     if (i.fallback_assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.fallback_assignee_id])).length) throw fieldError('fallback_assignee_id', 'Choose a person in this agency.');
     const before = ((ctx.agency.settings ?? {}) as Record<string, any>).eligibility ?? {};
     const keys: Record<string, string> = { recheck_days: 'recheckDays', monthly_recheck: 'monthlyRecheck', appointment_days: 'appointmentDays', service_types: 'defaultServiceTypes', fallback_assignee_id: 'fallbackAssigneeId', quiet_kinds: 'quietKinds', aging_days: 'agingDays', duplicate_minutes: 'duplicateMinutes', timeout_seconds: 'timeoutSeconds', monthly_day: 'monthlyDay', run_hour: 'runHour', fresh_days: 'freshDays', per_minute: 'perMinute', ask_from: 'askFrom', ask_to: 'askTo', notify_ids: 'notifyIds' };
-    const next = { ...before, ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined).map(([k, v]) => [keys[k]!, v])) };
+    const next = { ...before, ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined).map(([k, v]) => [keys[k]!, v])),
+      // Who turned the automatic runs on or changed them: a scheduled check names this person.
+      ...(i.monthly_recheck !== undefined || i.appointment_days !== undefined || i.run_hour !== undefined || i.monthly_day !== undefined ? { scheduleApprovedBy: ctx.user.name } : {}) };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{eligibility}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     ctx.agency.settings = { ...ctx.agency.settings, eligibility: next }; invalidateAgencySetup(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed eligibility settings', changes: { eligibility: { from: before, to: next } }, ip: ctx.ip });

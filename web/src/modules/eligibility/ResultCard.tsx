@@ -163,7 +163,7 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
       {(summary?.messages.length ?? 0) > 0 && (<><h2>Payer messages</h2><ul>{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></>)}
       {check && (
         <p className="elig-print-foot">
-          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : 'SupportSync (automatic)'} · {methodLabel(check.method)}
+          Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : check.scheduled_by ? `scheduled check, approved by ${check.scheduled_by}` : check.scheduled_by === '' ? 'scheduled check' : 'SupportSync (automatic)'} · {methodLabel(check.method)}
           {check.trace_number ? ` · Trace number ${check.trace_number}` : ''}{summary?.payerTraceNumber ? ` · Payer confirmation number ${summary.payerTraceNumber}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
         </p>
       )}
