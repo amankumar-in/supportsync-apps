@@ -18,6 +18,7 @@ const ALONE: Record<string, [places: number, why: string]> = {
   'modules/compliance/program.ts': [1, 'the programs a staff member works in, for training'], 'modules/platform-console/support-access.ts': [2, 'the program a support access is limited to, chosen before any record is opened'],
   'modules/programs/from-contact.ts': [1, 'programs a new referral can go to; a restricted case is not counted, so the list tells nothing about it'], 'modules/programs/starter-catalog.ts': [2, 'setup of the agency’s programs'],
   'modules/setup/paper.ts': [1, 'which programs have a letterhead of their own'], 'modules/workforce/access.ts': [1, 'the programs a staff member works in'], 'modules/workforce/rights.ts': [1, 'the programs a staff member works in'],
+  'platform/engine.ts': [1, 'the program somebody chose just now, where a feature is off'], 'modules/setup/features.ts': [1, 'for which programs a feature is off'],
   'modules/security/telling-words.ts': [1, 'compares words with the names and gives back only the tag'],
 };
 const root = new URL('../../src/', import.meta.url);

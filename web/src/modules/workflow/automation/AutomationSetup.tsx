@@ -7,6 +7,7 @@ import { api } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Count, Head, Nothing, Page, Status, type Tone } from '../../../ui/Page';
@@ -21,6 +22,7 @@ import { useSwitchRule } from './switch';
 const failedToLoad = (what: string, error: unknown, again: () => unknown) => <Nothing title={`The ${what} could not be loaded`} action={<Button onClick={() => void again()}>Try again</Button>}>{said(error, '')}</Nothing>;
 
 function Mine() {
+  const origin = useOrigin<Rule>('automation_rules', (r) => r.name);
   const { can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshAutomation(); const { data, isLoading, error, refetch } = useRules(); const switcher = useSwitchRule(); const [search, setSearch] = useState(''); const [object, setObject] = useState<string>(); const [kind, setKind] = useState<string>();
   if (error) return failedToLoad('rules', error, refetch); const all = data?.rules ?? []; const types = [...new Map(all.map((r) => [r.object, r.objectLabel])).entries()].map(([value, label]) => ({ value, label })); const term = search.trim().toLowerCase();
   const rows = all.filter((r) => (!object || r.object === object) && (!kind || r.category === kind) && (!term || `${r.name} ${r.description ?? ''} ${r.triggerSummary}`.toLowerCase().includes(term)));
@@ -35,6 +37,7 @@ function Mine() {
         { title: 'Rule', key: 'name', width: '30%', render: (_, r) => <b>{r.name}</b> },
         { title: 'Trigger', key: 'when', width: '28%', render: (_, r) => r.triggerSummary },
         { title: 'Record type', key: 'type', render: (_, r) => r.objectLabel },
+        ...origin,
         { title: 'Last run', key: 'last', render: (_, r) => (r.last_run_at ? <>{formatDateTime(r.last_run_at)}{['failed', 'partial', 'stopped_loop', 'stopped_limit'].includes(r.last_status ?? '') && <> <Status tone="bad">{RUN_STATUS[r.last_status!]!.label}</Status></>}</> : null) },
         { title: 'Runs', key: 'runs', align: 'right', render: (_, r) => r.run_count },
         { title: 'On', key: 'on', render: (_, r) => <><Switch size="small" checked={r.enabled} disabled={!can('automation.activate')} loading={switcher.busy === r.id} aria-label={`${r.name} is on`} onChange={(on) => void switcher.turn(r, on)} />{r.next_version || r.activate_at ? <> <Status tone="info">{r.activate_at ? 'Planned' : 'New version waits'}</Status></> : null}</> },

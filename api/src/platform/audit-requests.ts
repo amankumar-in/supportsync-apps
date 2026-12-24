@@ -9,6 +9,7 @@ import { HttpError, logFailure } from '../lib/errors.js';
 import { isUuid } from '../lib/context.js';
 import { allActions } from './actions.js';
 import { audit } from './audit.js';
+import { GUARDRAILS, ruleOf } from './guardrails.js';
 import { getObject } from './registry.js';
 
 /** A state of the sign-in or the agency, told by the page itself, and no attempt to reach something. */
@@ -51,7 +52,8 @@ const by = (request: FastifyRequest) => ({ ...(request.staff!.support ? { reason
 
 /** A refusal is kept whoever refused: the role, the caseload, another agency's ID, access hours. To the person it reads like every other "not found". */
 export async function noteRefusal(request: FastifyRequest, error: HttpError): Promise<void> {
-  const who = request.staff; if (!who || ![403, 404].includes(error.statusCode) || NO_REFUSAL.includes(error.code)) return;
+  const who = request.staff; const rule = ruleOf(error); if (rule && who?.agencyId) return inAgency(who.agencyId, () => audit({ agencyId: who.agencyId, ...by(request), action: 'refused', object: 'protected_rule', recordId: rule, recordLabel: GUARDRAILS[rule].name, summary: `Refused by a protected rule: ${GUARDRAILS[rule].name}` }));
+  if (!who || ![403, 404].includes(error.statusCode) || NO_REFUSAL.includes(error.code)) return;
   const about = aboutOf(request); if (error.statusCode === 404 && !about.recordId) return;
   if (again(`refused ${who.userId} ${error.code} ${request.method} ${request.url}`, 60_000)) return;
   const step = await stepOf(request); const summary = `Refused: ${step?.title ?? 'a request'}${error.statusCode === 404 ? ' (not found, or not open to this person)' : ''}`;

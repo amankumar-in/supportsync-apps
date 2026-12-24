@@ -23,7 +23,7 @@ const STEP: Record<string, { label: string; color?: string }> = { done: { label:
 export function AssistantAdminPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const setup = can('setup.agency'); const log = can('audit.view'); const tab = params.get('tab') === 'activity' && log ? 'activity' : setup ? 'settings' : 'activity';
   const items = [...(setup ? [{ key: 'settings', label: 'Settings', children: <SettingsTab /> }] : []), ...(log ? [{ key: 'activity', label: 'Activity', children: <ActivityTab /> }] : [])];
-  return <div className="ss-page"><header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Assistant</Typography.Title></header><Tabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></div>;
+  return <div className="ss-page"><header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Assistant</Typography.Title></header><Tabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></div>;
 }
 
 function SettingsTab() {

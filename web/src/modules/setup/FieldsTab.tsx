@@ -12,6 +12,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Notice, Status } from '../../ui/Page';
 import { TYPE_LABEL, typeWords, type FieldsData, type SetupField } from './field-model';
+import { ORIGIN } from './home/SetupItems';
 import { FieldDrawer } from './FieldDrawer';
 
 const SHOW = [['on', 'Active'], ['own', 'Custom'], ['changed', 'Changed from standard'], ['off', 'Inactive'], ['deleted', 'Deleted']] as const; type Show = (typeof SHOW)[number][0];
@@ -35,12 +36,12 @@ export function FieldsTab({ object }: { object: string }) {
   return <>
     <Notice of={[broken.length > 0 && { tone: 'bad', title: broken.length === 1 ? `“${broken[0]!.label}” does not work` : `${broken.length} fields do not work`, why: broken[0]!.problem, action: <Button size="small" onClick={() => openField(broken[0]!.key)}>Correct it</Button> }]} />
     <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search fields" aria-label="Search fields" className="ss-list-search" value={q} onChange={(e) => setQ(e.target.value)} /><Select aria-label="Fields shown" className="fs-show" value={show} onChange={setShow} options={SHOW.map(([value, label]) => ({ value, label: data ? `${label} (${data.fields.filter((f) => fits(f, value)).length})` : label }))} /><span className="ss-toolbar-spacer" /><Button type="primary" disabled={!data} onClick={() => openField('new')}>New field</Button></div>
-    <DataTable<SetupField> rowKey="key" loading={query.isLoading} pagination={false} dataSource={rows} cards={['Type', 'Source']} opens={{ run: (f) => openField(f.key), when: (f) => f.state !== 'deleted' }} locale={{ emptyText: query.error ? (query.error as Error).message : 'No fields' }} columns={[
+    <DataTable<SetupField> rowKey="key" loading={query.isLoading} pagination={false} dataSource={rows} cards={['Type', 'Origin']} opens={{ run: (f) => openField(f.key), when: (f) => f.state !== 'deleted' }} locale={{ emptyText: query.error ? (query.error as Error).message : 'No fields' }} columns={[
       { title: 'Label', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, f) => <><strong>{f.label}</strong>{f.changed && f.label !== f.standard_label && <div className="fs-was">{f.standard_label}</div>}</> },
       { title: 'Type', key: 'type', sorter: (a, b) => typeWords(a).localeCompare(typeWords(b)), render: (_, f) => `${typeWords(f)}${f.settings.formula ? ', formula' : f.settings.rollup ? ', total' : ''}` },
       { title: 'Required', key: 'required', render: (_, f) => (f.required ? 'Yes' : '') },
       ...(rows.some((f) => accessWords(f)) ? [{ title: 'Access by role', key: 'access', render: (_: unknown, f: SetupField) => accessWords(f) }] : []),
-      { title: 'Source', key: 'from', render: (_, f) => (f.custom ? 'Custom' : f.changed ? 'Standard, changed' : 'Standard') },
+      { title: 'Origin', key: 'from', render: (_, f) => { const [words, tone] = ORIGIN[f.custom ? 'own' : f.changed ? 'changed' : 'shipped']; return <Status tone={tone}>{words}</Status>; } },
       ...(show === 'deleted' ? [{ title: 'Deleted', key: 'gone', render: (_: unknown, f: SetupField) => `${formatDate(f.deleted_at)}${f.deleted_by ? `, ${f.deleted_by}` : ''}` }] : show === 'on' ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, f: SetupField) => <Status tone={f.shown ? 'good' : 'none'}>{f.shown ? 'Active' : 'Inactive'}</Status> }]),
       { title: <span className="ss-sr-only">Actions</span>, key: 'do', width: 48, render: (_, f) => <Dropdown trigger={['click']} menu={{ items: items(f) }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${f.label}`} /></Dropdown> },
     ]} />

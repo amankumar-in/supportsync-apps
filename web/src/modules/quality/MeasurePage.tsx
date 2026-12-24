@@ -32,7 +32,7 @@ export function MeasurePage() {
   const csv = () => saveBytes(new TextEncoder().encode(`\uFEFF${[['Member', 'Number', 'Date of birth', 'Care manager', 'Result', 'Detail', 'Date'], ...lines.map((l) => [l.name, l.number, l.dob ?? '', l.care_manager ?? '', WORD[l.standing], l.detail, l.on ?? ''])].map((r) => r.map(cell).join(',')).join('\r\n')}`).buffer as ArrayBuffer, 'text/csv', `${key}-${scope.year}.csv`);
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div><Link to={`/reports/quality${search}`} className="mb-back">Quality measures</Link><Typography.Title level={3} className="ss-page-title">{m.name}</Typography.Title><Typography.Text type="secondary">{m.about}</Typography.Text></div>{can('data.export') && <Button onClick={csv}>Export CSV</Button>}</header>
+      <header className="ss-page-head"><div><Link to={`/reports/quality${search}`} className="mb-back">Quality measures</Link><Typography.Title level={1} className="ss-page-title">{m.name}</Typography.Title><Typography.Text type="secondary">{m.about}</Typography.Text></div>{can('data.export') && <Button onClick={csv}>Export CSV</Button>}</header>
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <dl className="qm-facts"><div><dt>Rate</dt><dd>{data.rate === null ? '—' : `${data.rate}%`}</dd></div>{data.target !== null && <div><dt>Target</dt><dd>{m.higher ? '' : 'up to '}{data.target}%</dd></div>}{data.parts.map((p) => <div key={p.key}><dt>{p.label}</dt><dd>{p.rate === null ? '—' : `${p.rate}%`}</dd></div>)}<div><dt>Counted</dt><dd>{data.met + data.gap}</dd></div></dl>

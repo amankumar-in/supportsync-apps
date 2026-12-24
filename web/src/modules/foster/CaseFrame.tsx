@@ -71,7 +71,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
         <div className="ss-record-title">
           <RecordBack object={object} record={r} to={back} label={def.plural} />
           <div>
-            <Typography.Title level={3} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
+            <Typography.Title level={1} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
             <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}</Typography.Text>
           </div>
         </div>

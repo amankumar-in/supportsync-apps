@@ -137,7 +137,7 @@ export function FormPage() {
         <div className="cn-title">
           <Back to="/admin/consent-forms" label="Consent forms" />
           <div>
-            <Typography.Title level={3} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
+            <Typography.Title level={1} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
             <Typography.Text type="secondary">{[form.number && `${form.number} · ${form.edition}`, option('consent_type', form.consent_type)?.label, form.version ? `Version ${form.version}` : null].filter(Boolean).join(' · ')}</Typography.Text>
           </div>
         </div>

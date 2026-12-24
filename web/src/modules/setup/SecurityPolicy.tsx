@@ -11,7 +11,7 @@ import { zoneName } from '../calendar/time';
 type Range = { from: string; to: string } | null;
 export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
 export interface Policy {
-  minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
+  minPasswordLength: number; idleMinutes: number; idleMinutesPhone: number | null; warnSeconds: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
   passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null; passwordSignIn: boolean; adminDeviceKeys: boolean; usOnly: boolean;
 }
 export interface Person { id: string; two_factor_enabled: boolean | null; passkeys: number; sessions: number; last_sign_in: string | null; locked_until: string | null }
@@ -44,16 +44,18 @@ export function PolicyTab() {
           {data.always && <Form.Item name="passwordSignIn" valuePropName="checked" extra="For staff whose device cannot use a passkey. The passkey stays the first choice on the sign-in page."><Checkbox>Allow a password with an authenticator app</Checkbox></Form.Item>}
           <Form.Item name="adminDeviceKeys" valuePropName="checked" extra="A passkey that is copied to other devices is then not enough for them."><Checkbox>Administrators need a passkey that stays on one device</Checkbox></Form.Item>
           <Form.Item name="usOnly" valuePropName="checked" extra="Administrators are told when a sign-in from another country is refused."><Checkbox>Staff sign in only from the United States</Checkbox></Form.Item>
-          <Form.Item name="minPasswordLength" label="Minimum password length" extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
-          <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused"><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>
+          <Form.Item name="minPasswordLength" label="Minimum password length" rules={[{ required: true, message: 'Minimum password length is required.' }]} extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
+          <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused" rules={[{ required: true, message: 'Previous passwords that cannot be reused is required.' }]}><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="expires" valuePropName="checked"><Checkbox>Passwords expire</Checkbox></Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" extra="Staff are reminded for 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
-          <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out"><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
-          <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
-          <Form.Item name="idleMinutes" label="Lock the screen after inactivity"><InputNumber min={5} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
-          <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" rules={[{ required: true, message: 'Password lifetime is required.' }]} extra="Staff are reminded for 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
+          <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out" rules={[{ required: true, message: 'Failed attempts before a user is locked out is required.' }]}><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
+          <Form.Item name="lockoutMinutes" label="Lockout length" rules={[{ required: true, message: 'Lockout length is required.' }]}><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="idleMinutes" label="Lock the screen after inactivity" rules={[{ required: true, message: 'Lock the screen after inactivity is required.' }]}><InputNumber min={5} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="idleMinutesPhone" label="On phones and tablets" extra="Empty: the same as on a computer."><InputNumber min={2} max={15} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
+          <Form.Item name="warnSeconds" label="Warn before the lock" rules={[{ required: true, message: 'Warn before the lock is required.' }]}><InputNumber min={20} max={120} precision={0} className="sec-number" suffix="seconds" /></Form.Item>
+          <Form.Item name="maxHours" label="Maximum session length" rules={[{ required: true, message: 'Maximum session length is required.' }]}><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
           <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once for a set time' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after"><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after" rules={[{ required: true, message: 'Ask again after is required.' }]}><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>
           {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button>}
         </Form>
       </Card>

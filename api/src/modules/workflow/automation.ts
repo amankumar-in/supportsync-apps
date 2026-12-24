@@ -24,7 +24,7 @@ import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from 
 import { templateProblems } from './messages.js';
 import { eventFits, freshComments, freshMessages, ruleEvent } from './rule-events.js';
 import { accessesOf, checkRunAs } from './rule-access.js';
-import { actionRefusals, byPerson, triggerRefusal } from './rule-safety.js';
+import { actionRefusals, byPerson, ruleRefusal, triggerRefusal } from './rule-safety.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { messageProblems, RULE_DEFAULTS, ruleBodySchema, type Action, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
 
@@ -87,7 +87,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
   }
   if (body.otherwise?.length && !body.conditions?.conditions.length) throw badRequest('“Otherwise” needs conditions: without them it never runs.');
   if (body.otherwise?.length && trigger.type === 'conditions_met') throw badRequest('A rule that starts when conditions become true has no “Otherwise”.');
-  const no = actionRefusals(object, trigger, all)[0]; if (no) throw badRequest(no);
+  const no = actionRefusals(object, trigger, all)[0]; if (no) throw ruleRefusal(no);
   if (body.settings?.runAs?.type === 'person' && !byPerson(trigger)) throw badRequest('Nobody sets this rule off, so it cannot run with that person’s access. Choose another access.');
   if ([body.actions, body.otherwise ?? []].some((list) => list.filter((a) => a.type === 'wait').length > 5)) throw badRequest('A rule can wait at most five times.');
   return body;

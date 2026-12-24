@@ -3,7 +3,8 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, fieldError, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { guarded } from '../../platform/guardrails.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { agencyPicklists, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
@@ -24,7 +25,7 @@ const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'enter a valid date.').nulli
 const listOf = async (ctx: Ctx, key: string) => { const list = (await agencyPicklists(ctx.agency.id)).find((l) => l.key === key); if (!list) throw notFound('Picklist'); return list; };
 /** The list as it is kept, without what today's date makes of it. */
 const kept = (options: PicklistOption[]) => options.map(({ dated, ...o }) => (dated ? { ...o, active: true } : o));
-const open = async (ctx: Ctx, key: string, version: number | null | undefined) => { const list = await listOf(ctx, key); if (list.locked && !RENAMED_ONLY.includes(key)) throw forbidden(`These values cannot be changed. ${lockReason(key)}`); await refuseStale(ctx.agency.id, 'picklist', key, version); return kept(list.options); };
+const open = async (ctx: Ctx, key: string, version: number | null | undefined) => { const list = await listOf(ctx, key); if (list.locked && !RENAMED_ONLY.includes(key)) throw guarded('standard_lists', `These values cannot be changed. ${lockReason(key)}`); await refuseStale(ctx.agency.id, 'picklist', key, version); return kept(list.options); };
 const save = async (ctx: Ctx, key: string, options: PicklistOption[]) => { await applyPicklist(ctx, key, { options }, { source: 'change' }); return { version: (await latestNumber(ctx.agency.id, 'picklist', key)).number }; };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 /** Two values with one name cannot be told apart in a list, an import or a report. */

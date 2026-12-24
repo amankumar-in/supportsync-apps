@@ -45,7 +45,7 @@ function Review() {
   return (
     <div className="ss-page ss-record">
       <header className="ss-record-head">
-        <div className="ss-record-title"><RecordBack object="outside_record" record={r} to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
+        <div className="ss-record-title"><RecordBack object="outside_record" record={r} to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={1} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
         <div className="ss-record-actions"><Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>{live && d.member && <Button type="primary" loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}</div>
       </header>
       {problems.length > 0 && <Alert type="error" showIcon closable={{ onClose: () => setProblems([]) }} className="ss-gap-bottom" title={problems.length === 1 ? problems[0] : <ul className="hx-lines">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}

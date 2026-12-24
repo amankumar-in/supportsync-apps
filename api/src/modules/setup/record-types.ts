@@ -10,6 +10,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { agencyObjects, invalidateAgencySetup, placeRest, resolveObject, type ObjectConfig } from '../../platform/engine.js';
 import { SAFETY_FIELDS } from '../../platform/safety-fields.js';
+import { guarded } from '../../platform/guardrails.js';
 import { getObject } from '../../platform/registry.js';
 import { discardDraftOf, draftOf, latestNumber, publishDraftOf, recordSetupChange, refuseStale, registerSetupItem, saveDraftOf, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 
@@ -41,7 +42,7 @@ export async function applyLook(kind: Kind, ctx: Ctx, object: string, state: Set
     if (!s.sections.length) throw fieldError('sections', 'A page needs at least one section.');
     // A new record must be able to get what must be filled in.
     const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is needed to save a record, so it must stand in a section.`);
-    const safe = Object.entries(SAFETY_FIELDS[object] ?? {}).find(([k]) => base.sections.some((x) => x.fields.includes(k)) && live.fieldMap.has(k) && !placed.has(k)); if (safe) throw fieldError('sections', `${live.fieldMap.get(safe[0])!.label} must stay on the page. ${safe[1]}`);
+    const safe = Object.entries(SAFETY_FIELDS[object] ?? {}).find(([k]) => base.sections.some((x) => x.fields.includes(k)) && live.fieldMap.has(k) && !placed.has(k)); if (safe) throw guarded('safety_fields', `${live.fieldMap.get(safe[0])!.label} must stay on the page. ${safe[1]}`, 'sections');
     s.offPage = (s.offPage ?? live.fields.filter((f) => f.custom).map((f) => f.key)).filter((k) => !placed.has(k));
   } else delete s.offPage;
   if (s.listColumns) { s.listColumns = [...new Set(s.listColumns)].filter((k) => known.has(k) || SYSTEM_COLUMNS.includes(k)); if (!s.listColumns.length) throw fieldError('listColumns', 'A list needs at least one column.'); }

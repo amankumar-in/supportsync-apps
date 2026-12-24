@@ -16,6 +16,7 @@ import { columnExpr, FIELD_SETTINGS, OPEN_ROLE, STANDARD_SETTINGS } from '../../
 import { FormulaError, FUNCTIONS, toKeys, toLabels, type FormulaObject } from '../../platform/formula.js';
 import { getObject, getPicklist, slug } from '../../platform/registry.js';
 import { mustBeSeen } from '../../platform/safety-fields.js';
+import { guarded } from '../../platform/guardrails.js';
 import { SENSITIVE_TAGS } from '../../platform/sensitive.js';
 import { latestNumber, recordSetupChange, refuseStale, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 import type { FieldDef, FieldType, PicklistOption } from '../../platform/types.js';
@@ -73,7 +74,7 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
   if (c.numbering !== undefined) { const n = c.numbering as { prefix?: unknown; digits?: unknown }; const prefix = String(n.prefix ?? '').trim(); const digits = Number(n.digits ?? 4); if (prefix.length > 12 || !Number.isInteger(digits) || digits < 1 || digits > 10) bad('numbering', 'Use a beginning of up to 12 characters and 1 to 10 digits.'); c.numbering = { prefix, digits }; }
   if (c.access !== undefined) {
     const roles = new Set((await query<{ key: string }>(`select key from role where agency_id = $1`, [ctx.agency.id])).map((r) => r.key)); const access = Object.fromEntries(Object.entries(c.access as Record<string, unknown>).filter(([, v]) => v === 'hidden' || v === 'read'));
-    if (standard && Object.values(access).includes('hidden')) { const must = mustBeSeen(object, key); if (must) bad('access', `${standard.label} cannot be hidden. ${must}`); if (inItsName(object, key)) bad('access', `${standard.label} is part of the name of the record, so it cannot be hidden.`); if (standard.required) bad('access', `${standard.label} is needed by the product and cannot be hidden.`); }
+    if (standard && Object.values(access).includes('hidden')) { const must = mustBeSeen(object, key); if (must) throw guarded('safety_fields', `${standard.label} cannot be hidden. ${must}`, 'access'); if (inItsName(object, key)) bad('access', `${standard.label} is part of the name of the record, so it cannot be hidden.`); if (standard.required) bad('access', `${standard.label} is needed by the product and cannot be hidden.`); }
     if (access[OPEN_ROLE]) bad('access', 'The administrator role always sees and changes every field.'); const gone = Object.keys(access).find((k) => !roles.has(k)); if (gone) bad('access', 'A role in this list no longer exists.'); if (Object.keys(access).length) c.access = access; else drop('access');
   }
   if (c.dependsOn !== undefined) {
@@ -120,7 +121,7 @@ export async function applyField(ctx: Ctx, object: string, key: string, state: S
   const known = base.fields.find((f) => f.key === key);
   if (known) {
     const s = (state ?? { label: null, help: null, required: false, shown: null, settings: {} }) as unknown as StandardState; const settings = await checkSettings(ctx, object, key, known.type, s.settings ?? {}, known);
-    if (known.required && s.shown === false) throw badRequest(`${known.label} is needed by the product and cannot be hidden.`); if (s.required && s.shown === false) throw badRequest('A required field cannot be hidden.'); const must = s.shown === false ? mustBeSeen(object, key) : null; if (must) throw badRequest(`${known.label} cannot be turned off. ${must}`);
+    if (known.required && s.shown === false) throw badRequest(`${known.label} is needed by the product and cannot be hidden.`); if (s.required && s.shown === false) throw badRequest('A required field cannot be hidden.'); const must = s.shown === false ? mustBeSeen(object, key) : null; if (must) throw guarded('safety_fields', `${known.label} cannot be turned off. ${must}`);
     if (known.readOnly && (s.required || Object.keys(settings).some((k) => k !== 'access'))) throw badRequest(`${known.label} is filled by the product. Only its name, help text and access can change.`);
     const uses = s.shown === false ? (await usesOf(ctx, object, key)).filter((u) => u.blocks) : []; const was = standardState(await configOf(ctx.agency.id, object), key); if (uses.length && was.shown !== false) throw badRequest(`“${known.label}” is used in ${count(uses.length, 'other place')}. Take it out there first.`);
     await transaction(async (q) => {

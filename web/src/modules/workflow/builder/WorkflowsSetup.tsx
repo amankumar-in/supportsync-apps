@@ -8,6 +8,7 @@ import { count } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { Icon } from '../../../ui/Icon';
 import { Count, Facts, Head, MoreActions, Nothing, Page, Section, Status } from '../../../ui/Page';
 import { Ask } from '../../programs/Ask';
@@ -92,6 +93,7 @@ function Library() {
 }
 
 function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType<typeof useDefinitions>; onNew: (n: NewWorkflow) => void }) {
+  const origin = useOrigin<DefinitionRow>('workflows', (r) => r.name);
   const refresh = useRefreshWorkflows(); const words = useWords(); const { message, modal } = App.useApp(); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const gone = rows.filter((d) => d.status === 'archived').length; const term = search.trim().toLowerCase();
   const patch = useMutation({ mutationFn: ({ row, json }: { row: DefinitionRow; json: Record<string, unknown>; done: string }) => api(`/api/workflow/definitions/${row.id}`, { method: 'PATCH', json }), onSuccess: (_, v) => { message.success(v.done); return refresh(); }, onError: (e) => { message.error(errorText(e)); } });
   const auto = (row: DefinitionRow, on: boolean) => {
@@ -111,6 +113,7 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
         { title: 'Program', key: 'program', render: (_, r) => r.program_name ?? 'All' },
         { title: 'Health plan', key: 'plan', render: (_, r) => r.payer_name ?? 'All' },
         { title: 'Status', key: 'status', render: (_, r) => (r.status === 'archived' ? <Status tone="none">Archived</Status> : <>{r.published_version ? <Status tone="good">In use</Status> : null}{r.draft_version ? <>{r.published_version ? ' ' : ''}<Status tone="info">Draft</Status></> : null}{!r.published_version && !r.draft_version ? <Status tone="none">Empty</Status> : null}</>) },
+        ...origin,
         { title: 'Active cases', key: 'running', align: 'right', render: (_, r) => r.running },
         { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts by itself`} onChange={(on) => auto(r, on)} /> },
         { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [

@@ -142,7 +142,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       if (request.url.startsWith('/api/auth/sign-up')) return reply.code(404).send({ code: 'not_found', message: 'Not found.' });
       const url = new URL(request.url, env.BETTER_AUTH_URL);
       // Behind a locked screen, or after the time of a sign-in, nothing about the account can be read or changed here either.
-      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined)) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
+      if (!OPEN_AUTH.test(url.pathname)) { const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); const v = found ? await across('sign-in', () => checkSession({ ...found.session, userId: found.user.id }, undefined, request.headers['user-agent'])) : null; if (v && !v.ok) return reply.code(v.code === 'session_locked' ? 423 : 401).send({ code: v.code, message: v.message }); }
       const response = await auth.handler(
         new Request(url, {
           method: request.method,

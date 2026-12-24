@@ -71,6 +71,9 @@ const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="sea
 const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
+/** Ant Design puts these alone into a button, so the button is read by the name of its icon. */
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';

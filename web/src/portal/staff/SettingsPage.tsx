@@ -21,7 +21,7 @@ export function MemberAppSettingsPage() {
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Member website</Typography.Title></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Member website</Typography.Title></header>
       <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
       {data.spanish.waiting && <Card className="pa-card" title="Spanish words waiting for approval">
         <p>Members who read Spanish see the standard words until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>

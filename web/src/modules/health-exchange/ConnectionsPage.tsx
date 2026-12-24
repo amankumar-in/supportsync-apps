@@ -21,7 +21,7 @@ export function ConnectionsPage() {
   const app = d.apps.find((a) => a.id === open);
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Health record connections</Typography.Title><Button type="primary" icon={<PlusOutlined />} onClick={() => setEdit('new')}>Add app</Button></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Health record connections</Typography.Title><Button type="primary" icon={<PlusOutlined />} onClick={() => setEdit('new')}>Add app</Button></header>
       <Tabs items={[
         { key: 'apps', label: 'Connected apps', children: <DataTable<ConnectedApp> rowKey="id" dataSource={d.apps} opens={{ run: (a) => setOpen(a.id) }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No connected apps' }} columns={[{ title: 'App', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Type', render: (_, a) => APP_KINDS[a.kind] }, { title: 'Organization', dataIndex: 'organization' }, { title: 'People connected', render: (_, a) => (a.kind === 'system' ? '' : a.people || '') }, { title: 'Requests, last 24 hours', render: (_, a) => a.day_requests || '' }, { title: 'Errors, last 24 hours', render: (_, a) => (a.day_errors ? <Tag color="red">{a.day_errors}</Tag> : '') }, { title: 'Last used', render: (_, a) => formatDateTime(a.last_used_at) }, { title: 'Status', render: (_, a) => (a.status === 'active' ? <Tag color="green">On</Tag> : <Tag>Off</Tag>) }]} /> },
         { key: 'settings', label: 'Settings', children: <Form form={form} layout="vertical" className="cp-settings" initialValues={d.settings} onFinish={(v) => void save(v as Setup['settings'])}>

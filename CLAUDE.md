@@ -420,6 +420,14 @@ A change of setup is written with `recordSetupChange` (`platform/setup-history.t
 field by its key (a rule, a report, a template) names itself with `registerFieldUses` (`modules/setup/field-uses.ts`), so that a field in use is not deleted.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
 
+**The agency sets itself up** (Admin home; `api/src/modules/setup`). Before you add a setting, look here:
+- A step of a new agency is one entry in `home.ts` and is ticked by what is on file. A default of the whole agency is one line in `defaults.ts`, with its shipped value; hours, holidays and the fiscal year are in `hours.ts`; how dates and numbers look is `formats.ts` (`lib/format.ts` on the web).
+- A feature that an agency can turn off is one line in `features.ts`, asked in a fixed order (off switch, package, compliance, go-live, role, switch); the first no wins. Nothing a member does, no duty and no protection gets a switch (a test refuses it).
+- Every setup list shows where an item comes from: `useOrigin(group)` (`web/src/platform/origin.tsx`) adds the column and the way back; the group is described in `items.ts`. A kind of setup keeps its versions through `recordSetupChange` or `settings-history.ts`, and a record shows the versions it was made with (`applied.ts`).
+- What nothing may relax is a line in `platform/guardrails.ts` with its source and the test that proves it. A refusal is thrown with `guarded(rule, …)`, which names the rule and writes the attempt in the audit trail.
+- Starter packages (`starters.ts`) are the packs of the console. Their tables belong to no agency: read them with `queryAs('controls', …)`, or the request is refused.
+- Open windows notice a change of setup within 30 seconds (`/api/setup-mark`). SupportSync staff work in an agency's setup only through support access with the purpose `setup`.
+
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.
 The server refuses its records while it is off, and the web asks `can('feature.<area>')`. Turning it off hides screens and keeps records.
 Medication administration works the same way and is chosen per program; orders and results are always on. The medication list on
