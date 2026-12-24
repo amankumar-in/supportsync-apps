@@ -31,6 +31,23 @@ describe.skipIf(!url)('every route asks who is there', () => {
     const r = await app.inject({ method: 'GET', url: '/api/zztest/forgotten' }); expect(r.statusCode).toBe(401); expect(r.body).not.toContain('ZZTEST');
   });
 
+  it('still serves what has a key of its own: the pictures of a waiting room, the chat files of a visit, the speech service, and an error before sign-in', async () => {
+    const { query } = await import('../../src/db/client.js'); const { across } = await import('../../src/db/scope.js'); const { env } = await import('../../src/env.js');
+    const [a] = await across('test', () => query<{ id: string }>(`insert into agency (name, slug) values ('ZZTEST Own keys', 'zztest-own-keys-' || substr(md5(random()::text), 1, 8)) returning id`));
+    const [picture] = await across('test', () => query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1, 'garden.png', 'image/png', '\\x89504e47', 4, 'ZZTEST', '2027-05-12T16:00:00Z') returning id`, [a!.id]));
+    const seen = await app.inject({ method: 'GET', url: `/api/visits/media/${picture!.id}` }); expect(seen.statusCode).toBe(200); expect(seen.headers['content-type']).toBe('image/png');
+    // A seat of a visit that is not open is told so by the visit, not by the sign-in.
+    const ticket = 'zztest-ticket-' + 'x'.repeat(20); const [v] = await across('test', () => query<{ id: string }>(`insert into video_visit (agency_id, event_id, room) values ($1, $2, 'zztestroom' || substr(md5(random()::text), 1, 8)) returning id`, [a!.id, ID]));
+    await across('test', () => query(`insert into visit_seat (visit_id, agency_id, ticket, role, name) values ($1, $2, $3, 'guest', 'ZZTEST Guest')`, [v!.id, a!.id, ticket]));
+    const send = () => app.inject({ method: 'POST', url: '/api/visits/seat/files?name=a.txt', headers: { 'x-visit-ticket': ticket, 'content-type': 'application/octet-stream' }, payload: Buffer.from('ZZTEST') });
+    expect((await send()).json()).toMatchObject({ code: 'not_in_visit' }); await across('test', () => query(`update visit_seat set state = 'admitted' where visit_id = $1`, [v!.id])); const sent = await send(); expect(sent.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/visits/seat/files/${sent.json().id ?? sent.json().file.id}`, headers: { 'x-visit-ticket': ticket } })).payload).toBe('ZZTEST');
+    env.SPEECH_TOKEN = 'zztest-speech-token-0123'; const worker = (token: string) => app.inject({ method: 'POST', url: '/api/speech/worker/result/none', headers: { authorization: `Bearer ${token}` }, payload: {} });
+    expect((await worker('zztest-speech-token-0123')).statusCode).toBe(200); expect((await worker('zztest-speech-token-0124')).statusCode).toBe(401);
+    expect((await app.inject({ method: 'POST', url: '/api/client-errors', payload: { kind: 'script', message: 'ZZTEST', path: '/sign-in' } })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: '/api/client-errors' })).statusCode).toBe(401);
+  }, 60_000);
+
   it('tells a browser at the address of the app that it may ask, before anybody is signed in', async () => {
     // The app and the server have two addresses: the browser sends OPTIONS first, without the cookie, and gives up on anything but a good answer.
     const base = await app.listen({ port: 0, host: '127.0.0.1' }); const origin = process.env.WEB_ORIGINS!.split(',')[0]!; const wrong: string[] = [];

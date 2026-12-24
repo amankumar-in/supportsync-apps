@@ -5,7 +5,7 @@
 // shown to anybody and a caller is told that phone audio is not connected. The direct connection between devices cannot do it.
 import { randomInt } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { across, enterAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -41,8 +41,9 @@ async function visitFor(dialed: string, pin: string): Promise<{ agency: AgencyRo
   const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
   const rows = await queryAs<{ id: string; agency_id: string }>('public', `select id, agency_id from video_visit where dial_pin = $1 and status <> 'ended'`, [pin]);
   for (const row of rows) {
-    enterAgency(row.agency_id);
-    const agency = await agencyOf(row.agency_id); if (!agency || digits(visitSettings(agency).phoneLine ?? '') !== digits(dialed)) continue;
+    // Two agencies can have the same PIN on one day: the dialed number says whose it is, and only then the work goes on inside that agency.
+    const agency = await across('public', () => agencyOf(row.agency_id)); if (!agency || digits(visitSettings(agency).phoneLine ?? '') !== digits(dialed)) continue;
+    enterAgency(agency.id);
     const [visit] = await query<VisitRow & { day: string | null }>(`select v.*, agency_day(e.start_at, $3) as day from video_visit v join calendar_event e on e.id = v.event_id where v.id = $1 and v.agency_id = $2`, [row.id, agency.id, agency.timezone]);
     if (visit && (visit.status !== 'not_started' || String(visit.day).slice(0, 10) === dayIn(agency.timezone, now()))) return { agency, visit };
   }

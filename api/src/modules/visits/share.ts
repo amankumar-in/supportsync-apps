@@ -3,6 +3,7 @@
 // Requirements: docs/requirements, TELE-017, 029, 033, 040, 041, 044, 045.
 import { Readable } from 'node:stream';
 import { query, queryAs } from '../../db/client.js';
+import { across, enterAgency, enterTagsBy } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -25,7 +26,8 @@ const bytesOf = async (data: Buffer, name: string) => {
   return { got, type: (() => { try { return checkFileType(name, got.head); } catch (e) { void discard(got); throw e; } })() };
 };
 const inside = async (ticket: string): Promise<{ seat: SeatRow; visit: VisitRow; agency: AgencyRow }> => {
-  const found = await seatByTicket(ticket); const agency = found ? await agencyOf(found.visit.agency_id) : null;
+  // The seat says which agency this is, as at the door of the live room (hub.ts).
+  const found = await across('public', () => seatByTicket(ticket)); if (found) { enterAgency(found.visit.agency_id); enterTagsBy('own link'); } const agency = found ? await agencyOf(found.visit.agency_id) : null;
   if (!found || !agency || found.seat.state !== 'admitted' || found.visit.status === 'ended') throw new HttpError(403, 'not_in_visit', 'Join the visit first.');
   return { ...found, agency };
 };
