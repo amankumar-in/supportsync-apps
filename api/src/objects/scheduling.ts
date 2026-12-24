@@ -247,7 +247,7 @@ defineObject({
     ref('member_id', 'Member', 'member'), json('member_ids', 'Additional members', { }),
     ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'), ref('authorization_id', 'Authorization', 'authorization'),
     ref('payer_id', 'Payer', 'payer', { }),
-    text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'),
+    text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'), text('eligibility_service_type', 'Eligibility service type code', { maxLength: 2 }),
     bool('billable', 'Billable', { default: true }), bool('self_pay', 'Self-pay', { default: false }), money('copay', 'Expected copay', { min: 0 }),
     ref('payer_2_id', 'Second payer', 'payer'), ref('payer_3_id', 'Third payer', 'payer'), ref('referring_provider_id', 'Referring provider', 'contact'),
     user('staff_id', 'Staff'), user('organizer_id', 'Organizer', { default: '$me' }), json('attendees', 'Guests'), json('guest_permissions', 'Guest permissions'),
@@ -290,7 +290,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Entry', columns: 3, fields: ['title', 'kind', 'calendar_id', 'appointment_type_id', 'status', 'start_at', 'end_at', 'time_zone', 'all_day', 'start_date', 'end_date', 'rrule', 'staff_id', 'organizer_id'] },
     { key: 'who', label: 'Member and program', columns: 3, fields: ['member_id', 'member_ids', 'episode_id', 'program_id', 'authorization_id', 'interpreter_needed', 'language', 'transportation_needed'] },
-    { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
+    { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'eligibility_service_type', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
     { key: 'where', label: 'Location', columns: 3, fields: ['location_type', 'site_id', 'room_id', 'resource_ids', 'address', 'location_notes', 'telehealth_url', 'travel_minutes_before', 'travel_minutes_after'] },
     { key: 'detail', label: 'Details', columns: 2, fields: ['description', 'attendees', 'guest_permissions', 'visibility', 'show_as', 'color', 'reminders', 'use_default_reminders', 'attachments', 'tags'] },
     { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'group_service', 'capacity', 'open_registration', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },

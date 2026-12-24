@@ -29,7 +29,7 @@ export interface CalEvent {
   start_at: string; end_at: string; all_day: boolean; start_date?: string | null; end_date?: string | null; time_zone?: string | null; end_time_zone?: string | null;
   rrule?: string | null; exdates?: string[] | null; original_start?: string | null;
   staff_id?: string | null; organizer_id?: string | null; attendees?: Attendee[] | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
-  member_id?: string | null; member_ids?: string[] | null; episode_id?: string | null; program_id?: string | null; authorization_id?: string | null;
+  member_id?: string | null; member_ids?: string[] | null; episode_id?: string | null; program_id?: string | null; authorization_id?: string | null; eligibility_service_type?: string | null;
   appointment_type_id?: string | null; service_code?: string | null; place_of_service?: string | null;
   location_type?: string | null; site_id?: string | null; room_id?: string | null; resource_ids?: string[] | null; address?: string | null; location_notes?: string | null;
   telehealth_url?: string | null; telehealth_room?: string | null; conference?: Record<string, unknown> | null;

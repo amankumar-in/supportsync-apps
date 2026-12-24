@@ -9,7 +9,8 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { useCalActions } from './actions';
+import { isLocked, useCalActions } from './actions';
+import { ServiceTypeDialog } from './ServiceTypeDialog';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
 import { act } from '../cards/data';
 import { SetSwitcher } from './ScheduleSets';
@@ -234,6 +235,7 @@ function Calendar() {
   const [focused, setFocused] = useState<CalEvent | null>(null);
   // Right-click on an entry: the same actions as its details, each only for a person allowed to take it.
   const reschedule = useReschedule();
+  const [serviceType, setServiceType] = useState<CalEvent | null>(null);
   const entryActions = useEventActions({ onReschedule: reschedule.open });
   const [menuFor, setMenuFor] = useState<CalEvent | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -397,8 +399,10 @@ function Calendar() {
     return [
       { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? menuFor.title || 'Busy' : menuFor.title || '(No title)' },
       ...(status.length ? [{ key: 'status', label: 'Change status', children: status.map(item) }] : []),
-      ...rest.filter((a) => a.key !== 'edit').map(item),
+      ...rest.filter((a) => a.key !== 'edit' && a.key !== 'delete').map(item),
       ...(rest.some((a) => a.key === 'edit') ? [{ key: 'move', label: 'Move to another staff member or room', onClick: () => host.editEvent(menuFor.instance_id) }, item(rest.find((a) => a.key === 'edit')!)] : []),
+      ...(menuFor.kind === 'appointment' && menuFor.member_id && menuFor.can_edit && rest.some((a) => a.key === 'edit') && can('eligibility.run') ? [{ key: 'service-type', label: 'Change eligibility service type', onClick: () => setServiceType(menuFor) }] : []),
+      ...(menuFor.can_edit && menuFor.access !== 'busy' && !menuFor.external_source && (boot!.permissions.calendar_event.delete || menuFor.organizer_id === boot!.me.id) ? [{ key: 'delete', label: 'Delete', danger: true, disabled: isLocked(menuFor), onClick: () => void actions.deleteEvent(menuFor) }] : []),
     ];
   })();
 
@@ -528,6 +532,7 @@ function Calendar() {
         {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`} · {holiday.closed ? 'Agency closed · Online booking is off' : 'Agency open'}</Typography.Paragraph>}
       </Modal>
       {reschedule.dialog}
+      {serviceType && <ServiceTypeDialog event={serviceType} onClose={() => setServiceType(null)} />}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />
       {finding && <FindOpenTime onClose={() => setFinding(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}
