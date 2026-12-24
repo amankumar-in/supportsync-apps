@@ -64,7 +64,9 @@ jobs:
       - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: api
       - run: for d in checks checks_reports; do psql "postgres://postgres:only-for-this-run@127.0.0.1:5432/postgres" -c "create database $d"; done
+      # A step that takes too long fails its job; a job that takes too long is canceled, and with it the run.
       - name: Tests
+        timeout-minutes: 35
         working-directory: api
         run: |
           set -o pipefail
@@ -102,6 +104,7 @@ jobs:
       - run: for t in nixpacks grype gitleaks; do bash scripts/get-tool.sh $t; done
       # The same builder as the host, from the same folder.
       - run: bash scripts/say-why.sh ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
+        timeout-minutes: 25
       # Stops at a critical fault that has a repair. The full list stands in the log.
       - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
       - name: No secret in the image
