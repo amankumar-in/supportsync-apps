@@ -134,7 +134,7 @@ describe.skipIf(!url)('working through charges', () => {
 
   it('holds every charge of a member until the hold is released, and new ones too', async () => {
     const m = await member(); const first = await signedNote(m.member.id);
-    const placed = await act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer', note: 'Plan asked to wait' }); expect(placed.held).toBe(1);
+    const placed = await act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer', note: 'Question sent to wait' }); expect(placed.held).toBe(1);
     await expect(act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer' })).rejects.toThrow('already on hold');
     const second = await signedNote(m.member.id, { service_date: '2026-11-05' }); expect(second.line).toMatchObject({ status: 'held', hold_reason: 'waiting_for_answer' });
     expect((await act(ctx, 'get_group_holds', {})).holds.find((h: any) => h.id === placed.id)).toMatchObject({ charges: 2, amount: 150 });

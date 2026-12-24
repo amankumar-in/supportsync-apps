@@ -1595,7 +1595,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const built = await claims.buildClaims(ctx, { lineIds: [line.id] });
     // The claim goes to the contractor of the place of service, with that contractor's IDs (BILL-293). Without one it stops.
     expect(((await read('claim', built.claims[0]!.id)) as any).scrub_results.errors.map((e: any) => e.code)).toContain('medicare_mac');
-    const site = await make('site', { name: 'ZZTEST Goleta', state: 'CA', county: 'santa_barbara', status: 'active' }); await db.query('update o_service_line set site_id = $2 where id = $1', [line.id, site.id]);
+    const site = await make('site', { name: 'ZZTEST Goleta', state: 'CA', county: 'santa_barbara', status: 'active' }); await db.query(`update o_service_line set site_id = $2, place_of_service = '11' where id = $1`, [line.id, site.id]);
     const mac = { payer_id: medicare.id, state: 'CA', source: 'ZZTEST companion guide', source_date: '2026-01-01', effective_from: '2026-01-01' };
     await make('medicare_mac', { ...mac, name: 'ZZTEST MAC state', payer_identifier: 'ZZ01', receiver_id: 'ZZRSTATE' }); const south = await make('medicare_mac', { ...mac, name: 'ZZTEST MAC south', counties: ['santa_barbara'], payer_identifier: 'ZZ02', receiver_id: 'ZZRSOUTH' });
     await expect(engine.createRecord(ctx, 'medicare_mac', { ...mac, name: 'ZZTEST again', counties: ['santa_barbara'], payer_identifier: 'ZZ03', receiver_id: 'ZZ3' })).rejects.toThrow('already belongs to ZZTEST MAC south');
@@ -1986,7 +1986,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const before = (await read('service_line', line.id)).status; await expect(act('hold_charge', { charge_id: line.id, reason: 'nope' })).rejects.toThrow('from the list');
     const held = (await act('hold_charge', { charge_id: line.id, reason: 'supervisor_review', note: 'ZZTEST invoice' })).charge; expect(held).toMatchObject({ status: 'held', hold_reason: 'supervisor_review' }); expect(held.hold_detail).toContain('ZZTEST invoice');
     const lines = await import('../../src/modules/billing/lines.js'); expect((await lines.recheckLine(ctx, line.id)).status).toBe('held');
-    const free = (await act('release_charge', { charge_id: line.id })).charge; expect(free.status).toBe(before); expect(before).toBe('ready'); await expect(act('release_charge', { charge_id: line.id })).rejects.toThrow('Nobody');
+    const free = (await act('release_charge', { charge_id: line.id })).charge; expect(free.status).toBe(before); expect(before).toBe('ready'); await expect(act('release_charge', { charge_id: line.id })).rejects.toThrow('Unassigned');
     // The payer's own number for the agency goes on the claim only while its approved enrollment says so.
     const claims = await import('../../src/modules/billing/claims.js'); await make('payer_enrollment', { kind: 'group', payer_id: line.payer_id, status: 'approved', effective_date: '2026-01-01', provider_number: 'ZZP123', on_claims: true });
     const claim = (await sql(`insert into o_claim (agency_id, number, payer_id, member_id, status, frequency) values ($1, 'ZZCLM-DRUG', $2, $3, 'draft', '1') returning *`, [ctx.agency.id, line.payer_id, m.member.id]))[0]!; await sql(`update o_service_line set claim_id = $1 where id = $2`, [claim.id, line.id]);

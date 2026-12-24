@@ -129,7 +129,7 @@ defineAction({
   run: async (ctx, i) => {
     const listing = await getRecord(ctx, 'resource', i.resource_id); if (listing.status !== 'active') throw conflict('This listing is closed.'); let changes: Record<string, unknown> | null = null;
     if (i.kind === 'edit') { const seen = Object.keys(await checkRecord(ctx, 'resource', listing.id, onlyFacts(i.changes ?? {}), { system: true })); changes = Object.fromEntries(Object.entries(onlyFacts(i.changes ?? {})).filter(([k]) => seen.includes(k))); if (!Object.keys(changes).length) throw badRequest('Change at least one detail.'); }
-    else if (!i.note) throw fieldError('note', 'What is wrong is required.');
+    else if (!i.note) throw fieldError('note', 'Comments is required.');
     const s = await createRecord(ctx, 'resource_suggestion', sys({ resource_id: listing.id, kind: i.kind, changes, note: i.note ?? null, suggested_by: ctx.user.id, status: 'pending' }), { system: true });
     if (!listing.flagged) await sysUpdate(ctx, 'resource', listing.id, { flagged: true });
     await createTask(ctx, { subject: `Verify the listing ${String(listing.name)}`, assignee_id: await directoryManager(ctx.agency.id), due_date: addDays(agencyToday(ctx), 7), source: 'resource directory', source_key: `resource:${listing.id}:suggestion` });

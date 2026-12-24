@@ -61,7 +61,7 @@ describe.skipIf(!url)('sending plan files', () => {
   });
 
   it('sending is switched on only with the plan’s and the agency’s papers and an answer about encryption', async () => {
-    await expect(act('set_plan_file_sending', { connection_id: connection.id, mode: 'ask' })).rejects.toThrow(/answer about file encryption/);
+    await expect(act('set_plan_file_sending', { connection_id: connection.id, mode: 'ask' })).rejects.toThrow(/file encryption confirmed by the plan/);
     await expect(engine.updateRecord(ctx, 'exchange_connection', connection.id, { file_encryption: 'none' })).rejects.toThrow(/Say who at the plan confirmed/);
     await engine.updateRecord(ctx, 'exchange_connection', connection.id, { file_encryption: 'none', encryption_confirmed_by: 'ZZTEST data team' });
     await expect(act('set_plan_file_sending', { connection_id: connection.id, mode: 'ask' })).rejects.toThrow(/Date of the plan’s approval/);

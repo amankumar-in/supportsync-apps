@@ -74,10 +74,10 @@ defineAction({
 
 /** Letters the fonts of a printed page have. Any other language is printed in English, and the page says so to staff beforehand. */
 const printable = (v: string) => !/[^\u0000-\u00ff\u2010-\u201f\u2022\u2026]/.test(v);
-export async function sharePaper(ctx: Ctx, shareId: string): Promise<{ bytes: Buffer; name: string; memberId: string }> {
+export async function sharePaper(ctx: Ctx, shareId: string): Promise<{ bytes: Buffer; name: string; memberId: string; count: number }> {
   const share = await getRecord(ctx, 'resource_share', shareId); const wanted = Array.isArray(share.items) ? share.items as string[] : []; if (!wanted.length) throw notFound('Listings'); const asked = text(share.language) || 'english'; const lang = langOf(asked); const L = LABEL[lang];
   const list: RecordRow[] = []; for (const id of wanted) list.push(await getRecord(ctx, 'resource', id));
   const blocks: Block[] = list.flatMap((r): Block[] => { const own = facts(r, asked, lang); const lines = own.every((x) => printable(x.value)) ? own : facts(r, 'english', lang); return [{ kind: 'heading', text: text(r.name) }, ...lines.map((x): Block => ({ kind: 'words', lead: `${x.label}:`, blocks: plainBlocks(x.value) }))]; });
   const bytes = Buffer.from(await documentToPdf({ title: L.title!, agency: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), facts: [], blocks: [...blocks, { kind: 'about', text: L.ask! }], footer: L.title! }));
-  return { bytes, name: `${L.title}.pdf`, memberId: String(share.member_id) };
+  return { bytes, name: `${L.title}.pdf`, memberId: String(share.member_id), count: list.length };
 }

@@ -42,9 +42,9 @@ const said = (label: string, max: number) => z.string({ error: `${label} is requ
 export const sendInput = z.object({
   person_first_name: said('First name', 100), person_last_name: said('Last name', 100), person_dob: z.string({ error: 'Date of birth is required.' }).regex(/^\d{4}-\d\d-\d\d$/, 'Date of birth is required.'),
   person_cin: maybe(20), person_phone: maybe(40), person_language: maybe(60), member_aware: z.enum(['yes', 'no', 'unsure'], { error: 'Answer this question.' }), program_id: z.uuid('Program is required.'), reason: said('Reason', 4000), referrer_phone: said('Your phone', 40),
-  consent: z.literal(true, { error: 'Confirm this before you send the referral.' }),
+  consent: z.literal(true, { error: 'Confirm that you have permission to share.' }),
 });
-export const sendingWords = (agency: Pick<AgencyRow, 'name'>) => `My organization may share this information with ${agency.name}.`;
+export const sendingWords = (agency: Pick<AgencyRow, 'name'>) => `I confirm that my organization has permission to share this information with ${agency.name}.`;
 
 export async function sendReferral(agency: AgencyRow, s: Session, input: z.infer<typeof sendInput>, from: { ip: string; userAgent?: string }): Promise<{ reference: string | null }> {
   // A link opens one referral. Only somebody the agency made a partner user sends new ones.

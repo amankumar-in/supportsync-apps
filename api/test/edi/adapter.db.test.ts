@@ -58,7 +58,7 @@ describe.skipIf(!url)('EDI adapter', () => {
     expect(wrong.ok).toBe(false);
     expect(wrong.message).toMatch(/ISA06 is SOMEONEELSE/);
     // Production files need the agreement date and certification first: until then the connection sends test files.
-    await expect(engine.updateRecord(ctx, 'exchange_connection', connectionId, { usage: 'P' })).rejects.toThrow(/trading partner agreement/);
+    await expect(engine.updateRecord(ctx, 'exchange_connection', connectionId, { usage: 'P' })).rejects.toThrow(/Agreement signed date is required/);
     await expect(engine.updateRecord(ctx, 'exchange_connection', connectionId, { usage: 'P', agreement_signed_on: '2026-01-05' })).rejects.toThrow(/EDI team confirmed/);
   });
 

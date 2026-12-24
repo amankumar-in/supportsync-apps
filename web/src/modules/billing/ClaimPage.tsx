@@ -152,7 +152,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={[...situations, twice]} />
       <ClaimStages claim={claim} submission={latest} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[{ key: 'claim', label: 'Claim' }, { key: 'forms', label: 'Forms' }, { key: 'sending', label: tabLabel('Sending', submissions.length + attachments.length) }, { key: 'payments', label: tabLabel('Payments', remittanceLines.length) }, { key: 'history', label: 'History' }]} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[{ key: 'claim', label: 'Claim' }, { key: 'forms', label: 'Forms' }, { key: 'sending', label: tabLabel('Submission', submissions.length + attachments.length) }, { key: 'payments', label: tabLabel('Payments', remittanceLines.length) }, { key: 'history', label: 'History' }]} />
       {tab === 'claim' && (
         <Columns side={<>
           <Side title="Amounts"><Facts items={[

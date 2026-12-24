@@ -32,7 +32,7 @@ export function PlanSetupPage() {
   if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
   const error = profile.error ?? options.error ?? schemas.error;
   if (error) return <Page><Head title="Plan setup" back={back} /><LoadError error={error} onRetry={() => { void profile.refetch(); void options.refetch(); void schemas.refetch(); }} title="Could not load the setup" /></Page>;
-  if (!profile.data || !options.data || !schemas.data) return <Page fill><Head title="Plan setup" back={back} /></Page>;
+  if (!profile.data || !options.data || !schemas.data) return <Page><Head title="Plan setup" back={back} /></Page>;
   return <Opened key={id} detail={profile.data} options={options.data} schemas={schemas.data} />;
 }
 

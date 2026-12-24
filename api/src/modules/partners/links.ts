@@ -41,7 +41,7 @@ export async function issueLink(ctx: Ctx, r: RecordRow, basis: LinkRow['basis'])
   await query(`update partner_link set revoked_at = $3, revoked_by = $4 where agency_id = $1 and referral_out_id = $2 and revoked_at is null`, [ctx.agency.id, r.id, at, ctx.user.name]);
   await query(`insert into partner_link (agency_id, referral_out_id, organization_id, route_id, to_address, basis, token_hash, expires_at, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [ctx.agency.id, r.id, r.organization_id, route.id, route.value.trim(), basis, hashOf(token), until, ctx.user.name, at]);
   await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: route.value.trim(), kind: 'partner_link', at, subject: `A referral from ${ctx.agency.name}`,
-    body: `${ctx.agency.name} sent your organization a referral (${String(r.number)}).\n\nOpen the referral:\n${env.WEB_ORIGINS[0] ?? ''}/referral/${token}\n\nWe will email a code to this address to open it. The link works until ${usDay(dayIn(ctx.agency.timezone, until))}.${ctx.agency.phone ? `\n\nQuestions? Call ${ctx.agency.name} at ${phoneText(ctx.agency.phone)}.` : ''}` });
+    body: `${ctx.agency.name} sent your organization a referral (${String(r.number)}).\n\nView the referral:\n${env.WEB_ORIGINS[0] ?? ''}/referral/${token}\n\nWe will email a code to this address to open it. The link works until ${usDay(dayIn(ctx.agency.timezone, until))}.${ctx.agency.phone ? `\n\nQuestions? Call ${ctx.agency.name} at ${phoneText(ctx.agency.phone)}.` : ''}` });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'referral_out', recordId: r.id, recordLabel: String(r.number), summary: 'Secure link sent to the receiving organization', ip: ctx.ip });
   return { to: route.value.trim(), expires_at: until.toISOString() };
 }
@@ -120,7 +120,7 @@ export async function showReferral(agency: AgencyRow, s: Session, id: string, ip
       ...base, shown: true as const, service: await label(ctx, 'referral_out_service', r.service), service_detail: (r.service_detail as string | null) ?? null, priority: await label(ctx, 'priority', r.priority), reason: String(r.reason ?? ''), screening: (r.screening_summary as string | null) ?? null, sent_with: (r.what_was_sent as string | null) ?? null,
       person: { name: [m.first_name, m.last_name].filter(Boolean).join(' '), date_of_birth: toDay(m.date_of_birth), phone: reach.phone, language: await label(ctx, 'language', m.spoken_language) },
       // Why there is no number is not told: a safety hold is nobody's business outside.
-      call_agency: !reach.phone, notice: part2 ? await part2Statement(ctx, String(r.member_id), part2.consent_id!) : null, answers: await Promise.all(own.map(async (h) => ({ status: await label(ctx, 'referral_out_status', h.status), on: h.on, by: h.by_name, note: h.note ?? null }))),
+      call_agency: !reach.phone, notice: part2 ? await part2Statement(ctx, String(r.member_id), part2.consent_id!) : null, answers: await Promise.all(own.map(async (h) => ({ status: h.status === 'needs_action' ? 'Sent back' : await label(ctx, 'referral_out_status', h.status), on: h.on, by: h.by_name, note: h.note ?? null }))),
     };
   });
 }
