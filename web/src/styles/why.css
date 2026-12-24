@@ -1,0 +1,9 @@
+.why { max-width: 340px; margin: 0; }
+.why p { margin: 0 0 var(--ss-8); }
+.why h4 { margin: 0 0 4px; font-size: 14px; }
+.why ol { margin: 0 0 var(--ss-8); padding-left: 20px; }
+.why dl { margin: 0 0 var(--ss-8); display: grid; gap: 4px; }
+.why dl div { display: flex; gap: var(--ss-8); }
+.why dt { flex: 0 0 88px; color: var(--ant-color-text-secondary); }
+.why dd { margin: 0; overflow-wrap: anywhere; }
+.why-open.ant-btn { padding-inline: 4px; }

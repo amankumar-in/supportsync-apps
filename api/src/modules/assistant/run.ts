@@ -19,6 +19,7 @@ import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
+import { aiText } from '../ai/texts.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
 export const CONFIG_VERSION = '2026-12-24.2';
@@ -95,7 +96,7 @@ export const isRunning = (conversationId: string): boolean => running.has(conver
 /** An answer about a rule that is written in Spanish says so, and that its sources are in English (TELE-179). The server adds it, not the model. */
 export const withSpanishLabel = (words: string): string => {
   const spanish = words.match(/(?<![\p{L}])(el|la|los|las|que|para|una|con|por|del|según|debe|días|plan de)(?![\p{L}])/giu)?.length ?? 0;
-  return spanish >= 6 && spanish > words.split(/\s+/).length / 12 ? `${words}\n\n*Respuesta escrita por máquina. Las fuentes están en inglés. (Machine-written. Sources are in English.)*` : words;
+  return spanish >= 6 && spanish > words.split(/\s+/).length / 12 ? `${words}\n\n*${aiText('machine_written')}*` : words;
 };
 
 async function closeOpenCalls(conversationId: string, answerFor: (c: ToolCall) => string): Promise<void> {
@@ -182,7 +183,7 @@ export async function reportCard(base: Base, stepId: string, ok: boolean, told: 
 }
 
 /** The line above a card, when the model wrote none. */
-const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? 'Select Download to get the file.' : card?.asks?.some((a) => a.kind === 'file') ? 'Choose the file here.' : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
+const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? aiText('card_download') : card?.asks?.some((a) => a.kind === 'file') ? aiText('card_choose_file') : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
@@ -255,7 +256,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     }
   } catch (e) {
     const stopped = abort.signal.aborted; status = stopped ? 'stopped' : 'failed'; const detail = e instanceof Error ? e.message : String(e); if (!stopped) console.error('Assistant:', detail);
-    error = stopped ? 'Stopped.' : e instanceof HttpError ? e.message : 'The assistant can’t be reached right now. You can do the task on the screen, look a rule up under Documents, Guidance, or try again in a minute.';
+    error = stopped ? aiText('stopped') : e instanceof HttpError ? e.message : aiText('assistant_unreachable');
     await closeOpenCalls(conversationId, () => JSON.stringify({ error: stopped ? 'The person stopped this.' : 'This step did not finish.' })).catch(() => undefined); await addMessage(conversationId, null, [{ kind: 'error', text: error }]).catch(() => undefined); emit({ type: 'shown', item: { kind: 'error', text: error } }); if (!stopped && !(e instanceof HttpError)) error = detail.slice(0, 500);
   } finally {
     running.delete(conversationId);

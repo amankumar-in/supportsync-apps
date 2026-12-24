@@ -15,6 +15,7 @@ import * as here from './here.js';
 import * as phone from './phone-line.js';
 import * as rec from './recordings.js';
 import * as visits from './service.js';
+import './from-note.js';
 import * as share from './share.js';
 import * as scribe from './scribe.js';
 import * as more from './scribe-more.js';

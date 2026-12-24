@@ -22,6 +22,7 @@ import { part2Mode } from './part2-mode.js';
 import { approvedTags, endsAt, IDLE_MINUTES, MOST_HOURS, SENSITIVE_TAGS, TAG_KEYS, tagsOfMember, type SensitiveTag, type TagOpening } from '../../platform/sensitive.js';
 import { TRAINEE_SQL } from '../../platform/trainee-grants.js';
 import { isTrainee } from '../../platform/staff-roles.js';
+import { allowedForAi, allowForAi, endForAi } from '../ai/opened.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
@@ -272,6 +273,7 @@ defineAction({
       query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and (m.status = 'active' or exists (select 1 from tag_approval t where t.agency_id = $1 and t.user_id = u.id and t.ended_at is null)) order by u.name`, [ctx.agency.id])]);
     const line = (of: { role_id?: string; user_id?: string }, proposed?: (typeof PROPOSED)[number]) => Object.fromEntries(shown.map((t) => { const r = rows.find((x) => x.tag === t && (of.role_id ? x.role_id === of.role_id : x.user_id === of.user_id)); return [t, r ? { state: r.approved ? 'approved' : 'refused', by: r.decided_by_name, at: r.decided_at, note: r.note, ends_on: r.ends_on } : { state: proposed?.tags.includes(t) ? 'proposed' : 'none' }]; }));
     return {
+      ai: (await allowedForAi(ctx.agency.id)).filter((a) => shown.includes(a.tag)),
       ready: tagKeyReady(), part2: shown.includes('part2'), tags: shown.map((key) => ({ key, label: SENSITIVE_TAGS[key] })), idle_minutes: IDLE_MINUTES, most_hours: MOST_HOURS, staff: people,
       roles: roles.map((r) => { const p = PROPOSED.find((x) => x.role === r.key); return { id: r.id, name: r.name, note: p?.note ?? null, tags: line({ role_id: r.id }, p) }; }),
       requests: await Promise.all((await query<{ id: string; object: string; member_id: string | null; asked_by_name: string; asked_at: Date; reason: string }>(`select id, object, member_id, asked_by_name, asked_at, reason from tag_request where agency_id = $1 and decided_at is null order by asked_at`, [ctx.agency.id])).map(async (r) => ({
@@ -297,6 +299,16 @@ defineAction({
     if (i.approved !== null) await query(`insert into tag_approval (agency_id, tag, role_id, user_id, approved, note, decided_by, decided_by_name, decided_at, ends_on) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, [ctx.agency.id, i.tag, i.role_id ?? null, i.user_id ?? null, i.approved, i.note ?? null, ctx.user.id, ctx.user.name, at, i.ends_on ?? null]);
     const say = (v: boolean | null | undefined, until?: string | null) => (v === true ? `Approved${until ? ` through ${until}` : ''}` : v === false ? 'Not approved' : 'No decision');
     await log(ctx, 'security', null, `Access to the tag ${SENSITIVE_TAGS[i.tag]} for ${who.name}${alone ? ', their own role: no one else could decide' : ''}`, i.note, false, { access: { from: say(had?.approved ?? null, had?.ends_on), to: say(i.approved, i.ends_on) } }); await (await import('../intake/restricted.js')).placeWaiting(ctx.agency); return { ok: true };
+  },
+});
+
+defineAction({
+  name: 'decide_ai_for_tag', title: 'Decide whether AI may read a sensitive tag', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Allows or ends AI help on notes and conversations with one sensitive tag, for approved staff who opened the record with a reason. Off for every tag until it is allowed here. The assistant never reads them.',
+  input: z.object({ tag: TAG.describe('The tag.'), allowed: z.boolean().describe('True: AI may read an opened record with this tag.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Reason for the decision.'), lawyer: z.string().trim().max(160).nullish().describe('For substance use treatment records: the attorney who confirmed it.') }),
+  run: async (ctx, i) => {
+    byAPerson(); if (i.tag === 'part2' && i.allowed && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (i.tag === 'part2' && i.allowed && !i.lawyer) throw fieldError('lawyer', 'Confirming attorney is required.');
+    if (!(i.allowed ? await allowForAi(ctx, i.tag, i.reason, i.lawyer ?? null) : await endForAi(ctx, i.tag, i.reason))) throw conflict(i.allowed ? 'AI is already allowed for this tag.' : 'AI is already off for this tag.');
+    await log(ctx, 'security', null, `AI on records with the tag ${SENSITIVE_TAGS[i.tag]} ${i.allowed ? 'allowed' : 'turned off'}`, i.reason, false, { ai: { from: i.allowed ? 'Off' : 'Allowed', to: i.allowed ? 'Allowed' : 'Off' } }); return { ok: true };
   },
 });
 

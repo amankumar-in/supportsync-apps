@@ -181,6 +181,7 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   setInterval(guarded('viewers', async () => { const { forgetViewers } = await import('../../platform/live.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => forgetViewers()); }), 30 * 60_000).unref();
   setInterval(guarded('bulk changes', async () => { const { resumeBulk } = await import('../../platform/bulk.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => resumeBulk(x.id)); }), 60_000).unref();
   setInterval(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000).unref();
+  setInterval(guarded('rule documents', async () => { await import('../guidance/library.js').then((m) => m.allSources()); await import('../guidance/changed.js').then((m) => m.tellChanges()); }), 60 * 60_000).unref();
   setInterval(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
   setInterval(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
 }

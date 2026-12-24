@@ -17,6 +17,7 @@ import { Ask, needed, neededText } from './Ask';
 import { clock, isConsentStop, type Here, type Person, type Recs, type VisitView } from './api';
 import { canRecord, openMicrophone, sayAloud, useSound } from './sound';
 import type { Tools } from './tools';
+import { Why } from '../../platform/Why';
 
 /** Why nothing is recorded, with what to do instead, said once. */
 const byHand = (why: string) => (/write the note/i.test(why) ? why : `${why} Write the note yourself.`);
@@ -96,7 +97,7 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
       {checks}
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
-          <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}</p>{stops[0]?.to && <Link to={stops[0].to}>View requirements</Link>}</div>
+          <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}<Why rule={`visit.${stops[0]?.key ?? 'off'}`} /></p>{stops[0]?.to && <Link to={stops[0].to}>View requirements</Link>}</div>
         ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
         {here && (
           <div className="vv-recording" role="status">

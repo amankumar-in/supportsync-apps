@@ -10,6 +10,7 @@ import { formatDate } from '../../../lib/format';
 import { DateInput } from '../../../platform/FieldInput';
 import { Notice, Status } from '../../../ui/Page';
 import { Ask } from '../../programs/Ask';
+import { Why } from '../../../platform/Why';
 
 type Mode = 'block' | 'warn' | 'off';
 interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
@@ -38,7 +39,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
               {i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
-              {!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
+              {!i.ok && !i.override && <Why rule={`clearance.${i.key}`} />}{!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
               {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Temporary override</Button>}
             </span>
           </li>

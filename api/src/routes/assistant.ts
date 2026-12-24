@@ -1,6 +1,7 @@
 // The assistant's own routes: conversations, asking (answered as a stream), the person's click on a card, stop.
 import { fileReport, knowledgeRelease, myReports } from '../modules/guidance/reports.js';
 import '../modules/ai/index.js';
+import '../platform/rules-why.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';

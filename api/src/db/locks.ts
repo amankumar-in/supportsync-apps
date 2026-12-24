@@ -7,6 +7,7 @@ export const LOCKS = {
   'outside calendars': 81502,
   'calendar sync': 81503,
   'assistant drafts': 81504,
+  'rule documents': 81524,
   'required reports': 81505,
   'record copies': 81506,
   'follow-ups': 81507,
