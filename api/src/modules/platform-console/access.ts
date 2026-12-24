@@ -27,20 +27,20 @@ registerDdl(
 
 /** Separate keys, so duties can be split between people. The platform_admin role "admin" holds every key. */
 export const OPERATOR_KEYS: Record<string, string> = {
-  'sales.work': 'Work the sales pipeline, tasks and demo calendar',
+  'sales.work': 'Manage the sales pipeline, tasks, and demo calendar',
   'sales.settings': 'Change sales stages, availability, email templates and assignment',
   'tenants.manage': 'Create agencies, change their details and status',
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
-  'readiness.manage': 'Work onboarding questionnaires, health plan readiness and go-live checklists',
-  'forms.map': 'Add health plans’ forms and decide what each box is filled from',
+  'readiness.manage': 'Manage onboarding questionnaires, health plan readiness, and go-live checklists',
+  'forms.map': 'Add health plan forms and map their fields',
   'forms.approve': 'Approve form maps and new editions, and take forms out of use',
   'golive.approve': 'Approve go-live for SupportSync',
   'production.switch': 'Switch production on for a health plan',
   'packs.manage': 'Export and install configuration packs',
   'imports.manage': 'Run data import and migration jobs',
   'support.request': 'Ask an agency for time-limited support access',
-  'operations.manage': 'Publish announcements and release notes, work health alerts',
+  'operations.manage': 'Publish announcements and release notes, and manage health alerts',
   'operators.manage': 'Add Operators and change their keys',
   'audit.view': 'Read and export the console audit trail',
 };

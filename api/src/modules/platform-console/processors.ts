@@ -32,7 +32,7 @@ export function approvalProblem(p: Pick<Processor, 'countries' | 'baa_reference'
   if (!p.baa_reference?.trim()) return { field: 'baa_reference', text: 'Agreement reference is required.' };
   if (!p.baa_signed_on || p.baa_signed_on > today) return { field: 'baa_signed_on', text: 'Signed date is required.' };
   if (p.baa_ends_on && p.baa_ends_on < today) return { field: 'baa_ends_on', text: 'The agreement has ended.' };
-  if (!p.no_training) return { field: 'no_training', text: 'The contract must say that members’ information is never used to train or tune a model.' };
+  if (!p.no_training) return { field: 'no_training', text: 'The contract must state that member information is never used to train or tune a model.' };
   if (p.countries.length !== 1 || p.countries[0] !== 'US') return { field: 'countries', text: 'Members’ information may be stored and processed in the United States only.' };
   return null;
 }
@@ -50,7 +50,7 @@ export async function saveProcessor(o: Operator, i: ProcessorInput): Promise<str
      on conflict (id) do update set service = excluded.service, provider = excluded.provider, name = excluded.name, purpose = excluded.purpose, countries = excluded.countries, baa_reference = excluded.baa_reference, baa_signed_on = excluded.baa_signed_on,
        baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at`,
     [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at]);
-  await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval taken back' : ''}.`, before: before ?? null, after: { ...i, id } });
+  await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval revoked' : ''}.`, before: before ?? null, after: { ...i, id } });
   return id;
 }
 export async function removeProcessor(o: Operator, id: string, reason: string): Promise<void> {
@@ -63,7 +63,7 @@ export async function removeProcessor(o: Operator, id: string, reason: string): 
 export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, service: Service, provider: string): Promise<string | null> {
   if (isFictionalOnly(agency)) return null;
   const [p] = await query<Processor>(`select ${COLUMNS} from pc_processor where service = $1 and provider = $2 and removed_at is null`, [service, provider]);
-  const what = { media: 'The service that carries the video and sound', speech: 'The speech-to-text service', ai: 'The AI service' }[service];
+  const what = { media: 'The video and audio service for visits', speech: 'The speech-to-text service', ai: 'The AI service' }[service];
   if (!p) return `${what} is not in the register of approved services.`;
   const problem = p.approved_at ? approvalProblem(p, dayIn(DEFAULT_ZONE)) : { text: '' };
   return problem ? `${what} (${p.name}) is not approved for members’ information.${problem.text ? ` ${problem.text}` : ''}` : null;

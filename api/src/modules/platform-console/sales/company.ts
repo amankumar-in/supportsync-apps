@@ -126,7 +126,7 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
       follow_up_hours: 2, follow_up_message: 'Thank you for joining the demo. Reply to this email with any questions.', no_show_message: 'We are sorry we missed you.',
     }, SYS);
   }
-  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was made.' });
+  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was created.' });
   return { id, created };
 }
 
@@ -233,7 +233,7 @@ onOpportunitySave(async (ctx, next, existing) => {
   const pipeline = next.pipeline ?? existing?.pipeline;
   if (!agency || !isCompany(agency) || pipeline !== NEW) return;
   const missing = missingToWin((key) => (next[key] !== undefined ? next[key] : key.startsWith('c_') ? existing?.custom?.[key] : existing?.[key]));
-  if (missing.length) throw badRequest(`Before this can be won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
+  if (missing.length) throw badRequest(`Before marking this as won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
 });
 
 onRecordEvent(async ({ type, object, record, changes, ctx }) => {

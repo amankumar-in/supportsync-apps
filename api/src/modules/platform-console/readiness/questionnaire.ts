@@ -75,7 +75,7 @@ export async function removeExtraQuestion(id: string, reason: string, operator: 
   const setting = await loadQuestionSetting();
   const existing = setting.extra.find((q) => q.id === id);
   if (!existing) throw notFound('Question');
-  if (!reason.trim()) throw badRequest('Say why the question is being removed.');
+  if (!reason.trim()) throw badRequest('Reason for removing the question is required.');
   setting.extra = setting.extra.filter((q) => q.id !== id);
   await setSetting('questions', setting, operator);
   await recordChange(operator, { action: 'question.extra.remove', area: 'readiness', target: id, summary: `Extra onboarding question ${id} removed. Answers already given are kept in the history.`, before: existing, reason });
@@ -132,7 +132,7 @@ export async function saveAnswer(agencyId: string, questionId: string, value: un
   const questions = await getQuestions();
   const question = questions.find((q) => q.id === questionId);
   if (!question) throw badRequest(`"${questionId}" is not a question in the questionnaire.`);
-  if (!who.name.trim()) throw badRequest('Give your name so the answer shows who gave it.');
+  if (!who.name.trim()) throw badRequest('Your name is required.');
   const problem = answerProblem(question, value);
   if (problem) throw badRequest(`${questionId}: ${problem}`);
   const meta = await row(agencyId);
@@ -243,7 +243,7 @@ export async function linkInfo(agencyId: string): Promise<{ token: string | null
 }
 export async function agencyByToken(token: string): Promise<{ agencyId: string; agencyName: string }> {
   const [found] = token.length >= 20 ? await query<{ agency_id: string; name: string }>(`select q.agency_id, a.name from pc_questionnaire q join agency a on a.id = q.agency_id where q.token = $1`, [token]) : [];
-  if (!found) throw notFound('This link is not valid any more. Ask SupportSync for a new one. Questionnaire');
+  if (!found) throw notFound('This link is no longer valid. Ask SupportSync for a new one. Questionnaire');
   enterAgency(found.agency_id);
   return { agencyId: found.agency_id, agencyName: found.name };
 }

@@ -23,7 +23,7 @@ export async function planOfPayer(agency: AgencyLike, payerId: string): Promise<
 
 /** Real only when every condition is on record. Whatever cannot be decided, an error included, is a stop. */
 export async function sendGate(agency: AgencyLike | null | undefined, input: { what: Sending; payerId?: string | null; program?: string | null }): Promise<GateAnswer> {
-  try { return await decide(agency, input); } catch (e) { console.error('Send gate failed', (e as Error).message); return { go: 'stop', code: 'unavailable', message: 'It could not be checked whether this may be sent, so nothing was sent. Try again.' }; }
+  try { return await decide(agency, input); } catch (e) { console.error('Send gate failed', (e as Error).message); return { go: 'stop', code: 'unavailable', message: 'Couldn’t check whether this can be sent, so nothing was sent. Try again.' }; }
 }
 async function decide(given: AgencyLike | null | undefined, input: { what: Sending; payerId?: string | null; program?: string | null }): Promise<GateAnswer> {
   const stop = (code: string, message: string): GateAnswer => ({ go: 'stop', code, message }); const rule = RULES[input.what]; if (!rule || !given?.id) return stop('unknown', 'Nothing was sent.');
@@ -34,8 +34,8 @@ async function decide(given: AgencyLike | null | undefined, input: { what: Sendi
   if (agency.status !== 'active') return stop('suspended', 'Your agency’s access is limited, so nothing was sent.'); if (!['held', 'closing'].includes(holding(agency, rule.module))) return stop('not_in_package', `${catalogEntry(rule.module)!.name} is not part of your agency’s package. Nothing was sent.`);
   if (!info.goAhead) return stop('no_go_ahead', 'Real sending is not switched on for your agency. Nothing was sent.'); if (!rule.payer) return { go: 'real', code: null, message: null };
   const planId = input.payerId ? await planOfPayer(agency, input.payerId) : null; if (!planId) return stop('payer_not_set', 'This payer is not set up for electronic sending. Use its portal, fax or mail.'); if (planId === 'other') return { go: 'real', code: null, message: null }; const plan = PLANS.find((p) => p.id === planId); if (!plan) return stop('payer_not_set', 'This payer is not set up for electronic sending. Use its portal, fax or mail.');
-  const program = input.program ? PROGRAMS.find((p) => p.key === input.program || p.recordType === input.program)?.key : null; if (program === undefined) return stop('unknown', 'The program of this work is not known to go-live. Nothing was sent.');
+  const program = input.program ? PROGRAMS.find((p) => p.key === input.program || p.recordType === input.program)?.key : null; if (program === undefined) return stop('unknown', 'This work has no program approved for go-live. Nothing was sent.');
   const cells = (await cellsForPlan(agency.id, planId)).filter((c) => !program || c.program === program); const what = `${plan.shortName}${program ? `, ${programByKey(program)!.name}` : ''}`;
   if (cells.some((c) => c.live)) return { go: 'real', code: null, message: null };
-  return cells.some((c) => c.approved) ? stop('on_hold', `${what} is approved, and production is on hold. Nothing was sent.`) : stop('not_ready', `${what} is not approved for go-live yet. Nothing was sent. Use the plan’s portal, fax or mail.`);
+  return cells.some((c) => c.approved) ? stop('on_hold', `${what} is approved, but production is on hold. Nothing was sent.`) : stop('not_ready', `${what} is not approved for go-live yet. Nothing was sent. Use the plan’s portal, fax or mail.`);
 }

@@ -124,7 +124,7 @@ const mayNotDecide = (ctx: Ctx, r: ReleaseRow, copy: Copy | null): string | null
 export async function decideRelease(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null; expiresOn?: string | null }) {
   if (!ctx.can('report_release.edit')) throw forbidden('Your role cannot approve reports for outside sharing.');
   const r = await find(ctx, id); if (r.status !== 'requested') throw badRequest('This request has already been decided.'); const copy = await copyOf(ctx, id); const why = mayNotDecide(ctx, r, copy); if (why) throw forbidden(why);
-  if (!input.approve && !input.note?.trim()) throw badRequest('Say why the request is declined.');
+  if (!input.approve && !input.note?.trim()) throw badRequest('Decline reason is required.');
   if (input.approve && !copy) throw badRequest('This request predates sealed copies. Decline it and ask for a new one.');
   if (input.approve && !(await getSettings(ctx.agency.id)).outside) throw badRequest(NEEDS_APPROVAL);
   const record = await updateRecord(ctx, 'report_release', id, { status: input.approve ? 'approved' : 'declined', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: input.note?.trim() || null, expires_on: input.approve ? input.expiresOn ?? null : null }, { system: true, reason: input.approve ? 'Approved for outside sharing' : 'Declined for outside sharing' });
