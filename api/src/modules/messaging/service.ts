@@ -2,7 +2,7 @@
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
 import { reachOf } from '../../platform/staff-roles.js';
-import { publicBaseUrl } from '../scheduling/access.js';
+import { apiBaseUrl, publicBaseUrl } from '../scheduling/access.js';
 import { detailsAllowed } from './text-details.js';
 import { addressLine, contactOf } from '../setup/brand.js';
 import { memberContentSql } from './member-content.js';
@@ -603,7 +603,7 @@ export const readUnsubscribeToken = (token: string): { agencyId: string; address
   const [agencyId, ...rest] = Buffer.from(data, 'base64url').toString('utf8').split('|');
   return agencyId && rest.length ? { agencyId, address: rest.join('|') } : null;
 };
-export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replace(/\/api\/auth$/, '');
+export const publicApiUrl = apiBaseUrl;
 
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
