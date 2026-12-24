@@ -3,6 +3,7 @@
 import { onRecordEvent } from '../../platform/engine.js';
 import { installApprovalLocks } from './approvals.js';
 import { handleAutomationEvent } from './automation.js';
+import './rule-actions.js';
 import { actorOf, handleRecordEvent } from './runtime.js';
 import { ensureWorkflowTables } from './store.js';
 

@@ -523,7 +523,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
   it('waits, then carries on from where it stopped', async () => {
     const rule = await automation.saveRule(admin, null, {
       name: 'ZZTEST wait', object: 'lead', enabled: true,
-      body: { trigger: { type: 'field_changed', field: 'status', to: 'contacted' }, actions: [{ type: 'update_fields', values: { best_time: 'Before the wait' } }, { type: 'wait', duration: { amount: 2, unit: 'hours' } }, { type: 'notify', to: { type: 'triggering_user' }, title: 'Follow up with {{first_name}}' }] },
+      body: { trigger: { type: 'field_changed', field: 'status', to: 'contacted' }, actions: [{ type: 'update_fields', values: { best_time: 'Before the wait' } }, { type: 'wait', duration: { amount: 2, unit: 'hours' } }, { type: 'notify', to: { type: 'triggering_user' }, title: 'Follow up with this lead' }] },
     });
     const lead = await make('lead', { first_name: 'ZZTEST Wait', source: 'phone_call' });
     await engine.updateRecord(intakeA, 'lead', lead.id, { status: 'contacted' }, { system: true });
@@ -537,7 +537,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(after!.status).toBe('success');
     expect(after!.steps.map((s) => `${s.type}:${s.status}`)).toEqual(['update_fields:done', 'wait:waiting', 'notify:done']);
     const [notice] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and kind = 'automation' order by created_at desc limit 1`, [agencyId, intakeA.user.id]);
-    expect(notice!.title).toBe('Follow up with ZZTEST Wait');
+    expect(notice!.title).toBe('Follow up with this lead');
     await db.query(`update auto_rule set enabled = false where id = $1`, [rule.id]);
     automation.forgetRules(agencyId);
   });

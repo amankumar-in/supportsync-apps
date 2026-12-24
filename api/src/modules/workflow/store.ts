@@ -76,6 +76,16 @@ async function createTables(): Promise<void> {
     `create index if not exists auto_run_waiting_idx on auto_run (resume_at) where status = 'waiting'`,
     `create table if not exists auto_rotation (agency_id uuid not null references agency(id) on delete cascade, key text not null, last_user_id text, updated_at timestamptz not null default now(), primary key (agency_id, key))`,
     `alter table auto_rule add column if not exists position int not null default 0`,
+    // The next version of a rule waits here until its time comes or somebody who may turn it on does so. The key of an incoming call is kept as a fingerprint only.
+    `alter table auto_rule add column if not exists next_version int, add column if not exists activate_at timestamptz, add column if not exists call_key_hash text, add column if not exists alerted_at timestamptz`,
+    `alter table auto_rule_version add column if not exists note text`,
+    `alter table auto_run add column if not exists attempt int not null default 1, add column if not exists rerun_of uuid, add column if not exists skip_done int[] not null default '{}'`,
+    `create unique index if not exists auto_run_rerun_idx on auto_run (rerun_of) where rerun_of is not null`,
+    `create index if not exists auto_run_record_idx on auto_run (rule_id, record_id)`,
+    `create table if not exists auto_destination (
+       id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, url text not null, organization_id uuid,
+       active boolean not null default true, created_at timestamptz not null default now(), created_by text, updated_at timestamptz not null default now(), updated_by text, deleted_at timestamptz)`,
+    `create unique index if not exists auto_destination_url_idx on auto_destination (agency_id, lower(url)) where deleted_at is null`,
     `create table if not exists wf_document_request (
        id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_key text not null, title text,
        object text, record_id uuid, status text not null default 'requested', source jsonb not null default '{}', created_at timestamptz not null default now())`,
@@ -135,6 +145,8 @@ export interface WorkflowSettings {
   /** Record types whose signed records count as a signed form, and the fields that say which form and whether it is signed. */
   formObjects: Array<{ object: string; formField: string; statusField: string; signedValues: string[]; link?: string }>;
   webhookSecret?: string;
+  /** Named accesses that an automation rule can run with (rule-access.ts). */
+  ruleAccess?: Array<{ id: string; name: string; types: Array<{ object: string; create: boolean; change: boolean; delete: boolean; /** Empty means every field. */ fields: string[] }> }>;
 }
 
 export const defaultSettings = (): WorkflowSettings => ({
