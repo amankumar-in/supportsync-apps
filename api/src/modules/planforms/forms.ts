@@ -36,7 +36,7 @@ import { closeReview, closeTask, createTask, openReview } from '../clinical/comm
 import { recordConsent } from '../clinical/consents.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
 import { builtInSets, foreignForms, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
-import { ruleFindings } from './form-rules.js';
+import { endsBox, ruleFindings } from './form-rules.js';
 import { boxName, cleanLabel, dayWritten, inWords, writeDay } from './names.js';
 import { formByMap, freshLibrary } from './library/store.js';
 import { officerFor } from '../compliance/settings.js';
@@ -150,8 +150,9 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   // A group of choices is prefilled only when every choice in it comes from a record.
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
+  const ends = endsBox(form);
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.extra ? { extra: true as const } : {}), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*') || (c.type === 'text' && c.name === ends), ...(c.extra ? { extra: true as const } : {}), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.date ? { date: c.date, ...(c.past ? { past: true as const } : {}) } : {}), ...(c.one ? { one: c.one } : {}), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
@@ -161,7 +162,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
         const day = text && c.date ? dayWritten(text, c.date) : null;
         if (text && c.date && (!day || (c.past && day > subject.today))) todo.push({ control: base.key, page: c.page, label: title, message: day ? 'Date can’t be in the future.' : 'This is not a date. Choose the day.', kind: 'entry' });
         if (text) values.text[c.name] = text;
-        else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The blank form came prefilled here, so it was cleared. Fill it in if true.' : 'The form marks this as required.', kind: 'entry' });
+        else if (base.required || c.preset) todo.push({ control: base.key, page: c.page, label: title, message: c.preset ? 'The blank form came prefilled here, so it was cleared. Fill it in if true.' : c.name === ends ? 'The plan needs the day services are to end.' : 'The form marks this as required.', kind: 'entry' });
         controls.push({ ...base, mode: 'entry', text, ...(c.options ? { options: c.options } : {}) });
       } else {
         const checked = Boolean(c.on) && entries.checks[c.name] === c.on;
@@ -414,7 +415,7 @@ export async function view(ctx: Ctx, id: string) {
     rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject) && !(await ruleRefusesEsign(ctx, form, subject)), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
     map: { version: Number(record.form_map_version ?? 1), hash: String(record.blank_sha256 ?? form.sha256) }, exception: record.route_exception ?? null, editionReason: record.edition_reason ?? null,
     answer: record.answer ? { value: record.answer, on: record.answered_on, reference: record.answer_reference, note: record.answer_note } : null, answerBy: record.answer_by ?? null, answerLate: record.status === 'acknowledged' && !record.answer && Boolean(record.answer_by) && String(record.answer_by instanceof Date ? record.answer_by.toISOString() : record.answer_by).slice(0, 10) < today,
-    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), enteredBy: entriesOf(record).by ?? {}, suggestions: draft ? suggestionsOf(form, subject, entriesOf(record), shown.controls) : [], attested: entriesOf(record).attested,
+    named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), enteredBy: entriesOf(record).by ?? {}, suggestions: draft ? [...(await closingOffers(ctx, form, subject, entriesOf(record))), ...suggestionsOf(form, subject, entriesOf(record), shown.controls) ] : [], attested: entriesOf(record).attested,
     basis: draft ? null : (record.record_values as { basis?: BoxBasis[] } | null)?.basis ?? null, said: entriesOf(record).answers ?? {},
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
@@ -443,6 +444,13 @@ function suggestionsOf(form: FormDef, subject: Subject, entries: Entries, contro
   return out;
 }
 
+/** What the closing of the case already holds and this request asks for again: offered beside the box, for a person to take. The reasons are never offered: a person writes them on the plan's own form. */
+async function closingOffers(ctx: Ctx, form: FormDef, subject: Subject, entries: Entries): Promise<FormSuggestion[]> {
+  const box = form.kind === 'discontinuation' && subject.episode ? form.controls.find((c) => c.type === 'text' && c.name === endsBox(form)) : undefined; if (!box || entries.text[box.name]) return [];
+  const [closing] = await query<{ day: string | null }>(`select to_char(end_date, 'MM/DD/YYYY') as day from case_closing where agency_id = $1 and episode_id = $2 and status in ('in_progress', 'awaiting_approval', 'approved') order by created_at desc limit 1`, [ctx.agency.id, subject.episode!.id]);
+  return closing?.day ? [{ id: `closing:${box.name}:${closing.day}`, control: keyOf(box), page: box.page, label: cleanLabel(box.label) || 'Date services end', value: closing.day, now: null, from: 'the closing of the case', take: true }] : [];
+}
+
 /** A person takes a suggestion over, or sets it aside. A contact detail goes into the member's own record under their name, and the form follows it. */
 export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string, take: boolean) {
   need(ctx, 'edit'); if (assistantScope()) throw badRequest('A person decides about a suggestion, on the form itself.');
@@ -453,6 +461,7 @@ export async function answerSuggestion(ctx: Ctx, id: string, suggestion: string,
     if (take) return save(ctx, id, s.kind === 'text' ? { text: { [name]: s.value } } : { checks: { [name]: s.value } });
     const { [name]: _gone, ...rest } = entries.suggested!; await updateRecord(ctx, 'plan_form', id, internal({ entries: { ...entries, suggested: rest } })); return view(ctx, id);
   }
+  if (suggestion.startsWith('closing:')) { const offer = (await closingOffers(ctx, form, subject, entries)).find((x) => x.id === suggestion); return offer && take ? save(ctx, id, { text: { [suggestion.split(':')[1]!]: offer.value } }) : view(ctx, id); }
   const s = suggestionsOf(form, subject, entries, []).find((x) => x.id === suggestion); if (!s || !take) return view(ctx, id);
   if (!s.take || !subject.member || !suggestion.startsWith('record:member.phone:')) throw badRequest('Change this on the member’s record.');
   await engineUpdate(ctx, 'member', String(subject.member.id), { phone: s.value }, { reason: `Taken from ${s.from} while completing ${String(record.number)}` });

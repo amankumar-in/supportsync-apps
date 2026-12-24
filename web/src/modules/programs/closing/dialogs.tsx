@@ -1,6 +1,8 @@
 // The questions of a closing, one dialog each. Every one shows what is already recorded and names what its button does.
 import { useMeta } from '../../../lib/meta';
-import { Button, Form, Input, Select } from 'antd';
+import { Button, Form, Input, Select, Typography } from 'antd';
+import dayjs from 'dayjs';
+import { count, formatDate } from '../../../lib/format';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { useSaveRecord } from '../../../lib/records';
@@ -57,11 +59,14 @@ export function DiscussionDialog({ d, onClose }: P) {
 }
 
 function HandoffFields({ d }: { d: View }) {
-  const form = Form.useFormInstance(); const { picklist } = useMeta();
+  const form = Form.useFormInstance(); const { picklist } = useMeta(); const end = Form.useWatch('endDate', form) as string | undefined;
+  const earliest = dayjs(d.today).add(d.notice.days, 'day').format('YYYY-MM-DD'); const short = Boolean(d.form.required && !d.form.sentOn && end && String(end).slice(0, 10) < earliest);
   return (
     <>
       {!d.closing!.handoff_note && <TextDraft kind="closing" record={{ type: 'case_closing', id: d.episode.id }} useLabel="Use as handoff notes" onUse={(t) => form.setFieldValue('note', t)} />}
       <Form.Item name="endDate" label="Services end" rules={need('Services end')} extra={d.closing!.review_status === 'approved' ? 'The case closes on or after this day. With another date the closure needs approval again.' : 'The case closes on or after this day.'}><DateInput /></Form.Item>
+      {/* The plan's notice is counted when the day is typed, with the first day that still fits: further down the page it was read too late. */}
+      {short && <Typography.Paragraph type="warning">{d.form.plan ?? 'The plan'} asks for its request {count(d.notice.days, 'day')} before services end. The earliest day that fits is {formatDate(earliest)}. With an earlier day the reason is asked for when the request is sent.</Typography.Paragraph>}
       <Form.Item name="disposition" label="Disposition"><Select allowClear placeholder="Select" options={(picklist('episode_disposition')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
       <div className="pr-pair"><Form.Item name="receivingService" label="Who takes over"><Input maxLength={300} placeholder="Service, program or person" /></Form.Item><Form.Item name="levelOfCare" label="Level of care"><Input maxLength={300} /></Form.Item></div>
       <Form.Item name="note" label="Handoff notes"><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>

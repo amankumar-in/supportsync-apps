@@ -55,7 +55,7 @@ export function ClosingPage() {
   const work = !closed && steps && (
           <Side title={steps.status === 'awaiting_approval' ? 'With the reviewer' : todo.length ? 'Still to do' : early ? 'Ready' : 'Next step'}>
             {steps.status === 'awaiting_approval' ? <p className="pr-quiet">{reviews ? 'Check the parts, and then approve or return the closure.' : 'It cannot be changed until the reviewer answers.'}</p>
-              : todo.length ? <ul className="pr-todo">{todo.filter((t) => steps.status === 'approved' || t.before === 'approval').map((t) => <li key={t.text}><a href={`#${t.part}`} onClick={(e) => { e.preventDefault(); document.getElementById(t.part)?.scrollIntoView({ behavior: 'smooth' }); }}>{sentence(t.text)}</a></li>)}{steps.status === 'in_progress' && d.gaps.forApproval.length === 0 && <li>Send the closure for approval</li>}</ul>
+              : todo.length ? <ul className="pr-todo">{todo.filter((t) => steps.status === 'approved' || t.before === 'approval').map((t) => <li key={t.text}><a href={`#${t.part}`} onClick={(e) => { e.preventDefault(); if (!locked && ['reasons', 'discussion', 'handoff'].includes(t.part)) setOpen(t.part as Open); else document.getElementById(t.part)?.scrollIntoView({ behavior: 'smooth' }); }}>{sentence(t.text)}</a></li>)}{steps.status === 'in_progress' && d.gaps.forApproval.length === 0 && <li>Send the closure for approval</li>}</ul>
               : <p className="pr-quiet">{early ? `The case can be closed from ${formatDate(steps.end_date)}.` : 'Everything is recorded. The case can be closed now.'}</p>}
           </Side>
         );
@@ -84,7 +84,7 @@ export function ClosingPage() {
             <Block part="discussion" title="Discussion with the member" extra={edit('discussion', steps.discussed !== null, 'Record discussion')}>
               {steps.discussed ? <Facts items={[['Discussed', formatDate(steps.discussed_on)], ['Discussion notes', steps.discussion_note]]} /> : steps.no_discussion_reason ? <Facts items={[['Discussed', 'No'], ['Reason not discussed', steps.no_discussion_reason]]} /> : none('Not recorded.')}
             </Block>
-            <Block part="handoff" title="Handoff" extra={edit('handoff', Boolean(steps.end_date), 'Record handoff')}>
+            <Block part="handoff" title="Last day and handoff" extra={edit('handoff', Boolean(steps.end_date), 'Enter last day and handoff')}>
               {steps.end_date || steps.handoff_note ? <Facts items={[['Services end', steps.end_date ? formatDate(steps.end_date) : 'Not set'], d.episode.disposition && ['Disposition', option('episode_disposition', d.episode.disposition)?.label ?? d.episode.disposition], steps.receiving_service && ['Receiving provider or service', steps.receiving_service], steps.level_of_care && ['Level of care', steps.level_of_care], steps.handoff_note && ['Notes', steps.handoff_note]]} /> : none('Not recorded.')}
               {d.handover && <Facts items={[
                 ['Copy of the care plan', d.handover.care_plan ? <Link key="p" to={d.handover.care_plan.path}>{d.handover.care_plan.number}</Link> : 'No approved care plan'], ['Consent to share it', d.handover.consent ? <Link key="c" to={d.handover.consent.path}>Signed{d.handover.consent.signed_on ? ` ${formatDate(d.handover.consent.signed_on)}` : ''}</Link> : <Status key="c" tone="warn">None on file</Status>],
