@@ -6,6 +6,7 @@ import { textToPdf } from '../documents/pdf.js';
 import { letterheadOf } from '../setup/brand.js';
 import './handover.js';
 import './rights.js';
+import './people-list.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
@@ -36,7 +37,9 @@ export async function peopleRoutes(app: FastifyInstance) {
     const optional = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
     const body = z.object({
       name: z.string().trim().min(2, 'Full name is required.').max(120), email: z.email('Enter a valid email address.'), roleId: z.string().uuid(), teamId: z.string().uuid().nullish(),
-      profile: z.object({ job_title: optional(120), department: optional(60), employment_type: optional(60), supervisor_id: optional(80), start_date: day.nullish(), work_phone: optional(30), credential_suffix: optional(120), npi: optional(10), staff_classification: z.enum(['clinical', 'non_clinical']).nullish(), site_id: z.string().uuid().nullish(), is_external: z.boolean().optional(), external_organization: optional(160) }).partial().strict().optional(),
+      moreRoleIds: z.array(z.uuid()).max(20).optional(), access_ends_on: day.nullish(), time_zone: optional(60), mobile_phone: optional(30),
+      license: z.object({ license_type: z.enum(LICENSE_TYPES), identifier: optional(60), state: optional(2), expiry_date: day.nullish() }).nullish(),
+      profile: z.object({ legal_name: optional(160), job_title: optional(120), department: optional(60), employment_type: optional(60), supervisor_id: optional(80), start_date: day.nullish(), work_phone: optional(30), credential_suffix: optional(120), npi: optional(10), staff_classification: z.enum(['clinical', 'non_clinical']).nullish(), site_id: z.string().uuid().nullish(), is_external: z.boolean().optional(), external_organization: optional(160) }).partial().strict().optional(),
       programIds: z.array(z.string().uuid()).max(100).optional(),
     }).strict().parse(request.body);
     return reply.code(201).send(await addStaffMember(ctx, body));

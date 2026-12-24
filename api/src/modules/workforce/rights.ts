@@ -15,7 +15,7 @@ import { permissionCatalog, specialPermissions } from '../../platform/permission
 import { limitsOf, lockOf, MORE_ROLES, type Reach, type RolePart, together } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { assertMayGrantRole } from './access.js';
+import { assertDatedPeople, assertMayGrantRole } from './access.js';
 import { INTERNAL } from './objects-people.js';
 import { setPrograms } from './service.js';
 
@@ -150,6 +150,7 @@ defineAction({
     if (people.some((p) => p.user_id === ctx.user.id)) throw badRequest('You hold this role yourself. Somebody else must move you to another role.');
     const more = new Set((await query<{ user_id: string }>(`select user_id from staff_role where agency_id = $1 and role_id <> $2`, [ctx.agency.id, i.role_id])).map((r) => r.user_id));
     const stuck = limitsOf(role) ? people.filter((p) => !p.main || more.has(p.user_id)) : []; if (stuck.length) throw badRequest(`${role.name} can only be somebody’s one role. Remove the additional roles of ${stuck.map((p) => p.name).join(', ')} first.`);
+    await assertDatedPeople(ctx.agency.id, people.map((p) => p.user_id), role);
     // At least one person who can manage users and roles stays: the person who does this holds both rights and is not among them.
     const { transaction } = await import('../../db/client.js'); const at = now();
     await transaction(async (q) => {

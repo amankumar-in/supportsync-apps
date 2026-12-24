@@ -13,6 +13,7 @@ import { DevicesCard } from '../../setup/DevicesCard';
 import { DateInput, LookupInput } from '../../../platform/FieldInput';
 import { ListInput } from '../../../platform/ListInput';
 import { Ask } from '../../programs/Ask';
+import { AccessHistory } from './AccessHistory';
 import { CopyAccess } from './CopyAccess';
 import { RightsPanel } from './RightsPanel';
 import { useWorkforce, useWorkforceRefresh } from './shared';
@@ -26,7 +27,7 @@ interface Access {
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
 
-export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
+export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; key?: string; based_on?: string | null; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
 
 /** After a change to who has access: staff lists, and the names, roles and teams every picker uses. */
 export function useAccessRefresh() {
@@ -66,7 +67,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string; link?: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
-  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>(); const [panel, setPanel] = useState<'rights' | 'copy' | 'places' | 'limits' | null>(null);
+  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>(); const [panel, setPanel] = useState<'rights' | 'copy' | 'places' | 'limits' | 'history' | null>(null);
   const chosen = Form.useWatch('role_id', role); const checked = useQuery({ queryKey: ['workforce', 'role-check', userId, chosen], enabled: adding && Boolean(chosen), queryFn: () => checkRole(userId, chosen!, false) }).data;
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
@@ -107,6 +108,7 @@ export function AccessTab({ userId }: { userId: string }) {
         </Form>
       </Modal>
       {panel === 'rights' && <RightsPanel userId={userId} name={a.name} onClose={() => setPanel(null)} />}
+      {panel === 'history' && <AccessHistory userId={userId} name={a.name} onClose={() => setPanel(null)} />}
       {panel === 'copy' && <CopyAccess userId={userId} name={a.name} onClose={() => { setPanel(null); void refresh(); }} />}
       {panel === 'places' && <Ask title="Site and programs" ok="Save" done="Site and programs saved" onClose={() => setPanel(null)} initial={{ site_id: a.site_id, program_ids: a.program_ids }} run={(v) => act('set_staff_places', { user_id: userId, site_id: v.site_id ?? null, program_ids: v.program_ids ?? [] })}>
         <Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={a.site ?? undefined} /></Form.Item>
@@ -144,7 +146,7 @@ export function AccessTab({ userId }: { userId: string }) {
           </div>
         ) }, { key: 'ends', label: 'Access ends', children: a.self ? formatDate(held.data.access_ends_on) || 'No end date' : <DateInput aria-label="Access ends" className="wf-access-field" value={held.data.access_ends_on ?? undefined} onChange={(v) => void run('ends', () => act('set_access_end', { user_id: userId, ends_on: v || null }), 'Saved').then(() => held.refetch())} /> }] : []),
         ...(a.can_change_role && !a.self ? [{ key: 'devices', label: 'Devices', children: <Button size="small" onClick={() => setDevices(true)}>Show devices</Button> }] : []),
-        { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
+        { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button><Button size="small" onClick={() => setPanel('history')}>History</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
         ...(held.data ? [{ key: 'limits', label: 'Limited to', children: <Space wrap><span>{[...held.data.limits.programs, ...held.data.limits.sites].map((x) => x.name).join(', ') || 'No limit'}</span>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('limits')}>Edit limit</Button>}</Space> }] : []),
         { key: 'places', label: 'Site and programs', children: <Space wrap><span>{[a.site, ...a.programs].filter(Boolean).join(', ') || 'None'}</span>{a.can_change_places && <Button size="small" onClick={() => setPanel('places')}>Edit</Button>}</Space> },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },

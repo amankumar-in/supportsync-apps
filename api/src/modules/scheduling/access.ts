@@ -122,14 +122,14 @@ export async function requireCalendar(ctx: Ctx, id: string, wanted: Level): Prom
 const COLORS = ['#2b5c9a', '#2a8383', '#3c7d52', '#c47426', '#9a4a78', '#6a5a96', '#3e5294', '#76903a', '#c4553b', '#b8861f'];
 
 /** Everyone has one personal calendar; it is made the first time it is needed. */
-export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id): Promise<CalendarRow> {
+export async function ensurePersonalCalendar(ctx: Ctx, userId: string = ctx.user.id, zone: string = ctx.agency.timezone): Promise<CalendarRow> {
   const find = () => query<CalendarRow>(`select * from o_calendar where agency_id = $1 and deleted_at is null and type = 'personal' and staff_id = $2 order by created_at limit 1`, [ctx.agency.id, userId]);
   const [existing] = await find();
   if (existing) return existing;
   const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, userId]);
   if (!person) throw notFound('Person');
   const [{ count } = { count: 0 }] = await query<{ count: number }>(`select count(*)::int as count from o_calendar where agency_id = $1 and type = 'personal'`, [ctx.agency.id]);
-  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: ctx.agency.timezone, default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
+  await createRecord(ctx, 'calendar', { name: person.name, type: 'personal', staff_id: userId, owner_id: userId, color: COLORS[count % COLORS.length], agency_access: 'details', is_primary: true, time_zone: zone, default_reminders: [{ minutes: 10, channel: 'in_app' }] }, { system: true });
   return (await find())[0]!;
 }
 

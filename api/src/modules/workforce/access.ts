@@ -16,15 +16,18 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { assertRoleInUse } from '../clinical/trainees.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { agencyToday } from '../../lib/agency-date.js';
+import { badRequest, conflict, fieldErrors, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
-import { publicBaseUrl } from '../scheduling/access.js';
+import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { limitsOf } from '../../platform/staff-roles.js';
+import { ensurePersonalCalendar, publicBaseUrl } from '../scheduling/access.js';
 import { queueOutbox } from '../scheduling/tables.js';
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
 
 const INVITATION_DAYS = 7;
+const isZone = (z: string): boolean => { try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return true; } catch { return false; } };
 const own = (values: Record<string, unknown>) => ({ ...values, [INTERNAL]: true });
 const SYS = { system: true } as const;
 
@@ -69,9 +72,23 @@ export async function recoveryCode(ctx: Ctx, target: { user_id: string; name: st
   return { code, hours: 72 };
 }
 
+/** Somebody in training, or an auditor from outside, comes for a time and under a named person: without both dates and that person the account is not saved (PLAT-064). */
+const DATED = { start_date: 'Start date is required for a trainee or an auditor.', access_ends_on: 'Last day of access is required for a trainee or an auditor.', supervisor_id: 'A supervisor or approver is required for a trainee or an auditor.' } as const;
+export function assertDated(role: { key: string; based_on: string | null }, facts: Partial<Record<keyof typeof DATED, string | null>>): void {
+  if (!limitsOf(role)) return; const missing = (Object.keys(DATED) as Array<keyof typeof DATED>).filter((k) => !facts[k]); if (missing.length) throw fieldErrors(DATED[missing[0]!], missing.map((k) => ({ path: k, message: DATED[k] })));
+}
+/** The same for people who are here already and get such a role. */
+export async function assertDatedPeople(agencyId: string, userIds: string[], role: { key: string; based_on: string | null }): Promise<void> {
+  if (!limitsOf(role)) return; const lacking = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
+    where m.agency_id = $1 and m.user_id = any($2::text[]) and (m.access_ends_on is null or p.start_date is null or p.supervisor_id is null) order by u.name`, [agencyId, userIds]);
+  if (lacking.length) throw badRequest(`A trainee or an auditor needs a start date, a last day of access and a supervisor or approver. Set them first for ${lacking.map((p) => p.name).join(', ')}.`);
+}
+
 export interface NewStaff {
+  /** Roles beside the main one. */ moreRoleIds?: string[]; /** The last day they can sign in. */ access_ends_on?: string | null; /** Where they work, for their calendar; without it the agency's. */ time_zone?: string | null; /** Their own number, on the personal contact that HR and the person see. */ mobile_phone?: string | null;
+  license?: { license_type: string; identifier?: string | null; state?: string | null; expiry_date?: string | null } | null;
   name: string; email: string; roleId: string; teamId?: string | null; programIds?: string[];
-  profile?: { job_title?: string | null; department?: string | null; employment_type?: string | null; supervisor_id?: string | null; start_date?: string | null; work_phone?: string | null; credential_suffix?: string | null; npi?: string | null; staff_classification?: string | null; site_id?: string | null; is_external?: boolean; external_organization?: string | null };
+  profile?: { legal_name?: string | null; job_title?: string | null; department?: string | null; employment_type?: string | null; supervisor_id?: string | null; start_date?: string | null; work_phone?: string | null; credential_suffix?: string | null; npi?: string | null; staff_classification?: string | null; site_id?: string | null; is_external?: boolean; external_organization?: string | null };
 }
 
 export async function addStaffMember(ctx: Ctx, input: NewStaff) {
@@ -83,6 +100,12 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
   if (input.profile?.is_external && !input.profile.external_organization?.trim()) throw badRequest('Organization is required for an external person.');
   const [existing] = await query<{ user_id: string; status: string }>(`select m.user_id, m.status from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [ctx.agency.id, email]);
   if (existing) throw conflict(existing.status === 'deactivated' ? 'This email belongs to an inactive staff member. Open their staff record and restore access on the Access tab.' : 'This email already belongs to a staff member.');
+  assertDated(role, { start_date: input.profile?.start_date, supervisor_id: input.profile?.supervisor_id, access_ends_on: input.access_ends_on });
+  if (input.access_ends_on && input.access_ends_on < (input.profile?.start_date ?? agencyToday(ctx))) throw fieldError('access_ends_on', 'Last day of access cannot be before the start date.');
+  if (input.time_zone && !isZone(input.time_zone)) throw fieldError('time_zone', 'Choose a time zone.');
+  if (input.profile?.supervisor_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status <> 'deactivated'`, [ctx.agency.id, input.profile.supervisor_id])).length) throw fieldError('supervisor_id', 'Choose a current staff member.');
+  const more = [...new Set(input.moreRoleIds ?? [])].filter((id) => id !== role.id); if (more.length && !ctx.can('setup.roles')) throw forbidden('Someone who can manage roles must add further roles.');
+  for (const id of more) { const other = await assertMayGrantRole(ctx, id); if (limitsOf(role) || limitsOf(other)) throw fieldError('moreRoleIds', 'A trainee or an auditor holds one role only.'); }
   let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   if (!user) {
     const created = await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' });
@@ -90,7 +113,7 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
   }
   const programs = input.programIds?.length ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, input.programIds])).map((p) => p.id) : [];
   const at = now();
-  await query(`insert into membership (agency_id, user_id, role_id, team_id, status, created_at, updated_at) values ($1,$2,$3,$4,'invited',$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at]);
+  await query(`insert into membership (agency_id, user_id, role_id, team_id, status, access_ends_on, created_at, updated_at) values ($1,$2,$3,$4,'invited',$6,$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at, input.access_ends_on ?? null]);
   const { is_external: external, external_organization: organization, ...details } = input.profile ?? {};
   try {
     await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null, ...(programs.length ? { program_ids: programs } : {}) }), SYS);
@@ -99,6 +122,10 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
     await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
     throw error;
   }
+  for (const id of more) await query(`insert into staff_role (agency_id, user_id, role_id, added_by, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, user.id, id, ctx.user.id, at]);
+  if (input.mobile_phone && !(await query(`select 1 from o_staff_personal_contact where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, user.id])).length) await createRecord(ctx, 'staff_personal_contact', { user_id: user.id, mobile_phone: input.mobile_phone }, SYS);
+  if (input.license?.license_type) { const kind = (await picklistOptions(ctx.agency.id, 'wf_override_license')).find((o) => o.value === input.license!.license_type)?.label ?? 'Professional license'; await createRecord(ctx, 'staff_credential', own({ subject: 'staff', user_id: user.id, type: 'professional_license', name: kind, ...input.license }), SYS); }
+  if (input.time_zone && input.time_zone !== ctx.agency.timezone) await ensurePersonalCalendar(ctx, user.id, input.time_zone);
   await settleDuties(ctx, user.id);
   const invitation = await newInvitation(ctx, email, name, role.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
