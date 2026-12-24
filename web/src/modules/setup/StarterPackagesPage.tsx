@@ -28,6 +28,7 @@ export function StarterPackagesPage() {
 
 type Choice = 'add' | 'update' | 'keep' | 'none' | 'blocked';
 interface Line { field: string; label: string; from: string | null; to: string | null; inside?: string[] }
+const sourceWords = (s: { label: string; document: string; edition: string }) => `Source: ${s.document}${/not recorded/.test(s.edition) || s.document.includes(s.edition) ? '' : `, ${s.edition}`}`;
 interface Item { id: string; label: string; suggested: Choice; words: string; mine: boolean; changes: Line[]; problems: string[]; notes: string[]; source: { label: string; document: string; edition: string; confirmed: boolean; open: string | null } | null }
 interface Detail { id: string; name: string; about: string; version: number; token: string; sections: Array<{ key: string; label: string; items: Item[] }>; installed: { version: number; at: string; by: string | null } | null; update: boolean; versions: Array<{ version: number; at: string; news: { added: string[]; changed: string[]; removed: string[] } }>; installs: Array<{ id: string; version: number; at: string; by: string | null; items: number; kept: number; taken_back: boolean }> }
 const TONE: Record<Choice, Tone> = { add: 'good', update: 'info', keep: 'warn', none: 'none', blocked: 'bad' };
@@ -44,11 +45,11 @@ export function StarterPackagePage() {
     <Notice of={[q.error && { tone: 'bad', title: q.error.message }, problem && { tone: 'bad', title: problem }, skipped.length > 0 && { tone: 'warn', title: `${count(skipped.length, 'item')} not installed`, why: skipped.join(' ') }, kept.length > 0 && { tone: 'info', title: `${count(kept.length, 'item')} of your own ${kept.length === 1 ? 'stays' : 'stay'} as ${kept.length === 1 ? 'it is' : 'they are'}`, why: 'Tick an item to replace yours with the package’s version.' }]} />
     {!d ? !q.error && <Skeleton active /> : <Tabs activeKey={params.get('tab') ?? 'items'} onChange={(t) => setParams(t === 'items' ? {} : { tab: t }, { replace: true })} items={[
       { key: 'items', label: 'Items', children: <>
-        <p className="st-quiet">New automation rules arrive turned off, templates wait for approval, and plan rules arrive marked as not confirmed.</p>
+        <p className="st-quiet">Automation rules are installed turned off. Templates need your approval before use. Check each rule marked “Not confirmed” against your contract.</p>
         {d.sections.map((s) => { const free = s.items.filter(can); return <Section key={s.key} title={s.label} count={s.items.length} extra={free.length > 1 && <Checkbox checked={free.every(on)} indeterminate={free.some(on) && !free.every(on)} onChange={(e) => put(free, e.target.checked)}>All</Checkbox>}>
           <ul className="st-items">{s.items.map((i) => <li key={i.id}>
             <Checkbox checked={on(i)} disabled={!can(i)} onChange={(e) => put([i], e.target.checked)}><strong>{i.label}</strong></Checkbox><Status tone={TONE[i.suggested]}>{i.words}</Status>
-            {(i.source || i.problems.length > 0 || i.notes.length > 0) && <div className="st-more">{i.source && <span>{`${i.source.label}: ${i.source.document}, ${i.source.edition}`}{!i.source.confirmed && <Status tone="warn">Not confirmed</Status>}</span>}{i.source?.open && <span>{i.source.open}</span>}{[...i.problems, ...i.notes].map((t) => <span key={t}>{t}</span>)}</div>}
+            {(i.source || i.problems.length > 0 || i.notes.length > 0) && <div className="st-more">{i.source && <span>{sourceWords(i.source)}{!i.source.confirmed && <Status tone="warn">Not confirmed</Status>}</span>}{i.source?.open && <span>{i.source.open}</span>}{[...i.problems, ...i.notes].map((t) => <span key={t}>{t}</span>)}</div>}
             {i.changes.length > 0 && <div className="st-more"><Fold title="Compare" summary={`${count(i.changes.length, 'difference')} from yours`}><dl className="fs-lines">{i.changes.map((l) => <div key={l.field}><dt>{l.label}</dt><dd>{l.inside ? <ul>{l.inside.map((x, n) => <li key={n}>{x}</li>)}</ul> : <><span><small>Yours</small>{l.from ?? 'Empty'}</span><span><small>Package</small>{l.to ?? 'Empty'}</span></>}</dd></div>)}</dl></Fold></div>}
           </li>)}</ul>
         </Section>; })}</> },

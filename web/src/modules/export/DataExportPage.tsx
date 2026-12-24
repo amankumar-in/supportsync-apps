@@ -25,7 +25,7 @@ export function DataExportPage() {
   const label = (r: Row) => (r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Data export</Typography.Title>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Data export</Typography.Title>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</header>
       <DataTable<Row> rowKey="id" loading={isLoading} dataSource={data?.exports ?? []} opens={{ run: (r) => setOpen(r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No data exports' }} columns={[
         { title: 'Contents', render: (_, r) => <strong>{label(r)}</strong> }, { title: 'Members', render: (_, r) => r.group_name ?? 'All' }, { title: 'Requested by', render: (_, r) => r.requested_name ?? r.app_name }, { title: 'Requested', render: (_, r) => formatDateTime(r.requested_at) }, { title: 'Status', render: (_, r) => <><Tag color={STATE[r.state][1]}>{STATE[r.state][0]}</Tag>{r.state === 'running' && r.progress}</> },
       ]} />

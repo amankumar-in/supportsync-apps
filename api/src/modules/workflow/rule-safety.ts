@@ -76,4 +76,4 @@ export function triggerRefusal(object: string, trigger: Trigger, hasConditions: 
 export const byPerson = (t: Trigger): boolean => !['date_reached', 'schedule', 'inactivity', 'incoming_call'].includes(t.type) && !(t.type === 'platform_event' && t.event === 'message_received');
 
 /** The refusal of a rule. What a protected rule of the product forbids names that rule and its source, and the try is kept. */
-export const ruleRefusal = (no: string): HttpError => (/A person does that\.$/.test(no) ? guarded('person_signs', no) : /part of a record that is kept\.$/.test(no) ? guarded('audit_trail', no) : /^A notification cannot include/.test(no) ? guarded('sensitive_records', no) : badRequest(no));
+export const ruleRefusal = (no: string): HttpError => (/A person does that\.$/.test(no) ? guarded('person_signs', no) : /part of a record that is kept\.$/.test(no) ? guarded('records_kept', no) : /^A notification cannot include/.test(no) ? guarded('sensitive_records', no) : badRequest(no));

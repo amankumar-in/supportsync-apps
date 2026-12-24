@@ -22,10 +22,10 @@ registerDdl(
      thread jsonb not null default '[]', asked_by text, asked_by_name text not null, asked_at timestamptz not null, updated_at timestamptz not null, closed_at timestamptz, unique (agency_id, number))`,
   `create index if not exists setup_request_state on setup_request (state, updated_at desc)`,
   // Requests about the package had a table of their own. They move here once.
-  `insert into setup_request (agency_id, number, area, title, state, thread, asked_by_name, asked_at, updated_at, closed_at)
+  `do $$ begin if to_regclass('pc_package_request') is not null then insert into setup_request (agency_id, number, area, title, state, thread, asked_by_name, asked_at, updated_at, closed_at)
      select r.agency_id, row_number() over (partition by r.agency_id order by r.asked_at), 'package', left(r.text, 120), case when r.done_at is null then 'open' else 'done' end,
        jsonb_build_array(jsonb_build_object('side', 'agency', 'name', r.asked_by_name, 'at', r.asked_at, 'text', r.text)) || case when r.answer is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('side', 'supportsync', 'name', coalesce(r.done_by_name, 'SupportSync'), 'at', r.done_at, 'text', r.answer, 'state', 'done')) end,
-       r.asked_by_name, r.asked_at, coalesce(r.done_at, r.asked_at), r.done_at from pc_package_request r where not exists (select 1 from setup_request s where s.agency_id = r.agency_id)`,
+       r.asked_by_name, r.asked_at, coalesce(r.done_at, r.asked_at), r.done_at from pc_package_request r where not exists (select 1 from setup_request s where s.agency_id = r.agency_id); end if; end $$`,
 );
 interface Row { id: string; agency_id: string; number: number; area: string; page: string | null; rule: string | null; title: string; state: State; planned_on: string | null; thread: Line[]; asked_by: string | null; asked_by_name: string; asked_at: Date; updated_at: Date; closed_at: Date | null }
 const FIELDS = `s.id, s.agency_id, s.number, s.area, s.page, s.rule, s.title, s.state, s.planned_on::text, s.thread, s.asked_by, s.asked_by_name, s.asked_at, s.updated_at, s.closed_at`;

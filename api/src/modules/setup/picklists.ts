@@ -2,7 +2,8 @@
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, fieldError, notFound } from '../../lib/errors.js';
+import { guarded } from '../../platform/guardrails.js';
 import { count } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
@@ -55,8 +56,8 @@ async function refuseStageInUse(ctx: Ctx, key: string, going: PicklistOption[]):
 }
 /** Null puts the standard values back. A value that records may hold never disappears: it stays on the list and is no longer offered. */
 export async function applyPicklist(ctx: Ctx, key: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
-  const base = getPicklist(key); if (!base && !key.startsWith('custom.')) throw notFound('Picklist'); if (base?.locked && !RENAMED_ONLY.includes(key)) throw forbidden(`These values cannot be changed. ${lockReason(key)}`);
-  if (base?.locked && state) { const asked = state.options as PicklistOption[]; if (asked.length !== base.options.length || asked.some((o, i) => o.value !== base.options[i]!.value || !o.label?.trim() || o.active === false)) throw forbidden(`These stages can only be renamed. ${lockReason(key)}`); state = { options: base.options.map((b, i) => ({ ...b, label: asked[i]!.label.trim() })) }; }
+  const base = getPicklist(key); if (!base && !key.startsWith('custom.')) throw notFound('Picklist'); if (base?.locked && !RENAMED_ONLY.includes(key)) throw guarded('standard_lists', `These values cannot be changed. ${lockReason(key)}`);
+  if (base?.locked && state) { const asked = state.options as PicklistOption[]; if (asked.length !== base.options.length || asked.some((o, i) => o.value !== base.options[i]!.value || !o.label?.trim() || o.active === false)) throw guarded('standard_lists', `These stages can only be renamed. ${lockReason(key)}`); state = { options: base.options.map((b, i) => ({ ...b, label: asked[i]!.label.trim() })) }; }
   if (!base && !state) throw badRequest('Only standard lists can be reset.');
   const live = await ownOptions(ctx.agency.id, key); // What the screen was told about today (out of use because of its dates) is not a change of the value.
   const options = ((state?.options as PicklistOption[] | undefined) ?? base!.options).map(({ dated, ...o }) => (dated ? { ...o, active: true } : o)); const seen = new Set(options.map((o) => o.value));

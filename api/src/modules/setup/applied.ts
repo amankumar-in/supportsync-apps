@@ -12,7 +12,7 @@ defineAction({
   name: 'show_applied_setup', title: 'View setup versions of a record', effect: 'read', permission: [], description: 'Which versions of the page layout, fields, lists, workflow and automation rules applied to one record: when it was created and now.',
   input: z.object({ object: z.string().max(60).describe('Record type, such as member or referral.'), id: z.uuid().describe('The record.') }),
   run: async (ctx, i) => {
-    const object = await objectFor(ctx, i.object); const record = await getRecord(ctx, object.key, i.id); const created = record.created_at as Date; const shown = new Map(object.fields.map((f) => [f.key, f]));
+    const object = await objectFor(ctx, i.object); const record = await getRecord(ctx, object.key, i.id); const created = record.created_at as unknown as Date; const shown = new Map(object.fields.map((f) => [f.key, f]));
     const lists = new Map((await agencyPicklists(ctx.agency.id)).filter((l) => object.fields.some((f) => f.picklist === l.key)).map((l) => [l.key, l.label]));
     const rows = await query<Omit<Line, 'label'> & { label: string }>(
       `select kind, item, (array_agg(label order by number desc))[1] as label, coalesce(max(number) filter (where at <= $4), 0)::int as first, max(at) filter (where at <= $4) as first_at, max(number)::int as now, max(at) as now_at

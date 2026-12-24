@@ -1,5 +1,7 @@
 // Services one member had in two programs at the same time, by month. A clinician and a biller each say whether they were separate; a correction becomes a task.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+// A month is chosen here and never typed, so nothing typed can be lost.
+// eslint-disable-next-line no-restricted-imports
 import { DatePicker, Form, Input } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -29,7 +31,7 @@ export function ProgramOverlapsPage() {
   const may = q.data?.may ?? []; const rows = q.data?.overlaps ?? [];
   return (
     <Page className="ss-list">
-      <Head title="Program overlaps" actions={<DatePicker picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} />} />
+      <Head title="Program overlaps" actions={<DatePicker inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} />} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load program overlaps" /> : (
         <DataTable<Overlap> opens={{ run: (r) => setAsked(r) }} rowKey={(r) => `${r.first.id}${r.second.id}`} loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Date', 'Overlap', 'Clinical', 'Billing']} locale={{ emptyText: <Nothing title="No services in two programs at the same time" /> }}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'overlap') }} columns={[

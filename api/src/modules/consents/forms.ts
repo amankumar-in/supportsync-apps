@@ -7,6 +7,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { guarded } from '../../platform/guardrails.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
@@ -156,7 +157,7 @@ const log = (ctx: Ctx, form: { key: string; name: string; template_id: string | 
 export interface FormInput { form_key?: string | null; name: string; consent_type: string; valid_months?: number | null; body: string; summary?: string | null; what_it_means?: string | null; check_question?: string | null; check_options?: string[] | null; check_answer?: string | null; verbal_allowed?: boolean; verbal_script?: string | null; questions?: SignerQuestion[] | null; in_use?: boolean }
 /** Saves the English text of an agency's form. Changed words need a new approval, and so do their translations. */
 export async function saveForm(ctx: Ctx, input: FormInput) {
-  if (input.form_key && isStateForm(input.form_key)) throw badRequest('The state writes this form. Its English text cannot be changed.');
+  if (input.form_key && isStateForm(input.form_key)) throw guarded('state_forms', 'The state writes this form. Its English text cannot be changed.');
   if (/^ascmi/.test(input.consent_type)) throw fieldError('consent_type', 'ASCMI forms are written by the state.');
   try { parseTemplate(input.body); } catch (error) { throw fieldError('body', (error as Error).message); }
   const allowed = /^(agency|member)\.[a-z_]+$|^today$/; const wrong = fieldsUsed(input.body).filter((f) => !allowed.test(f));

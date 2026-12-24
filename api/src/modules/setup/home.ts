@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { type Ctx, requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
@@ -40,7 +40,7 @@ async function factsOf(ctx: Ctx): Promise<Facts> {
   const [r] = await query<Omit<Facts, 'packages' | 'security'>>(`select ${live('site')} as sites, ${live('program', `and status = 'active'`)} as programs, ${live('payer')} as payers, ${n(`from membership where agency_id = $1 and status = 'active'`)} as staff, ${n(`from membership where agency_id = $1 and status = 'invited'`)} as invited,
     (select count(distinct item)::int from setup_change where agency_id = $1 and kind = 'role' and user_id is not null) as roles, ${n('from object_override where agency_id = $1')} as layouts, ${n('from picklist_override where agency_id = $1')} as lists, ${n('from custom_field where agency_id = $1 and deleted_at is null')} as fields,
     ${live('message_template')} as templates, ${live('message_template', 'and approved')} as approved, ${n('from auto_rule where agency_id = $1 and deleted_at is null and enabled')} as rules, ${n(`from wf_definition where agency_id = $1 and status = 'active' and published_version is not null`)} as workflows, ${live('agency_holiday')} as holidays`, [ctx.agency.id]);
-  const packages = (await query<{ name: string }>(`select distinct p.name from pc_pack_install i join pc_pack p on p.id = i.pack_id where i.agency_id = $1 and i.status = 'applied' order by 1`, [ctx.agency.id])).map((x) => x.name);
+  const packages = (await queryAs<{ name: string }>('controls', `select distinct p.name from pc_pack_install i join pc_pack p on p.id = i.pack_id where i.agency_id = $1 and i.status = 'applied' order by 1`, [ctx.agency.id])).map((x) => x.name);
   return { ...r!, packages, security: Boolean((ctx.agency.settings as Record<string, unknown> | null)?.security) };
 }
 const marks = (ctx: Ctx) => ((ctx.agency.settings as { setup_steps?: Record<string, { by: string; at: string }> } | null)?.setup_steps ?? {});

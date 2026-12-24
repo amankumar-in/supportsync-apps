@@ -58,6 +58,9 @@ const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.P
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
+/** Ant Design puts these alone into a button, so the button is read by the name of its icon. */
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
@@ -119,7 +122,7 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} tabs={TABS} inputSearch={SEARCH}>
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>

@@ -2,7 +2,8 @@
 // What an item is and how it is written comes from the handlers of the setup packs, so there is no second reading of setup. An item that a starter package brought counts as
 // shipped until somebody changes it. Precedents: Salesforce Setup (standard and custom, "Reset to default"); Epic Foundation System, where a changed standard item keeps its origin.
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { FIXED_FEDERAL_HOLIDAYS, iso, movingFederalHolidays } from '../../lib/us-holiday-dates.js';
+import { query, queryAs } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
@@ -20,6 +21,7 @@ import type { AgencyRecord } from '../platform-console/tenant-info.js';
 import { STARTER_TYPES } from '../scheduling/starter.js';
 import { starterRules } from '../workflow/automation.js';
 import { forgetAgencyWorkflows } from '../workflow/runtime.js';
+import { STARTER_FORMS } from '../consents/standard.js';
 import { SETTING_AREAS } from './settings-history.js';
 
 export type Origin = 'shipped' | 'changed' | 'own';
@@ -46,7 +48,7 @@ const SECTIONS: Record<SectionKey, { label: string; to: string; toItem?: (i: Pac
 /** What a starter package that is still installed left for each item. A later install of the same item counts. */
 interface Brought { name: string; hash: string; item: PackItem }
 export async function broughtBy(agencyId: string): Promise<Map<string, Brought>> {
-  const rows = await query<{ name: string; snapshot: SnapshotEntry[]; content: PackContent }>(`select p.name, i.snapshot, v.content from pc_pack_install i join pc_pack p on p.id = i.pack_id join pc_pack_version v on v.id = i.version_id where i.agency_id = $1 and i.status = 'applied' and p.kind = 'starter' order by i.installed_at`, [agencyId]); const out = new Map<string, Brought>();
+  const rows = await queryAs<{ name: string; snapshot: SnapshotEntry[]; content: PackContent }>('controls', `select p.name, i.snapshot, v.content from pc_pack_install i join pc_pack p on p.id = i.pack_id join pc_pack_version v on v.id = i.version_id where i.agency_id = $1 and i.status = 'applied' and p.kind = 'starter' order by i.installed_at`, [agencyId]); const out = new Map<string, Brought>();
   for (const r of rows) for (const s of r.snapshot) { const item = r.content.sections[s.section]?.find((x) => x.key === s.key); if (item) out.set(`${s.section}:${s.key}`, { name: r.name, hash: s.afterHash, item }); } return out;
 }
 
@@ -56,10 +58,18 @@ function shippedItem(section: SectionKey, item: PackItem): PackItem | null {
   if (section === 'automation_rules') { const r = starterRules.find((x) => x.seedKey === item.key); return r ? { key: r.seedKey, label: r.name, data: { name: r.name, description: r.description, object: r.object, category: r.category, body: r.body as unknown as Record<string, unknown> } } : null; }
   if (section === 'roles') { const r = roleTemplates.find((x) => x.key === item.key); return r ? { key: r.key, label: r.name, data: { name: r.name, description: r.description, permissions: permissionsFor(r).sort(), recordAccess: r.recordAccess, ...(item.data.basedOn ? { basedOn: item.data.basedOn } : {}) } } : null; }
   if (section === 'appointment_types') { const t = STARTER_TYPES.find((x) => slug(String(x.name)) === item.key); return t ? { key: item.key, label: String(t.name), data: { ...t, status: 'active' } } : null; }
+  if (section === 'document_templates') { const f = STARTER_FORMS.find((x) => `signable:${slug(x.name)}` === item.key); return f ? { key: item.key, label: f.name, data: { name: f.name, body: f.body, summary: f.summary, what_it_means: f.what_it_means } } : null; }
   return null;
 }
 /** Items whose parts the agency can only change: without a change there is nothing to list. */
 const OVERRIDES = new Set<SectionKey>(['picklists', 'record_types']);
+const asShippedList = (key: string, options: unknown): boolean => {
+  const shipped = getPicklist(key)?.options; const mine = (options ?? []) as Array<{ value: string; label: string; active?: boolean }>; if (!shipped) return false; const own = mine.filter((o) => !shipped.some((x) => x.value === o.value));
+  return own.every((o) => o.active === false) && sameState(mine.filter((o) => !own.includes(o)).map(faceOf), shipped.map(faceOf));
+};
+/** The federal holidays every agency starts with. */
+const federal = (name: string, date: string): boolean => [...movingFederalHolidays(Number(date.slice(0, 4))), ...FIXED_FEDERAL_HOLIDAYS].some((h) => h.name === name && date.endsWith('date' in h ? h.date.slice(4) : iso(2000, h.month, h.day).slice(4)));
+const faceOf = (o: object) => { const { value, label, color, active } = o as { value: string; label: string; color?: string | null; active?: boolean }; return { value, label, color: color ?? null, active: active !== false }; };
 /** What the list compares: a shipped part that the agency's record leaves empty is not a change. */
 const differs = (section: SectionKey, is: PackItem, shipped: PackItem): boolean => {
   if (section === 'automation_rules') return !sameState({ n: is.data.name, b: is.data.body }, { n: shipped.data.name, b: shipped.data.body });
@@ -76,13 +86,16 @@ export async function setupGroups(ctx: Ctx, only?: string | null): Promise<Group
     const def = SECTIONS[section]; if ((only && only !== section) || !ctx.can(def.permission)) continue; const h = HANDLERS[section]; const { items, leftOut } = await h.read(env); const standard = (await h.standard?.(env)) ?? new Set<string>();
     const mayWrite = ctx.can(def.permission.replace(/\.view$/, '.edit'));
     const list = items.map((i): Item => {
-      const b = brought.get(`${section}:${i.key}`); const to = def.toItem?.(i) ?? def.to; const base = { key: i.key, label: i.label, to };
+      const b = brought.get(`${section}:${i.key}`); const to = def.toItem?.(i) ?? def.to; const base = { key: i.key, label: section === 'holidays' ? `${i.label}, ${String(i.data.date).slice(0, 4)}` : i.label, to };
       if (b) { const same = itemHash(i) === b.hash; return { ...base, origin: same ? 'shipped' : 'changed', from: b.name, can_reset: !same && mayWrite }; }
+      // After a reset a value that records may hold stays on the list, no longer offered. The list is the shipped one again.
+      if (section === 'picklists' && asShippedList(i.key, i.data.options)) return { ...base, origin: 'shipped', from: null, can_reset: false };
+      if (section === 'holidays' && federal(String(i.data.name), String(i.data.date).slice(0, 10))) return { ...base, origin: 'shipped', from: null, can_reset: false };
       if (OVERRIDES.has(section)) return { ...base, origin: section === 'picklists' && !getPicklist(i.key) ? 'own' : 'changed', from: null, can_reset: mayWrite && !(section === 'picklists' && !getPicklist(i.key)) };
       if (standard.has(i.key)) return { ...base, origin: 'shipped', from: null, can_reset: false };
       if ((section === 'care_goals' || section === 'care_plans') && i.data.library_key) return { ...base, origin: 'changed', from: null, can_reset: section === 'care_goals' && mayWrite };
       const shipped = shippedItem(section, i); if (!shipped) return { ...base, origin: 'own', from: null, can_reset: false };
-      const changed = section === 'roles' ? touched.has(i.key) && differs(section, i, shipped) : differs(section, i, shipped); return { ...base, origin: changed ? 'changed' : 'shipped', from: null, can_reset: changed && mayWrite };
+      const changed = section === 'roles' ? touched.has(i.key) && differs(section, i, shipped) : differs(section, i, shipped); return { ...base, origin: changed ? 'changed' : 'shipped', from: null, can_reset: changed && mayWrite && section !== 'document_templates' /* new wording needs its approval, on the page of consent forms */ };
     });
     // What a pack leaves out is still the agency's own.
     for (const x of leftOut) if (!list.some((i) => i.label === x.label)) list.push({ key: slug(x.label), label: x.label, origin: 'own', from: null, can_reset: false, to: def.to });

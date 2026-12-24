@@ -3,6 +3,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { guarded } from '../../platform/guardrails.js';
 import { audit } from '../../platform/audit.js';
 import { getObject } from '../../platform/registry.js';
 import { forgetAgencyWorkflows, idle, loadVersion, startInstance, withInstance, type Actor, type DefinitionRow } from './runtime.js';
@@ -160,7 +161,7 @@ export async function problemsOf(definition: DefinitionRow, raw: unknown): Promi
 async function refuseChange(definition: DefinitionRow, before: WorkflowBody, after: WorkflowBody): Promise<void> {
   const refused = await refusedIn(definition, after); if (!refused.size) return;
   const old = await refusedIn(definition, before); const fresh = [...refused].filter(([id]) => !old.has(id)).map(([, text]) => text);
-  if (fresh.length) throw badRequest([...new Set(fresh)].slice(0, 3).join(' '));
+  if (fresh.length) { const why = [...new Set(fresh)].slice(0, 3).join(' '); throw fresh.some((t) => /by law|health plan/.test(t)) ? guarded('legal_deadlines', why) : badRequest(why); };
 }
 
 /** The steps of one workflow as the start of another. For another health plan only the structure travels (plan-copy.ts). */

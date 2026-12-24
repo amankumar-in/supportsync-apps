@@ -11,11 +11,13 @@ import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { sameState } from '../../platform/setup-history.js';
+import { contactOf, PAPERS, type Paper } from './brand.js';
 import { DATE_FORMATS, NUMBER_FORMATS } from './formats.js';
 
 type Value = string | number | boolean | null;
 export interface DefaultDef { key: string; group: string; label: string; help: string; type: 'number' | 'choice' | 'switch'; /** Where it stands in the agency's settings. */ path: string[]; shipped: Value; options?: Array<{ value: Value; label: string }>; min?: number; max?: number; suffix?: string; /** May be left empty, and what empty means. */ empty?: string; to: string; permission: string }
 const s = 'setup.customize'; const a = 'setup.agency';
+const ADDRESS_HELP: Record<Paper, string> = { letter: 'Letters to members and partners.', statement: 'What a member who can be billed receives.', records: 'Printed notes, care plans and records packets.', form: 'Consents and other forms sent for a signature.', order: 'Orders sent to a lab or another provider.' };
 export const DEFAULTS: DefaultDef[] = [
   { key: 'date_format', group: 'Formats', label: 'Date format for new staff', help: 'Each person can choose their own under Settings, Language and region.', type: 'choice', path: ['formats', 'date'], shipped: 'words', options: Object.entries(DATE_FORMATS).map(([value, label]) => ({ value, label })), to: '/setup/defaults', permission: a },
   { key: 'number_format', group: 'Formats', label: 'Number format for new staff', help: 'Amounts of money always read as US dollars.', type: 'choice', path: ['formats', 'number'], shipped: 'us', options: Object.entries(NUMBER_FORMATS).map(([value, label]) => ({ value, label })), to: '/setup/defaults', permission: a },
@@ -31,6 +33,8 @@ export const DEFAULTS: DefaultDef[] = [
 
   { key: 'missing_note_days', group: 'Notes and letters', label: 'Note is overdue after', help: 'Counted from the day of the visit.', type: 'number', path: ['scheduling', 'missing_note_days'], shipped: 3, min: 0, max: 60, suffix: 'days', to: '/admin/scheduling', permission: s },
   { key: 'note_without_appointment', group: 'Notes and letters', label: 'Notes without an appointment', help: 'Off: every note starts from an appointment.', type: 'switch', path: ['scheduling', 'note_without_appointment'], shipped: true, to: '/admin/scheduling', permission: s },
+  { key: 'records_logo', group: 'Notes and letters', label: 'Logo on copies of notes and records', help: 'Letters follow the letterhead on Agency profile.', type: 'switch', path: ['paper', 'records_logo'], shipped: true, to: '/setup/agency', permission: a },
+  ...Object.entries(PAPERS).map(([kind, label]): DefaultDef => ({ key: `address_${kind}`, group: 'Address on paper', label, help: ADDRESS_HELP[kind as Paper], type: 'choice', path: ['paper', kind], shipped: 'place', options: [{ value: 'place', label: 'Site or program' }, { value: 'street', label: 'Agency’s street address' }, { value: 'mailing', label: 'Agency’s mailing address' }], to: '/setup/agency', permission: a })),
 
   { key: 'eligibility_service', group: 'Eligibility and billing', label: 'Service type of an eligibility check', help: 'What a payer is asked about when the check names nothing else.', type: 'choice', path: ['eligibility', 'defaultServiceTypes'], shipped: '30', options: [{ value: '30', label: 'Health benefit plan coverage (30)' }, { value: '1', label: 'Medical care (1)' }, { value: 'MH', label: 'Mental health (MH)' }, { value: 'AI', label: 'Substance abuse (AI)' }, { value: '98', label: 'Professional office visit (98)' }], to: '/billing/setup', permission: a },
   { key: 'recheck_days', group: 'Eligibility and billing', label: 'Coverage check is good for', help: 'Older checks count as not verified.', type: 'number', path: ['eligibility', 'recheckDays'], shipped: 30, min: 1, max: 365, suffix: 'days', to: '/billing/setup', permission: a },
@@ -78,6 +82,7 @@ defineAction({
     if (value === null && !d.empty) throw fieldError('value', `${d.label}: a value is required.`);
     if (d.type === 'choice' && !d.options!.some((o) => o.value === value)) throw fieldError('value', 'Choose one of the options.'); if (d.type === 'switch' && typeof value !== 'boolean') throw fieldError('value', 'Choose on or off.');
     if (d.type === 'number' && value !== null && (typeof value !== 'number' || !Number.isInteger(value) || value < d.min! || value > d.max!)) throw fieldError('value', `Enter a whole number from ${d.min} to ${d.max}.`);
+    if (d.group === 'Address on paper' && value === 'mailing' && !contactOf(ctx.agency).mailing?.street) throw fieldError('value', 'Enter the mailing address on Agency profile first.');
     if (d.key === 'contact_from' || d.key === 'contact_to') { const all = Object.fromEntries(defaultsOf(ctx).map((x) => [x.key, x.value])); all[d.key] = value; if (String(all.contact_from) >= String(all.contact_to)) throw fieldError('value', 'The earliest time must be before the latest.'); }
     if (value === before && !i.shipped) return { changed: false, value_words: wordOf(d, before) }; await put(ctx, d.path, i.shipped ? undefined : LISTED.has(d.key) ? [value] : value); await noted(ctx, `Changed the default “${d.label}” to ${wordOf(d, value)}`, { [d.label]: { from: wordOf(d, before), to: wordOf(d, value) } });
     return { changed: true, value_words: wordOf(d, value) };

@@ -25,7 +25,7 @@ function Fields({ data, reload }: { data: Hours; reload: () => Promise<unknown> 
   return <div className="st-hours">
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <HoursInput value={v.office_hours} onChange={(office_hours) => setV({ ...v, office_hours })} />
-    {!v.office_hours && <p className="st-quiet">Without hours, the office counts as always open.</p>}
+    {!v.office_hours && <p className="st-quiet">No business hours set. No after-hours reply is sent.</p>}
     <fieldset><legend>Business days</legend><Checkbox.Group options={DAYS.map(([label, value]) => ({ label, value }))} value={v.workweek} onChange={(days) => setV({ ...v, workweek: [...(days as number[])].sort((a, b) => a - b) })} /><small>Deadlines in business days count these and skip holidays.</small></fieldset>
     <div className="st-field"><label htmlFor="fiscal-start">Fiscal year starts in</label><Select id="fiscal-start" className="fs-show" value={v.fiscal_start} options={MONTHS.map((label, i) => ({ value: i + 1, label }))} onChange={(fiscal_start) => setV({ ...v, fiscal_start })} /></div>
     {can('agency_holiday.view') && <p><Link to="/o/agency_holiday">{data.holidays ? count(data.holidays, 'holiday') : 'Add holidays'}</Link></p>}

@@ -605,7 +605,7 @@ const programRules: Handler = {
   check(item, _existing, env, pack) {
     const out = ok(); const entry = ruleEntry(text(item.data.rule_key)); if (!entry) { out.problems.push('This version of SupportSync does not have this rule.'); return out; }
     const problem = item.data.value ? ruleProblem(entry, text(item.data.value)) : null; if (problem) out.problems.push(problem);
-    checkRefs(item, env, out, pack); out.warnings.push('It arrives as not confirmed. The agency compares it with its own contract.'); return out;
+    checkRefs(item, env, out, pack); out.warnings.push('Check it against your contract, and then confirm it on the program.'); return out;
   },
   async apply(env, item) {
     const programId = refId(item, 'program', env); const payerId = refId(item, 'payer', env); if (!programId || (item.refs?.payer && !payerId)) throw badRequest('The program or the health plan of this rule is not at this agency.');

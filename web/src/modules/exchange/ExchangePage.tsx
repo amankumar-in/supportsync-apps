@@ -35,7 +35,7 @@ export function ExchangePage() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">Health plan data files</Typography.Title>
+          <Typography.Title level={1} className="ss-page-title">Health plan data files</Typography.Title>
         </div>
       </header>
       <Tabs activeKey={tab} onChange={(k) => go({ tab: k === 'overview' ? null : k, file: null })} items={items.map((i) => ({ key: i.key, label: i.label }))} />

@@ -292,7 +292,7 @@ export const ARTICLES: Article[] = [
     { steps: ['Go to **Admin** > **Starter packages**, and then open a package.', 'Read the items. Each shows its source and whether it is new, already here, or changed by your agency.', 'Untick what you do not want, and then select the install button at the top.'] },
     { title: 'A new version', steps: ['A package shows when a new version is available. Open it, and select **Compare** to see your item beside the new one.', 'Your own changes stay unless you tick the item.'] },
     { title: 'Undo an install', steps: ['Open the package, select **Installs**, and then select **Take back**.', 'Read what happens to each item, and give the reason. Items that were changed since, or that are in use, stay.'] },
-    { text: ['New automation rules arrive turned off, and plan rules arrive marked **Not confirmed**.'] }] },
+    { text: ['Automation rules are installed turned off. Check each rule marked **Not confirmed** against your contract.'] }] },
   { id: 'features', title: 'Turn a feature on or off', area: 'Compliance and administration', paths: ['/setup/features'], words: 'switch disable enable program site hide module availability why off', parts: [
     { steps: ['Go to **Admin** > **Features**, and then open the feature.', 'Choose **Everywhere**, **Off**, or the programs or sites that go without it.', 'Select **Save**. Everybody has the change within a minute.'] },
     { text: ['Records on file stay and can be opened.', 'When a feature is off, **What decides** shows the reason.'] }] },
@@ -316,6 +316,7 @@ export const ARTICLES: Article[] = [
     { title: 'For one member', steps: ['Open the member, and then select **Record** > **Who opened this record**.'] },
     { title: 'What the log holds', text: ['It keeps every opened record, search, change, export and refused request. Entries cannot be edited or deleted. A check runs every night, and a changed or missing entry shows a warning on this page.'] }] },
   { id: 'setup-history', title: 'See who changed the setup, and take a change back', area: 'Compliance and administration', paths: ['/setup/history'], words: 'configuration version restore undo compare audit trail who changed', parts: [
+    { title: 'Which version a record was made with', steps: ['Open the record, and then select **History**.', 'Under the list, open **Setup versions**. **Applied** is the version then, **Now** is the current one.'] },
     { steps: ['Go to **Admin** > **Setup history**. Narrow the list by **Kind**, **User**, or dates.', 'Select a change to see what was there before and after.', 'To compare with another version, choose it under **Compared with**.', 'To take the change back, select **Undo this change**. To return to that version, select **Restore this version**.'] },
     { text: ['Fields, page layouts, picklists, roles, teams, and the agency profile can be restored here. Other changes are listed, and are changed on their own page. Passwords and connection keys are never kept: the history says only that they changed.'] }] },
   { id: 'agency-profile', title: 'Set the agency’s name, logo, color and letterhead', area: 'Compliance and administration', paths: ['/setup/agency'], words: 'branding NPI tax ID address fax mailing time zone brand color footer letterhead sign-in page', parts: [

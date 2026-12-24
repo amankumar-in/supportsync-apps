@@ -4,7 +4,7 @@
 // change); Epic Foundation System updates, where a site reviews each item it built on.
 import { z } from 'zod';
 import { across } from '../../db/scope.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
@@ -22,7 +22,7 @@ const asOperator = (ctx: Ctx): Operator => ({ user: ctx.user, ip: ctx.ip ?? '', 
 
 /** A starter package and its versions. The library is shared by all agencies and holds the packs of others too, so only starters leave this function. */
 async function packOf(id: string): Promise<{ pack: PackRow; versions: VersionRow[] }> {
-  return across('controls', async () => { await ensureStarterPacks(); const [pack] = await query<PackRow>(`select * from pc_pack where (id::text = $1 or key = $1) and kind = 'starter' and not archived`, [id]); if (!pack) throw notFound('Starter package'); return { pack, versions: await query<VersionRow>(`select * from pc_pack_version where pack_id = $1 order by version desc`, [pack.id]) }; });
+  return across('controls', async () => { await ensureStarterPacks(); const [pack] = await queryAs<PackRow>('controls', `select * from pc_pack where (id::text = $1 or key = $1) and kind = 'starter' and not archived`, [id]); if (!pack) throw notFound('Starter package'); return { pack, versions: await queryAs<VersionRow>('controls', `select * from pc_pack_version where pack_id = $1 order by version desc`, [pack.id]) }; });
 }
 interface Install { id: string; pack_id: string; version: number; status: string; summary: { kept?: string[] }; snapshot: SnapshotEntry[]; installed_at: Date; installed_by_name: string | null }
 const installsOf = (ctx: Ctx, packId?: string) => query<Install>(`select id, pack_id, version, status, summary, snapshot, installed_at, installed_by_name from pc_pack_install where agency_id = $1 and ($2::uuid is null or pack_id = $2) order by installed_at desc`, [ctx.agency.id, packId ?? null]);
@@ -46,7 +46,7 @@ async function compare(ctx: Ctx, id: string) {
       const gone = !here && Boolean(was); // The agency deleted it after it was installed.
       const suggested: Choice = x.problems.length ? 'blocked' : x.change === 'unchanged' ? 'none' : gone ? 'keep' : x.change === 'added' ? 'add' : mine ? 'keep' : shippedNew ? 'update' : 'none';
       const words = suggested === 'blocked' ? 'Cannot be installed' : x.change === 'unchanged' ? 'Already here' : gone ? 'Your agency deleted it' : x.change === 'added' ? 'New' : mine && was && shippedNew ? 'Changed by your agency and by SupportSync' : mine && was ? 'Changed by your agency' : mine ? 'Your agency has its own' : shippedNew ? 'New version' : 'Already here';
-      const s = item.source; return { id: `${d.section}:${x.key}`, label: x.label, suggested, words, mine, changes: x.change === 'changed' ? wordsOfChange(here!, item) : [], problems: x.problems, notes: x.change === 'unchanged' ? [] : x.warnings, source: s ? { label: SOURCE_WORDS[s.kind], document: s.document, edition: s.edition, confirmed: s.confirmed, open: s.open ?? null } : null };
+      const s = item.source; return { id: `${d.section}:${x.key}`, label: x.label, suggested, words, mine, changes: x.change === 'changed' ? wordsOfChange(here!, item) : [], problems: x.problems, notes: x.change === 'unchanged' || d.section === 'program_rules' ? [] : x.warnings, source: s ? { label: SOURCE_WORDS[s.kind], document: s.document, edition: s.edition, confirmed: s.confirmed, open: s.open ?? null } : null };
     }),
   })).filter((s) => s.items.length);
   return { pack, version, versions, env, installs, diffs, sections };
@@ -60,7 +60,7 @@ function newsOf(to: VersionRow, from: VersionRow | undefined): { added: string[]
 defineAction({
   name: 'list_starter_packages', title: 'View starter packages', effect: 'read', permission: ['setup.customize'], description: 'The ready-made packages of SupportSync (such as ECM, Community Supports, and CRM and referral development), what each holds, whether it is installed here, and whether a newer version waits.', input: z.object({}),
   run: async (ctx) => {
-    const rows = await across('controls', async () => { await ensureStarterPacks(); return query<PackRow & { version: number; content: VersionRow['content']; at: Date }>(`select distinct on (p.id) p.*, v.version, v.content, v.created_at as at from pc_pack p join pc_pack_version v on v.pack_id = p.id where p.kind = 'starter' and not p.archived order by p.id, v.version desc`); }); const installs = await installsOf(ctx);
+    const rows = await across('controls', async () => { await ensureStarterPacks(); return queryAs<PackRow & { version: number; content: VersionRow['content']; at: Date }>('controls', `select distinct on (p.id) p.*, v.version, v.content, v.created_at as at from pc_pack p join pc_pack_version v on v.pack_id = p.id where p.kind = 'starter' and not p.archived order by p.id, v.version desc`); }); const installs = await installsOf(ctx);
     const usual = ['starter_ecm', 'starter_community_supports', 'starter_crm']; const place = (k: string) => (usual.includes(k) ? usual.indexOf(k) : 9);
     return { packages: rows.sort((a, b) => place(a.key) - place(b.key) || a.name.localeCompare(b.name)).map((p) => { const mine = installs.find((i) => i.pack_id === p.id && i.status === 'applied') ?? null; return { id: p.key, name: p.name, about: p.description, version: p.version, holds: contentSummary(p.content).map((c) => ({ label: c.label, count: c.count })), installed: mine ? { version: mine.version, at: mine.installed_at, by: mine.installed_by_name } : null, update: Boolean(mine && mine.version < p.version) }; }) };
   },

@@ -56,7 +56,7 @@ export function CompliancePage() {
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Compliance</Typography.Title><Button onClick={() => setReporting(true)}>Report a concern</Button></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Compliance</Typography.Title><Button onClick={() => setReporting(true)}>Report a concern</Button></header>
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'open' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
     </div>

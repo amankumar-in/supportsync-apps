@@ -32,8 +32,9 @@ const pageOf = (l: { key: string; stages: string | null }) => l.stages ?? `/setu
 
 export function ListsSetup() {
   const [params, setParams] = useSearchParams(); const [search, setSearch] = useState(''); const query = useQuery({ queryKey: ['picklists'], queryFn: () => act<{ lists: ListRow[] }>('list_picklists', {}) }); const old = params.get('list');
+  const origin = useOrigin<ListRow>('picklists', (l) => l.key, 'shipped');
   if (old) return <Navigate to={`/setup/lists/${encodeURIComponent(old)}`} replace />;
-  const origin = useOrigin<ListRow>('picklists', (l) => l.key, 'shipped'); const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
+  const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
   return <Page>
     <Head title="Picklists" tab="Picklists" />
     <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }]} />

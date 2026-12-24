@@ -92,7 +92,8 @@ export async function letterheadOf(a: Named, about: PaperAbout = {}): Promise<Le
   const chosen = (about.paper && paperAddresses(a)[about.paper]) || 'place'; let line: string | null = null;
   if (chosen === 'street') line = reachLine(addressLine(a.address), a.phone, c.fax); else if (chosen === 'mailing' && c.mailing?.street) line = reachLine(addressLine(c.mailing), a.phone, c.fax);
   else for (const h of heads) { line = await placeLine(a.id, h); if (line) break; }
-  const name = own('name'); const logo = own('logo_url'); const picture = b.printLogo === false && !logo ? null : await logoOf(a.id, logo ?? b.logoUrl);
+  const name = own('name'); const logo = own('logo_url'); /** An agency may keep its logo off copies of notes and other records, and still show it on letters. */ const plain = about.paper === 'records' && (a.settings?.paper as { records_logo?: boolean } | undefined)?.records_logo === false;
+  const picture = plain || (b.printLogo === false && !logo) ? null : await logoOf(a.id, logo ?? b.logoUrl);
   // The agency's logo that already holds its name does not say the name of a site or a program.
   return { name: name ?? a.name, line: line || headLine(a), footer: own('footer') ?? (b.printFooter?.trim() || null), color: b.primaryColor ?? null, logo: picture, named: !logo && !name && b.logoNamed === true, words: await agencyWords(a.id) };
 }

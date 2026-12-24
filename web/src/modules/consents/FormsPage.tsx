@@ -37,7 +37,7 @@ export function FormsPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <Typography.Title level={3} className="ss-page-title">Consent forms</Typography.Title>
+        <Typography.Title level={1} className="ss-page-title">Consent forms</Typography.Title>
         {edit && (
           <div className="ss-record-actions">
             {Boolean(forms.data?.starters.length) && <Button loading={busy} onClick={() => void addStarters()}>Add starter forms</Button>}

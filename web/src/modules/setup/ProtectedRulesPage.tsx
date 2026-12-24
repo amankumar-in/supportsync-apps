@@ -1,6 +1,6 @@
 // The rules no setting can turn off, each with where it comes from and how often a change was refused because of it, and the way to ask about one. Precedent: Epic's list of locked build.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Drawer, Input, Segmented, Space } from 'antd';
+import { Button, Drawer, Input, Select, Space } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { act } from '../../lib/act';
@@ -18,7 +18,7 @@ export function ProtectedRulesPage() {
     <Head title="Protected rules" tab="Protected rules" about="No setting, role or package turns these off." />
     <Notice of={[q.error && { tone: 'bad', title: q.error.message, action: <Button onClick={() => void q.refetch()}>Try again</Button> }]} />
     <div className="ss-list-toolbar"><Input.Search allowClear placeholder="Search" aria-label="Search protected rules" className="ss-list-search" value={find} onChange={(e) => setFind(e.target.value)} />
-      <Segmented value={source} onChange={setSource} options={[{ value: 'all', label: 'All' }, ...[...new Map(rules.map((r) => [r.source, r.source_label]))].map(([value, label]) => ({ value, label }))]} /></div>
+      <Select value={source} onChange={setSource} aria-label="Reason" popupMatchSelectWidth={false} options={[{ value: 'all', label: 'All reasons' }, ...[...new Map(rules.map((r) => [r.source, r.source_label]))].map(([value, label]) => ({ value, label }))]} /></div>
     <DataTable<Rule> rowKey="key" loading={q.isLoading} pagination={false} dataSource={rows} opens={{ run: setOpen }} cards={['Source']} locale={{ emptyText: 'No rules' }} columns={[
       { title: 'Rule', key: 'name', render: (_, r) => <><strong>{r.name}</strong><div className="st-about">{r.about}</div></> }, { title: 'Source', key: 'source', width: 260, render: (_, r) => <>{r.source_label}<div className="st-about">{r.cite}</div></> }, { title: 'Refused in 90 days', key: 'n', width: 160, render: (_, r) => (r.refused ? r.refused : '') },
     ]} />

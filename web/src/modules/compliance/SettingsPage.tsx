@@ -32,7 +32,7 @@ export function SettingsPage() {
   };
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Compliance settings</Typography.Title>{d.can_edit && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>}</header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Compliance settings</Typography.Title>{d.can_edit && <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>}</header>
       <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="cp-settings">
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Typography.Title level={5}>People</Typography.Title>
