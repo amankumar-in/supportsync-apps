@@ -172,9 +172,9 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     }
   };
   const needed = (field: FieldDef) => isNeeded(field, values);
-  const quick = creating && (object === 'member' || object === 'referral') && !allFields;
+  const quick = creating && (object === 'member' || object === 'referral' || object === 'task') && !allFields;
   const sections = def.sections
-    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.quickAdd || (f!.required && !(object === 'referral' && f!.default !== undefined))))) }))
+    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
     .filter((section) => section.fields.length);
 
   const renderSection = (section: (typeof sections)[number]) => (

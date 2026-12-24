@@ -75,3 +75,12 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
     </div>
   );
 }
+
+/** "Book appointment" from anywhere outside the calendar, for one member. */
+export function BookAppointment({ memberId }: { memberId: string }) {
+  return <CalHost><Book memberId={memberId} /></CalHost>;
+}
+function Book({ memberId }: { memberId: string }) {
+  const host = useCalHost();
+  return <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId })}>Book appointment</Button>;
+}

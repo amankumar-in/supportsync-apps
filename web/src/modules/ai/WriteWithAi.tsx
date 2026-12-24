@@ -7,7 +7,7 @@ import { SuggestSteps } from './SuggestSteps';
 import { Spark, useAssistant } from '../assistant/Panel';
 import '../../styles/ai.css';
 
-export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template';
+export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template' | 'task';
 export interface AiSettings { buttons: boolean; drafts: Record<string, boolean>; kinds: Array<{ key: string; label: string }> }
 export const useAiSettings = () => useQuery({ queryKey: ['assistant', 'ai-settings'], queryFn: () => act<AiSettings>('get_ai_settings', {}), staleTime: 5 * 60_000 });
 /** Whether the buttons are there for this person at all. */

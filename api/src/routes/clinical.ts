@@ -42,7 +42,7 @@ import { NotePart } from '../modules/clinical/note-document.js';
 import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
 import * as supervision from '../modules/clinical/supervision.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, HttpError } from '../lib/errors.js';
 import { part2Page } from '../modules/compliance/disclosures.js';
 
 const id = z.object({ id: z.uuid() });
@@ -181,7 +181,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     // Where the agency requires an appointment first, a note about a member starts from the appointment, not from here (SCHD-059).
     const { schedulingSettings } = await import('../modules/scheduling/access.js');
     if (schedulingSettings(ctx.agency).note_without_appointment === false && body.member_id && !['administrative', 'supervision', 'outreach'].includes(String(body.type ?? '')))
-      throw badRequest('Your agency requires an appointment before a note. Book the visit on the calendar, then start the note from the appointment.');
+      throw new HttpError(400, 'needs_appointment', 'Your agency requires an appointment before a note. Book the visit, then start the note from the appointment.');
     return reply.code(201).send(await notes.createNote(ctx, body));
   });
   app.get<{ Querystring: { scope?: string; userId?: string } }>('/api/clinical/notes/unsigned', async (request) => {

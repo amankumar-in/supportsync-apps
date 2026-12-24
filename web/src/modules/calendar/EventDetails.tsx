@@ -76,7 +76,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   // Runs an eligibility check for this member and shows the new answer here.
   const checkCoverage = async () => {
     setChecking(true);
-    try { await cal('/api/eligibility/checks', { json: { memberId: event.member_id, force: true } }); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); void message.success('Coverage checked'); }
+    try { await cal('/api/eligibility/checks', { json: { memberId: event.member_id, force: true, ...(event.eligibility_service_type ? { serviceTypes: [event.eligibility_service_type] } : {}) } }); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); void message.success('Coverage checked'); }
     catch (e) { void message.error(errorText(e)); }
     finally { setChecking(false); }
   };
@@ -101,6 +101,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const color = eventColor(event, { typeById, calendarById, calendarColors: boot?.settings.saved_filters.calendar_colors ?? {} });
   const calendar = calendarById.get(event.calendar_id);
   const type = event.appointment_type_id ? typeById.get(event.appointment_type_id) : undefined;
+  const elsewhere = event.time_zone && event.time_zone !== tz && !event.all_day ? event.time_zone : null;
   const isAppointment = event.kind === 'appointment';
   const amGuest = event.attendees?.find((a) => a.type === 'staff' && a.user_id === me);
   const isOrganizer = event.organizer_id === me || event.staff_id === me || (!event.organizer_id && event.can_edit);
@@ -230,7 +231,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
             {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
           </Typography.Title>
-          <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>
+          {/* A visit set in another time zone reads in its own zone first, with the viewer's time beside it. */}
+          {elsewhere
+            ? <><Typography.Text className="cal-details-when">{whenText(event, elsewhere, format)} {zoneLabel(elsewhere, event.start_at)}</Typography.Text><Typography.Text type="secondary" className="cal-details-repeat">Your time: {whenText(event, tz, format)}</Typography.Text></>
+            : <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>}
           {series && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> {series.description}</Typography.Text>}
           {!series && isRepeating(event) && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> Repeats</Typography.Text>}
           {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">Changed from the series</Typography.Text>}
@@ -246,9 +250,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
                 ))}
               </ul>
             ) }]} />
-          )}
-          {event.time_zone && event.time_zone !== tz && !event.all_day && (
-            <Typography.Text type="secondary" className="cal-details-repeat">In {zoneLabel(event.time_zone, event.start_at)}: {timeRange(event.start_at, event.end_at, event.time_zone, format)}</Typography.Text>
           )}
           <Space size={4} wrap className="cal-details-tags">
             {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}

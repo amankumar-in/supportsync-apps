@@ -8,7 +8,7 @@ import { query, rehearsing } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { createRecord, deleteRecord, getRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, picklistOptions, resolveObject, updateRecord } from '../../platform/engine.js';
 import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -65,6 +65,9 @@ export const TRY_AGAIN = [5, 30, 120, 360, 720];
 export async function lockedForRules(agencyId: string, object: string, id: string, values: Record<string, unknown>): Promise<string | null> {
   const keys = Object.keys(values);
   if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'A rule cannot sign, attest or mark something as verified. A person does that.';
+  // What the product fills in is read-only for everybody, a rule included (SCRM-165).
+  const def = await resolveObject(agencyId, object); const filled = keys.find((k) => def.fieldMap.get(k)?.readOnly);
+  if (filled) return `A rule cannot change ${def.fieldMap.get(filled)!.label}. The product fills it in.`;
   if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'A rule cannot release or send a claim. A person does that.';
   if (object === 'task' && keys.includes('due_date')) {
     const [step] = await query<{ label: string | null; confirmed: boolean | null }>(`select deadline->>'label' as label, (deadline->>'confirmed')::boolean as confirmed from wf_step where agency_id = $1 and task_id = $2`, [agencyId, id]);

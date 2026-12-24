@@ -1,6 +1,7 @@
 // SupportSync's own sales, worked in the same CRM every agency gets. The sales team has an agency workspace of its own,
 // marked as the company's: its opportunities have pipelines for new and existing agencies, a demo booking makes the lead,
 // organization, contact and opportunity, and a sale cannot be won before its order and BAA are on file.
+import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
@@ -11,10 +12,15 @@ import { createRecord, getRecord, invalidateAgencySetup, onRecordEvent, updateRe
 import type { PicklistOption } from '../../../platform/types.js';
 import { getPicklist } from '../../../platform/registry.js';
 import { knownPerson, onlyMissing, takeInquiry } from '../../crm/inquiries.js';
+import type { FormConfig } from '../../crm/forms.js';
 import { onOpportunitySave } from '../../crm/pipelines.js';
+import { crmSettings } from '../../crm/settings.js';
+import { entitlementsOf } from '../entitlements.js';
 import { setVisitorHandler, type VisitorDetails } from '../../scheduling/booking.js';
+import { ensureSalesReports } from './reports.js';
 import { answerValues } from '../../scheduling/booking-routing.js';
 import { systemCtx } from '../../workflow/store.js';
+import { formatWhen } from '../../scheduling/message-language.js';
 import { consoleAudit, type Operator } from '../access.js';
 import { DEMO_PROGRAM_OPTIONS, PLANS, STAFF_SIZE_OPTIONS } from '../registry.js';
 import { loadAgency, patchPlatformInfo, platformInfo, type AgencyRecord } from '../tenant-info.js';
@@ -42,10 +48,12 @@ const LISTS: Record<string, PicklistOption[]> = {
 const FIELDS: Array<[key: string, label: string, type: string, config: Record<string, unknown>, section: string]> = [
   ['c_visitor_kind', 'Kind of organization', 'picklist', { picklist: 'custom.visitor_kind' }, 'Discovery'], ['c_programs', 'Programs', 'multipicklist', { picklist: 'custom.programs' }, 'Discovery'],
   ['c_counties', 'Counties served', 'multipicklist', { picklist: 'county_ca' }, 'Discovery'], ['c_health_plans', 'Health plans', 'multipicklist', { picklist: 'custom.health_plans' }, 'Discovery'],
-  ['c_staff_count', 'Number of staff', 'picklist', { picklist: 'custom.staff_size' }, 'Discovery'], ['c_sites', 'Number of sites', 'number', {}, 'Discovery'], ['c_legal_entities', 'Legal entities', 'text', {}, 'Discovery'],
-  ['c_current_system', 'Current system', 'text', {}, 'Discovery'], ['c_migration_needs', 'Records to move', 'textarea', {}, 'Discovery'], ['c_claims_needs', 'Claims and billing needs', 'textarea', {}, 'Discovery'],
+  ['c_staff_count', 'Number of staff', 'picklist', { picklist: 'custom.staff_size' }, 'Discovery'], ['c_care_staff', 'Care managers and coordinators', 'number', {}, 'Discovery'], ['c_clinical_staff', 'Clinicians', 'number', {}, 'Discovery'],
+  ['c_office_staff', 'Administrative and billing staff', 'number', {}, 'Discovery'], ['c_sites', 'Number of sites', 'number', {}, 'Discovery'], ['c_legal_entities', 'Legal entities', 'text', {}, 'Discovery'],
+  ['c_current_system', 'Current system', 'text', {}, 'Discovery'], ['c_migration_needs', 'Records to move', 'textarea', {}, 'Discovery'], ['c_claims_needs', 'Claims, billing and eligibility needs', 'textarea', {}, 'Discovery'],
   ['c_go_live_wanted', 'Go-live date wanted', 'date', {}, 'Discovery'],
-  ['c_signed_order', 'Signed order reference', 'text', {}, 'Order'], ['c_signed_baa', 'Signed BAA reference', 'text', {}, 'Order'], ['c_term_start', 'Term start', 'date', {}, 'Order'], ['c_term_end', 'Term end', 'date', {}, 'Order'],
+  ['c_go_live_signers', 'Go-live signers', 'text', {}, 'Discovery'], ['c_first_contact_on', 'First contact', 'date', {}, 'Dates'], ['c_demo_booked_on', 'Demo booked', 'date', {}, 'Dates'], ['c_demo_held_on', 'Demo held', 'date', {}, 'Dates'], ['c_signed_on', 'Signed', 'date', {}, 'Dates'],
+  ['c_term_start', 'Term start', 'date', {}, 'Order'], ['c_term_end', 'Term end', 'date', {}, 'Order'],
 ];
 
 export async function companyAgency(): Promise<AgencyRecord | null> {
@@ -88,10 +96,19 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
     opportunity_stage: [...COMPANY_STAGES, ...(getPicklist('opportunity_stage')?.options ?? []).map((o) => (o.closed ? o : { ...o, pipelines: ['partnerships'] }))],
     ...LISTS,
   })) await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do nothing`, [id, key, JSON.stringify(options), at]);
-  for (const [position, [key, label, type, config, section]] of FIELDS.entries()) {
-    await query(`insert into custom_field (agency_id, object, key, label, type, config, section, position, active, created_at, updated_at) values ($1,'opportunity',$2,$3,$4,$5,$6,$7,true,$8,$8) on conflict (agency_id, object, key) do nothing`,
-      [id, key, label, type, JSON.stringify(config), section, position + 1, at]);
+  // The discovery checklist stands on the lead and on the opportunity, and goes along at conversion.
+  for (const object of ['lead', 'opportunity']) for (const [position, [key, label, type, config, section]] of FIELDS.entries()) {
+    if (object === 'lead' && section !== 'Discovery' && !['c_first_contact_on', 'c_demo_booked_on'].includes(key)) continue;
+    await query(`insert into custom_field (agency_id, object, key, label, type, config, section, position, active, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$9) on conflict (agency_id, object, key) do nothing`,
+      [id, object, key, label, type, JSON.stringify(config), section, position + 1, at]);
   }
+  // Signed papers are attached as documents, so the typed references of older workspaces are put away.
+  await query(`update custom_field set active = false where agency_id = $1 and object = 'opportunity' and key in ('c_signed_order', 'c_signed_baa')`, [id]);
+  const pairs = FIELDS.filter((f) => f[4] === 'Discovery').map(([key]) => ({ from: key, to: key }));
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{crm}', coalesce(settings->'crm', '{}'::jsonb) || jsonb_build_object('field_map', jsonb_build_object('opportunity', $2::jsonb))) where id = $1 and settings #> '{crm,field_map,opportunity}' is null`, [id, JSON.stringify(pairs)]);
+  await query(`insert into lead_form (agency_id, name, token, config, active, created_by, created_at) select $1, 'Contact us', $2, $3, true, $4, $5 where not exists (select 1 from lead_form where agency_id = $1)`,
+    [id, randomBytes(18).toString('base64url'), JSON.stringify({ kind: 'partner', heading: 'Contact us', intro: 'Please don’t include names or health information about the people you serve.', source: 'website_form', ownerId: operator.user.id,
+      questions: [{ key: 'last_name' }, { key: 'company', label: 'Organization' }, { key: 'email', required: true }, { key: 'phone' }, { key: 'need', label: 'Message' }] } satisfies FormConfig), operator.user.id, at]);
   invalidateAgencySetup(id);
   const ctx = await systemCtx(id);
   const typeId = async (name: string, data: Record<string, unknown>) => {
@@ -126,6 +143,7 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
       follow_up_hours: 2, follow_up_message: 'Thank you for joining the demo. Reply to this email with any questions.', no_show_message: 'We are sorry we missed you.',
     }, SYS);
   }
+  await ensureSalesReports({ ...ctx, user: { id: operator.user.id, name: operator.user.name, email: operator.user.email } });
   if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was made.' });
   return { id, created };
 }
@@ -172,9 +190,16 @@ setVisitorHandler({
     const agreed = { sms_ok: d.okText || null, consent_to_contact: true };
     const { leadId } = await takeInquiry(ctx, {
       leadId: known, business: true, ownerId: ctx.user.id, tell: false, title: `${booked ? 'Demo booked' : 'Contact request'}: ${d.pageName}`, text: [...notes, campaign].filter(Boolean).join('\n'), meta: { campaign: d.campaign },
-      facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n'), interests: ['partnership'] },
+      facts: { ...who, ...agreed, type: 'partner', company: d.organization, source: 'demo_request', source_detail: [d.pageName, campaign].filter(Boolean).join(' · ').slice(0, 250), need: notes.join('\n') },
     });
+    const answered = await onlyMissing(await getRecord(ctx, 'lead', leadId, SYS), discoveryFrom(d.answers));
+    if (Object.keys(answered).length) await updateRecord(ctx, 'lead', leadId, answered, SYS);
+    const today = agencyToday(ctx);
+    const first = await getRecord(ctx, 'lead', leadId, SYS);
+    const stamps = await onlyMissing(first, { c_first_contact_on: today, ...(booked ? { c_demo_booked_on: today } : {}) });
+    if (Object.keys(stamps).length) await updateRecord(ctx, 'lead', leadId, stamps, SYS);
     if (!booked) return leadId;
+    const firstContact = String((first.custom as Record<string, unknown> | undefined)?.c_first_contact_on ?? first.c_first_contact_on ?? today).slice(0, 10);
 
     // The organization: the one this person already belongs to, else one with the same name, else a new one.
     const knownContact = await knownPerson(ctx, 'contact', who, { business: true });
@@ -188,7 +213,7 @@ setVisitorHandler({
       if (Object.keys(patch).length) await updateRecord(ctx, 'contact', contact.id, patch, SYS);
     }
     const [open] = await query<{ id: string; stage: string; custom: Record<string, unknown> }>(`select id, stage, custom from o_opportunity where agency_id = $1 and organization_id = $2 and pipeline = $3 and deleted_at is null and result = 'open' order by created_at desc limit 1`, [agencyId, organizationId, NEW]);
-    const found = discoveryFrom(d.answers);
+    const found = { ...discoveryFrom(d.answers), c_first_contact_on: firstContact, c_demo_booked_on: today };
     let opportunityId = open?.id;
     if (open) {
       const patch: Record<string, unknown> = Object.fromEntries(Object.entries(found).filter(([k]) => { const had = open.custom?.[k]; return had === undefined || had === null || had === ''; }));
@@ -203,6 +228,9 @@ setVisitorHandler({
   },
   async after(ctx, leadId, eventId, what, start) {
     const [lead] = await query<{ converted_opportunity_id: string | null; company: string | null; first_name: string }>(`select converted_opportunity_id, company, first_name from o_lead where id = $1 and agency_id = $2`, [leadId, ctx.agency.id]);
+    // The meeting stands on the lead's timeline with its day, also when it is cancelled.
+    await query(`insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,'meeting',$3,$4,$5,null,$5,$5)`,
+      [ctx.agency.id, leadId, `Demo ${what === 'cancelled' ? 'cancelled' : 'booked'}: ${formatWhen(start, ctx.agency.timezone, false, 'en', true).text}`, JSON.stringify({ event_id: eventId }), now()]);
     const opportunityId = lead?.converted_opportunity_id;
     if (!opportunityId) return;
     if (what === 'cancelled') await followUp(ctx, opportunityId, eventId, `Rebook the demo with ${lead.company || lead.first_name}`);
@@ -221,10 +249,17 @@ async function followUp(ctx: Ctx, opportunityId: string, eventId: string, subjec
 
 // ---------- Moving a sale along ----------
 
+export const SIGNED_PAPERS = [['order_form', 'the signed order form'], ['baa', 'the signed BAA']] as const;
+/** The order form and BAA of an opportunity that were signed here by somebody on each side (SCRM-234, 235). */
+export async function signedPapers(agencyId: string, opportunityId: string, run: <T>(sql: string, params: unknown[]) => Promise<T[]> = query as never): Promise<Set<string>> {
+  const rows = await run<{ category: string }>(`select r.category from o_signature_request r where r.agency_id = $1 and r.related_object = 'opportunity' and r.related_id = $2 and r.status = 'completed' and r.deleted_at is null
+    and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind = 'staff' and s.status = 'signed') and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind <> 'staff' and s.status = 'signed')`, [agencyId, opportunityId]);
+  return new Set(rows.map((r) => r.category));
+}
 /** What must be on file before a new agency is won. */
-export function missingToWin(get: (key: string) => unknown): string[] {
-  const need: Array<[string, string]> = [['organization_id', 'the organization'], ['contact_id', 'the main contact, who becomes the first administrator'], ['c_signed_order', 'the signed order reference'], ['c_signed_baa', 'the signed BAA reference']];
-  return need.filter(([key]) => !String(get(key) ?? '').trim()).map(([, label]) => label);
+export function missingToWin(get: (key: string) => unknown, signed: Set<string>): string[] {
+  const need: Array<[string, string]> = [['organization_id', 'the organization'], ['contact_id', 'the main contact, who becomes the first administrator']];
+  return [...need.filter(([key]) => !String(get(key) ?? '').trim()).map(([, label]) => label), ...SIGNED_PAPERS.filter(([category]) => !signed.has(category)).map(([, label]) => label)];
 }
 
 onOpportunitySave(async (ctx, next, existing) => {
@@ -232,7 +267,9 @@ onOpportunitySave(async (ctx, next, existing) => {
   const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
   const pipeline = next.pipeline ?? existing?.pipeline;
   if (!agency || !isCompany(agency) || pipeline !== NEW) return;
-  const missing = missingToWin((key) => (next[key] !== undefined ? next[key] : key.startsWith('c_') ? existing?.custom?.[key] : existing?.[key]));
+  const signed = existing?.id ? await signedPapers(ctx.agencyId, String(existing.id), ctx.query) : new Set<string>();
+  const missing = missingToWin((key) => (next[key] !== undefined ? next[key] : existing?.[key]), signed);
+  if (!missing.length) next.c_signed_on = dayIn((await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]))[0]!.timezone, now());
   if (missing.length) throw badRequest(`Before this can be won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
 });
 
@@ -243,17 +280,46 @@ onRecordEvent(async ({ type, object, record, changes, ctx }) => {
     const id = String(record.opportunity_id);
     const [opp] = await query<{ stage: string; name: string }>(`select stage, name from o_opportunity where id = $1 and deleted_at is null`, [id]);
     if (!opp) return;
-    if (changes.status.to === 'completed' && ['ag_new', 'ag_qualified', 'demo_booked'].includes(opp.stage)) await updateRecord(ctx, 'opportunity', id, { stage: 'demo_held', next_step: 'Send the proposal or set up a demo tenant', next_step_date: addDays(agencyToday(ctx), 2) }, SYS);
+    if (changes.status.to === 'completed' && ['ag_new', 'ag_qualified', 'demo_booked'].includes(opp.stage)) await updateRecord(ctx, 'opportunity', id, { c_demo_held_on: agencyToday(ctx), stage: 'demo_held', next_step: 'Send the proposal or set up a demo tenant', next_step_date: addDays(agencyToday(ctx), 2) }, SYS);
     if (changes.status.to === 'no_show') await followUp(ctx, id, record.id, `Rebook the missed demo with ${opp.name}`);
   }
 });
 
-/** The sale that renews an agency's order, opened when the agency is created. */
-export async function openRenewal(input: { organizationId: string; contactId: string | null; name: string; termEnd: string; ownerId: string | null }): Promise<void> {
+/** What sales learned, handed to the onboarding project of the new agency (SCRM-237). */
+export async function handoverOf(opportunityId: string): Promise<{ opportunityId: string; organization: string | null; items: Array<[string, string]> } | null> {
+  const [opp] = await query<{ custom: Record<string, unknown> | null; organization: string | null }>(`select o.custom, g.name as organization from o_opportunity o left join o_organization g on g.id = o.organization_id where o.id = $1`, [opportunityId]);
+  if (!opp) return null;
+  const items = FIELDS.filter((f) => f[4] === 'Discovery').flatMap(([key, label, , config]) => {
+    const list = LISTS[String(config.picklist ?? '')] ?? getPicklist(String(config.picklist ?? ''))?.options;
+    const said = [opp.custom?.[key]].flat().filter((v) => v !== null && v !== undefined && v !== '').map((v) => list?.find((o) => o.value === v)?.label ?? String(v));
+    return said.length ? [[label, said.join(', ')] as [string, string]] : [];
+  });
+  return { opportunityId, organization: opp.organization, items };
+}
+
+/** Once a day: opens the renewal of each production agency whose package ends within the days the sales team set (SCRM-239). */
+export async function runRenewals(at: Date = now()): Promise<number> {
   const company = await companyAgency();
-  if (!company) return;
+  const days = company ? crmSettings(company.settings).renewal_days : null;
+  if (!company || !days) return 0;
+  const until = addDays(dayIn(company.timezone, at), days);
+  const sales = await query<{ organization_id: string; contact_id: string | null; name: string; owner_id: string | null; settings: Record<string, unknown> }>(
+    `select o.organization_id, o.contact_id, o.name, o.owner_id, a.settings from pc_request r join o_opportunity o on o.id = r.opportunity_id join agency a on a.id = r.tenant_id where r.kind = 'agency' and r.status = 'done' and o.organization_id is not null and a.status <> 'closed'`);
+  let opened = 0;
+  for (const sale of sales) {
+    const termEnd = Object.values(entitlementsOf({ settings: sale.settings })?.modules ?? {}).map((g) => g.to).filter((d): d is string => Boolean(d)).sort().at(-1);
+    if (termEnd && termEnd <= until && (await openRenewal({ organizationId: sale.organization_id, contactId: sale.contact_id, name: sale.name, termEnd, ownerId: sale.owner_id }))) opened++;
+  }
+  return opened;
+}
+
+/** The sale that renews an agency's order, opened when the agency is created. */
+export async function openRenewal(input: { organizationId: string; contactId: string | null; name: string; termEnd: string; ownerId: string | null }): Promise<boolean> {
+  const company = await companyAgency();
+  if (!company) return false;
   const ctx = await systemCtx(company.id);
   const [has] = await query(`select 1 from o_opportunity where agency_id = $1 and organization_id = $2 and pipeline = $3 and close_date = $4 and deleted_at is null`, [company.id, input.organizationId, EXISTING, input.termEnd]);
-  if (has) return;
+  if (has) return false;
   await createRecord(ctx, 'opportunity', { name: `${input.name} renewal`, organization_id: input.organizationId, contact_id: input.contactId, pipeline: EXISTING, stage: 'change_open', type: 'renewal', close_date: input.termEnd, next_step: 'Start the renewal', next_step_date: addDays(input.termEnd, -90), owner_id: input.ownerId }, SYS);
+  return true;
 }

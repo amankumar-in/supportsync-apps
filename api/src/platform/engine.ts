@@ -14,6 +14,7 @@ import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
 import { changesFor, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
@@ -79,7 +80,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     ),
     query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
     query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
-    query<{ timezone: string; care_manager: Noun | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager from agency where id = $1`, [agencyId]),
+    query<{ timezone: string; care_manager: Noun | null; company: boolean | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager, (settings->'platform'->>'company') = 'true' as company from agency where id = $1`, [agencyId]),
   ]);
 
   const customFields = change ? change(stored) : stored; const words = wordsFrom(overrides, agencies[0]?.care_manager ?? null); const own = (text: string) => withOwnWords(words, text);
@@ -96,7 +97,9 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     const hidden = new Set(config.hiddenFields ?? []);
     const off = new Set(config.hiddenFields ? [] : def.fields.filter((f) => f.offByDefault).map((f) => f.key));
     const required = new Set(config.requiredFields ?? []);
-    const fields: FieldDef[] = def.fields.map((f) => ({
+    // SupportSync's own sales workspace asks a lead nothing about a member (SCRM-220).
+    const without = agencies[0]?.company && def.key === 'lead' ? MEMBER_FACTS : null;
+    const fields: FieldDef[] = def.fields.filter((f) => !without?.has(f.key)).map((f) => ({
       ...f,
       label: config.fieldLabels?.[f.key] ?? own(f.label),
       help: config.fieldHelp?.[f.key] ?? (f.help && own(f.help)),
@@ -131,6 +134,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   return { objects, picklists, timezone: nobody.agency.timezone, words };
 }
 
+const MEMBER_FACTS = new Set(['date_of_birth', 'cin', 'health_plan', 'plan_member_id', 'other_ecm', 'program_id', 'interests', 'converted_member_id', 'converted_referral_id']);
 const NOUN_TYPES = ['member', 'episode', 'site'] as const;
 /** The four nouns are a record type's names, but for the care manager, who is a person. Any other renamed type is changed only where its name stands alone. */
 function wordsFrom(overrides: Array<{ object: string; config: ObjectConfig }>, careManager: Noun | null): OwnWords | null {
@@ -1021,6 +1025,7 @@ async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<str
 }
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key);
+  if (!id && isCompanyAgency(ctx.agency) && holdsMember(key)) throw forbidden('The sales workspace holds no member information.');
   // What is about the whole member stays readable and loses the case, unless its own words give away what the case is about.
   let wide = false; let told: string[] = [];
   if (whole.base.aboutMemberOnly) {
@@ -1096,7 +1101,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
       if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
     }
-    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
     if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
@@ -1245,7 +1250,7 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   if (object.base.phi) await refuseHeld(ctx, key, record);
   if (object.base.hooks?.beforeDelete && !options.skipHooks) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);
+    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query, can: (permission) => ctx.can(permission) }, raw!);
   }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });

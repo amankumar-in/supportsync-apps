@@ -68,7 +68,7 @@ const AREAS: AreaDef[] = [
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
   { key: 'partners', label: 'Partners', icon: 'partners', pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true },
   ] },
 ];
 
@@ -156,7 +156,7 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
   { key: 'sales', label: 'Sales', icon: 'partners', pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
   ] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),

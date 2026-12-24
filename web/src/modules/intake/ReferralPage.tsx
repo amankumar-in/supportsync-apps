@@ -28,6 +28,7 @@ import { DataTable } from '../../platform/DataTable';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { RestrictedRecord } from '../security/RestrictedRecords';
 import { NewReferralDrawer } from '../clinical/referrals/NewReferral';
+import { SendReferrerStatus } from './ReferrerStatus';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
@@ -153,6 +154,7 @@ export function ReferralPage() {
           {!editable && items.length > 0 && <MoreActions items={items} />}
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
           {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
+          <SendReferrerStatus referralId={id} updated={r.updated_at} />
           {['declined', 'waitlisted', 'accepted'].includes(String(r.status)) && d.member && can('document.create') && <Button onClick={() => setLetter(true)}>Notice letter</Button>}
           {r.status === 'declined' && d.member && can('referral_out.create') && <Button type="primary" onClick={() => setOnward(true)}>Refer elsewhere</Button>}
           {Boolean(r.episode_id) && (r.sensitive_tags ? <Button type="primary" onClick={() => navigate(`/o/member/${String(r.member_id)}`)}>Open member</Button> : <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>)}

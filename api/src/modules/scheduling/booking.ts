@@ -53,6 +53,8 @@ export function memberPage<T extends PageRow>(page: T): T {
   const rules = page.member_rules ?? {}; const keep = (all: string[] | null, only?: string[] | null) => (only?.length ? (all ?? []).filter((x) => only.includes(x)) : all);
   return { ...page, appointment_type_ids: keep(page.appointment_type_ids, rules.appointment_type_ids), staff_ids: keep(page.staff_ids, rules.staff_ids), min_notice_minutes: rules.min_notice_minutes ?? page.min_notice_minutes };
 }
+/** A personal link can offer only the days its sender chose (the agency's days, or the page's). */
+const inWindow = (link: LinkRow | null, at: number, tz: string): boolean => { const day = localDate(at, tz); return (!link?.preset.from || day >= link.preset.from) && (!link?.preset.to || day <= link.preset.to); };
 /** A personal link narrows the page: a member's own rules, and the one person they chose. */
 function pageFor(page: PageRow, link: LinkRow | null): PageRow {
   const mine = link?.member_id ? memberPage(page) : page;
@@ -236,6 +238,7 @@ export async function publicSlots(agencySlug: string, pageSlug: string, input: {
   const tz = page.time_zone || agency.timezone;
   const { from, to } = range(input.from, input.to, tz);
   const plan = await planSlots(agency, page, type, from, to);
+  plan.starts = plan.starts.filter((s) => inWindow(link, s, tz));
   const slots = plan.starts.map((s) => ({ start: new Date(s).toISOString(), end: new Date(s + plan.durationMin * 60000).toISOString() }));
   return { time_zone: tz, duration_minutes: plan.durationMin, slots, days: [...new Set(plan.starts.map((s) => localDate(s, tz)))] };
 }
@@ -322,6 +325,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   if (link?.preset.appointment_type_id && link.preset.appointment_type_id !== type.id) throw badRequest('This link is for a different kind of appointment.');
   const start = new Date(input.start);
   if (Number.isNaN(start.getTime())) throw badRequest('Choose a time.');
+  if (!inWindow(link, start.getTime(), page.time_zone || agency.timezone)) throw badRequest('Choose a time.');
   const firstName = clip(input.first_name, 80); const lastName = clip(input.last_name, 80); const email = clip(input.email, 200).toLowerCase(); const phone = clip(input.phone, 30);
   if (!link?.member_id) {
     if (!firstName) throw badRequest('Enter your first name.');
@@ -437,7 +441,7 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
 }
 
-function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage) {
+function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
   const at = now().getTime();
   const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
   const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
@@ -445,7 +449,7 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
   // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.
   return {
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
-    location_type: row.location_type, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
+    location_type: row.location_type, place, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
     // A time staff offered for a request: the person accepts or declines it here.
     proposed: open && row.status === 'requested' && Boolean(row.proposed_at),
     can_confirm: open && row.status === 'scheduled', can_cancel: open && (page ? page.allow_cancel !== false && beforeCutoff : true), can_reschedule: open && Boolean(page) && page!.allow_reschedule !== false && beforeCutoff,
@@ -455,7 +459,14 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
 
 export async function publicAppointmentView(token: string) {
   const { agency, row, page, language } = await byToken(token);
-  return publicAppointment(agency, row, page, language);
+  return publicAppointment(agency, row, page, language, await officeAddress(agency.id, row));
+}
+
+/** The office to get directions to. A home visit or another address is never put behind a link that needs no sign-in. */
+export async function officeAddress(agencyId: string, row: EventRow): Promise<string | null> {
+  if (row.location_type !== 'site' || !row.site_id || (row.sensitive_tags as string[] | null)?.length) return null;
+  const [site] = await query<{ line: string | null; city: string | null; state: string | null; zip: string | null }>(`select street as line, city, state, zip from o_site where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, row.site_id]);
+  return site?.line ? [site.line, site.city, [site.state, site.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
 }
 
 export async function publicAppointmentIcs(token: string): Promise<string> {
@@ -561,17 +572,18 @@ export async function publicRescheduleSlots(token: string, input: { from?: strin
 
 // ---------- Staff side: single-use links, asking for confirmation, analytics ----------
 
-export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; lead_id?: string | null; contact_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number }) {
+export async function createBookingLink(ctx: Ctx, pageId: string, input: { member_id?: string | null; lead_id?: string | null; contact_id?: string | null; appointment_type_id?: string | null; expires_in_days?: number; from?: string | null; to?: string | null }) {
   await ensureSchedulingTables();
   const [page] = await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2 and deleted_at is null`, [pageId, ctx.agency.id]);
   if (!page) throw notFound('Booking page');
   if (input.member_id) { const [m] = await query(`select 1 from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [input.member_id, ctx.agency.id]); if (!m) throw badRequest('Choose a member from the list.'); for (const id of await mayPutMembers(ctx, 'calendar_event', [input.member_id])) await logChosen(ctx, id, 'calendar_event', null); }
   if (input.lead_id) { const [l] = await query(`select 1 from o_lead where id = $1 and agency_id = $2 and deleted_at is null`, [input.lead_id, ctx.agency.id]); if (!l) throw badRequest('Choose a lead from the list.'); }
   if (input.contact_id) { const [c] = await query(`select 1 from o_contact where id = $1 and agency_id = $2 and deleted_at is null`, [input.contact_id, ctx.agency.id]); if (!c) throw badRequest('Choose a contact from the list.'); }
+  if (input.from && input.to && input.to < input.from) throw badRequest('The last day is before the first day.');
   const token = randomBytes(18).toString('base64url');
   const expires = new Date(now().getTime() + Math.min(Math.max(1, Number(input.expires_in_days ?? 14)), 90) * 86_400_000);
   await query(`insert into calendar_booking_link (token, agency_id, booking_page_id, member_id, preset, expires_at, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify({ ...(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), ...(input.lead_id ? { lead_id: input.lead_id } : {}), ...(input.contact_id ? { contact_id: input.contact_id } : {}) }), expires, ctx.user.id, now()]);
+    [token, ctx.agency.id, page.id, input.member_id ?? null, JSON.stringify({ ...(input.appointment_type_id ? { appointment_type_id: input.appointment_type_id } : {}), ...(input.lead_id ? { lead_id: input.lead_id } : {}), ...(input.contact_id ? { contact_id: input.contact_id } : {}), ...(input.from ? { from: input.from } : {}), ...(input.to ? { to: input.to } : {}) }), expires, ctx.user.id, now()]);
   return { token, url: `${publicBaseUrl()}/book/${ctx.agency.slug}/${page.slug}?link=${token}`, expires_at: expires.toISOString() };
 }
 

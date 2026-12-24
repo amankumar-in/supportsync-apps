@@ -117,7 +117,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.onboarding !== false && input.kind === 'production') {
       const token = await createLink(id, operator);
       questionnaireUrl = `${publicBaseUrl()}/questionnaire/${token}`;
-      await startProject({ agencyId: id, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
+      await startProject({ agencyId: id, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
       onboardingUrl = (await projectView({ agencyId: id }, 'supportsync')).link;
     }
     if (request) {
@@ -136,10 +136,13 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
 async function afterRequest(opportunityId: string, input: ProvisionInput, operator: Operator): Promise<void> {
   const [opp] = await query<{ agency_id: string; organization_id: string | null; contact_id: string | null; name: string; owner_id: string | null; stage: string }>(`select agency_id, organization_id, contact_id, name, owner_id, stage from o_opportunity where id = $1`, [opportunityId]);
   if (!opp) return;
-  const { openRenewal } = await import('../sales/company.js');
+  const { openRenewal, companyAgency } = await import('../sales/company.js');
+  const { crmSettings } = await import('../../crm/settings.js');
   const { notifyUsers } = await import('../../scheduling/notify.js');
   if (input.kind === 'production') {
-    if (opp.organization_id && input.packageTo) await openRenewal({ organizationId: opp.organization_id, contactId: opp.contact_id, name: opp.name, termEnd: input.packageTo, ownerId: opp.owner_id });
+    const company = await companyAgency();
+    // With a number of days set, the daily run opens the renewal when the time comes.
+    if (opp.organization_id && input.packageTo && !crmSettings(company?.settings).renewal_days) await openRenewal({ organizationId: opp.organization_id, contactId: opp.contact_id, name: opp.name, termEnd: input.packageTo, ownerId: opp.owner_id });
   } else if (['ag_new', 'ag_qualified', 'demo_booked', 'demo_held'].includes(opp.stage)) {
     const { updateRecord } = await import('../../../platform/engine.js');
     await updateRecord(await systemCtx(opp.agency_id), 'opportunity', opportunityId, { stage: 'ag_trial', next_step: 'Follow up before the demo tenant ends', next_step_date: addDays(input.endsOn!, -7) }, { system: true });

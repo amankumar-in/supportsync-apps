@@ -2,6 +2,7 @@
 // eligibility checks, tasks, authorizations, referrals, signatures, forms, plans, stays, visits and assignments) in
 // one list, newest first, each line opening the record it came from. Every source is read only by someone whose role
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -56,8 +57,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; headline: string | null; status: string }>('eligibility_check.view',
     `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
     push('eligibility_check', r.by ? 'checked eligibility' : 'Eligibility was checked', r, `${r.number}${r.headline ? `: ${r.headline}` : ''}`, `/o/eligibility_check/${r.id}`);
+  const taskArgs = args(); const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string; source: string | null }>('task.view',
-    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {
+    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} and ${taskSeen} order by t.created_at desc limit 200`, taskArgs)) {
     // A to-do a person wrote is news; the to-dos a workflow or a rule makes for each step are not (the step's own record is already in this list). Finishing one is shown when a person did it and it was not a workflow step's own to-do.
     if (r.by && !r.source && r.by !== 'SupportSync automation') push('task', 'added a task', r, r.subject, `/o/task/${r.id}`);
     if (r.done_at && r.done_by && r.source !== 'workflow') push('task', 'finished a task', { id: r.id, at: r.done_at, by: r.done_by }, r.subject, `/o/task/${r.id}`);

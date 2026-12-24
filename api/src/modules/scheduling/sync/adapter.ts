@@ -17,6 +17,7 @@ export interface ExternalEvent {
   /** For one changed occurrence of a series: the series' id and the occurrence's original start. */
   recurringEventId?: string | null; originalStart?: ExternalTime | null;
   showAs?: 'busy' | 'free';
+  /** The calendar ID that a meeting keeps in every calendar it was sent to. */ uid?: string | null;
   private?: boolean;
   conferenceUrl?: string | null;
   attendees?: Array<{ email: string; name?: string | null; optional?: boolean; rsvp?: 'yes' | 'no' | 'maybe' | null }>;

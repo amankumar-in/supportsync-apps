@@ -4,14 +4,16 @@
 // this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
 // Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
 // (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
+import { authEndingSql, caseOfAuthSql, contactsSql, lastContactSql, noContactSql } from './standing.js';
+import { isEcmSql } from './program-rules.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { restrictedReferrals } from '../intake/restricted.js';
-import { overdueDaysSql } from './caseload-fields.js';
+import { attemptsByMethodSql, overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
@@ -31,13 +33,15 @@ export async function myWork(ctx: Ctx) {
   // My caseload: open episodes I lead or back up.
   const caseload = `select e.id from o_episode e where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
 
+  const taskParams: unknown[] = [A, me, today]; const taskParam = (value: unknown) => `$${taskParams.push(value)}`;
+
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts] = await Promise.all([
     query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
          from o_task t left join o_member m on m.id = t.member_id
         where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open','in_progress','waiting') and t.due_date <= $3::date
-          and (t.snoozed_until is null or t.snoozed_until <= $3::date)
-        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, [A, me, today]),
+          and (t.snoozed_until is null or t.snoozed_until <= $3::date) and ${taskSeenSql(ctx, 't', taskParam)}
+        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, taskParams),
     query<Record<string, unknown>>(
       `select s.id, s.title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
@@ -62,7 +66,7 @@ export async function myWork(ctx: Ctx) {
     query<Record<string, unknown>>(
       // Nobody was in touch this month, or the contact that the acuity asks for or the next attempt is due (casework/caseload-fields.ts has that rule).
       // Whom to try first: those whose next attempt is due, then those longest without contact. Each says how to reach them (MEMB-189).
-      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, ${overdueDaysSql('e')} as contact_overdue_days
+      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, e.engagement_status, ${attemptsByMethodSql('e')} as attempts_by_method, ${overdueDaysSql('e')} as contact_overdue_days
          from o_episode e join o_member m on m.id = e.member_id
          left join lateral (select to_char(a.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on from o_outreach_attempt a where a.agency_id = e.agency_id and a.member_id = e.member_id and a.deleted_at is null and a.next_attempt_on is not null order by a.attempted_at desc limit 1) n on true
         where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (e.stage = 'outreach' and n.next_attempt_on <= $4) or (${noContactSql('e', '$3::date')}) or ${overdueDaysSql('e')} is not null) and m.date_of_death is null
@@ -86,6 +90,10 @@ export async function myWork(ctx: Ctx) {
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
     caseCounts(A, [me]),
   ]);
+  // The state expects an average of three or more encounters a month across members: one figure for the caseload, never a mark on one member (TASK-228).
+  const enrolled = await query<Record<string, unknown>>(
+    `select e.id as episode_id, ${contactsSql('e', '$3::date', '$4::date')}::int as contacts from o_episode e join o_program p on p.id = e.program_id
+      where e.id in (${caseload}) and e.stage = 'enrolled' and ${isEcmSql('p')}`, [A, me, monthStart, today]);
   // Each list again through the access rules: what this person may not open is neither listed nor counted (TASK-232).
   const openOnly = async (object: string, rows: Array<Record<string, unknown>>, key = 'id') => {
     const ids = [...new Set(rows.map((r) => r[key]).filter((id): id is string => typeof id === 'string'))];
@@ -94,8 +102,10 @@ export async function myWork(ctx: Ctx) {
     const seen = await visibleIds(ctx, object, ids);
     return rows.filter((r) => typeof r[key] !== 'string' || seen.has(r[key] as string));
   };
+  const counted = await openOnly('episode', enrolled, 'episode_id');
   return {
     today, monthStart, weekStart,
+    encounters: counted.length ? { members: counted.length, average: Math.round((counted.reduce((sum, r) => sum + Number(r.contacts), 0) / counted.length) * 10) / 10 } : null,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: {
       tasks: await openOnly('task', tasks), clocks: await openOnly('episode', clocks, 'episode_id'), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),

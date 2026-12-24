@@ -27,6 +27,13 @@ describe.skipIf(!url)('authorization use', () => {
   }, 120_000);
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
+  it('puts a task made on an authorization under its member, and lists it there (TASK-006)', async () => {
+    const p = await person(); const a = await authorization(p, { start_date: '2026-12-01', end_date: '2027-06-30', units_authorized: 10 });
+    const task = await engine.createRecord(cm, 'task', { subject: 'ZZTEST ask the plan about the units', authorization_id: a.id });
+    expect(task).toMatchObject({ member_id: p.member, authorization_id: a.id });
+    expect((await engine.listRecords(cm, 'task', { filters: [{ field: 'authorization_id', op: 'eq', value: a.id }] })).records.map((t) => t.id)).toContain(task.id);
+  });
+
   it('names the state people work from, the run-out day and an unusual number', () => {
     const f = { status: 'approved', start: '2026-10-01', end: '2027-03-31', approved: 100, used: 10, renewalSent: false, renewed: false }; const s = (x: object) => use.authState({ ...f, ...x }, '2026-12-20', { percent: 80, days: 30 });
     expect([s({}), s({ used: 80 }), s({ used: 100 }), s({ end: '2027-01-10' }), s({ end: '2027-01-10', renewed: true }), s({ end: '2026-12-19' }), s({ end: '2026-12-19', renewalSent: true }), s({ start: '2027-01-01' }), s({ approved: null, used: 500 }), s({ status: 'pended' })]).toEqual(['active', 'low_units', 'used_up', 'ending', 'active', 'expired', 'lapsed', 'future', 'active', 'more_info']);

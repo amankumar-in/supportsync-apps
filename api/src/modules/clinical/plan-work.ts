@@ -1,6 +1,7 @@
 // What hangs on a care plan: its actions as tasks and as things for the member to do, finished together from either side; ratings of objectives with
 // their history; reminders before a review; what a new authorization asks of the plan; the member's own summary; flexible funds; and the line from each
 // need to the notes and charges. Precedents: Salesforce Health Cloud (care plan tasks), the "golden thread" view of behavioral health records.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { loadPerson } from '../messaging/people.js';
 import { langOf } from '../messaging/rules.js';
 import { z } from 'zod';
@@ -23,8 +24,9 @@ const actionKey = (id: unknown) => `care_plan_action:${String(id)}`;
 /** The tasks, referrals and money that belong to the goals of a plan, as far as this person may see them. */
 export async function workOf(ctx: Ctx, plan: Row, goals: Row[]): Promise<{ tasks: Row[]; referrals: Row[]; funds: Row[] }> {
   const lineages = goals.map((g) => String(g.lineage_id ?? g.id));
+  const taskArgs: unknown[] = [ctx.agency.id, plan.id]; const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   const [tasks, referrals, funds] = await Promise.all([
-    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null order by t.due_date nulls last`, [ctx.agency.id, plan.id]) : [],
+    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null and ${taskSeen} order by t.due_date nulls last`, taskArgs) : [],
     ctx.can('referral_out.view') && lineages.length ? query<Row>(`select r.id, r.number, r.service, r.status, r.loop_status, r.sent_on::text as sent_on, r.follow_up_date::text as follow_up_date, coalesce(r.organization_name, o.name) as organization, coalesce(g.lineage_id::text, g.id::text) as lineage from o_referral_out r join o_care_plan_goal g on g.id = r.goal_id left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and coalesce(g.lineage_id::text, g.id::text) = any($3::text[]) order by r.created_at desc`, [ctx.agency.id, plan.member_id, lineages]) : [],
     ctx.can('flex_fund.view') ? query<Row>(`select f.id, f.number, f.category, f.amount::float as amount, f.vendor, f.purpose, f.status, f.requested_on::text as requested_on, f.requested_by, f.approver_name, f.approved_at, f.decision_note, f.paid_on::text as paid_on, f.receipt_id, f.goal_id from o_flex_fund f join o_care_plan p on p.id = f.care_plan_id where f.agency_id = $1 and f.deleted_at is null and p.episode_id = $2 order by f.created_at desc`, [ctx.agency.id, plan.episode_id]) : [],

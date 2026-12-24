@@ -9,7 +9,7 @@ const API = 'https://www.googleapis.com/calendar/v3';
 const SCOPES = ['openid', 'email', 'https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'];
 
 interface GoogleEvent {
-  id: string; etag?: string; status?: string; summary?: string; description?: string; location?: string;
+  id: string; iCalUID?: string; etag?: string; status?: string; summary?: string; description?: string; location?: string;
   start?: { dateTime?: string; date?: string; timeZone?: string }; end?: { dateTime?: string; date?: string; timeZone?: string };
   recurrence?: string[]; recurringEventId?: string; originalStartTime?: { dateTime?: string; date?: string; timeZone?: string };
   transparency?: string; visibility?: string; hangoutLink?: string; updated?: string;
@@ -24,7 +24,7 @@ export function fromGoogle(e: GoogleEvent): ExternalEvent {
   return {
     id: e.id, etag: e.etag ?? null, status: e.status === 'cancelled' ? 'cancelled' : e.status === 'tentative' ? 'tentative' : 'confirmed',
     title: e.summary ?? null, description: e.description ?? null, location: e.location ?? null, start: e.start, end: e.end,
-    recurrence: e.recurrence ?? null, recurringEventId: e.recurringEventId ?? null, originalStart: e.originalStartTime ?? null,
+    recurrence: e.recurrence ?? null, recurringEventId: e.recurringEventId ?? null, uid: e.iCalUID ?? null, originalStart: e.originalStartTime ?? null,
     showAs: e.transparency === 'transparent' ? 'free' : 'busy', private: e.visibility === 'private' || e.visibility === 'confidential',
     conferenceUrl: e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null,
     attendees: (e.attendees ?? []).filter((a) => a.email).map((a) => ({ email: a.email!.toLowerCase(), name: a.displayName ?? null, optional: a.optional === true, rsvp: rsvpIn(a.responseStatus) })),

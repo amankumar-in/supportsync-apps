@@ -148,9 +148,32 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
   }, 120_000);
 
   let agencyId: string;
-  it('wins only with the order and BAA on file, then creates the agency', async () => {
-    await expect(engine.updateRecord(sales, 'opportunity', opportunityId, { stage: 'won' }, { system: true })).rejects.toThrow(/signed order reference and the signed BAA/);
-    await engine.updateRecord(sales, 'opportunity', opportunityId, { stage: 'won', c_signed_order: 'ZZ-ORDER-1', c_signed_baa: 'ZZ-BAA-1', c_term_start: '2027-02-01', c_term_end: '2028-01-31' }, { system: true });
+  it('keeps member information out of the sales workspace and shows nothing of members on an account', async () => {
+    await expect(engine.createRecord(sales, 'member', { first_name: 'ZZTEST', last_name: 'Nobody' }, { system: true })).rejects.toThrow('no member information');
+    const lead = await engine.resolveObject(companyId, 'lead');
+    for (const key of ['cin', 'date_of_birth', 'health_plan', 'program_id']) expect(lead.fieldMap.has(key), key).toBe(false);
+    const { heldPermissions } = await import('../../src/modules/platform-console/holdings.js');
+    expect([...heldPermissions(sales.agency, ['member.view', 'referral.view', 'claim.view', 'note.view', 'lead.view', 'organization.view']).permissions].sort()).toEqual(['lead.view', 'organization.view']);
+    const [org] = await db.query<{ organization_id: string }>(`select organization_id from o_opportunity where id = $1`, [opportunityId]);
+    const { accountOf } = await import('../../src/modules/platform-console/sales/account.js');
+    expect(JSON.stringify(await accountOf(companyId, org!.organization_id))).not.toMatch(/"members?"/);
+  });
+
+  it('has the standard sales reports, and they run', async () => {
+    const { SALES_REPORT_NAMES } = await import('../../src/modules/platform-console/sales/reports.js');
+    const rows = await db.query<{ id: string; name: string; definition: never }>(`select id, name, definition from report where agency_id = $1 and name = any($2)`, [companyId, SALES_REPORT_NAMES]);
+    expect(rows).toHaveLength(SALES_REPORT_NAMES.length);
+    const { runReport } = await import('../../src/modules/reports/run.js');
+    for (const r of rows) await expect(runReport(sales, r.definition), r.name).resolves.toBeTruthy();
+  });
+
+  it('wins only with the order form and BAA signed by both sides, then creates the agency', async () => {
+    await expect(engine.updateRecord(sales, 'opportunity', opportunityId, { stage: 'won' }, { system: true })).rejects.toThrow(/signed order form and the signed BAA/);
+    for (const category of ['order_form', 'baa']) {
+      const [request] = await db.query<{ id: string }>(`insert into o_signature_request (agency_id, title, status, related_object, related_id, category, created_at, updated_at) values ($1,$2,'completed','opportunity',$3,$4,now(),now()) returning id`, [companyId, `ZZTEST ${category}`, opportunityId, category]);
+      for (const kind of ['staff', 'outside']) await db.query(`insert into sig_signer (agency_id, request_id, kind, name, status, created_at) values ($1,$2,$3,'Zztest Signer','signed',now())`, [companyId, request!.id, kind]);
+    }
+    await engine.updateRecord(sales, 'opportunity', opportunityId, { stage: 'won', c_term_start: '2027-02-01', c_term_end: '2028-01-31' }, { system: true });
     await expect.poll(async () => (await requests.listRequests({ opportunityId, status: 'open' })).map((r) => r.kind)).toContain('agency');
     const request = (await requests.listRequests({ opportunityId, status: 'open' })).find((r) => r.kind === 'agency');
     const agency = await provision.provisionAgency({ name: visitor.organization, slug: `zztest-live-${tag}`, kind: 'production', packageKey: 'full', packageTo: '2028-01-31', orderReference: 'ZZ-ORDER-1', baaReference: 'ZZ-BAA-1', admin: { name: 'Zztest Admin', email: `admin@zz${tag}.test` }, cells: [{ planId: 'P06', program: 'ECM' }], requestId: request!.id }, operator);
