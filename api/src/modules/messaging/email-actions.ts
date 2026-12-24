@@ -33,7 +33,7 @@ defineAction({
     return { people: people.slice(0, 5), more: found.size - Math.min(people.length, 5) };
   },
 });
-defineAction({ name: 'call_instead_of_message', title: 'Create a call task', effect: 'change', permission: edit, description: 'For a text or email that failed or was stopped: makes one task to call the person today, with the number, the hours, voicemail and language.', input: z.object({ message_id: uuid.describe('The message that did not arrive.') }), run: (ctx, i) => callAboutMessage(ctx, i.message_id) });
+defineAction({ name: 'call_instead_of_message', title: 'Create a call task', effect: 'change', permission: edit, description: 'For a text or email that failed or was stopped: makes one task to call the person today, with the number, the hours, voicemail and language.', input: z.object({ message_id: uuid.describe('The message that did not arrive.'), not_told: z.boolean().optional().describe('True for a secure message that was sent while no text or email could tell the person that it waits.') }), run: (ctx, i) => (i.not_told ? callAboutMessage(ctx, i.message_id, 'No text or email could tell the person that a secure message waits', true) : callAboutMessage(ctx, i.message_id)) });
 defineAction({
   name: 'reschedule_message', title: 'Change send time', effect: 'final', permission: edit, description: 'Moves a waiting text or email to another time, or sends it now when no time is given. The sending rules are checked again when it leaves.',
   input: z.object({ message_id: uuid.describe('The message.'), send_at: z.string().nullable().describe('When to send it, as an ISO time. Empty sends it now.') }), run: async (ctx, i) => ({ ok: true, ...(await reschedule(ctx, i.message_id, i.send_at)) }),

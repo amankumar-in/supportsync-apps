@@ -1,5 +1,6 @@
 // Who may see what a task is about (requirements 07: TASK-010, TASK-016, TASK-189). A task is given only to people
 // who can open every record it links to, and someone who cannot is told nothing about it.
+import { usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { fieldError } from '../../lib/errors.js';
 import { isRestricted } from '../intake/restricted.js';
@@ -42,5 +43,10 @@ export async function refuseOutsider(agencyId: string, userId: string, task: Rec
 
 /** The words a notice may carry. A subject is typed by a person, so for a task about anyone only its number is said:
  *  notices show on lock screens. */
-export const noticeWords = (task: Record<string, unknown>): string => (LINKS.some(([field]) => task[field]) ? `Task ${String(task.number ?? '').replace(/^T-0*/, 'T-')}`.trim() : String(task.subject ?? 'A task'));
+/** A notice names no member, so a task about somebody gives its number, and beside it what can be said without a name: the kind of work, the day it is due and a high priority. */
+export const noticeWords = (task: Record<string, unknown>): string => {
+  if (!LINKS.some(([field]) => task[field])) return String(task.subject ?? 'A task');
+  const due = task.due_date instanceof Date ? task.due_date.toISOString().slice(0, 10) : typeof task.due_date === 'string' ? task.due_date.slice(0, 10) : null; const kind = typeof task.type === 'string' && task.type !== 'to_do' ? task.type.replace(/_/g, ' ') : null;
+  return [`Task ${String(task.number ?? '').replace(/^T-0*/, 'T-')}`.trim(), kind, due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? `due ${usDay(due)}` : null, ['high', 'urgent'].includes(String(task.priority)) ? `${String(task.priority)} priority` : null].filter(Boolean).join(', ');
+};
 export const aboutSomeone = (task: Record<string, unknown>): boolean => LINKS.some(([field]) => task[field]);
