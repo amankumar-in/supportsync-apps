@@ -1,6 +1,7 @@
-// The locked screen of staff: who is signed in, and unlocking with a passkey or the password. See lib/lock.ts.
+// SupportSync locked for staff: the page stays behind it, blurred past reading, with the logo, who is signed in, and unlocking with a passkey or the password. See lib/lock.ts.
+// Precedent: the lock of a password manager's web app (the app stays, its content cannot be read).
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal } from 'antd';
+import { Alert, Avatar, Button, Form, Input, Modal } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { API_URL } from '../config';
@@ -11,6 +12,8 @@ import { askPasskey, passkeysWork, type PasskeyRequest } from '../lib/passkey';
 import { leave, people, useAlone } from '../lib/offline';
 import { dropTyped, holdTyped, keepTyped } from '../lib/typed';
 import { useOnline } from '../lib/connection';
+import { initials } from '../lib/format';
+import { BrandLogo } from './Brand';
 import { askSso } from '../lib/sso';
 import '../styles/lock.css';
 
@@ -36,10 +39,10 @@ export function ScreenLock() {
   if (ending !== null && left === null) return <Modal open title="Your sign-in ends soon" closable={false} mask={{ closable: false }} onCancel={() => setEnding(null)} footer={<><Button onClick={() => void again()}>Sign in again now</Button><Button type="primary" autoFocus onClick={() => setEnding(null)}>Keep working</Button></>}>
     <p role="status">{ending > 0 ? `For security, it ends in ${ending} ${ending === 1 ? 'minute' : 'minutes'}. Save your work, and then sign in again.` : 'For security, it ends now. Save your work, and then sign in again.'}</p>
   </Modal>;
-  return <Modal open={left !== null} title="The screen is about to lock" closable={false} mask={{ closable: false }} onCancel={stay} footer={<><Button onClick={() => { setLeft(null); lockScreen(); }}>Lock now</Button><Button type="primary" autoFocus onClick={stay}>Stay signed in</Button></>} destroyOnHidden>
+  return <Modal open={left !== null} title="SupportSync is about to lock" closable={false} mask={{ closable: false }} onCancel={stay} footer={<><Button onClick={() => { setLeft(null); lockScreen(); }}>Lock now</Button><Button type="primary" autoFocus onClick={stay}>Stay signed in</Button></>} destroyOnHidden>
     <p aria-hidden>{`It locks in ${left ?? 0} seconds. What you typed stays on the page.`}</p>
     {/* Screen readers hear it when it opens and near the end, not every second. */}
-    <span className="ss-sr-only" role="status" aria-live="assertive">{left === null ? '' : left > 15 ? 'The screen is about to lock. Press Stay signed in to go on.' : 'The screen locks in 15 seconds.'}</span>
+    <span className="ss-sr-only" role="status" aria-live="assertive">{left === null ? '' : left > 15 ? 'SupportSync is about to lock. Press Stay signed in to go on.' : 'SupportSync locks in 15 seconds.'}</span>
   </Modal>;
 }
 
@@ -49,8 +52,8 @@ function Locked() {
   const gone = () => { const to = signInUrl('session_expired'); void keepTyped().finally(() => { screenUnlocked(); location.assign(to); }); };
   const load = () => api<Ways>('/api/session/unlock').then((w) => { setProblem(null); setWays(w); }).catch((e: unknown) => { if (e instanceof ApiError && e.status === 401) gone(); else setProblem(e instanceof Error ? e.message : 'Could not reach the server.'); });
   useEffect(() => {
-    // Everything else on the page is out of sight and out of reach, also for a screen reader and for printing.
-    const root = document.documentElement; const title = document.title; root.classList.add('ss-is-locked'); document.title = 'Locked';
+    // Everything else on the page is blurred past reading and out of reach, also for a screen reader (inert) and for printing (lock.css).
+    const root = document.documentElement; const title = document.title; root.classList.add('ss-is-locked'); document.title = 'SupportSync is locked';
     const others = () => [...document.body.children].filter((x) => !x.classList.contains('ss-lock')).forEach((x) => x.setAttribute('inert', ''));
     others(); const watch = new MutationObserver(others); watch.observe(document.body, { childList: true });
     return () => { watch.disconnect(); root.classList.remove('ss-is-locked'); document.title = title; [...document.body.children].forEach((x) => x.removeAttribute('inert')); };
@@ -70,8 +73,9 @@ function Locked() {
   return createPortal(
     <div className="ss-lock" role="dialog" aria-modal="true" aria-labelledby="ss-lock-title">
       <div className="ss-lock-box">
-        <h1 id="ss-lock-title">Screen locked</h1>
-        {ways && <p className="ss-lock-who">Signed in as <strong>{ways.name}</strong></p>}
+        <BrandLogo tone="auto" className="ss-lock-logo" />
+        <h1 id="ss-lock-title">SupportSync is locked</h1>
+        {ways && <p className="ss-lock-who"><Avatar size="large" className="ss-avatar" aria-hidden>{initials(ways.name)}</Avatar><strong>{ways.name}</strong></p>}
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         {!online && kept && <Button type="primary" size="large" block onClick={() => location.assign('/offline')} className="ss-gap-bottom">Open offline work</Button>}
         {byKey && <Button type="primary" size="large" block autoFocus loading={busy} onClick={() => void touch()} className="ss-gap-bottom">Unlock with passkey</Button>}
