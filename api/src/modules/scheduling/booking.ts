@@ -63,6 +63,13 @@ function pageFor(page: PageRow, link: LinkRow | null): PageRow {
 }
 /** With a member choosing nobody, whoever on the page is free. */
 const anyStaff = (page: PageRow, link: LinkRow | null): PageRow => (link?.preset.portal && !link.preset.staff_id && page.assignment === 'one' ? { ...page, assignment: 'round_robin_availability' } : page)
+/** The forms an appointment type asks for that the person can send in from this page: those the agency opened to everybody. The others are sent by staff. */
+export async function bookingForms(agencyId: string, typeId: string): Promise<Array<{ title: string; url: string | null }>> {
+  const rows = await query<{ name: string; token: string | null }>(`select f.name, o.token from o_appointment_type t join o_form_definition f on f.agency_id = t.agency_id and f.deleted_at is null and f.published_version is not null and f.status <> 'retired' and t.required_forms ? f.id::text
+      left join form_open o on o.agency_id = f.agency_id and o.form_id = f.id and o.active where t.agency_id = $1 and t.id = $2 order by f.name`, [agencyId, typeId]);
+  return rows.map((r) => ({ title: r.name, url: r.token ? `${publicBaseUrl()}/f/${r.token}` : null }));
+}
+
 interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; name_es?: string | null; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
 
 /**
@@ -408,6 +415,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
   await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? 'New online booking' : 'Booking request to approve', body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const forms = await bookingForms(agency.id, type.id);
   const demo = await demoOf(agency, page.slug, row);
   if (email && !link?.member_id) {
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (demo ? calendarTitle(demo, bookerLang === 'es') : bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
@@ -417,7 +425,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       subject: demo && instant ? capital(`${yours(demo, es)} ${es ? 'con' : 'with'} ${demo.host ?? agency.name}`) : es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
       body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '',
         demo && instant ? (es ? `${capital(yours(demo, es))}${withHost(demo, es)} quedó programada para el ${when.text}.` : `${capital(yours(demo, es))}${withHost(demo, es)} is booked for ${when.text}.`) : es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
-        ...(confirmation ? ['', confirmation] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : demo ? `To join the video demo: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
+        ...(confirmation ? ['', confirmation] : []), ...(forms.some((f) => f.url) ? ['', es ? 'Complete antes de su cita:' : 'Please fill in before your visit:', ...forms.filter((f) => f.url).map((f) => `${f.title}: ${f.url}`)] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : demo ? `To join the video demo: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
       attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
@@ -427,7 +435,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
         ? (es ? `${agency.name}: su cita quedó programada para el ${when.text}. Para cambiar o cancelar: ${manage}` : `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}`)
         : (es ? `${agency.name}: recibimos su solicitud para el ${when.text} y le confirmaremos pronto. ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}`)) });
   }
-  return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: typeName, confirmation_message: confirmation, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form };
+  return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: typeName, confirmation_message: confirmation, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form, forms };
 }
 
 const plan0 = (type: TypeRow) => Number(type.default_duration) * 60000;
