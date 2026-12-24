@@ -21,7 +21,7 @@ import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interva
 import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
-import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
+import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent, videoLink } from './notify.js';
 import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { addDays, fromLocal, isValidTimeZone, localDate, parseDate, startOfDay, weekdayOf } from './tz.js';
@@ -383,6 +383,8 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       title: link?.member_id ? type.name : `${type.name}: ${[firstName, lastName].filter(Boolean).join(' ')}`.slice(0, 300), kind: 'appointment', calendar_id: calendarId, appointment_type_id: type.id,
       status: page.mode === 'instant' ? 'scheduled' : 'requested', start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), time_zone: tz,
       staff_id: staffId, organizer_id: staffId, owner_id: staffId, attendees: others.map((id) => ({ type: 'staff', user_id: id })), member_id: link?.member_id ?? null, lead_id: leadId, contact_id: contact?.id ?? null, organization_id: contact?.organization_id ?? null, program_id: page.program_id,
+      // A video visit has its room from the start, so that the link is in the booker's first email.
+      ...((page.location_type ?? type.default_location_type) === 'telehealth' ? { telehealth_room: randomBytes(12).toString('base64url') } : {}),
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
       ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
@@ -406,7 +408,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       subject: es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
       body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '',
         es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
-        ...(confirmation ? ['', confirmation] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
+        ...(confirmation ? ['', confirmation] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
       attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
@@ -455,6 +457,7 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
   // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.
   return {
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
+    video_url: ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(row.status) && row.end_at.getTime() > at ? videoLink(row) : null,
     location_type: row.location_type, place, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
     // A time staff offered for a request: the person accepts or declines it here.
     proposed: open && row.status === 'requested' && Boolean(row.proposed_at),

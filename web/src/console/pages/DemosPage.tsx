@@ -219,8 +219,8 @@ function NewDemoDrawer({ who, data, onClose }: { who: Who; data: Data; onClose: 
           <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Email is required.' }]}><Input maxLength={200} /></Form.Item>
           <Form.Item name="phone" label="Phone"><Input maxLength={30} /></Form.Item>
           <Form.Item name="organization" label="Organization"><Input maxLength={200} /></Form.Item>
-          <Form.Item name="language" label="Language of the email"><Select options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
-          <Form.Item name="type_id" label="Kind"><Select options={data.types.map((t) => ({ value: t.id, label: `${t.name}, ${t.default_duration} minutes` }))} onChange={() => setPicked(null)} /></Form.Item>
+          <Form.Item name="language" label="Language of the email" rules={[{ required: true, message: 'Language is required.' }]}><Select options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
+          <Form.Item name="type_id" label="Kind" rules={[{ required: true, message: 'Kind is required.' }]}><Select options={data.types.map((t) => ({ value: t.id, label: `${t.name}, ${t.default_duration} minutes` }))} onChange={() => setPicked(null)} /></Form.Item>
           <Form.Item name="staff_id" label="Who gives it"><Select allowClear placeholder="Whoever is free" options={data.people.map((p) => ({ value: p.id, label: p.name }))} onChange={() => setPicked(null)} /></Form.Item>
         </div>
       </Form>

@@ -1,8 +1,9 @@
 // When visitors can book a demo, and who gives it. Precedent: Calendly's availability page (hours by weekday and person, days off,
 // notice and how far ahead) beside the event's own settings.
-import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
+import { Alert, Button, Checkbox, Drawer, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../lib/format';
+import { zoneName } from '../../modules/calendar/time';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Page, Section } from '../../ui/Page';
@@ -61,11 +62,11 @@ function Loaded({ d }: { d: Settings }) {
         <Problem error={problem} />
         <Form form={form} layout="vertical" onFinish={submit} initialValues={{ ...d, types: d.types.map((t) => ({ id: t.id, minutes: t.default_duration, offered: t.offered })) }}>
           <Form.Item name="open" label="Visitors can book" valuePropName="checked"><Switch /></Form.Item>
-          <Form.Item name="hosts" label="Who gives demos"><Select mode="multiple" options={d.people.map((p) => ({ value: p.id, label: p.name }))} optionFilterProp="label" /></Form.Item>
+          <Form.Item name="hosts" label="Who gives demos" rules={[{ required: true, message: 'Choose who gives demos.' }]}><Select mode="multiple" options={d.people.map((p) => ({ value: p.id, label: p.name }))} optionFilterProp="label" /></Form.Item>
           <div className="demo-fields">
             <Form.Item name="notice_hours" label="Notice in hours" rules={[{ required: true, message: 'Notice is required.' }]}><InputNumber min={0} max={720} /></Form.Item>
             <Form.Item name="days_ahead" label="Days ahead" rules={[{ required: true, message: 'Days ahead is required.' }]}><InputNumber min={1} max={365} /></Form.Item>
-            <Form.Item name="every_minutes" label="Start times every"><Select options={[15, 20, 30, 45, 60].map((n) => ({ value: n, label: `${n} minutes` }))} /></Form.Item>
+            <Form.Item name="every_minutes" label="Start times every" rules={[{ required: true, message: 'Start times are required.' }]}><Select options={[15, 20, 30, 45, 60].map((n) => ({ value: n, label: `${n} minutes` }))} /></Form.Item>
             <Form.Item name="max_per_day" label="Most demos a day, each person"><InputNumber min={1} max={50} placeholder="No limit" /></Form.Item>
             <Form.Item name="gap_before" label="Free minutes before" rules={[{ required: true, message: 'Enter 0 or more.' }]}><InputNumber min={0} max={240} /></Form.Item>
             <Form.Item name="gap_after" label="Free minutes after" rules={[{ required: true, message: 'Enter 0 or more.' }]}><InputNumber min={0} max={240} /></Form.Item>
@@ -84,14 +85,14 @@ function Loaded({ d }: { d: Settings }) {
       <Section title="Working hours">
         <DataTable<Person> rowKey="id" cards={['Person', 'Hours']} pagination={false} opens={{ run: setPerson }} dataSource={hosts} locale={{ emptyText: 'No people give demos' }}
           columns={[{ title: 'Person', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Hours', render: (_, r) => weekWords(r.hours) }]} />
-        <Typography.Text type="secondary">Times are in {d.time_zone.replace('_', ' ')}.</Typography.Text>
+        <Typography.Text type="secondary">Times are in {zoneName(d.time_zone)}.</Typography.Text>
       </Section>
 
       <Section title="Days off" extra={<Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add day off</Button>}>
         <DataTable<Settings['days_off'][number]> rowKey="id" cards={['Day', 'Who']} pagination={false} opens={null} dataSource={d.days_off} locale={{ emptyText: 'No days off' }}
           columns={[
             { title: 'Day', render: (_, r) => <strong>{formatDate(r.date)}</strong> }, { title: 'Who', render: (_, r) => name(r.staff_id) }, { title: 'Why', dataIndex: 'name' },
-            { key: 'remove', align: 'right', render: (_, r) => <Button size="small" loading={busy} onClick={() => void save(`/api/console/demo-hours/days-off/${r.id}`, 'DELETE', undefined, 'Day off removed')}>Remove</Button> },
+            { key: 'remove', align: 'right', render: (_, r) => <Popconfirm title={`Remove the day off on ${formatDate(r.date)}?`} description={r.staff_id ? 'Visitors can book that day again.' : 'Visitors can book that day again. A holiday that repeats is removed for every year.'} okText="Remove" onConfirm={() => save(`/api/console/demo-hours/days-off/${r.id}`, 'DELETE', undefined, 'Day off removed')}><Button size="small" loading={busy}>Remove</Button></Popconfirm> },
           ]} />
       </Section>
 

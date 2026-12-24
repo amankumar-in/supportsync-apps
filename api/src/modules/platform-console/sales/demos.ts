@@ -12,6 +12,7 @@ import { createRecord, deleteRecord, picklistOptions, updateRecord } from '../..
 
 import { cancelEvent, changeStatus, rescheduleEvent, updateEvent } from '../../scheduling/actions.js';
 import { ensurePersonalCalendar, publicBaseUrl } from '../../scheduling/access.js';
+import { holidaysBetween } from '../../scheduling/events.js';
 import { pageSlots, publicBook } from '../../scheduling/booking.js';
 import type { Operator } from '../access.js';
 import { operatorCtx } from '../packs/sections.js';
@@ -202,10 +203,11 @@ export async function settings(sales: Sales) {
   const hours = await query<{ staff_id: string; hours: Hours | null }>(
     `select distinct on (staff_id) staff_id, hours from o_staff_availability where agency_id = $1 and deleted_at is null and coalesce(is_template, false) = false and coalesce(status, 'active') = 'active' order by staff_id, created_at desc`, [company.id]);
   const today = dayIn(company.timezone);
-  const off = await query<{ id: string; date: string; name: string | null; staff_id: string | null }>(
-    `select id, date, reason as name, staff_id from o_availability_override where agency_id = $1 and deleted_at is null and date >= $2::date and jsonb_array_length(coalesce(blocks, '[]'::jsonb)) = 0
-     union all select id, date, name, null from o_agency_holiday where agency_id = $1 and deleted_at is null and closed is not false and (date >= $2::date or repeats_yearly is true)
-     order by date`, [company.id, today]);
+  const changed = await query<{ id: string; date: string; name: string | null; staff_id: string }>(
+    `select id, date, reason as name, staff_id from o_availability_override where agency_id = $1 and deleted_at is null and date between $2::date and $3::date and jsonb_array_length(coalesce(blocks, '[]'::jsonb)) = 0`, [company.id, today, addDays(today, 730)]);
+  // The year ahead: a holiday that repeats stands with its next day.
+  const holidays = (await holidaysBetween(company.id, today, addDays(today, 365))).filter((h) => h.closed && !h.site_id);
+  const off = [...changed, ...holidays.map((h) => ({ id: h.id, date: h.date, name: h.name, staff_id: null }))].sort((a, b) => a.date.localeCompare(b.date));
   return {
     time_zone: company.timezone,
     url: bookingPageUrl(company.slug, page.slug),

@@ -66,7 +66,8 @@ describe.skipIf(!url)('demos run from the console', () => {
     const [made] = (await run((s) => demos.listDemos(s, 'upcoming'))).filter((d) => d.email === email);
     expect(made).toMatchObject({ host_id: operator.user.id, status: 'scheduled', organization: `ZZTEST Demo Org ${tag}` });
     expect(made!.opportunity_id).toBeTruthy();
-    expect((await mails()).map((m) => m.kind)).toContain('booking_confirmation');
+    // The video room is there from the start, and its link is in the first email.
+    expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toContain('/visit/');
 
     await run((s) => demos.moveDemo(s, made!.id, { start: free.slots[1]!.start }));
     const [moved] = (await run((s) => demos.listDemos(s, 'upcoming'))).filter((d) => d.email === email);
@@ -77,6 +78,7 @@ describe.skipIf(!url)('demos run from the console', () => {
     // Their own link now opens the new time.
     const link = (await mails()).find((m) => m.kind === 'booking_moved')!.body.match(/\/appointment\/(\S+)/)![1]!;
     expect((await booking.publicAppointmentView(link)).start).toBe(free.slots[1]!.start);
+    expect((await booking.publicAppointmentView(link)).video_url).toContain('/visit/');
 
     const before = (await mails()).length;
     await run((s) => demos.reassignDemo(s, moved!.id, second));
