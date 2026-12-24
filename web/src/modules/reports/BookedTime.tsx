@@ -2,6 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Select } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
@@ -26,7 +27,7 @@ export function BookedTimePage() {
   const save = (format: string) => void download('/api/calendar/booked-time/export', { ...ask, format }).catch((e: Error) => message.error(e.message));
   const list = (of: Array<{ id: string; name: string }> | undefined) => (of ?? []).map((x) => ({ value: x.id, label: x.name })); const sites = list(options.data?.sites); const teams = list(options.data?.teams);
   // The total stands last in the table, like in every report.
-  const rows: Array<Row & { sum?: true }> = d?.rows.length ? [...d.rows, ...(d.rows.length > 1 ? [{ ...d.total, user_id: 'total', name: 'Total', job_title: null, site: null, sum: true as const }] : [])] : [];
+  const rows: Array<Row & { sum?: true }> = d?.rows.length ? [...d.rows, ...(d.rows.length > 1 ? [{ ...d.total, ...(d.no_hours === d.rows.length ? { working: null, available: null } : {}), user_id: 'total', name: 'Total', job_title: null, site: null, sum: true as const }] : [])] : [];
   return (
     <Page className="ss-report">
       <Head title="Booked and available time" tab="Booked and available time" back={{ to: '/reports', label: 'Reports' }}
@@ -37,14 +38,14 @@ export function BookedTimePage() {
         {teams.length > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={team} onChange={setTeam} options={teams} showSearch={searchBox(teams.length)} />}
       </div>
       {q.error ? <Nothing title="Could not load booked time" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : <>
-        <DataTable<Row & { sum?: true }> rowKey="user_id" loading={q.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No staff' }} cards={['Booked', 'Booked hours', 'Available hours']}
+        <DataTable<Row & { sum?: true }> rowKey="user_id" loading={q.isLoading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No staff' }} cards={['Share booked', 'Booked hours', 'Available hours']}
           opens={{ to: (r) => (r.sum ? null : `/workforce/staff/${r.user_id}`), when: (r) => !r.sum }} columns={[
             { title: 'Staff member', key: 'name', render: (_, r) => <><strong>{r.name}</strong>{(r.job_title || r.site) && <small className="qm-id">{[r.job_title, r.site].filter(Boolean).join(', ')}</small>}</> },
-            { title: 'Working hours', key: 'w', align: 'right', render: (_, r) => (r.working === null ? <span className="ss-quiet">Not set</span> : h(r.working)) }, { title: 'Time off and holidays', key: 'a', align: 'right', render: (_, r) => (r.away ? h(r.away) : '') },
-            { title: 'Available hours', key: 'v', align: 'right', render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Booked', key: 's', align: 'right', render: (_, r) => <b>{pct(r.share)}</b> },
+            { title: 'Working hours', key: 'w', align: 'right', render: (_, r) => (r.working === null ? r.sum ? '' : <span className="ss-quiet">Not set</span> : h(r.working)) }, { title: 'Time off and holidays', key: 'a', align: 'right', render: (_, r) => (r.away ? h(r.away) : '') },
+            { title: 'Available hours', key: 'v', align: 'right', render: (_, r) => h(r.available) }, { title: 'Booked hours', key: 'b', align: 'right', render: (_, r) => h(r.booked) || '0' }, { title: 'Share booked', key: 's', align: 'right', render: (_, r) => <b>{pct(r.share)}</b> },
             { title: 'Appointments', key: 'n', align: 'right', render: (_, r) => n(r.appointments) }, { title: 'Kept', key: 'k', align: 'right', render: (_, r) => n(r.kept) }, { title: 'Missed', key: 'm', align: 'right', render: (_, r) => n(r.missed) }, { title: 'Canceled', key: 'c', align: 'right', render: (_, r) => n(r.canceled) },
           ]} />
-        <p className="rp-note">Available hours are working hours without holidays and approved time off. Two appointments at the same time count once.{d && d.no_hours > 0 && <> The total share leaves out {d.no_hours === 1 ? '1 person' : `${d.no_hours} people`} without working hours. {can('scheduling.manage_others') && <a href="/calendar/availability">Set working hours</a>}</>}</p>
+        <p className="rp-note">Available hours leave out holidays and approved time off. Overlapping appointments count once.{d && d.no_hours > 0 && <> {d.no_hours === 1 ? '1 person has' : `${d.no_hours} people have`} no working hours, so their booked hours are not in the total share. {can('scheduling.manage_others') && <Link to="/calendar/availability">Set working hours</Link>}</>}</p>
       </>}
     </Page>
   );

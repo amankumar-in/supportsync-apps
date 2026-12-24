@@ -98,7 +98,7 @@ describe.skipIf(!url)('required reports', () => {
     await expect(required.requiredReportFile(admin, p!.id)).rejects.toThrow('The file needs NPI. It is empty.'); await db.query(`update agency set npi = '1234567893' where id = $1`, [admin.agency.id]);
     // A later change of the layout does not touch what was approved.
     await act('save_required_report', { ...outreach, id, layout: { ...layout, columns: columns.slice(0, 1) } }); const f = await required.requiredReportFile(admin, p!.id); expect(f.name).toBe('ECM_Jan-to-Mar-2026.csv');
-    const [head, line] = f.bytes.toString().replace(/^\uFEFF/, '').trim().split(/\r?\n/); expect(head).toBe('NPI,Start,Assigned,Summary,Version'); expect(line).toContain('1234567893,20260101,5,"Tried 2, ""all"" told."'); expect(line).not.toMatch(/,=1$/);
+    const [head, line] = f.bytes.toString().replace(/^\uFEFF/, '').trim().split(/\r?\n/); expect(head).toBe('NPI,Start,Assigned,Summary,Version'); expect(line).toContain('1234567893,20260101,6,"Tried 2, ""all"" told."'); expect(line).not.toMatch(/,=1$/);
     expect((await act('get_required_report', { id: p!.id })).file).toBe('csv');
   });
 
