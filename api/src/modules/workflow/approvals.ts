@@ -104,8 +104,7 @@ async function processStates(p: ProcessRow): Promise<Said> {
   const then = async (actions: Action[] | undefined) => (await Promise.all((actions ?? []).map((a) => actionWords(told, a)))).join('. ');
   return {
     Name: p.name, Description: p.description ?? '', 'Record type': await typeName(p.agency_id, p.object), ...steps,
-    'Can be asked for when': await conditionWords(p.agency_id, p.object, body.entry), 'Approving one’s own request': body.noSelfApproval ? 'No' : 'Allowed',
-    'Locked while it waits': body.lockFields.includes('*') ? 'The whole record' : (await Promise.all(body.lockFields.map((f) => fieldName(p.agency_id, p.object, f)))).join(', '),
+    'Can be asked for when': await conditionWords(p.agency_id, p.object, body.entry), 'Locked while it waits': body.lockFields.includes('*') ? 'The whole record' : (await Promise.all(body.lockFields.map((f) => fieldName(p.agency_id, p.object, f)))).join(', '),
     'Needed before': gate ? `${await fieldName(p.agency_id, p.object, gate.field)} can be ${await valueName(p.agency_id, p.object, gate.field, gate.values)}` : '',
     'When somebody asks': await then(body.onSubmit), 'When it is approved': await then(body.onApprove), 'When it is rejected': await then(body.onReject), On: p.enabled ? 'Yes' : 'No',
   };
@@ -170,7 +169,7 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   }
   const steps: RequestStep[] = [];
   for (const [index, step] of process.body.steps.entries()) {
-    const approverIds = index === 0 ? await approversFor(ctx.agency.id, step.approver, record, ctx.user.id, process.body.noSelfApproval ? ctx.user.id : null) : [];
+    const approverIds = index === 0 ? await approversFor(ctx.agency.id, step.approver, record, ctx.user.id, ctx.user.id) : [];
     steps.push({ index, label: step.label, approverIds, require: step.require ?? 'any', status: index === 0 ? 'pending' : 'waiting', decisions: [] });
   }
   if (!steps[0]!.approverIds.length) throw badRequest('Nobody is set up to approve this. Ask an administrator to check the approval process.');
@@ -219,7 +218,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const step = request.steps[request.current_step];
   if (!step) throw badRequest('This request has no open step.');
   if (!step.approverIds.includes(ctx.user.id)) throw forbidden('You are not an approver for this step.');
-  if (process.body.noSelfApproval && request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
+  if (request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
   if (step.decisions.some((d) => d.by === ctx.user.id)) throw badRequest('You have already decided on this step.');
   if (decision === 'reject' && !comment?.trim()) throw badRequest('Say why you are rejecting it, so the person who asked knows what to change.');
   const system = systemCtxFor(ctx.agency);
@@ -233,7 +232,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
     step.status = 'approved';
     const next = request.steps[current + 1];
     if (next) {
-      next.approverIds = await approversFor(ctx.agency.id, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', process.body.noSelfApproval ? request.submitted_by : null);
+      next.approverIds = await approversFor(ctx.agency.id, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', request.submitted_by);
       next.status = 'pending';
       current += 1;
     } else status = 'approved';
@@ -328,19 +327,19 @@ export async function installStarterApprovals(agencyId: string): Promise<{ creat
       description: 'A supervisor approves the closure before the discontinuation request is prepared. The reason and closing date cannot be changed while it waits.',
       body: {
         entry: { match: 'all', conditions: [{ field: 'stage', op: 'ne', value: 'closed' }, { field: 'closure_reason', op: 'is_not_empty' }] },
-        steps: [{ label: 'Supervisor approval', approver: { type: 'record_field', field: 'supervisor_id' } }], lockFields: ['closure_reason', 'closure_notes', 'closed_on'], noSelfApproval: true,
+        steps: [{ label: 'Supervisor approval', approver: { type: 'record_field', field: 'supervisor_id' } }], lockFields: ['closure_reason', 'closure_notes', 'closed_on'],
         onApprove: [{ type: 'update_fields', values: { closure_approved_by: '{{vars.approver_id}}' } }],
       },
     },
     {
       key: 'care_plan_approval', name: 'Care plan approval', object: 'care_plan',
       description: 'Clinical oversight approves a care plan version. The whole plan is locked while it waits.',
-      body: { steps: [{ label: 'Clinical oversight', approver: { type: 'agency_role', roleKey: 'clinician' } }], lockFields: ['*'], noSelfApproval: true },
+      body: { steps: [{ label: 'Clinical oversight', approver: { type: 'agency_role', roleKey: 'clinician' } }], lockFields: ['*'] },
     },
     {
       key: 'write_off', name: 'Write-off approval', object: 'billing_transaction',
       description: 'A supervisor approves a write-off before it is posted.',
-      body: { entry: { match: 'all', conditions: [{ field: 'write_off_reason', op: 'is_not_empty' }] }, steps: [{ label: 'Supervisor approval', approver: { type: 'agency_role', roleKey: 'supervisor' } }], lockFields: ['amount', 'write_off_reason'], noSelfApproval: true },
+      body: { entry: { match: 'all', conditions: [{ field: 'write_off_reason', op: 'is_not_empty' }] }, steps: [{ label: 'Supervisor approval', approver: { type: 'agency_role', roleKey: 'supervisor' } }], lockFields: ['amount', 'write_off_reason'] },
     },
   ];
   const created: string[] = [];

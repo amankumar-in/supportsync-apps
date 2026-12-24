@@ -4,12 +4,11 @@ import type { FieldDef } from '../../src/platform/types.js';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function oneOfEach(sys: any, known: Record<string, string>, by: string, mark: string | ((object: string) => string)): Promise<{ all: Record<string, string[]>; failed: string[] }> {
   const { allObjects, getObject: find, getPicklist } = await import('../../src/platform/registry.js'); const getObject = (key: string) => find(key)!; const picklistFor = (key: string) => getPicklist(key)?.options; const { createRecord } = await import('../../src/platform/engine.js');
-  const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = `${dayIn(sys.agency.timezone)}T12:00:00.000Z`; // The agency's day: in the evening the UTC day is already tomorrow.
-  const FORMATS: Record<string, string> = { npi: '1234567893' };
+  const all: Record<string, string[]> = {}; const failed: string[] = []; const { dayIn } = await import('../../src/lib/agency-date.js'); const today = new Date().toISOString(); /* The agency's day, which is not the day in Greenwich in the evening. */ const day = dayIn('America/Los_Angeles', new Date()); const FORMATS: Record<string, string> = { npi: '1234567893' };
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
   const value = async (object: string, f: FieldDef, depth: number): Promise<unknown> => {
     if (f.type === 'lookup') return f.ref === 'member' ? known.member : f.ref ? await one(f.ref, depth + 1) : undefined;
-    if (f.type === 'user') return by; if (f.type === 'date') return today.slice(0, 10); if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
+    if (f.type === 'user') return by; if (f.type === 'date') return day; if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
     if (f.type === 'number' || f.type === 'currency' || f.type === 'percent') return Math.max(1, f.min ?? 1); if (f.type === 'boolean') return undefined;
     if (f.type === 'picklist' || f.type === 'multipicklist') { const first = picklistFor(f.picklist!)?.[0]?.value; return f.type === 'picklist' ? first : first ? [first] : undefined; }
     if (f.unique && f.type === 'text' && !f.format) return `zztest-${crypto.randomUUID()}`.slice(0, f.maxLength ?? 200);

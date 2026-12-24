@@ -66,7 +66,7 @@ export async function check(ctx: Ctx, key: string): Promise<{ ok: boolean; messa
 }
 /** Tells the people who manage connections. The caller sees to it that one cause is told once (an alert that opens). */
 export async function tellAdministrators(agencyId: string, link: string): Promise<void> {
-  const name = LINKS.find((l) => l.key === link)?.name ?? 'A connection'; const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions && array['setup.integrations', '*']::text[])`, [agencyId]);
+  const name = LINKS.find((l) => l.key === link)?.name ?? 'A connection'; const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (held_permissions(m.agency_id, m.user_id) && array['setup.integrations', '*']::text[])`, [agencyId]);
   await notifyMany(agencyId, people.map((p) => p.user_id), { event: 'integration.trouble', kind: 'integration', title: `${name}: the connection is not working`, body: 'Open Integrations to see what failed.', link: '/admin/integrations' });
 }
 

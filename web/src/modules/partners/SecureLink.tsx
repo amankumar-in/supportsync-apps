@@ -8,7 +8,7 @@ import { act } from '../cards/data';
 import '../../styles/partners.css';
 
 interface Links { links: Array<{ id: string; to_address: string; basis: 'agreement' | 'consent'; expires_at: string; created_by: string; created_at: string; revoked_at: string | null; revoked_by: string | null; state: 'open' | 'expired' | 'revoked' }>; openings: Array<{ id: string; by_name: string; by_email: string; opened_at: string; shown: boolean }> }
-const TONE = { open: 'good', expired: 'warn', revoked: 'none' } as const; const WORD = { open: 'Open', expired: 'Expired', revoked: 'Revoked' };
+const TONE = { open: 'good', expired: 'warn', revoked: 'none' } as const; const WORD = { open: 'Active', expired: 'Expired', revoked: 'Revoked' };
 export function SecureLinkSection({ referral, edit }: { referral: RecordRow; edit: boolean }) {
   const { modal, message } = App.useApp(); const client = useQueryClient(); const q = useQuery({ queryKey: ['partners', 'links', referral.id], queryFn: () => act<Links>('get_partner_links', { referral_id: referral.id }) }); const [link, ...earlier] = q.data?.links ?? []; if (!link) return null; const live = !referral.closed_on; const openings = q.data!.openings;
   const run = (name: string, words: string) => act(name, { referral_id: referral.id }).then(() => { message.success(words); void client.invalidateQueries({ queryKey: ['partners', 'links', referral.id] }); }, (e: Error) => { message.error(e.message); });

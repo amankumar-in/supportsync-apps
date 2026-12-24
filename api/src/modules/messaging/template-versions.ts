@@ -56,7 +56,7 @@ export async function noteWording(ctx: HookContext, saved: RecordRow, existing: 
 
 const MAY = ['setup.customize', 'compliance.manage'];
 export const mayApprove = (ctx: Ctx): boolean => MAY.some((p) => ctx.can(p));
-const others = (agencyId: string, not: string) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and r.permissions && $3::text[] order by m.created_at limit 20`, [agencyId, not, MAY]);
+const others = (agencyId: string, not: string) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and held_permissions(m.agency_id, m.user_id) && $3::text[] order by m.created_at limit 20`, [agencyId, not, MAY]);
 
 export interface Decision { template_id: string; decision: 'approve' | 'return' | 'withdraw'; note?: string | null; offers_checked?: boolean; translator_name?: string | null; translator_qualification?: string | null; counsel_name?: string | null }
 export async function decideTemplate(ctx: Ctx, i: Decision): Promise<{ ok: true }> {

@@ -20,7 +20,9 @@ export type Way = keyof typeof WAYS;
 
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
-  /** Who the request is for, so that a notice can say who did it. */ user?: string }
+  /** Who the request is for, so that a notice can say who did it. */ user?: string;
+  /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
+  /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean } }
 
 /** The only ways in which work of a request reads tagged records that the person has not opened. What comes out must not tell the person that such a record exists,
  *  unless the reason says so. A new one is a decision: name it here with its reason. */
@@ -37,6 +39,7 @@ export const TAG_WAYS = {
   'records request': 'The right to a copy covers tagged records too. The request lists them without a word of theirs, and only an approved person who opened them can finish the packet',
   'ai check': 'Whether a session belongs to a tagged case, so that no AI hears or writes it; the answer is neutral (modules/visits/capture.ts)',
   messages: 'A reply, a STOP or a delivery report from outside reaches a tagged conversation too; whoever sent it learns nothing of it',
+  'consent check': 'Whether a consent about the whole member is in force, also when its words closed it with a case. The answer is yes or no with its dates, never its words (clinical/consents.ts)',
   keeping: 'Legal holds, retention, deletion and merging must reach every record',
   capacity: 'A bed in a home, a child’s dates and a worker’s load count whoever they are for; the answer is a number, a date or the number of a placement',
   calendar: 'Time is taken whoever it is taken by, and a room or a colleague must not be booked twice. What a person sees of a tagged appointment that they did not open is its time, staff and room',
@@ -57,7 +60,7 @@ export const setDefaultWay = (way: 'script' | 'test'): void => { fallback = way;
 export const scopeNow = (): Scope | null => current.getStore() ?? (fallback ? { agency: null, way: fallback } : null);
 
 /** What a request may not see stays closed in everything it starts. Work without a request (jobs, start-up) counts every record: its rules are about deadlines and keeping, and what it writes names no kind of record. */
-const kept = (): Pick<Scope, 'tags'> => { const at = current.getStore(); return at?.tags === undefined ? {} : { tags: at.tags }; };
+const kept = (): Partial<Scope> => { const at = current.getStore(); return at ? { ...(at.tags === undefined ? {} : { tags: at.tags }), ...(at.trace ? { trace: at.trace, as: at.as, user: at.user } : {}) } : {}; };
 export const tagsOf = (scope: Scope): string => scope.tags ?? '*';
 /** Runs a piece of work with every tag open, by one of the named ways. Keep what runs inside as small as the reason for it. */
 export function openTags<T>(_way: TagWay, run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '*' }, run) : run(); }
@@ -87,17 +90,18 @@ export const across = <T>(way: Way, run: () => T): T => current.run({ agency: nu
 export const asOwner = <T>(run: () => T): T => current.run({ agency: null, way: null, owner: true }, run);
 
 /** A request starts closed: until someone is recognized it reaches no agency at all. `way` is for addresses that have no sign-in. */
-export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true, tags: '' });
+export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true, tags: '', trace: { audited: false } });
 export const runScope = <T>(scope: Scope, run: () => T): T => current.run(scope, run);
 /** The rest of this request belongs to this agency. Called where the person or the link was checked, never with an ID that was only sent along.
  *  Outside a request it changes nothing: a job names the agency with inAgency. */
-export function enterAgency(agencyId: string, userId?: string): void {
+export function enterAgency(agencyId: string, userId?: string, as?: Scope['as']): void {
   const at = current.getStore();
   if (!at?.request) return;
   if (!uuid.test(agencyId)) throw new Error('An agency is named by its ID');
   if (at.agency && at.agency !== agencyId) throw new Error('This work already belongs to another agency');
   at.agency = agencyId; at.way = null;
   if (userId) at.user = userId;
+  if (as) at.as = as;
 }
 /** The rest of this request works over all agencies, after the check that allows it. */
 export function enterWay(way: Way): void { const at = current.getStore(); if (at?.request) { at.agency = null; at.way = way; } }

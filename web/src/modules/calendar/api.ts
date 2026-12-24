@@ -4,6 +4,7 @@ import { useCallback, useMemo } from 'react';
 import { API_URL } from '../../config';
 import { activeAgency, ApiError } from '../../lib/api';
 import { activityHeader, signInUrl } from '../../lib/activity';
+import { whenUnlocked } from '../../lib/lock';
 import { findRecords, type LookupFilter, type LookupPurpose } from '../../lib/lookup';
 import type { ActionResult, Bootstrap, CalEvent, CalSettings, EventsResult, SavedFilters, SeriesInfo, Warning } from './types';
 
@@ -29,6 +30,7 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !location.pathname.startsWith('/sign-in')) location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return cal<T>(path, init); }
     if (response.status === 409 && body?.code === 'schedule_conflict') throw new ConflictError(body.message, body.warnings ?? [], body.can_override !== false);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }

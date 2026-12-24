@@ -1,5 +1,5 @@
 // Assistant catalog: staff e-signature routes (/api/esign).
-import { route, skip } from '../catalog.js';
+import { YES, actionCard, card, route, skip } from '../catalog.js';
 
 route('GET /api/esign/inbox', 'get_signature_inbox', 'Get signature requests needing attention', 'read', 'Lists signature requests waiting on staff or signers.');
 route('GET /api/esign/suggest', 'list_suggested_signers', 'Suggest signers for a member', 'read', 'Lists likely signers for a member.', { fields: { member: 'member id' } });
@@ -23,9 +23,16 @@ route('POST /api/esign/bulk', 'send_template_to_many', 'Send a template to many 
 route('GET /api/esign/templates/:id/link', 'get_open_signing_link', 'Get a template’s open signing link', 'read', 'Says whether a template has an open signing link. id: the template.');
 route('DELETE /api/esign/templates/:id/link', 'turn_off_open_signing_link', 'Turn off an open signing link', 'change', 'Stops a template’s open signing link from working. id: the template.');
 route('GET /api/esign/report', 'get_signing_report', 'Get the signing report', 'read', 'Counts signature requests by status and sender, with the time they took.', { fields: { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' } });
-skip('makes a link anyone can open, shown only on the screen', 'POST /api/esign/templates/:id/link');
-skip('the person’s own signature stays with them', 'GET /api/esign/my-signature', 'PUT /api/esign/my-signature', 'POST /api/esign/unlock');
-skip('file download', 'GET /api/esign/report.csv');
-
-skip('the person signs on the screen', 'POST /api/esign/requests/:id/signers/:signer/explained', 'POST /api/esign/requests/:id/signers/:signer/verbal');
-skip('makes a signing link', 'POST /api/esign/requests/:id/my-link', 'POST /api/esign/requests/:id/signers/:signer/link', 'POST /api/esign/requests/:id/signers/:signer/in-person');
+card('POST /api/esign/templates/:id/link', 'make_open_signing_link', 'Make a signing link anyone can use', 'A link with which anyone fills in and signs a template. An earlier one stops working. id: the template.', { does: 'link', button: 'Make link', note: 'An earlier open link for this template stops working.', show: [{ key: 'path', label: 'Signing link', kind: 'link' }] });
+card('GET /api/esign/my-signature', 'open_my_signature', 'Change my saved signature', 'Opens the person’s own saved signature, which they draw or type themselves.', { does: 'go', button: 'your signature', page: '/documents/signing?panel=signature' });
+skip('by_itself', 'PUT /api/esign/my-signature', 'POST /api/esign/unlock');
+card('GET /api/esign/report.csv', 'export_signing_report', 'Export the signing report', 'Signature requests of a period as a file.', { does: 'file', button: 'Download' });
+card('POST /api/esign/requests/:id/signers/:signer/explained', 'record_signing_explained', 'Record that a document was explained', 'Staff record how they explained a document to a signer. id: the signature request; signer: the signer.', { does: 'sign', button: 'Record explanation', asks: [{ key: 'way', label: 'How it was explained', kind: 'choice', options: [['in_person', 'In person'], ['phone', 'By phone']] }, { key: 'note', label: 'Explanation', kind: 'long', fill: true, max: 1000 }] });
+card('POST /api/esign/requests/:id/signers/:signer/verbal', 'record_verbal_consent', 'Record verbal consent', 'Records that a signer heard the script and agreed, with a witness or a recording. It is never a signature. id: the signature request; signer: the signer. Give the person the script first.', { does: 'sign', button: 'Record verbal consent', asks: [YES('script_read', 'Script read; signer agreed'), { key: 'witness', label: 'Staff witness', kind: 'text', optional: true, max: 160 }, { key: 'recording_reference', label: 'Recording reference', kind: 'text', optional: true, max: 200 }, { key: 'answer', label: 'What the signer said', kind: 'text', optional: true, max: 300 }, { key: 'note', label: 'Note', kind: 'long', optional: true, fill: true }] });
+card('POST /api/esign/requests/:id/my-link', 'sign_my_document', 'Sign a document that waits for me', 'Opens the signing page of a document that waits for the signed-in person’s own signature. id: the signature request.', { does: 'go', button: 'Open to sign', go: 'url' });
+card('POST /api/esign/requests/:id/signers/:signer/link', 'make_signing_link', 'Make a signing link', 'A new private link for one signer. Earlier ones stop working. id: the signature request; signer: the signer.', { does: 'link', button: 'Make link', show: [{ key: ['url', 'path'], label: 'Signing link', kind: 'link' }] }, { contacts: true });
+card('POST /api/esign/requests/:id/signers/:signer/in-person', 'start_signing_in_person', 'Let someone sign on this device', 'Opens the signing page here for a signer who is with the person. The signer signs themselves. id: the signature request; signer: the signer; visit_id: during a video visit.', { does: 'go', button: 'Hand over to sign', go: 'url' });
+actionCard('open_signing_in_person', { does: 'go', button: 'Hand over to sign', go: 'url' });
+actionCard('sign_form_in_person', { does: 'go', button: 'Hand over to sign', go: 'url' });
+actionCard('create_assignment_link', { does: 'link', button: 'Make link', show: [{ key: ['url', 'path'], label: 'Link for the member', kind: 'link' }, { key: 'code', label: 'Code', kind: 'code' }] });
+actionCard('assign_forms', { does: 'link', button: 'Assign forms', show: [{ key: 'link.path', label: 'Link for the member', kind: 'link' }, { key: 'link.code', label: 'Code', kind: 'code' }], tell: ['assignment.id'] });

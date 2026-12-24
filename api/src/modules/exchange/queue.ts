@@ -39,7 +39,7 @@ defineAction({
   name: 'assign_plan_file_rows', title: 'Assign rows of a plan file', effect: 'change', permission: ['exchange_file.edit'], description: 'Gives the open rows of plan files to a person who works on plan files. That person gets a task.',
   input: z.object({ row_ids: rowIds, user_id: z.string().min(1, 'Owner is required.').describe('The person who takes them.') }),
   run: async (ctx, i) => {
-    const [who] = await query<{ name: string }>(`select u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and r.permissions && array['exchange_file.edit', 'exchange_file.create']::text[]`, [ctx.agency.id, i.user_id]); if (!who) throw badRequest('Owner: choose somebody whose role works on plan files.');
+    const [who] = await query<{ name: string }>(`select u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and held_permissions(m.agency_id, m.user_id) && array['exchange_file.edit', 'exchange_file.create']::text[]`, [ctx.agency.id, i.user_id]); if (!who) throw badRequest('Owner: choose somebody whose role works on plan files.');
     const rows = await openRows(ctx, i.row_ids); await query(`update exchange_file_row set owner_id = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, i.row_ids, i.user_id]);
     for (const file of new Set(rows.map((r) => r.file_id))) { const mine = rows.filter((r) => r.file_id === file); await logEvent(ctx, file, 'rows_assigned', `${ctx.user.name} gave ${count(mine.length, 'row')} to ${who.name}.`); await syncFileTasks(ctx, file); }
     return { assigned: rows.length };

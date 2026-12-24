@@ -4,6 +4,7 @@ import '../modules/platform-console/access.js';
 import '../modules/crm/lead-response.js';
 
 export async function consoleRoutes(app: FastifyInstance) {
+  const { askReference, supportRoutes } = await import('../modules/platform-console/support-access.js'); app.addHook('preHandler', askReference); await app.register(supportRoutes);
   await app.register((await import('../modules/platform-console/readiness/http.js')).readinessRoutes);
   await app.register((await import('../modules/platform-console/tenants/http.js')).tenantRoutes);
   await app.register((await import('../modules/platform-console/packs/http.js')).packsRoutes);

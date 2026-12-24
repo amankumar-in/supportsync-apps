@@ -19,7 +19,7 @@ import './modules/assistant';
 import './modules/guidance';
 
 import { NOTICES } from './ui/Notices';
-import { IdleGuard } from './lib/IdleGuard';
+import { ScreenLock } from './shell/ScreenLock';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -98,7 +98,6 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   }
   return (
     <MetaProvider meta={data}>
-      <IdleGuard />
       <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
     </MetaProvider>
   );
@@ -160,9 +159,9 @@ export function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
-            <Route path="/console/*" element={<ConsoleApp />} />
+            <Route path="/console/*" element={<><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
-            <Route path="/*" element={<SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} />} />
+            <Route path="/*" element={<><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
           </Routes>
         </Suspense>
         </RouteBoundary>

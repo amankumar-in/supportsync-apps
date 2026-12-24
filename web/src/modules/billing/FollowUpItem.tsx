@@ -162,7 +162,7 @@ function Ways({ work, fault, canSetup }: { work: FollowUpWork; fault: string | n
   return (
     <Section title="Resolution options">
       <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Deadline', 'Deadline rule']} columns={[
-        { title: 'Way', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Check: {fault}</span>}</> },
+        { title: 'Option', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Check: {fault}</span>}</> },
         { title: 'Deadline', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule on file</Status> : <DeadlineTag date={w.deadline} warnDays={14} />) },
         { title: 'Deadline rule', key: 'b', render: (_, w) => <span className="bl-needs">{w.basis}</span> },
       ]} />

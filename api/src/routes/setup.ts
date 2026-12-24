@@ -1,12 +1,17 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { auditLogRoutes } from '../modules/security/audit-log.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
-import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
+import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
-import { endAllSessions, IDLE_MINUTES, liveSessions, MAX_HOURS, resetTwoStep } from '../auth/sessions.js';
+import { devicesOf, removeDevice, factOf, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
+import { countryOf } from '../auth/events.js';
+import { policyOf, sessionLimitsFor } from '../auth/policy.js';
+import { endAllSessions, liveSessions, lockSession, resetTwoStep, unlockSession } from '../auth/sessions.js';
+import { prove, proofWays } from '../modules/portal/step-up.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -22,17 +27,18 @@ import '../modules/security/signals.js';
 import { hoursFor } from '../modules/security/sign-in.js';
 import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
-import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
+import { assertCan, isUuid, requireMember, requireUser, requireUserLocked } from '../lib/context.js';
+import { across } from '../db/scope.js';
 import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js';
+import { assertOneRoleOnly } from '../modules/workforce/leaving.js';
+import { locksOf } from '../platform/staff-roles.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
-import { agencyObjects, getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
-import { changesFor } from '../platform/fields.js';
+import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
-import { changeLines } from '../platform/readable.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
@@ -76,7 +82,15 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    return { ok: true, user_id: user.id, idle_minutes: IDLE_MINUTES, max_hours: MAX_HOURS };
+    const { idleMinutes, maxHours, staff } = await sessionLimitsFor(user.id); return { ok: true, user_id: user.id, idle_minutes: idleMinutes, max_hours: maxHours, locks: staff };
+  });
+  // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
+  app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
+  app.get('/api/session/unlock', async (request) => { const user = await requireUserLocked(request); return { name: user.name, passkey: (await proofWays(request)).passkey, password: await passwordUnlocks(user.id) }; });
+  app.post('/api/session/unlock', async (request) => {
+    const user = await requireUserLocked(request); const b = z.object({ password: z.string().min(1, 'Password is required.').max(200).optional(), passkey: z.record(z.string(), z.unknown()).optional() }).refine((v) => v.password || v.passkey, 'Password is required.').parse(request.body);
+    if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
+    await prove(request, b.passkey ? { passkey: b.passkey } : { password: b.password }); await unlockSession(request.staff!.sessionId); return { ok: true };
   });
 
   // ----- People -----
@@ -116,19 +130,19 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Params: { token: string } }>('/api/invitations/:token', async (request) => readInvitation(request.params.token));
 
   app.post<{ Params: { token: string } }>('/api/invitations/:token/accept', async (request) =>
-    acceptInvitation(request.params.token, z.object({ name: z.string().min(1).max(120).optional(), password: z.string().min(12, 'Use at least 12 characters.').max(128).optional() }).parse(request.body ?? {})));
+    acceptInvitation(request.params.token, z.object({ name: z.string().min(1).max(120).optional(), password: z.string().min(12, 'Use at least 12 characters.').max(128).optional(), code: z.string().max(20).optional() }).parse(request.body ?? {})));
 
   // An administrator sends someone a password reset link (they choose the new password themselves).
   app.post<{ Params: { id: string } }>('/api/setup/users/:id/reset-password', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ signOutEverywhere: z.boolean().default(true) }).parse(request.body ?? {});
-    const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!target) throw notFound('Person');
+    const body = z.object({ signOutEverywhere: z.boolean().default(true), identityCheck: z.enum(IDENTITY_CHECKS, { error: 'Record how you checked who this person is.' }) }).parse(request.body ?? {});
+    const [target] = await query<{ user_id: string; email: string; name: string; role_id: string }>(`select m.user_id, m.role_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!target) throw notFound('Person'); const given = await recoveryCode(ctx, target, body.identityCheck);
     await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
     if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
-    return { ok: true, email: target.email };
+    return { ok: true, email: target.email, ...given };
   });
 
   app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {
@@ -143,29 +157,29 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!target) throw notFound('Staff member');
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
-      const role = await query(`select 1 from role where id = $1 and agency_id = $2`, [body.roleId, ctx.agency.id]);
-      if (!role.length) throw badRequest('Select a role.');
+      const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
+      if (!role) throw badRequest('Select a role.'); await assertOneRoleOnly(ctx.agency.id, String(target.user_id), role);
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
-    if (body.status === 'deactivated' && target.status === 'active' && !body.leaveOpen) { const { openWorkOf } = await import('../modules/workforce/handover.js'); const [w] = await openWorkOf(ctx, [String(target.user_id)]); if (w?.items.length) throw new HttpError(409, 'open_work', `${w.name} has open work: ${w.items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}. Hand it over first, or deactivate and leave it.`); }
+    if (body.status === 'deactivated' && target.status === 'active' && !body.leaveOpen) { const { openWorkOf, toHandOver } = await import('../modules/workforce/handover.js'); const [w] = await openWorkOf(ctx, [String(target.user_id)]); const open = toHandOver(w); if (w && open.length) throw new HttpError(409, 'open_work', `${w.name} has open work: ${open.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}. Hand it over first, or deactivate and leave it.`); }
     if (body.status === 'active' && target.status !== 'active' && await neverJoined(ctx.agency.id, target.email)) throw badRequest('This person has not joined yet. Create a new invitation.');
     // An agency must always keep at least one active person who can manage users and roles.
     if ((body.status === 'deactivated' || body.roleId) && target.status === 'active') {
-      const admins = await query<{ id: string }>(`select m.id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.permissions @> array['setup.users','setup.roles']`, [ctx.agency.id]);
-      const stillAdmin = body.status !== 'deactivated' && (!body.roleId || (await query(`select 1 from role where id = $1 and permissions @> array['setup.users','setup.roles']`, [body.roleId])).length > 0);
+      const admins = await query<{ id: string }>(`select m.id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and held_permissions(m.agency_id, m.user_id) @> array['setup.users','setup.roles']`, [ctx.agency.id]);
+      const stillAdmin = body.status !== 'deactivated' && (!body.roleId || (await query(`select 1 from role where (id = $1 or id in (select role_id from staff_role where agency_id = $2 and user_id = $3 and ends_on is null and starts_on is null)) and permissions @> array['setup.users','setup.roles']`, [body.roleId, ctx.agency.id, target.user_id])).length > 0);
       if (admins.length === 1 && admins[0]!.id === target.id && !stillAdmin) throw badRequest('This is the only person who can manage users and roles. Give that access to someone else first.');
     }
     if (body.email) await correctEmail(ctx, target.user_id, body.email);
     await query(`update membership set role_id = $2, team_id = $3, status = $4, updated_at = $5 where id = $1`,
       [target.id, body.roleId ?? target.role_id, body.teamId === undefined ? target.team_id : body.teamId, body.status ?? target.status, now()]);
+    // The main role is not also an additional one. Somebody who is let in again starts without the old last day.
+    if (body.roleId) await query(`delete from staff_role where agency_id = $1 and user_id = $2 and role_id = $3`, [ctx.agency.id, target.user_id, body.roleId]);
+    if (body.status === 'active' && target.status !== 'active') await query(`update membership set access_ends_on = null where id = $1 and access_ends_on < agency_day(agency_id, $2)`, [target.id, now()]);
     // Everything else about the person is on their staff profile.
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
-      await (await import('../modules/workforce/handover.js')).afterLeaving(ctx.agency.id, String(target.user_id), ctx.user.id);
-      await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
-      await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, target.email, now()]);
-      await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
+      await (await import('../modules/workforce/leaving.js')).endAccess(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
@@ -176,8 +190,11 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Roles -----
   app.get('/api/setup/roles', async (request) => {
     const ctx = await requireMember(request);
-    const roles = await query(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, (select count(*)::int from membership m where m.role_id = r.id and m.status = 'active') as people from role r where r.agency_id = $1 order by r.system desc, r.name`, [ctx.agency.id]);
-    return { roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles : roles.map((r) => ({ id: r.id, name: r.name })) };
+    const roles = (await query<{ id: string; key: string; name: string; based_on: string | null; retired: boolean }>(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, r.based_on, r.assigned_at is not null as assigned, r.retired_at is not null as retired,
+      (select count(distinct x.user_id)::int from (select m.user_id from membership m where m.role_id = r.id and m.status = 'active' union all select s.user_id from staff_role s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' where s.role_id = r.id) x) as people
+      from role r where r.agency_id = $1 and (r.retired_at is null or $2) order by r.retired_at is not null, r.system desc, r.name`, [ctx.agency.id, (request.query as { retired?: string }).retired === '1' && ctx.can('setup.roles')]));
+    const keys = allPermissionKeys(); const locks = ctx.can('setup.roles') && (request.query as { retired?: string }).retired === '1';
+    return { ...(locks ? { new_locks: locksOf({ key: 'custom_' }, keys) } : {}), roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles.map((r) => (locks ? { ...r, locks: locksOf(r, keys) } : r)) : roles.map((r) => ({ id: r.id, name: r.name })) };
   });
 
   const roleSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(400).nullable().optional(), permissions: z.array(z.string()), recordAccess: z.enum(['own', 'team', 'all']) });
@@ -185,10 +202,13 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/setup/roles', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.roles');
-    const body = roleSchema.parse(request.body);
+    const body = roleSchema.extend({ basedOn: z.string().max(80).nullable().optional() }).parse(request.body);
+    // A copy keeps the limits of the standard role it started from. Members, helpers and SupportSync's own staff have no role here to start from.
+    const base = body.basedOn ? (await query<{ key: string; based_on: string | null; system: boolean }>(`select key, based_on, system from role where agency_id = $1 and key = $2`, [ctx.agency.id, body.basedOn]))[0] : null; if (body.basedOn && !base) throw badRequest('Choose a staff role to start from.');
+    const basedOn = base ? base.based_on ?? (base.system ? base.key : null) : null;
     const valid = new Set(allPermissionKeys());
-    const key = `custom_${slug(body.name)}_${randomBytes(3).toString('hex')}`;
-    const [row] = await query(`insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7) returning id`, [ctx.agency.id, key, body.name, body.description ?? null, body.permissions.filter((p) => valid.has(p)), body.recordAccess, now()]);
+    const key = `custom_${slug(body.name)}_${randomBytes(3).toString('hex')}`; const permissions = body.permissions.filter((p) => valid.has(p)); checkRole(ctx, { id: '', key, based_on: basedOn }, permissions);
+    const [row] = await query(`insert into role (agency_id, key, name, description, permissions, record_access, system, based_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$8,$7,$7) returning id`, [ctx.agency.id, key, body.name, body.description ?? null, permissions, body.recordAccess, now(), basedOn]);
     await roleChanged(ctx, String(row!.id), null); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Created role ${body.name}`, ip: ctx.ip });
     reply.code(201);
     return row;
@@ -198,28 +218,37 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.roles');
     const body = roleSchema.partial().parse(request.body);
-    const [role] = await query<{ id: string; key: string; name: string; permissions: string[] }>(`select id, key, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [role] = await query<{ id: string; key: string; name: string; based_on: string | null; permissions: string[] }>(`select id, key, name, based_on, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!role) throw notFound('Role');
     const valid = new Set(allPermissionKeys());
     const permissions = body.permissions?.filter((p) => valid.has(p));
     checkRole(ctx, role, permissions); const before = await roleNow(ctx, role.id);
     await query(`update role set name = coalesce($2, name), description = coalesce($3, description), permissions = coalesce($4, permissions), record_access = coalesce($5, record_access), updated_at = $6 where id = $1`, [role.id, body.name ?? null, body.description ?? null, permissions ?? null, body.recordAccess ?? null, now()]);
-    await roleChanged(ctx, role.id, before); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: role.id, recordLabel: role.name, summary: `Changed role ${role.name}`, ip: ctx.ip });
+    await roleChanged(ctx, role.id, before); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: role.id, recordLabel: role.name, summary: `Changed role ${role.name}`, changes: roleDiff(before, await roleNow(ctx, role.id)), ip: ctx.ip });
     return { ok: true };
   });
 
   app.delete<{ Params: { id: string } }>('/api/setup/roles/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.roles');
-    const [role] = await query<{ system: boolean; name: string }>(`select system, name from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [role] = await query<{ system: boolean; name: string; assigned: boolean }>(`select system, name, assigned_at is not null as assigned from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!role) throw notFound('Role');
     if (role.system) throw badRequest('Standard roles cannot be deleted. You can change what they allow.');
-    const used = await query(`select 1 from membership where role_id = $1 limit 1`, [request.params.id]);
+    const used = await query(`select 1 from membership where role_id = $1 union all select 1 from staff_role where role_id = $1 limit 1`, [request.params.id]);
     if (used.length) throw badRequest('People still have this role. Move them to another role first.');
     await query(`delete from invitation where role_id = $1`, [request.params.id]);
-    const before = await roleNow(ctx, request.params.id); await query(`delete from role where id = $1`, [request.params.id]); await roleChanged(ctx, request.params.id, before);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Deleted role ${role.name}`, ip: ctx.ip });
+    const before = await roleNow(ctx, request.params.id);
+    // Somebody had it once: it is put away and keeps its name in the history.
+    if (role.assigned) await query(`update role set retired_at = $2, updated_at = $2 where id = $1`, [request.params.id, now()]); else await query(`delete from role where id = $1`, [request.params.id]); await roleChanged(ctx, request.params.id, before);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `${role.assigned ? 'Retired' : 'Deleted'} role ${role.name}`, ip: ctx.ip });
     return reply.code(204).send();
+  });
+
+  app.post<{ Params: { id: string } }>('/api/setup/roles/:id/restore', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.roles'); const before = await roleNow(ctx, request.params.id);
+    const [role] = await query<{ name: string }>(`update role set retired_at = null, updated_at = $3 where id = $1 and agency_id = $2 and retired_at is not null returning name`, [request.params.id, ctx.agency.id, now()]); if (!role) throw notFound('Role');
+    await roleChanged(ctx, request.params.id, before); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: request.params.id, recordLabel: role.name, summary: `Brought back role ${role.name}`, ip: ctx.ip });
+    return { ok: true };
   });
 
   // ----- Teams -----
@@ -272,31 +301,7 @@ export async function setupRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
-  // ----- Audit trail -----
-  app.post('/api/audit/query', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'audit.view');
-    const body = z.object({ userId: z.string().optional(), action: z.string().optional(), object: z.string().optional(), recordId: z.string().optional(), from: z.string().optional(), to: z.string().optional(), q: z.string().max(100).optional(), page: z.number().int().min(1).optional(), pageSize: z.number().int().min(1).max(200).optional() }).parse(request.body ?? {});
-    const where = ['agency_id = $1'];
-    const params: unknown[] = [ctx.agency.id];
-    const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
-    if (body.userId) add('user_id = ?', body.userId);
-    if (body.action) add('action = ?', body.action);
-    if (body.object) add('object = ?', body.object);
-    if (body.recordId) add('record_id = ?', body.recordId);
-    if (body.from) add('at >= ?::timestamptz', body.from);
-    if (body.to) add('at <= ?::timestamptz', body.to);
-    if (body.q) add("(coalesce(summary,'') || ' ' || coalesce(record_label,'') || ' ' || coalesce(user_name,'')) ilike ?", `%${body.q}%`);
-    const pageSize = body.pageSize ?? 50;
-    const page = body.page ?? 1;
-    const [entries, count] = await Promise.all([
-      query<{ object: string | null; changes: Record<string, unknown> | null }>(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
-      query<{ count: number }>(`select count(*)::int as count from audit_log where ${where.join(' and ')}`, params),
-    ]);
-    const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-    const lines = await changeLines(ctx, entries.map((e) => ({ object: e.object, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })));
-    return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize };
-  });
+  await auditLogRoutes(app);
 
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
@@ -326,26 +331,30 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
-    const { policyOf, DEFAULT_POLICY } = await import('../auth/policy.js');
+    const { twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
     const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
-      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
+      `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
     const failing = new Set((await queryAs<{ email: string }>('sign-in', `select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
     for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
-    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
+    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), always: twoStepAlways(ctx.agency), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
   app.put('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const { policySchema, policyOf, forgetSessionLimits } = await import('../auth/policy.js');
+    const { policySchema, forgetSessionLimits, twoStepAlways } = await import('../auth/policy.js');
     const patch = policySchema.parse(request.body ?? {});
     const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
     const next = { ...before, ...patch };
     // Expiry turned on or made shorter: everyone gets the full reminder period first.
     if (next.passwordExpiryDays !== before.passwordExpiryDays) next.passwordExpirySince = next.passwordExpiryDays === null ? null : now().toISOString();
+    if (!twoStepAlways(ctx.agency)) delete (next as Partial<typeof next>).passwordSignIn;
+    // Whoever turns a limit on must be able to sign in under it.
+    if (next.usOnly && !before.usOnly && !fromUs(countryOf(request.headers['cf-ipcountry'] as string | undefined))) throw badRequest('This server cannot tell that you are in the United States now, so turning this on would keep you out.');
+    if (next.adminDeviceKeys && !before.adminDeviceKeys && !(await queryAs('sign-in', `select 1 from passkey where user_id = $1 and device_type = 'singleDevice'`, [ctx.user.id])).length) throw badRequest('Add a passkey that stays on one device to your own account first, such as a security key.');
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
@@ -361,7 +370,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
     const rows = await queryAs('sign-in', 
-      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
+      `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent, e.place
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
         where true ${where} order by e.at desc limit 200`, params);
     return { events: rows };
@@ -371,9 +380,9 @@ export async function setupRoutes(app: FastifyInstance) {
     return hoursFor(ctx);
   });
   app.get('/api/me/sign-in', async (request) => {
-    const ctx = await requireMember(request);
+    const ctx = await requireMember(request); const policy = policyOf(ctx.agency); const fact = await factOf(request.staff!.sessionId); const ways = await waysOf(ctx.user.id);
     const due = await passwordExpires(ctx.user.id);
-    return { password_expires_on: due && due.getTime() - now().getTime() < EXPIRY_WARNING_DAYS * 86_400_000 ? dayIn(ctx.agency.timezone, due) : null };
+    return { method: fact.method, passkeys: ways.passkeys, app: ways.app, app_allowed: policy.passwordSignIn, device_keys: policy.adminDeviceKeys && ctx.can('setup.users'), password_expires_on: due && due.getTime() - now().getTime() < EXPIRY_WARNING_DAYS * 86_400_000 ? dayIn(ctx.agency.timezone, due) : null };
   });
   app.post<{ Params: { id: string } }>('/api/admin/users/:id/sign-out', async (request) => {
     const ctx = await requireMember(request);
@@ -391,7 +400,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!member) throw notFound('User');
     await resetTwoStep(request.params.id);
     await endAllSessions(request.params.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset two-step verification for ${member.name}; they set it up again at next sign-in`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset the sign-in of ${member.name}: passkeys, authenticator app and backup codes stopped working`, ip: ctx.ip });
     return { ok: true };
   });
 
@@ -401,6 +410,18 @@ export async function setupRoutes(app: FastifyInstance) {
     const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
     const sessions = await liveSessions(ctx.id);
     return { sessions: sessions.map(({ token, ...rest }) => ({ ...rest, current: token === session?.session.token })) };
+  });
+  app.get('/api/me/devices', async (request) => { const user = await requireUser(request); return { devices: await devicesOf(user.id, request.staff!.sessionId) }; });
+  app.post<{ Params: { id: string } }>('/api/me/devices/:id/remove', async (request) => {
+    const user = await requireUser(request); const name = await removeDevice(user.id, request.params.id, { ...user, ip: request.ip }); if (!name) throw notFound('Device'); return { ok: true };
+  });
+  app.get<{ Params: { id: string } }>('/api/admin/users/:id/devices', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.users'); if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, request.params.id])).length) throw notFound('User');
+    return { devices: (await across('sign-in', () => devicesOf(request.params.id, null))).map(({ current: _own, ...d }) => d) };
+  });
+  app.post<{ Params: { id: string; device: string } }>('/api/admin/users/:id/devices/:device/remove', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.users'); if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, request.params.id])).length) throw notFound('User');
+    if (!(await across('sign-in', () => removeDevice(request.params.id, request.params.device, { ...ctx.user, ip: ctx.ip })))) throw notFound('Device'); return { ok: true };
   });
   app.post('/api/me/sessions/:id/revoke', async (request) => {
     const ctx = await requireUser(request);

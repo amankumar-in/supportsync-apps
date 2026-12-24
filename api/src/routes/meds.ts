@@ -22,7 +22,7 @@ import { installMeds, runMedsJobs } from '../modules/meds/work.js';
 
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const at = z.iso.datetime({ offset: true }); const words = (n = 500) => z.string().trim().min(1).max(n); const maybe = (n = 1000) => z.string().trim().max(n).nullish().transform((v) => v || null); const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 let timer: NodeJS.Timeout | null = null;
-const people = (agencyId: string, permission: string) => query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and $2 = any(r.permissions) order by u.name`, [agencyId, permission]);
+const people = (agencyId: string, permission: string) => query(`select u.id, u.name from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and $2 = any(held_permissions(m.agency_id, m.user_id)) order by u.name`, [agencyId, permission]);
 const pdf = (reply: FastifyReply, name: string, bytes: Uint8Array | Buffer) => reply.header('content-type', 'application/pdf').header('content-disposition', `attachment; filename="${name.replace(/[^\w .-]/g, '')}"`).header('cache-control', 'no-store').send(Buffer.from(bytes));
 
 const orderBody = z.object({

@@ -2,6 +2,7 @@
 // the health record (problems, medications, allergies, vitals, immunizations, hospital stays, labs),
 // consents and the disclosure log, referrals out, group sessions and supervision.
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
+import { MEMBER_WIDE } from './consent-types.js';
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
 import { openTags } from '../db/scope.js';
@@ -122,8 +123,6 @@ list('consent_type', 'Consent type', [
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
   c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('part2_own', 'Member’s own permission for substance use information'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
-/** Consents that hold for the member in every program, so that nobody asks for them twice because they were signed in a restricted case. */
-const MEMBER_WIDE = new Set(['ascmi_ab133', 'ascmi_non_ab133', 'privacy_notice', 'telehealth_video', 'telehealth_audio', 'ai_assistance', 'text_messaging', 'medication_history', 'electronic_records']);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
 list('consent_signer', 'Signers', [c('member', 'Member'), c('representative', 'Parent, guardian or legal representative')], true);
@@ -852,8 +851,8 @@ async function signatureProof(ctx: HookContext, method: string, requestId: strin
 }
 
 defineObject({
-  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not (platform/types.ts).
-  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
+  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not, unless its words give the case away (platform/types.ts).
+  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), tellsRestricted: async (agencyId, row) => (await import('../modules/security/telling-words.js')).tellingWords(agencyId, row), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
   description: 'Consents, authorizations and notices',
   nameTemplate: '{number} {type}',
   fields: [
@@ -980,12 +979,13 @@ defineObject({
       }
       // A new ASCMI form takes effect the day it is signed; the earlier one is marked as replaced that day.
       if (isAscmi(saved.type) && saved.signed_on && !existing?.signed_on && !saved.declined) {
-        await ctx.query(
+        const today = dayIn((await agencyFacts(ctx)).timezone, now());
+        await openTags('consent check', () => ctx.query(
           `update o_consent set superseded_on = $4::date, superseded_by_id = $3, status = case when $4::date <= $5::date then 'superseded' else status end, updated_at = $6
             where agency_id = $1 and member_id = $2 and id <> $3 and deleted_at is null and type in ('ascmi_ab133','ascmi_non_ab133') and signed_on is not null and signed_on <= $4::date
               and superseded_on is null and coalesce(declined, false) = false`,
-          [ctx.agencyId, saved.member_id, saved.id, toDay(saved.signed_on), dayIn((await agencyFacts(ctx)).timezone, now()), now()],
-        );
+          [ctx.agencyId, saved.member_id, saved.id, toDay(saved.signed_on), today, now()],
+        ));
       }
     },
   },

@@ -7,7 +7,8 @@ import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { api } from '../../lib/api';
+import { pushOff, pushOn, pushSupported } from '../../lib/push';
+import { api, ApiError } from '../../lib/api';
 import { fromNow, zoned } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { errorText, fullWhen } from './data';
@@ -107,31 +108,24 @@ function Centre() {
   );
 }
 
-const urlBase64ToBytes = (value: string) => { const pad = '='.repeat((4 - (value.length % 4)) % 4); const raw = atob((value + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
-
 /** Settings › Notifications. */
 export function NotificationPreferences() {
   const { message } = App.useApp();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-preferences'], queryFn: () => api<Prefs>('/api/messaging/notification-preferences') });
   const [busy, setBusy] = useState(false);
   const save = async (body: Record<string, unknown>) => { try { await api('/api/messaging/notification-preferences', { method: 'PATCH', json: body }); await refetch(); } catch (e) { message.error(errorText(e, 'Could not save.')); } };
-  const supported = typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const supported = pushSupported();
   const enablePush = async () => {
     if (!data?.push.publicKey) return;
     setBusy(true);
     try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') { message.warning('Your browser did not allow notifications. Change this in the browser’s site settings.'); return; }
-      const registration = await navigator.serviceWorker.register('/messaging-sw.js');
-      await navigator.serviceWorker.ready;
-      const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(data.push.publicKey) });
-      await api('/api/messaging/push/subscribe', { json: subscription.toJSON() });
+      await pushOn(data.push.publicKey);
       message.success('Browser notifications on'); await refetch();
-    } catch (e) { message.error(errorText(e, 'Could not turn on browser notifications.')); } finally { setBusy(false); }
+    } catch (e) { message.error(e instanceof ApiError || !(e instanceof Error) || !e.message.startsWith('Your browser') ? errorText(e, 'Could not turn on browser notifications.') : e.message); } finally { setBusy(false); }
   };
   const disablePush = async () => {
     setBusy(true);
-    try { const reg = await navigator.serviceWorker.getRegistration('/messaging-sw.js'); const sub = await reg?.pushManager.getSubscription(); await sub?.unsubscribe(); await api('/api/messaging/push/unsubscribe', { json: sub ? { endpoint: sub.endpoint } : {} }); message.success('Browser notifications off'); await refetch(); }
+    try { await pushOff(); message.success('Browser notifications off'); await refetch(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   if (error) return <Result status="warning" title="Could not load preferences" subTitle={errorText(error)} />;

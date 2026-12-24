@@ -762,7 +762,7 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
     const first = group[0]!;
     const claimNumbers: string[] = [];
     for (const s of group) claimNumbers.push(String((await get(ctx, 'claim', s.claim_id)).number));
-    if (String(batch.transport ?? 'download') !== 'download') await beforeLeaving(ctx.agency.id, 'claims');
+    if (String(batch.transport ?? 'download') !== 'download') await beforeLeaving(ctx.agency.id, 'claims', ['stedi', 'availity'].includes(transport.key) ? { service: 'clearinghouse', provider: transport.key } : undefined);
     const result = await transport.send({ name: first.file_name, text: first.file_content, sha256: first.file_sha256, claimNumbers }, { usage });
     results.push({ file: first.file_name, ok: result.ok, message: result.message });
     if (result.ok) { await markSent(ctx, group, { transport_response: result.response ?? null, portal_confirmation: result.reference ?? input.reference ?? null }, usage === 'T'); lastReference = result.reference ?? lastReference; }
