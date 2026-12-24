@@ -78,7 +78,7 @@ export function VisitJoinPage() {
       </Card>,
     );
   }
-  if (step === 'check') return shell(<section className="vv-card is-wide"><Precall backgrounds={info.backgrounds} media={media} t={t} lang={lang} iceServers={info.iceServers ?? []} action={<Button type="primary" size="large" block loading={busy} onClick={() => void join()}>{busy ? t.joining : t.join}</Button>}>{problem && <Alert type="error" showIcon title={problem} />}</Precall></section>, true);
+  if (step === 'check') return shell(<section className="vv-card is-wide"><Precall dialIn={info.dialIn} backgrounds={info.backgrounds} media={media} t={t} lang={lang} iceServers={info.iceServers ?? []} action={<Button type="primary" size="large" block loading={busy} onClick={() => void join()}>{busy ? t.joining : t.join}</Button>}>{problem && <Alert type="error" showIcon title={problem} />}</Precall></section>, true);
   return shell(seat && <JoinRoom key={seat.ticket} seat={seat} media={media} t={t} info={info} lang={lang} onRejoin={() => { setSeat(null); setStep('check'); }} onGone={() => keep(room, null)} />, true);
 }
 

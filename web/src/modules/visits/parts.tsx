@@ -50,7 +50,7 @@ export function DeviceChooser({ media, t, backgrounds = [] }: { media: LocalMedi
 
 /** Before joining: the person sees their own picture, checks camera, microphone, speaker and connection, each with a
  *  plain pass or fail, and chooses which device to use. What they switch off here stays off when they join. */
-export function Precall({ media, t, lang, iceServers, children, action, quiet, backgrounds }: { backgrounds?: Backdrop[]; /** The page already has a heading for this. */ quiet?: boolean; media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
+export function Precall({ media, t, lang, iceServers, children, action, quiet, backgrounds, dialIn }: { /** Offered when the camera or microphone cannot be used (TELE-014). */ dialIn?: { number: string; pin: string } | null; backgrounds?: Backdrop[]; /** The page already has a heading for this. */ quiet?: boolean; media: LocalMedia; t: VisitStrings; lang: Lang; iceServers: IceServer[]; children?: ReactNode; action: ReactNode }) {
   const [heard, setHeard] = useState<'unknown' | 'asking' | 'yes' | 'no'>('unknown');
   const [net, setNet] = useState<'checking' | 'direct' | 'local_only' | 'none'>('checking');
   const started = Boolean(media.stream) || Boolean(media.problem);
@@ -87,6 +87,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet, b
         {blocked && (
           <Alert type="warning" showIcon title={t.blockedTitle} description={<ol className="vv-steps">{permissionHelp(lang).map((s) => <li key={s}>{s}</li>)}</ol>} action={<Button size="small" onClick={() => void media.start()}>{t.tryAgain}</Button>} />
         )}
+        {(blocked || media.problem === 'unsupported') && dialIn && <p>{t.byPhone(dialIn.number, dialIn.pin)}</p>}
         {started && media.problem !== 'unsupported' && (
           <div className="vv-lines-ok" role="list">
             <Line state={cam[0]} label={t.camera} text={cam[1]} />

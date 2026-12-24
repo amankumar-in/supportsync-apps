@@ -103,7 +103,7 @@ route('POST /api/clinical/referrals-out/:id/follow-up', 'record_outgoing_referra
 route('POST /api/clinical/referrals-out/:id/re-refer', 'refer_again', 'Refer the member again', 'final', 'Creates a draft of a new outgoing referral from an earlier one, to the same organization or to another. id: the earlier outgoing referral.', { fields: { to: 'the other organization: organization_id or organization_name' } });
 
 route('GET /api/clinical/review-queue', 'list_review_queue', 'List items waiting for review', 'read', 'Lists notes, care plans and other work waiting for a second person.', { fields: { scope: 'mine, all or sent', type: 'kind of review' } });
-route('POST /api/clinical/review-queue/:id/reassign', 'reassign_review_item', 'Give a review to someone else', 'change', 'Moves a pending review to another reviewer. id: the review item.', { fields: { reviewerId: 'user id of the new reviewer' } });
+route('POST /api/clinical/review-queue/:id/reassign', 'reassign_review_item', 'Give a review to someone else', 'final', 'Moves a pending review to another reviewer. id: the review item.', { fields: { reviewerId: 'user id of the new reviewer' } });
 route('GET /api/clinical/caseload', 'get_caseload_summary', 'Get a caseload summary', 'read', 'Returns caseload counts for staff.', { fields: { userId: 'user id of one staff', detail: 'true to include the member list' } });
 route('GET /api/clinical/supervision-log/:userId', 'get_supervision_log', 'Get a staff supervision log', 'read', 'Returns a staff person\'s supervision sessions. userId: the staff user.', { fields: { from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' } });
 

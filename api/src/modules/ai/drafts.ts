@@ -87,7 +87,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'dismiss_ai_draft', title: 'Dismiss an AI draft', effect: 'change', permission: [], description: 'Takes an AI draft off the list. Nothing in the record changes.', input: z.object({ id: z.uuid().describe('The draft.') }),
-  run: async (ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'dismissed'); return { ok: true }; },
+  name: 'dismiss_ai_draft', title: 'Dismiss an AI draft', effect: 'change', permission: [], description: 'Takes an AI draft off the list. Nothing in the record changes.', input: z.object({ reason: z.string().trim().max(300).optional().describe('Why the draft was rejected, when the person says.'), id: z.uuid().describe('The draft.') }),
+  run: async (ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'dismissed', i.reason ? { reason: i.reason } : null); return { ok: true }; },
 });
 export { DRAFT_KINDS };

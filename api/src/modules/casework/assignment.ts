@@ -36,7 +36,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'assign_case', title: 'Change the care manager of a case', effect: 'change', permission: ['episode.edit'],
+  name: 'assign_case', title: 'Change the care manager of a case', effect: 'final', permission: ['episode.edit'],
   description: 'Sets the lead or the backup care manager of a case. The open tasks of the case move with the lead, and the handoff note stays on the case.',
   input: z.object({
     episode_id: z.uuid('Episode is required.').describe('The case.'), role: z.enum(['lead', 'backup']).describe('Lead care manager or backup.'),
