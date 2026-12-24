@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Input, Modal } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,12 +18,19 @@ interface Candidate { id: string; name: string; reasons: string[]; score: number
 interface MergeEntry { id: string; duplicate_id: string; merged_at: string; merged_by: string | null }
 const useDuplicates = (def: ObjectDef, record: RecordRow) => useQuery({ queryKey: ['duplicates', def.key, record.id, record.updated_at], queryFn: () => api<{ supported: boolean; candidates: Candidate[]; merges: MergeEntry[] }>(`/api/o/${def.key}/${record.id}/duplicates`) });
 
+/** Whether this person may merge members: by permission, or because a program names their role to confirm identity (MEMB-231). */
+export function useMayMergeMembers(): boolean {
+  const { can } = useMeta();
+  const q = useQuery({ queryKey: ['member-merge-access'], enabled: !can('data.merge_members') && can('member.view'), queryFn: () => act<{ may: boolean }>('get_member_merge_access'), staleTime: 5 * 60_000 });
+  return can('data.merge_members') || Boolean(q.data?.may);
+}
+
 /** For the record's menu: takes back a merge. A merge of members says why. */
 export function UndoMerges({ def, record }: { def: ObjectDef; record: RecordRow }) {
   const { can } = useMeta(); const { message } = App.useApp(); const invalidate = useInvalidateRecords(); const { data, refetch } = useDuplicates(def, record);
   const [undoing, setUndoing] = useState<MergeEntry | null>(null); const [reason, setReason] = useState('');
-  const members = def.key === 'member';
-  if (!data?.merges.length || !can(`${def.key}.edit`) || !can(`${def.key}.delete`) || (members && !can('data.merge_members'))) return null;
+  const members = def.key === 'member'; const mayMembers = useMayMergeMembers();
+  if (!data?.merges.length || !can(`${def.key}.edit`) || !can(`${def.key}.delete`) || (members && !mayMembers)) return null;
   const undo = async () => {
     if (!undoing) return;
     if (members && !reason.trim()) { void message.error('Reason is required.'); return; }

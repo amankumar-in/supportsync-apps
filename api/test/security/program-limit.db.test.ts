@@ -34,6 +34,13 @@ describe.skipIf(!url)('programs kept apart', () => {
         const on = await seen(true, object); expect([on.has(a), on.has(b)], `${object} on`).toEqual([true, false]);
       }
       await expect(engine.getRecord(as(true), 'member', other.m)).rejects.toThrow('not found');
+      // A program that names who confirms identity: those roles merge its members, others do not (MEMB-231).
+      const { mayMergeMembers } = await import('../../src/modules/members/steward.js');
+      const who = { ...as(false), role: { ...as(false).role, id: 'role-of-mine' }, can: (p: string) => p === 'data.merge_members' };
+      expect(await mayMergeMembers(who, [mine.m])).toBe(true);
+      await db.query(`update o_program set steward_role_ids = '["role-of-another"]'::jsonb where id = $1`, [ours.id]);
+      expect(await mayMergeMembers(who, [mine.m])).toBe(false);
+      expect(await mayMergeMembers({ ...who, can: () => false, role: { ...who.role, id: 'role-of-another' } }, [mine.m])).toBe(true);
       // Being on the case opens it, whatever the program.
       await db.query(`update o_episode set care_manager_id = $2 where id = $1`, [other.e, me]);
       expect((await seen(true, 'member')).has(other.m)).toBe(true);
