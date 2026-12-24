@@ -16,11 +16,11 @@ import '../../styles/messaging.css';
 
 interface Notice { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: string | null; snoozed_until: string | null; archived_at: string | null; bookmarked_at: string | null; created_at: string; task_id: string | null; following: boolean }
 interface Prefs {
-  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
+  events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'hourly' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
 type Filter = 'all' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
-const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
+const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
 function Centre() {
   const { message, modal } = App.useApp();

@@ -122,6 +122,7 @@ registerDdl(
   `create table if not exists msg_user_setting (
      agency_id uuid not null references agency(id) on delete cascade, user_id text not null, signature text, out_of_office jsonb not null default '{}',
      notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,
+  `alter table msg_user_setting add column if not exists hourly_sent_at timestamptz`,
   // The signature with its formatting, and how long a message can be taken back after Send.
   `alter table msg_user_setting add column if not exists signature_doc jsonb`,
   `alter table msg_user_setting add column if not exists reply_signature_doc jsonb`,

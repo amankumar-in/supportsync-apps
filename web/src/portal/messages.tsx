@@ -13,17 +13,19 @@ import { say } from './say';
 import { Row } from './todos';
 
 interface Message { id: string; thread_id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; files: Array<{ id: string; name: string; mime: string | null }> }
-interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; replies_off: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
+interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; replies_off: boolean; locked?: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
 interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string }
 
 export function MessagesPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const queries = useQueryClient();
+  const { message } = App.useApp();
   const [params, setParams] = useSearchParams();
   const open = params.get('t'); const writing = params.get('new') === '1';
   const [find, setFind] = useState('');
   const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<Data>('/api/portal/messages'), refetchInterval: 30_000 });
-  const unread = q.data?.threads.find((x) => x.id === open)?.unread;
+  // A conversation that stays closed is not read, so nothing is marked.
+  const current = q.data?.threads.find((x) => x.id === open); const unread = current?.locked ? 0 : current?.unread;
   useEffect(() => { if (unread) void papi('/api/portal/messages/read', { json: {} }).then(() => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); }).catch(() => undefined); }, [unread, open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
@@ -33,6 +35,15 @@ export function MessagesPage({ me }: { me: Me }) {
   const topicName = (topic: string | null) => (topic ? t.msgTopics[topic as keyof typeof t.msgTopics] ?? topic : t.team);
 
   const thread = data.threads.find((x) => x.id === open);
+  const unlock = () => void papi('/api/portal/messages/unlock', { json: {} }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t)));
+  if (thread?.locked) return (
+    <>
+      <BackLink label={t.allMessages} onClick={() => setParams({})} />
+      <h1 className="pt-hello">{t.messages}</h1>
+      {emergency}
+      <Card><p>{t.lockedWhy}</p><Button type="primary" size="large" block onClick={unlock}>{t.showMessages}</Button></Card>
+    </>
+  );
   if (thread) return <Conversation data={data} thread={thread} title={topicName(thread.topic)} emergency={emergency} onSent={() => void q.refetch()} onBack={() => setParams({})} />;
 
   if (writing || data.threads.length === 0) return (
@@ -59,7 +70,7 @@ export function MessagesPage({ me }: { me: Me }) {
       <Input size="large" allowClear value={find} onChange={(e) => setFind(e.target.value)} placeholder={t.findMessages} aria-label={t.findMessages} />
       {shown.length === 0 ? <p className="pt-quiet">{t.nothingFound}</p> : (
         <ul className="pt-rows">{shown.map((x) => (
-          <Row key={x.id} icon="chat" onClick={() => setParams({ t: x.id })} title={x.from.team ? [x.from.name, x.from.role].filter(Boolean).join(', ') : t.youWrote} line={<>{x.preview}<br />{[topicName(x.topic), longDate(x.last_at, lang)].join(' · ')}</>}
+          <Row key={x.id} icon="chat" onClick={() => setParams({ t: x.id })} title={x.from.team ? [x.from.name, x.from.role].filter(Boolean).join(', ') : t.youWrote} line={<>{x.locked ? t.lockedThread : x.preview}<br />{[topicName(x.topic), longDate(x.last_at, lang)].join(' · ')}</>}
             tag={x.unread > 0 ? <Tag color="red">{t.newMessages(x.unread)}</Tag> : undefined} />
         ))}</ul>
       )}

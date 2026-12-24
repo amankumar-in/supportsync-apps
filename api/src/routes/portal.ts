@@ -44,12 +44,15 @@ import { sendToPerson } from '../modules/messaging/send.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
 import { safeContactProblem } from '../modules/programs/groups.js';
+import { HttpError } from '../lib/errors.js';
 import { agencyToday } from '../lib/agency-date.js';
 
 let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
 const id = z.object({ id: uuid });
 const token = z.object({ token: z.string().min(12).max(80) });
+/** A refusal to prove is an answer here, not an error: what needs proof is left out. */
+const ifProof = (error: unknown): boolean => { if (error instanceof HttpError && error.code === 'prove_again') return false; throw error; };
 const note = z.object({ note: z.string().max(1000).nullable().optional() });
 
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
@@ -164,7 +167,11 @@ export async function portalRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
 
-  app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
+  /** Whether this sign-in showed recently enough who is there; signing in counts. */
+  const provenNow = async (request: FastifyRequest, view: portal.View) => requireProof(request, view).then(() => true, ifProof);
+  app.get('/api/portal/messages', async (request) => { const view = await portal.requireView(request); return portal.listMessages(view, await provenNow(request, view)); });
+  /** Asks who is there, so that a sensitive conversation can be read. */
+  app.post('/api/portal/messages/unlock', async (request) => { await requireProof(request, await portal.requireView(request)); return { ok: true }; });
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({
     body: z.string().max(4000), thread_id: uuid.nullable().optional(), topic: z.enum(portal.MESSAGE_TOPICS).nullable().optional(), uploads: z.array(uuid).max(5).optional(), key: z.string().max(60).nullable().optional(),
   }).parse(request.body)));
@@ -175,10 +182,10 @@ export async function portalRoutes(app: FastifyInstance) {
     return startUpload(await portal.requireView(request), null, file, true);
   });
   app.get<{ Params: { id: string } }>('/api/portal/messages/files/:id', async (request, reply) => {
-    const file = await portal.messageFile(await portal.requireView(request), uuid.parse(request.params.id));
+    const view = await portal.requireView(request); const file = await portal.messageFile(view, uuid.parse(request.params.id), await provenNow(request, view));
     return sendUpload(reply, file);
   });
-  app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
+  app.post('/api/portal/messages/read', async (request) => { const view = await portal.requireView(request); await portal.markMessagesRead(view, await provenNow(request, view)); return { ok: true }; });
 
   // Bills and payments (only where the agency has member billing on).
   app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));

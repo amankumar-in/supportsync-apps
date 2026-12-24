@@ -83,7 +83,7 @@ export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
 
 // ----- Per person -----
 
-export type EmailPref = 'off' | 'instant' | 'daily' | 'weekly';
+export type EmailPref = 'off' | 'instant' | 'hourly' | 'daily' | 'weekly';
 export interface EventPref { in_app: boolean; email: EmailPref; push: boolean }
 export interface NotifyPrefs { events: Record<string, Partial<EventPref>>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null }
 export const UNDO_CHOICES = [0, 5, 10, 20, 30] as const;

@@ -626,7 +626,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const clock = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/).nullable();
     const body = z.object({
-      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
+      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
       digestHour: z.number().int().min(0).max(23).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), pausedUntil: z.string().nullable().optional(),
     }).parse(request.body);
     const s = await userSetting(ctx.agency.id, ctx.user.id);

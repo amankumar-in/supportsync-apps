@@ -615,7 +615,8 @@ async function away(agencyId: string, userIds: string[]) {
   return found;
 }
 
-export async function listMessages(view: View) {
+/** `proven`: the person showed recently enough that it is them. Without that, what a sensitive conversation says stays closed (COMM-097). */
+export async function listMessages(view: View, proven = true) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const rows = await myMessages(view);
   const marks = new Map((view.account ? await query<{ thread_id: string; saved: boolean; hidden_at: Date | null }>(`select thread_id, saved, hidden_at from portal_thread_mark where account_id = $1 and agency_id = $2`, [view.account.id, view.agency.id]) : []).map((m) => [m.thread_id, m]));
@@ -623,7 +624,7 @@ export async function listMessages(view: View) {
   const threads = [...new Set(rows.map((m) => m.thread_id))].map((id) => {
     const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
     return {
-      id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
+      id, locked: last.guarded && !proven, topic: last.guarded && !proven ? null : last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.guarded && !proven ? '' : last.body.slice(0, 120),
       from: { team: last.direction === 'out', name: last.direction === 'out' ? last.author_name.split(' ')[0] : last.author_name, user_id: last.direction === 'out' ? last.author_user_id : null }, unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
       // Put away until something new is written in it.
       replies_off: Boolean(last.replies_off), hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
@@ -634,7 +635,7 @@ export async function listMessages(view: View) {
   return {
     can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
     threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
-    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    messages: rows.filter((m) => proven || !m.guarded).map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
     response_time_text: (view.lang === 'es' && spanishApproved(view.settings) && view.settings.response_time_text_es) || view.settings.response_time_text,
   };
 }
@@ -650,11 +651,11 @@ export async function markThread(view: View, threadId: string, patch: { saved?: 
 }
 
 /** A file is opened only from a message this person can see. */
-export async function messageFile(view: View, fileId: string): Promise<{ name: string; mime: string; storage_key: string }> {
+export async function messageFile(view: View, fileId: string, proven = true): Promise<{ name: string; mime: string; storage_key: string }> {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const mine = (await myMessages(view)).some((m) => m.attachments.some((a) => a.id === fileId));
+  const found = (await myMessages(view)).find((m) => m.attachments.some((a) => a.id === fileId)); const mine = Boolean(found);
   const [row] = mine ? await query<{ name: string; mime: string; storage_key: string }>(`select name, mime, storage_key from attachment where id = $1 and agency_id = $2 and deleted_at is null`, [fileId, view.agency.id]) : [];
-  if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
+  if (!row || !row.storage_key.startsWith('messaging') || (found!.guarded && !proven)) throw notFound('File');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_file_opened', detail: { id: fileId } });
   return row;
 }
@@ -711,8 +712,8 @@ async function messageAttachment(agencyId: string, threadId: string, file: { nam
   return { id: row!.id, name: file.name, mime: file.mime, size: file.size };
 }
 
-export async function markMessagesRead(view: View) {
-  if (!view.preview && allowed(view, { scope: 'messages' }).allow) await appMarkRead(view.agency.id, personOf(view));
+export async function markMessagesRead(view: View, proven = true) {
+  if (!view.preview && allowed(view, { scope: 'messages' }).allow) await appMarkRead(view.agency.id, personOf(view), proven);
   return { ok: true };
 }
 
