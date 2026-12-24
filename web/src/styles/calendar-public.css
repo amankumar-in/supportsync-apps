@@ -2,7 +2,6 @@
 .calp-shell { min-height: 100dvh; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; background: var(--ant-color-bg-layout); }
 .calp-card.ant-card { width: 100%; max-width: 1020px; box-shadow: var(--ant-box-shadow-tertiary); }
 .calp-card.calp-narrow { max-width: 520px; }
-.calp-title.ant-typography { margin: 0 0 4px; }
 .calp-types { display: grid; gap: 10px; }
 .calp-type { display: grid; gap: 2px; text-align: start; padding: 14px 16px; border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
 .calp-type:hover, .calp-type:focus-visible { border-color: var(--ant-color-primary); outline: none; box-shadow: 0 0 0 2px var(--ant-color-primary-bg); }

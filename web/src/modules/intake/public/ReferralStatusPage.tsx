@@ -13,11 +13,11 @@ export function ReferralStatusPage() {
   const { token } = useParams();
   const q = useQuery({ queryKey: ['referral-status', token], retry: false, queryFn: () => api<View>(`/api/public/referral-status/${token}`) });
   if (q.isLoading) return <PublicFrame agency={{ name: '' }}><Skeleton active /></PublicFrame>;
-  if (!q.data) return <PublicFrame agency={{ name: '' }}><Typography.Title level={3}>This link no longer works</Typography.Title><Typography.Paragraph>Ask the agency for a new one.</Typography.Paragraph></PublicFrame>;
+  if (!q.data) return <PublicFrame agency={{ name: '' }}><h1 className="ss-page-name">This link no longer works</h1><Typography.Paragraph>Ask the agency for a new one.</Typography.Paragraph></PublicFrame>;
   const d = q.data;
   return (
     <PublicFrame agency={d.agency}>
-      <Typography.Title level={3}>{d.status}</Typography.Title>
+      <h1 className="ss-page-name">{d.status}</h1>
       <Facts items={[['Referral', d.reference], ['Received', d.received_at ? formatDate(d.received_at) : 'Not recorded']]} />
       {d.agency.phone && <Typography.Paragraph type="secondary">Questions? Call {d.agency.phone}.</Typography.Paragraph>}
     </PublicFrame>

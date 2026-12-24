@@ -2,32 +2,31 @@
 import { App, Checkbox, Form, Input, Modal, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import type { RecordRow } from '../../lib/types';
+import { listRecords } from '../../lib/records';
 import { PicklistInput } from '../../platform/FieldInput';
 import { Notice } from '../../ui/Page';
 import { act } from '../cards/data';
-import { errorText } from './data';
+import { errorText, firstReason } from './data';
 
 interface Values { care_team_member_id: string; categories: string[]; purpose: string; subject: string; message: string; days: number; password: string; address_confirmed: boolean }
 
 export function OutsideSummary({ memberId, onClose, onSent }: { memberId: string; onClose: () => void; onSent: () => void }) {
   const { picklist } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm<Values>();
   const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const team = useQuery({ queryKey: ['messaging', 'outside-team', memberId], queryFn: () => api<{ records: RecordRow[] }>(`/api/o/care_team_member?${new URLSearchParams({ 'f.member_id': memberId, pageSize: '100' })}`) });
+  const team = useQuery({ queryKey: ['messaging', 'outside-team', memberId], queryFn: () => listRecords('care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 100 } as Parameters<typeof listRecords>[1]) });
   const people = (team.data?.records ?? []).filter((p) => p.kind === 'outside' && p.active !== false);
   const send = async () => {
     const v = await form.validateFields(); setBusy(true); setProblem(null);
     try {
       const done = await act('send_outside_summary', { ...v }) as { sent: boolean; reasons: string[] };
-      if (!done.sent) { setProblem(done.reasons.join(' ')); return; }
+      if (!done.sent) { setProblem(firstReason(done.reasons)); return; }
       void message.success('Summary sent'); onSent(); onClose();
     } catch (e) { setProblem(errorText(e, 'The summary was not sent.')); } finally { setBusy(false); }
   };
   return (
     <Modal open title="Secure summary" okText="Send" confirmLoading={busy} onOk={() => void send()} onCancel={onClose} width={640}>
-      <Notice of={[problem && { tone: 'bad', title: problem }, team.isSuccess && people.length === 0 && { tone: 'info', title: 'No outside care team member', why: 'Add one on the care plan’s care team, with an email address.' }]} />
+      <Notice of={[team.isError && { tone: 'bad', title: 'The care team could not be loaded', why: errorText(team.error) }, problem && { tone: 'bad', title: problem }, team.isSuccess && people.length === 0 && { tone: 'info', title: 'No outside care team member', why: 'Add one on the care plan’s care team, with an email address.' }]} />
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ purpose: 'care_coordination', days: 7 }}>
         <Form.Item name="care_team_member_id" label="Send to" rules={[{ required: true, message: 'Choose who receives it.' }]}>
           <Select loading={team.isLoading} placeholder="Select" options={people.map((p) => ({ value: p.id, label: p.email ? String(p.name) : `${String(p.name)} (no email address)`, disabled: !p.email }))} />

@@ -73,7 +73,7 @@ export function RolesSetup() {
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <div><Typography.Title level={3} className="ss-page-title">Roles and permissions</Typography.Title></div>
+        <div><Typography.Title level={1} className="ss-page-title">Roles and permissions</Typography.Title></div>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => startNew()}>New role</Button>
       </header>
       <div className="ss-setup">

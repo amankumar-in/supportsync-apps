@@ -15,7 +15,7 @@ import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
 import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
-interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
+interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean; /** Its name for a screen reader, where no label of a form points at it. */ 'aria-label'?: string }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
 export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
@@ -43,7 +43,7 @@ export function TimeInput({ value, onChange, id, disabled }: InputProps<string>)
   return <TimePicker id={id} disabled={disabled} className="ss-full" use12Hours format="h:mm A" minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(time) => onChange?.(time ? time.format('HH:mm') : null)} />;
 }
 
-export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose }: InputProps<string> & { object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose, 'aria-label': label }: InputProps<string> & { object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
   const { object: getObject } = useMeta();
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState<{ id: string; name: string } | null>(value && initialLabel ? { id: value, name: initialLabel } : null);
@@ -60,6 +60,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   return (
     <Select
       id={id}
+      aria-label={label}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
       allowClear
@@ -75,7 +76,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, 'aria-label': label }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -83,6 +84,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
   return (
     <Select
       id={id}
+      aria-label={label}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(people.length)}
@@ -97,13 +99,14 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
 }
 
 const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
-export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select' }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select', 'aria-label': label }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
   const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
       id={id}
+      aria-label={label}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(options.length)}

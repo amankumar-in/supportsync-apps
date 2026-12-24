@@ -32,7 +32,7 @@ describe.skipIf(!url)('message templates', () => {
   const at = async (iso: string) => { clock.setClockOffset(new Date(iso).getTime() - Date.now()); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${slug}.test`, password } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; };
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', WEB_ORIGINS: 'http://localhost:5183', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     const { buildApp } = await import('../../src/app.js'); db = await import('../../src/db/client.js'); clock = await import('../../src/lib/clock.js'); svc = await import('../../src/modules/messaging/service.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); slug = `zztest-tpl-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Harbor', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;

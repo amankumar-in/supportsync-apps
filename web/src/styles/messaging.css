@@ -53,7 +53,8 @@
 .msg-aside { min-width: 0; min-height: 0; overflow-y: auto; padding: var(--ss-16); border-inline-start: 1px solid var(--ss-line); }
 .msg-inbox:not(.msg-inbox-aside) > .msg-conversation { grid-column-end: -1; }
 /* An upright tablet: the list above, the conversation below. */
-.msg-inbox-stacked { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 34%) minmax(0, 1fr); }
+.msg-inbox-stacked { grid-template-columns: minmax(0, 1fr); }
+.msg-inbox-stacked.is-open { grid-template-rows: minmax(200px, 34%) minmax(0, 1fr); }
 .msg-inbox-stacked > .msg-list-pane { border-inline-end: 0; border-block-end: 1px solid var(--ss-line); }
 .msg-picture { display: block; max-width: 100%; height: auto; margin-block: var(--ss-8); border-radius: var(--ant-border-radius); }
 .msg-audio { display: block; width: min(100%, 26em); margin-block: var(--ss-8); }
@@ -154,7 +155,8 @@
 .msg-composer-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .msg-channel-picker { max-width: 100%; overflow-x: auto; }
 .msg-channel-option { display: inline-flex; align-items: center; gap: 6px; }
-.msg-channel-why { margin: 0; padding: 8px 10px; list-style: none; display: grid; gap: 4px; font-size: 13px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
+.msg-channel-why { margin: 0; padding: 8px 10px; font-size: 13px; border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
 .msg-channel-why .anticon { color: var(--ant-color-error); margin-inline-end: 4px; }
 .msg-composer-alert.ant-alert { padding: 6px 10px; }
 .msg-composer-hints { display: grid; gap: 4px; }
@@ -292,12 +294,16 @@
 @media (max-width: 767px) {
   .msg-conv-head { flex-wrap: nowrap; padding: var(--ss-8) var(--ss-pad); }
   .msg-conv-title { min-width: 0; }
+  .msg-compose-row { flex-wrap: wrap; }
+  .msg-compose-row > .ant-radio-group { margin-inline-start: 38px; }
+  .msg-compose .msg-compose-field { flex-basis: calc(100% - 38px); }
   .msg-conv-actions { flex: none; }
   .msg-scroll, .chat-scroll { padding-inline: 10px; }
   .msg-composer, .chat-writer { padding-inline: 10px; }
   .msg-item { max-width: 100%; }
-  .msg-channel-word { display: none; }
-  .msg-channel-picker .ant-segmented-item-selected .msg-channel-word { display: inline; }
+  /* Only the icon is seen; a screen reader still says the word. */
+  .msg-channel-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .msg-channel-picker .ant-segmented-item-selected .msg-channel-word { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
   .msg-template-select, .msg-purpose-select { min-width: 0; flex: 1 1 100%; max-width: none; }
   .msg-shortcut-row { grid-template-columns: 110px 1fr; }
   .chat-writer-tip { display: none; }
@@ -437,3 +443,11 @@
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside) :is(.ant-segmented-item-label, .ant-select, .ant-btn, .dc-tool) { display: inline-flex; align-items: center; }
   .msg-row-check { padding: 0; } .msg-row-check .ant-checkbox-wrapper { min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
 }
+
+/* Each thing to press is at least 24 pixels high (WCAG 2.5.8). */
+.msg-link-button, .msg-compose-title { min-height: 24px; }
+.msg-conv-subject .ant-typography-edit { display: inline-grid; place-items: center; min-width: 24px; min-height: 24px; }
+.msg-channel-option { position: relative; }
+.msg-people a { display: inline-block; line-height: 24px; }
+.msg-people .msg-quiet { white-space: nowrap; }
+.msg-why p { margin: 0; }

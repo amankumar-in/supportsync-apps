@@ -1,4 +1,5 @@
 // Rules that give a new conversation to somebody. They run in order and the first that fits applies. Precedent: Front's inbox rules (when, then, in words).
+import { useTemplates } from '../templates';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Select } from 'antd';
 import { useState } from 'react';
@@ -20,8 +21,8 @@ const CHANNELS = [{ value: 'sms', label: 'Text message' }, { value: 'email', lab
 function RuleForm({ rule: r, next, onClose, onSaved }: { rule: Rule | null; next: number; onClose: () => void; onSaved: (text: string) => Promise<void> }) {
   const { modal } = App.useApp(); const { picklist } = useMeta(); const { data: boot } = useBootstrap(); const [form] = Form.useForm<Values>(); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const assign = Form.useWatch('assign', form) ?? r?.then.assign; const trigger = Form.useWatch('trigger', form) ?? r?.when.trigger ?? 'new';
-  const asked = useQuery({ queryKey: ['messaging', 'templates', 'rules'], queryFn: () => api<{ templates: Array<{ id: string; name: string; approved?: boolean | null; active?: boolean | null }> }>('/api/messaging/templates') });
-  const templates = (asked.data?.templates ?? []).filter((t) => t.approved === true && t.active !== false).map((t) => ({ value: t.id, label: t.name })); const languages = (picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const queues = (boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }));
+  const asked = useTemplates();
+  const templates = (asked.data ?? []).filter((t) => t.approved === true && t.active !== false && t.channel !== 'todo' && !t.variant_of_id).map((t) => ({ value: t.id, label: t.name })); const languages = (picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const queues = (boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }));
   const close = () => { if (dirty) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const submit = async (v: Values) => {
     setBusy(true); setProblem(null);

@@ -684,7 +684,7 @@ td .pg-nothing p { margin-inline: auto; }
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
-.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child { display: inline; }
+.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) { display: inline; }
 .ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
@@ -723,3 +723,12 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
 .ai-optional { color: var(--ant-color-text-secondary); }
+
+/* The page takes the focus after a change of address (lib/spoken-page.ts); it is no control, so it shows no ring. */
+main:focus { outline: none; }
+
+/* The name of a public page that has no frame of its own for it. */
+.ss-page-name { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
+
+/* A small switch is pressed with a finger too: the area around it counts, the look stays. */
+@media (pointer: coarse) { .ant-switch-small { position: relative; } .ant-switch-small::after { content: ''; position: absolute; inset: calc(var(--ss-16) * -0.9) calc(var(--ss-8) * -1); } }

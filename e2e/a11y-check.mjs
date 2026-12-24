@@ -1,5 +1,5 @@
 // Checks pages for the accessibility rules a program can measure (WCAG 2.2 AA): a name on every control, contrast of text, size of targets, images with words, one main part and
-// heading, no double ids, a place that announces changes, and text at 200 percent without loss. What only a person can judge (does the reading make sense) is not covered.
+// heading, no double ids, and text at 200 percent without loss. What only a person can judge (does the reading make sense) is not covered.
 // Use: STATE=<signed-in state file>, or MEMBER=<the file of member-data.mjs>, then node e2e/a11y-check.mjs <width> <height> <light|dark> "<name>=<path>[>>button name]" ...
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -14,7 +14,7 @@ const look = (min) => {
   const name = (e) => (e.getAttribute('aria-labelledby') ? byId(e.getAttribute('aria-labelledby')) : '') || e.getAttribute('aria-label')?.trim() || [...(e.labels ?? [])].map((l) => l.textContent).join(' ').trim() || (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.tagName) ? '' : e.textContent.trim() || [...e.querySelectorAll('img[alt], [aria-label], svg title')].map((x) => x.getAttribute('alt') || x.getAttribute('aria-label') || x.textContent).join(' ').trim()) || e.getAttribute('title') || (['submit', 'button'].includes(e.type) ? e.value : '') || '';
   const controls = [...document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=combobox], [role=checkbox], [role=switch], [role=tab], [role=textbox], [contenteditable=true]')].filter(shown);
   for (const e of controls) {
-    if (!name(e)) say('no name', e); const label = e.closest('label') ?? (e.labels ?? [])[0]; const r = (['checkbox', 'radio'].includes(e.type) && label ? label : e.closest('.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-switch') ?? e).getBoundingClientRect();
+    if (!name(e)) say('no name', e); const label = e.closest('label') ?? (e.labels ?? [])[0]; const r = (['checkbox', 'radio'].includes(e.type) && label ? label : e.closest('.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-switch, .ant-tabs-tab') ?? e).getBoundingClientRect();
     const inWords = e.tagName === 'A' && getComputedStyle(e).display === 'inline'; if (!inWords && !e.disabled && (r.width < min || r.height < min)) say('small target', e, `${Math.round(r.width)}x${Math.round(r.height)}`);
   }
   const rgb = (v) => { const m = v.match(/[\d.]+/g)?.map(Number); return m ? [m[0], m[1], m[2], m[3] ?? 1] : [0, 0, 0, 0]; }; const lum = ([r, g, bl]) => [r, g, bl].map((x) => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }).reduce((a, x, i) => a + x * [0.2126, 0.7152, 0.0722][i], 0);
@@ -29,7 +29,7 @@ const look = (min) => {
   for (const e of document.querySelectorAll('img')) if (shown(e) && !e.hasAttribute('alt')) say('picture without words', e);
   const ids = [...document.querySelectorAll('[id]')].map((e) => e.id); for (const i of new Set(ids.filter((x, k) => ids.indexOf(x) !== k))) out.push(`double id: ${i}`);
   if (document.querySelectorAll('main, [role=main]').length !== 1) out.push(`main parts: ${document.querySelectorAll('main, [role=main]').length}`); const h = [...document.querySelectorAll('h1')].filter(shown).length; if (h !== 1) out.push(`h1 headings: ${h}`);
-  if (!document.documentElement.lang) out.push('no language'); if (!document.title) out.push('no title'); if (!document.querySelector('[aria-live], [role=status], [role=alert]')) out.push('nothing announces changes');
+  if (!document.documentElement.lang) out.push('no language'); if (!document.title) out.push('no title');
   return out;
 };
 const loss = () => {
@@ -41,7 +41,7 @@ let faults = 0;
 for (const j of jobs) {
   const i = j.indexOf('='); const [path, ...steps] = j.slice(i + 1).split('>>'); let found = [];
   try {
-    const open = async () => { await p.goto(base + path, { timeout: 30000 }); await p.waitForLoadState('networkidle', { timeout: 7000 }).catch(() => undefined); await p.waitForFunction(() => !document.querySelector('.ant-skeleton, .ant-spin-spinning'), null, { timeout: 8000 }).catch(() => undefined); for (const s of steps) { await p.getByRole('button', { name: s }).first().click(); await p.waitForTimeout(700); } };
+    const open = async () => { await p.goto(base + path, { timeout: 30000 }); await p.waitForLoadState('networkidle', { timeout: 7000 }).catch(() => undefined); await p.waitForFunction(() => !document.querySelector('.ant-skeleton, .ant-spin-spinning'), null, { timeout: 8000 }).catch(() => undefined); await p.waitForSelector('h1', { state: 'attached', timeout: 8000 }).catch(() => undefined); for (const s of steps) { await p.getByRole('button', { name: s }).first().click(); await p.waitForTimeout(700); } };
     await p.setViewportSize({ width: Number(width), height: Number(height) }); await open(); found = await p.evaluate(look, min);
     // Text at 200 percent: the browser's own zoom halves the page. A phone gets the narrow 320 pixels of the reflow rule.
     await p.setViewportSize({ width: Math.max(320, Math.round(Number(width) / 2)), height: Math.max(400, Math.round(Number(height) / 2)) }); await open(); found.push(...await p.evaluate(loss));

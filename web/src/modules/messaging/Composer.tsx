@@ -13,7 +13,7 @@ import type { JSONContent } from '@tiptap/core';
 import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { channelIcon, fileUrl } from './Bits';
-import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, CHANNEL_LABELS } from './data';
+import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, CHANNEL_LABELS } from './data';
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor, type EmailEditorHandle } from './EmailEditor';
 import { docOf, picturesIn, wordsOf } from './rich';
@@ -134,12 +134,12 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       const draftId = await draft.settle();
       const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ undo: true, draftId, ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) }) });
       if (r.outcome === 'blocked') {
-        announce(`Not sent. ${r.reasons.join(' ')}`, true);
-        notification.error({ title: 'Not sent', description: <ul className="msg-reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
+        announce(`Not sent. ${firstReason(r.reasons)}`, true);
+        notification.error({ title: 'Not sent', description: firstReason(r.reasons), duration: 0 });
       } else { draft.done(); clear(); after(r, channel); if (snooze) await api(`/api/messaging/threads/${threadId}`, { method: 'PATCH', json: { snoozedUntil: snooze } }); }
       onTyping(false);
       onSent();
-    } catch (e) { announce(errorText(e, 'Could not send.'), true); message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
+    } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
   };
   const runPreview = async () => {
     setBusy(true);
@@ -176,7 +176,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       </div>
       {showWhy && unavailable.length > 0 && (
         <ul className="msg-channel-why">
-          {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {o.reasons.join(' ')}</li>)}
+          {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
         </ul>
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
@@ -266,8 +266,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
             )}
             {(detail.person as { object?: string } | null)?.object === 'member_contact' && channel !== 'secure' && <Alert type="warning" showIcon title="This goes to a helper. Say nothing about the member’s care." />}
             {preview.simulated && <Alert type="warning" showIcon title="Not connected. Messages are simulated and reach no one." />}
-            {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'Cannot be sent' : 'Held'} description={<ul className="msg-reasons">{preview.reasons.map((r) => <li key={r}>{r}</li>)}</ul>} />}
-            {others.length > 0 && <div><Typography.Text strong>Other ways</Typography.Text><ul className="msg-reasons">{others.map((o) => <li key={o.channel}><strong>{CHANNEL_LABELS[o.channel as Channel]}</strong>{': '}{o.result.outcome === 'preview' && !o.result.checks.some((c) => !c.passed && c.effect === 'block') && o.result.reasons.length === 0 ? o.result.outside?.body ?? 'The words stay in the member website.' : o.result.reasons.join(' ')}</li>)}</ul></div>}
+            {preview.reasons.length > 0 && <Alert type={previewBlocked ? 'error' : 'info'} showIcon title={previewBlocked ? 'Cannot be sent' : 'Held'} description={firstReason(preview.reasons)} />}
+            {others.length > 0 && <div><Typography.Text strong>Other ways</Typography.Text><ul className="msg-reasons">{others.map((o) => <li key={o.channel}><strong>{CHANNEL_LABELS[o.channel as Channel]}</strong>{': '}{o.result.outcome === 'preview' && !o.result.checks.some((c) => !c.passed && c.effect === 'block') && o.result.reasons.length === 0 ? o.result.outside?.body ?? 'The words stay in the member website.' : firstReason(o.result.reasons)}</li>)}</ul></div>}
             <div><Typography.Text strong>Rules checked</Typography.Text><ChecksList checks={preview.checks} /></div>
           </Space>
         )}

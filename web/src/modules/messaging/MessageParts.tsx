@@ -14,7 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { Notice } from '../../ui/Page';
 import { act } from '../cards/data';
 import { fileUrl } from './Bits';
-import { type Attachment, type Copy, errorText, fileSize, type Message, type SendResult, type ThreadDetail } from './data';
+import { type Attachment, type Copy, errorText, firstReason, fileSize, type Message, type SendResult, type ThreadDetail } from './data';
 import { EmailEditor } from './EmailEditor';
 import { picturesIn, wordsOf } from './rich';
 import { CopyField, useAfterSend } from './writing';
@@ -85,7 +85,7 @@ function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { deta
   if (!may) return <Notice of={[{ tone: 'warn', title: 'Your role can’t share a member’s messages outside the agency', why: 'Ask the member’s care manager to send it.' }]} />;
   return (
     <Form id="msg-forward" layout="vertical" onFinish={() => void send()} requiredMark={false}>
-      <Notice of={[why.length > 0 && { tone: 'bad', title: 'Not sent', why: why.join(' ') }]} />
+      <Notice of={[why.length > 0 && { tone: 'bad', title: 'Not sent', why: firstReason(why) }]} />
       <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="msg-copies"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
       <Form.Item label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Form.Item>
       <Form.Item label="Message (optional)"><EmailEditor label="Message" doc={doc} onChange={setDoc} /></Form.Item>

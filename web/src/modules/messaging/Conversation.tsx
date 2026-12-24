@@ -28,7 +28,7 @@ import { Icon } from '../../ui/Icon';
 import { DetailsBody, DetailsDrawer } from './Details';
 import { CallDialog } from './CallDialog';
 import { LinkDialog, MemberTodoDialog, MergeDialog, SnoozeDialog, TaskDialog } from './Dialogs';
-import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
+import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, firstReason, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
 
 export interface ConversationHandle { reply: () => void; note: () => void; assign: () => void; close: () => void; snooze: () => void; unread: () => void }
 
@@ -115,7 +115,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
         {m.reasons?.length > 0 && m.status !== 'sent' && m.status !== 'delivered' ? (
           <div className={m.status === 'scheduled' ? 'msg-why msg-why-hold' : 'msg-why'} role="note">
             <strong>{m.status === 'scheduled' ? 'Held' : m.status === 'failed' ? 'Not delivered' : 'Not sent'}</strong>
-            <ul className="msg-reasons">{m.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+            <p>{firstReason(m.reasons)}</p>
           </div>
         ) : null}
       </div>

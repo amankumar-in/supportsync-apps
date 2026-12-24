@@ -1,11 +1,13 @@
 // Who reads a conversation about a member (COMM-130), who may be brought into one (COMM-060), and what a change of hands says (COMM-057, 067).
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)('conversations and who may open them', () => {
   let db: typeof import('../../src/db/client.js'); let agencyId = ''; let threadId = ''; let queueId = '';
   const people: Record<string, string> = {};
 
+  /** The time of day decides what may be sent: noon in California, so that a run at night finds no quiet hours. */
+  const noon = async () => (await import('../../src/lib/clock.js')).setClockOffset(new Date('2026-12-23T20:00:00Z').getTime() - Date.now()); afterEach(async () => { (await import('../../src/lib/clock.js')).setClockOffset(0); });
   const ctxOf = async (role: string) => (await (await import('../../src/modules/reports/store.js')).ctxForUser(agencyId, people[role]!))!;
 
   beforeAll(async () => {
@@ -24,7 +26,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     queueId = queue.id;
     threadId = (await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST about a member' })).id;
   }, 120_000);
-  afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+  afterAll(async () => { (await import('../../src/lib/clock.js')).setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
   it('keeps what is said about a member from billing, in the inbox and in the record lists', async () => {
     const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
@@ -129,7 +131,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(out).not.toContain('url(');
   });
 
-  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => {
+  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => { await noon();
     const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
     const secure = await import('../../src/modules/messaging/secure-email.js'); const { runAction } = await import('../../src/platform/actions.js');
     const admin = await ctxOf('agency_admin');

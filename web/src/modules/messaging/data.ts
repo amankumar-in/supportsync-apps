@@ -159,3 +159,6 @@ export async function uploadFile(file: File, scope: 'conversation' | 'chat', rec
   form.append('file', file);
   return api<Attachment>('/api/messaging/files', { method: 'POST', body: form });
 }
+
+/** One refusal at a time: the server puts first what stops everything, then what the person can put right. The next one shows when this one is solved; the preview lists every rule. */
+export const firstReason = (reasons: string[] | null | undefined): string => reasons?.[0] ?? 'The message was not sent.';

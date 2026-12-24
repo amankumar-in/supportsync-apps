@@ -12,19 +12,20 @@ import { Icon } from '../../ui/Icon';
 import { Facts, Section, Status } from '../../ui/Page';
 import { type Bootstrap, errorText, type Thread, type ThreadDetail } from './data';
 import { ContactPermissions, useCommunicationLog } from './Permissions';
-import type { RecordRow } from '../../lib/types';
+import { listRecords } from '../../lib/records';
 
 const clock = (t: string) => { const [h = 0, m = 0] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const KIND: Record<string, string> = { helper: 'Helper', unknown: 'Not matched' };
 /** What to know about the member while answering them: how to reach them safely, open tasks, what is booked, other conversations (COMM-068). */
 function AboutMember({ memberId, threadId }: { memberId: string; threadId: string }) {
   const { can } = useMeta(); const log = useCommunicationLog('member', memberId, true); const rules = log.data?.rules;
-  const rows = (object: string) => ({ queryKey: ['messaging', 'about', object, memberId], enabled: can(`${object}.view`), queryFn: () => api<{ records: RecordRow[] }>(`/api/o/${object}?${new URLSearchParams({ 'f.member_id': memberId, pageSize: '100' })}`) });
-  const tasks = useQuery(rows('task')); const events = useQuery(rows('calendar_event'));
-  const threads = useQuery({ queryKey: ['messaging', 'threads', 'record', 'member', memberId, 'about'], queryFn: () => api<{ threads: Thread[] }>('/api/messaging/threads/query', { json: { memberId, pageSize: 6 } }) });
   const [since] = useState(() => new Date(Date.now()).toISOString());
-  const open = (tasks.data?.records ?? []).filter((r) => r.status !== 'completed' && r.status !== 'canceled').slice(0, 5);
-  const soon = (events.data?.records ?? []).filter((r) => String(r.start_at ?? '') >= since && r.status !== 'canceled').sort((a, b) => String(a.start_at).localeCompare(String(b.start_at))).slice(0, 5);
+  const rows = (object: string, filters: Array<{ field: string; op: string; value: unknown }>, by: string) => ({ queryKey: ['messaging', 'about', object, memberId], enabled: can(`${object}.view`), queryFn: () => listRecords(object, { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...filters], sort: [{ field: by, dir: 'asc' }], pageSize: 5 } as Parameters<typeof listRecords>[1]) });
+  const tasks = useQuery(rows('task', [{ field: 'status', op: 'not_in', value: ['done', 'cancelled'] }], 'due_date')); const events = useQuery(rows('calendar_event', [{ field: 'start_at', op: 'gte', value: since }, { field: 'status', op: 'ne', value: 'cancelled' }], 'start_at'));
+  // Nothing found is said only when the question was answered.
+  const none = (q: { isSuccess: boolean; isError: boolean }, words: string) => (q.isError ? <li className="msg-quiet">Could not be loaded</li> : q.isSuccess ? <li className="msg-quiet">{words}</li> : null);
+  const threads = useQuery({ queryKey: ['messaging', 'threads', 'record', 'member', memberId, 'about'], queryFn: () => api<{ threads: Thread[] }>('/api/messaging/threads/query', { json: { memberId, pageSize: 6 } }) });
+  const open = tasks.data?.records ?? []; const soon = events.data?.records ?? [];
   const others = (threads.data?.threads ?? []).filter((x) => x.id !== threadId).slice(0, 5);
   return (
     <>
@@ -32,9 +33,9 @@ function AboutMember({ memberId, threadId }: { memberId: string; threadId: strin
         ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave one'],
         ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
       ]} /></Section>}
-      <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && <li className="msg-quiet">No open tasks</li>}</ul></Section>
-      <Section title="Upcoming"><ul className="msg-people">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && <li className="msg-quiet">Nothing booked</li>}</ul></Section>
-      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?c=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && <li className="msg-quiet">None</li>}</ul></Section>
+      {can('task.view') && <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && none(tasks, 'No open tasks')}</ul></Section>}
+      {can('calendar_event.view') && <Section title="Upcoming"><ul className="msg-people">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && none(events, 'Nothing booked')}</ul></Section>}
+      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?c=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && none(threads, 'None')}</ul></Section>
     </>
   );
 }
@@ -61,8 +62,8 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
   return (
     <>
       <Section title="Conversation"><Facts items={[
-        ['Category', canEdit ? <PicklistInput key="c" picklist="conversation_category" value={t.category ?? undefined} onChange={(v) => void onPatch({ category: (v as string) ?? null })} /> : t.category ?? 'None'],
-        t.member_id ? ['Episode', canEdit ? <LookupInput key="e" object="episode" value={t.episode_id ?? undefined} filters={[{ field: 'member_id', op: 'eq', value: t.member_id }]} onChange={(v) => void onPatch({ episodeId: (v as string) || null })} placeholder="None" /> : detail.links.find((l) => l.object === 'episode')?.name ?? 'None'] : null,
+        ['Category', canEdit ? <PicklistInput key="c" aria-label="Category" picklist="conversation_category" value={t.category ?? undefined} onChange={(v) => void onPatch({ category: (v as string) ?? null })} /> : t.category ?? 'None'],
+        t.member_id ? ['Episode', canEdit ? <LookupInput key="e" aria-label="Episode" object="episode" value={t.episode_id ?? undefined} filters={[{ field: 'member_id', op: 'eq', value: t.member_id }]} onChange={(v) => void onPatch({ episodeId: (v as string) || null })} placeholder="None" /> : detail.links.find((l) => l.object === 'episode')?.name ?? 'None'] : null,
         ['Team inbox', detail.queue?.name ?? 'None'], detail.queue?.first_response_minutes ? ['Reply within', `${detail.queue.first_response_minutes} min`] : null, ['Started', formatDateTime(t.created_at)], ['Messages', String(t.message_count ?? 0)],
       ]} /></Section>
       <OwnFields detail={detail} canEdit={canEdit} onPatch={onPatch} />
@@ -76,7 +77,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
       {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
       <Section title="Followers">
         <ul className="msg-people">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>
-        {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button disabled={!follower} onClick={add}>Add</Button></Space.Compact>}
+        {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput aria-label="Add staff" value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button disabled={!follower} onClick={add}>Add</Button></Space.Compact>}
       </Section>
       <Section title="Linked records">
         <ul className="msg-people">

@@ -31,7 +31,7 @@ export function AdminSecurityPage() {
     <div className="ss-page">
       <header className="ss-page-head">
         <div>
-          <Typography.Title level={3} className="ss-page-title">Security</Typography.Title>
+          <Typography.Title level={1} className="ss-page-title">Security</Typography.Title>
         </div>
       </header>
       <Tabs items={[

@@ -326,7 +326,9 @@ const CONTENT_CHECKS = new Set(['wording', 'details', 'agency_name', 'length', '
 export async function channelOptions(agency: AgencyRow, thread: ThreadRow, participant: ParticipantRow | null) {
   const person = participant?.ref_object && participant.ref_id ? await loadPerson(agency.id, participant.ref_object, participant.ref_id) : null;
   const out: Array<{ channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: Date | null; simulated: boolean }> = [];
-  for (const channel of ['secure', 'sms', 'email'] as const) {
+  // Only what could ever reach this person is offered: the member website is for members and helpers, and an address typed by hand is a phone number or an email, not both.
+  const fits = (channel: 'secure' | 'sms' | 'email') => (person ? channel !== 'secure' || ['member', 'helper', 'staff'].includes(person.kind) : !participant || Boolean(channel === 'sms' ? participant.phone : channel === 'email' && participant.email));
+  for (const channel of (['secure', 'sms', 'email'] as const).filter(fits)) {
     const built = await decide(agency, { person, participant, channel, purpose: 'operational', body: 'Preview', fromApprovedTemplate: true, memberSafetyHoldSensitive: true });
     const failed = built.decision.checks.filter((c) => !c.passed && !CONTENT_CHECKS.has(c.code));
     const blocking = failed.filter((c) => c.effect === 'block').map((c) => c.message!).concat(built.connectionReason ? [built.connectionReason] : []);
@@ -680,7 +682,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
-    check.message = `This ${channel === 'sms' ? 'number' : 'address'} is not matched to a person. Link the conversation to a member, helper or contact first.`;
+    check.message = `No record has this ${channel === 'sms' ? 'phone number' : 'email address'}. Add it to a member, helper or contact, or choose the person.`;
     decision.reasons = reasonsOf(decision.checks);
   }
   if (input.wordingNote) {

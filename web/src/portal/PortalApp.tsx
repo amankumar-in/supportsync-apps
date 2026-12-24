@@ -155,17 +155,17 @@ function SignedIn() {
   const { t, setLang } = usePortal();
   const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
   useEffect(() => { if (me.data?.lang && !localStorage.getItem('ss-portal-lang')) setLang(me.data.lang); }, [me.data?.lang, setLang]);
-  if (me.isLoading) return <div className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></div>;
+  if (me.isLoading) return <main className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></main>;
   if (me.error) {
     const error = me.error as PortalError;
     // Signing in comes back to the page the link was for (PORT-029).
     if (error.status === 401) return <Navigate to={signInFor(window.location)} replace />;
     // Signed in, but with nothing on the member website (staff, an Operator): to where the account belongs.
-    if (error.code === 'no_portal_account') return <Elsewhere><div className="pt-center"><Result status="info" title={t.notSetUp} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div></Elsewhere>;
-    return <div className="pt-center"><Result status="info" title={error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
+    if (error.code === 'no_portal_account') return <Elsewhere><main className="pt-center"><Result status="info" title={t.notSetUp} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></main></Elsewhere>;
+    return <main className="pt-center"><Result status="info" title={error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></main>;
   }
   const data = me.data!;
-  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.nothing) return <main className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></main>;
   if (data.confirm_contact) return <Shell me={data}><ContactCheck onDone={() => void me.refetch()} /></Shell>;
   if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (

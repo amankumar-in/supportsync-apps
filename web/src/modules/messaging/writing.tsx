@@ -1,6 +1,5 @@
 // What the reply box and the compose window share: copies, files, drafts that save themselves, sending later and taking a message back.
 // Precedents: Gmail (undo, schedule, autosave), Front (shared drafts).
-import { announce } from '../../lib/announce';
 import { findRecords } from '../../lib/lookup';
 import type { JSONContent } from '@tiptap/core';
 import { useQuery } from '@tanstack/react-query';
@@ -12,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { LookupInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
-import { type Attachment, type Channel, type Copy, errorText, fileSize, type Purpose, type SendResult, uploadFile, useRefreshMessaging, useBootstrap } from './data';
+import { type Attachment, type Channel, type Copy, errorText, firstReason, fileSize, type Purpose, type SendResult, uploadFile, useRefreshMessaging, useBootstrap } from './data';
 
 /** What a draft holds: everything the screen needs to go on where the person stopped. */
 export interface Words {
@@ -139,12 +138,11 @@ export function useAfterSend(onTakenBack?: (threadId: string) => void) {
       } catch (e) { void message.error(errorText(e)); }
     };
     return (r: SendResult, channel: Channel) => {
-      announce(r.outcome === 'held' ? 'Waiting to send' : channel === 'note' ? 'Note added' : r.simulated ? 'Simulated. Nothing sent' : 'Sent');
       const id = r.message?.id; const seconds = r.undoUntil ? Math.max(1, Math.round((new Date(r.undoUntil).getTime() - Date.now()) / 1000)) : 0;
       if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}.${r.reasons[0] ? ` ${r.reasons[0]}` : ''}` : r.reasons[0] });
       else if (id && seconds) void message.open({ key: `sent-${id}`, type: 'success', duration: Math.min(30, seconds), content: <>{r.simulated ? 'Simulated · Nothing sent' : 'Sent'}<Button type="link" size="small" onClick={() => void undo(id)}>Undo</Button></> });
       else void message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
-      if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
+      if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: firstReason(r.prompt.reasons), duration: 0 });
       if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
     };
   }, [message, notification, refresh, onTakenBack]);
