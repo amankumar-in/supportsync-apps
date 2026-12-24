@@ -324,7 +324,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-compose.is-min { width: 320px; }
 .msg-compose-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px 6px 14px; background: var(--ant-color-fill-tertiary); border-radius: inherit; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .msg-compose-title { flex: 1; min-width: 0; text-align: left; font-weight: 600; background: none; border: 0; padding: 0; color: var(--ant-color-text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-weight: 600; }
-.msg-compose-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 12px; max-height: 70vh; overflow: auto; flex: 1; }
+.msg-compose-body { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 12px; max-height: 70vh; overflow: auto; flex: 1; scroll-padding-bottom: 64px; }
 .msg-compose.is-max .msg-compose-body { max-height: none; }
 .msg-compose-row { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 8px; }
 .msg-compose-label { width: 28px; flex: none; color: var(--ant-color-text-secondary); }
@@ -332,9 +332,11 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-compose-subject { border-bottom: 1px solid var(--ant-color-border-secondary); border-radius: 0; padding-left: 0; }
 .msg-compose-tools { display: flex; flex-wrap: wrap; gap: 8px; }
 .msg-compose-text .ant-input { padding-left: 0; padding-right: 0; }
+.msg-compose-owners { display: flex; flex-wrap: wrap; gap: var(--ss-8); min-width: 0; }
 .msg-compose-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 8px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
 .msg-compose-more-item { display: grid; gap: 4px; font-size: 12px; color: var(--ant-color-text-secondary); }
-.msg-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; }
+/* Send stays in sight however long the message grows. */
+.msg-compose-foot { position: sticky; bottom: -12px; z-index: 2; margin-bottom: -12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: var(--ss-8) 0 12px; background: var(--ant-color-bg-elevated); }
 @media (max-width: 767px) {
   .msg-compose, .msg-compose.is-max { right: 0; left: 0; width: 100%; max-width: none; transform: none; bottom: var(--ss-bottom); height: auto; top: var(--ss-top); border-radius: 0; }
   .msg-compose.is-min { top: auto; }

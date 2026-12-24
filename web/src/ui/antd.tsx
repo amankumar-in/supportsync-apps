@@ -8,8 +8,9 @@
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
-import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 8. The words of a result ("Signed", "This link is not valid") are a heading, the page's own when it has no other, so that a screen reader finds them (WCAG 1.3.1, 2.4.6).
+import { App as Whole, Form as Library, InputNumber as Numbers, Result as Outcome, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps, type ResultProps } from 'antd';
+import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
 
@@ -93,3 +94,10 @@ export const InputNumber = OneNumber as unknown as typeof Numbers;
 
 const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;
+
+function OneResult({ title, ...rest }: ResultProps): ReactElement {
+  const at = useRef<HTMLSpanElement>(null); const [level, setLevel] = useState(2);
+  useLayoutEffect(() => { if (![...document.querySelectorAll('h1, [role=heading][aria-level="1"]')].some((h) => h !== at.current)) setLevel(1); }, []);
+  return <Outcome {...rest} title={title ? <span ref={at} role="heading" aria-level={level}>{title}</span> : title} />;
+}
+export const Result = Object.assign(OneResult, { PRESENTED_IMAGE_403: Outcome.PRESENTED_IMAGE_403, PRESENTED_IMAGE_404: Outcome.PRESENTED_IMAGE_404, PRESENTED_IMAGE_500: Outcome.PRESENTED_IMAGE_500 }) as unknown as typeof Outcome;

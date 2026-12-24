@@ -116,7 +116,7 @@ export async function toApp(ctx: Ctx, who: AppPerson, body: string): Promise<Sen
   if (sent.outcome === 'blocked') {
     // A first message the rules refuse leaves no empty conversation behind.
     if (fresh) await query(`update ${T} set deleted_at = $2 where id = $1`, [to.threadId, now()]);
-    throw badRequest(sent.reasons.join(' '));
+    throw badRequest(sent.reasons[0] ?? '');
   }
   return sent;
 }

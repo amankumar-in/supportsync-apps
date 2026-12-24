@@ -157,7 +157,7 @@ function SentView({ sent, delivery, options, onClose }: { sent: SentConsents; de
   const link = sent.link ? new URL(sent.link, window.location.origin).href : null;
   return (
     <Drawer open onClose={onClose} title={delivery === 'paper' ? 'Paper forms' : 'Consents sent'} size={640} rootClassName="ss-form-drawer" footer={<div className="cn-foot"><Button type="primary" onClick={onClose}>Done</Button></div>}>
-      {delivery === 'send' && (sent.delivered ? <Alert type="success" showIcon title="Signing link sent" className="ss-gap-bottom" /> : <Alert type="warning" showIcon title="The message was not sent. Give the signer this link." className="ss-gap-bottom" />)}
+      {delivery === 'send' && (sent.delivered ? <Alert type="success" showIcon title="Signing link sent" className="ss-gap-bottom" /> : <Alert type="warning" showIcon title={sent.refused ?? (link ? 'The message was not sent. Give the signer this link.' : 'The message was not sent.')} className="ss-gap-bottom" />)}
       {link && !sent.delivered && <div className="cn-link ss-gap-bottom"><code>{link}</code><div><Button icon={<CopyOutlined />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div></div>}
       <ul className="clc-checklist">
         {sent.requests.map((r) => { const waiting = options?.waiting.find((w) => w.id === r.id); return (

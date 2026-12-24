@@ -162,11 +162,11 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
     requests.push({ id: request.id, number: request.number, form: form.name, language });
   }
   if (input.message?.trim()) await query(`update o_signature_request set message = $2 where agency_id = $1 and id = any($3::uuid[])`, [ctx.agency.id, input.message.trim(), requests.map((r) => r.id)]);
-  let link: string | null = null; let delivered = false;
+  let link: string | null = null; let delivered = false; let refused: string | null = null;
   for (const [index, request] of requests.entries()) {
     // One message for the whole set: each finished document opens the next.
     const sent = await sendRequest(ctx, request.id, input.delivery === 'send' ? { quiet: index > 0 || input.quiet === true } : input.delivery === 'paper' ? { paper: true } : { inPerson: true });
-    if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); }
+    if (index === 0 && input.delivery === 'send') { link = sent.links[0]?.url ?? null; delivered = Boolean(sent.links[0]?.delivered); refused = sent.links[0]?.refused ?? null; }
   }
   // The member's own paper is a restricted record: no helper finds it among the member's documents.
   if (own) await query(`update o_document set sensitive = true where agency_id = $1 and id in (select document_id from o_signature_request where agency_id = $1 and id = any($2::uuid[]))`, [ctx.agency.id, requests.map((r) => r.id)]);
@@ -174,7 +174,7 @@ export async function sendConsents(ctx: Ctx, input: SendInput) {
   if (input.delivery === 'in_person') { const [first] = await query<{ id: string }>(`select id from sig_signer where request_id = $1 order by position, created_at limit 1`, [requests[0]!.id]); sign_path = (await startInPerson(ctx, requests[0]!.id, first!.id)).url; }
   if (input.delivery === 'paper') await query(`update sig_signer set wants_paper_at = $3 where agency_id = $1 and request_id = any($2::uuid[])`, [ctx.agency.id, requests.map((r) => r.id), now()]);
   await closeTask(ctx, `consent_offer:${input.member_id}`);
-  return { requests, sign_path, link, delivered };
+  return { requests, sign_path, link, delivered, refused };
 }
 
 function checkRelease(release: ReleaseInput | null | undefined, today: string): asserts release is ReleaseInput {

@@ -47,9 +47,11 @@ export function parseClock(value: string | null | undefined): number | null {
   return h > 23 || m > 59 ? null : h * 60 + m;
 }
 
+/** A time zone as people say it: "Pacific Time". */
+const zoneWords = (zone: string, at: Date): string => { const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longGeneric' }).formatToParts(at).find((p) => p.type === 'timeZoneName')?.value; return !name || name.startsWith('GMT') ? zone.split('/').pop()!.replace(/_/g, ' ') : name; };
 export const formatClock = (minutes: number): string => {
   const h = Math.floor(minutes / 60); const m = minutes % 60;
-  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'a.m.' : 'p.m.'}`;
+  return `${h % 12 === 0 ? 12 : h % 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
 export interface QuietResult { quiet: boolean; allowedAt: Date; startMinutes: number | null; endMinutes: number | null }
@@ -342,7 +344,7 @@ export interface SendInput {
   postal?: string | null;
 }
 
-/** What to tell the person: a message that may not go at all does not also “wait until 9 a.m.” */
+/** What to tell the person: a message that may not go at all does not also “wait until 9 AM” */
 export const reasonsOf = (checks: Check[]): string[] => { const failed = checks.filter((c) => !c.passed); const blocks = failed.filter((c) => c.effect === 'block'); return (blocks.length ? blocks : failed).map((c) => c.message!).filter(Boolean); };
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendDecision {
@@ -456,7 +458,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         const reason = input.urgent?.reason?.trim();
         if (input.urgent && !reason) fail('quiet_hours', 'Give a reason for sending during quiet hours.');
         else if (!input.urgent) {
-          fail('quiet_hours', `It is quiet hours for this person (${formatClock(quiet.startMinutes!)} to ${formatClock(quiet.endMinutes!)}, ${timeZone.replace(/_/g, ' ')}). The message will wait until ${formatClock(quiet.endMinutes!)} their time.`, 'hold');
+          fail('quiet_hours', `It is quiet hours for this person (${formatClock(quiet.startMinutes!)} to ${formatClock(quiet.endMinutes!)}, ${zoneWords(timeZone, input.now)}). The message will wait until ${formatClock(quiet.endMinutes!)}.`, 'hold');
         }
       }
     } else if (channel === 'secure') {

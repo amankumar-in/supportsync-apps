@@ -123,7 +123,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       await logBlocked({ agencyId: row.agency_id, channel, address: built.address, person, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? ''), outcome: 'blocked', reasons, checks: built.decision.checks, userId: row.created_by });
       if (typeof row.meta.urgent_reason === 'string') await urgentCall(row.agency_id, person, row.created_by, reasons, row.id).catch(logFailure('Task to call the member'));
       if (!built.connectionReason) await callInstead(row.agency_id, person, row.meta.use, built.decision.checks, reasons, row.related_id ? { object: 'calendar_event', id: row.related_id } : null).catch(logFailure('Task to call the member'));
-      return finish(row, 'blocked', { error: reasons.join(' ') });
+      return finish(row, 'blocked', { error: reasons[0] ?? '' });
     }
     if (built.decision.outcome === 'hold' && built.decision.sendAt) {
       // A message planned for a time that has turned into quiet hours does not go later by itself, unless its template says so or it reminds of an appointment (COMM-170).

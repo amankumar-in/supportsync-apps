@@ -84,18 +84,25 @@ const documentLanguage = (state: PublicState, t: Strings): Lang => (state.docume
 const say = (error: unknown, t: Strings) => (error instanceof PublicError && error.message ? error.message : t.offline);
 
 function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicState['agency']; lang: Lang; setLang: (l: Lang) => void; t: Strings; wide?: boolean; children: ReactNode }) {
+  // A step that takes the place of another also takes the button that had the focus. The heading of the new one gets it, so that it is read out and the keyboard goes on from there.
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = main.current; if (!box) return; const headingOf = () => box.querySelector<HTMLElement>('h1, [role=heading]'); let last = headingOf();
+    const watch = new MutationObserver(() => { const now = headingOf(); if (now === last) return; const first = !last; last = now; if (!now || first || (document.activeElement && document.activeElement !== document.body)) return; now.tabIndex = -1; now.focus({ preventScroll: true }); });
+    watch.observe(box, { childList: true, subtree: true }); return () => watch.disconnect();
+  }, []);
   return (
     <div className="ss-sign" lang={lang}>
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
           {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
-          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}
         <Segmented<Lang> size="middle" value={lang} onChange={setLang} aria-label={t.language} options={[{ value: 'en', label: t.english }, { value: 'es', label: t.spanish }]} />
       </header>
-      <main className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{children}</main>
+      <main ref={main} className={wide ? 'ss-sign-main ss-sign-main-wide' : 'ss-sign-main'}>{children}</main>
       <footer className="ss-sign-foot"><span>{lang === 'es' ? 'Enviado de forma segura con' : 'Sent securely with'}</span><BrandLogo tone="auto" className="ss-sign-foot-logo" /></footer>
     </div>
   );
@@ -521,7 +528,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
         </div>
         {marks && !nextField && <Typography.Text type="secondary" className="ss-sign-bar-help">{t.finishHelp}</Typography.Text>}
       </div>
-      {adoptOpen && <AdoptSignature open t={t} state={state} current={adopted} onClose={() => setAdoptOpen(false)} onUse={(value) => { setAdopted(value); setAdoptOpen(false); setProblem(null); }} />}
+      {adoptOpen && <AdoptSignature open t={t} state={state} current={adopted} onClose={() => setAdoptOpen(false)} onUse={(value) => { setAdopted(value); setAdoptOpen(false); setProblem(null); window.setTimeout(() => { const at = document.querySelector<HTMLElement>('.ss-sign-words-field.is-focus button'); if (at && (!document.activeElement || document.activeElement === document.body)) at.focus({ preventScroll: true }); }, 400); }} />}
       <Modal open={Boolean(editing)} title={editing?.label || (editing?.type === 'initials' ? t.initialsTitle : t.textTitle)} onCancel={() => setEditing(null)} destroyOnHidden className="ss-sign-modal"
         footer={<div className="ss-sign-modal-foot"><Button size="large" onClick={() => setEditing(null)}>{t.cancel}</Button><Button size="large" type="primary" onClick={() => { if (editing?.required && editing.type !== 'attachment' && !draft.trim()) { setBoxTried(true); return; } if (editing) setValues((v) => ({ ...v, [editing.id]: draft.trim() })); setEditing(null); }}>{t.save}</Button></div>}>
         {editing?.tooltip && <Typography.Paragraph type="secondary">{editing.tooltip}</Typography.Paragraph>}

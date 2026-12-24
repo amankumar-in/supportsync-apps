@@ -65,9 +65,9 @@ defineAction({
     const member = await getRecord(ctx, 'member', i.member_id); const list = await listings(ctx, i.resource_ids); const language = writtenIn(member);
     if (i.episode_id && (await getRecord(ctx, 'episode', i.episode_id)).member_id !== member.id) throw fieldError('episode_id', 'Choose an episode of this member.');
     // Asked before anything is written: a message that may not go leaves no record of having been given.
-    if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, true); if (!answer.sent) throw fieldError('method', answer.reasons.join(' ')); }
+    if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, true); if (!answer.sent) throw fieldError('method', answer.reasons[0] ?? ''); }
     const share = await sysCreate(ctx, 'resource_share', { member_id: member.id, episode_id: i.episode_id ?? null, items: list.map((r) => r.id), summary: list.map((r) => text(r.name)).join('; ').slice(0, 1000), method: i.method, language, shared_at: now().toISOString(), shared_by: ctx.user.id });
-    let waits: string | null = null; if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, false, { id: share.id, episodeId: i.episode_id ?? null }); if (!answer.sent) throw badRequest(answer.reasons.join(' ')); waits = answer.waits; if (answer.messageId) await sysUpdate(ctx, 'resource_share', share.id, { message_id: answer.messageId }); }
+    let waits: string | null = null; if (i.method === 'text' || i.method === 'email') { const { answer } = await go(ctx, member, list, i.method, language, false, { id: share.id, episodeId: i.episode_id ?? null }); if (!answer.sent) throw badRequest(answer.reasons[0] ?? ''); waits = answer.waits; if (answer.messageId) await sysUpdate(ctx, 'resource_share', share.id, { message_id: answer.messageId }); }
     return { id: share.id, waits, shared: count(list.length, 'listing') };
   },
 });

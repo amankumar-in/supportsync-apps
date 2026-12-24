@@ -19,7 +19,7 @@ export function LogTab({ id }: { id: string }) {
   return (
     <>
       <div className="im-bar"><Input.Search allowClear className="im-filter" placeholder="Search" aria-label="Search the log" onSearch={(v) => { setQ(v); setPage(1); }} /><span className="ss-toolbar-spacer" /><Button icon={<Icon name="download" />} onClick={() => void get()}>Export CSV</Button></div>
-      <DataTable<Entry> rowKey="id" size="small" opens={null} loading={log.isLoading} dataSource={log.data?.entries ?? []} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No entries' }} pagination={{ current: page, pageSize: 100, total: log.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[{ title: 'Action', render: (_, e) => <strong>{words(e.action)}</strong> }, { title: 'User', dataIndex: 'user_name' }, { title: 'File', dataIndex: 'file_name' }, { title: 'Detail', dataIndex: 'detail' }, { title: 'IP address', dataIndex: 'ip' }, { title: 'Date', render: (_, e) => formatDateTime(e.at) }]} />
+      <DataTable<Entry> rowKey="id" size="small" opens={null} loading={log.isLoading} dataSource={log.data?.entries ?? []} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No entries' }} pagination={{ current: page, pageSize: 100, total: log.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[{ title: 'Action', render: (_, e) => <strong>{words(e.action)}</strong> }, { title: 'User', dataIndex: 'user_name' }, { title: 'File', dataIndex: 'file_name' }, { title: 'Detail', dataIndex: 'detail' }, { title: 'IP address', dataIndex: 'ip', render: (at: string | null) => (at && /[.:]/.test(at) ? at : null) }, { title: 'Date', render: (_, e) => formatDateTime(e.at) }]} />
     </>
   );
 }

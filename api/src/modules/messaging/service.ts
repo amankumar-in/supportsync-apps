@@ -571,7 +571,10 @@ export async function composeOptions(ctx: Ctx, input: { object?: string; id?: st
   if (!address) throw badRequest('Choose who the message is for.');
   const email = address.includes('@');
   const participant = { kind: 'external', name: input.name ?? null, phone: email ? null : normalizeAddress('sms', address), email: email ? normalizeAddress('email', address) : null } as unknown as ParticipantRow;
-  return channelOptions(ctx.agency, null as unknown as ThreadRow, participant);
+  // Whose number or address this is. Only the people whose record this person may open: that somebody else has it is not told.
+  const at = normalizeAddress(email ? 'email' : 'sms', address); const people: Array<{ object: string; id: string; name: string }> = [];
+  for (const one of at ? await peopleOnAddress(ctx.agency.id, email ? 'email' : 'sms', at) : []) if (await getRecord(ctx, one.object, one.id, { audit: false }).catch(ifMissing(null))) people.push({ object: one.object, id: one.id, name: one.name || 'No name' });
+  return { ...await channelOptions(ctx.agency, null as unknown as ThreadRow, participant), people };
 }
 
 export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRow> {
@@ -1221,7 +1224,7 @@ export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string
   const [m] = await query<MessageRow>(`select * from msg_message where id = $1 and agency_id = $2 and direction = 'out' and deleted_at is null`, [messageId, ctx.agency.id]); if (!m) throw notFound('Message'); if (!(sentToo ? ['failed', 'blocked', 'sent', 'delivered'] : ['failed', 'blocked']).includes(m.status)) throw badRequest('The message wasn’t stopped, so no follow-up is needed.');
   const thread = await threadFor(ctx, m.thread_id, 'edit'); const to = m.recipient_participant_id ? (await query<ParticipantRow>(`select * from msg_participant where id = $1`, [m.recipient_participant_id]))[0] ?? null : null;
   const member = to?.kind === 'member' ? to.ref_id : null; const facts = member ? await callFacts(ctx.agency.id, member) : `Phone: ${to?.phone ?? 'Not on file'}`; const key = `call_message:${m.id}`;
-  await createTask(ctx, { subject: sentToo && m.status !== 'failed' ? 'Call: no answer to an urgent message' : member ? 'Call the member: a message did not arrive' : 'Call about a message that did not arrive', description: [why ? `Urgent: ${why}` : null, m.reasons?.length ? `Why it wasn’t sent: ${m.reasons.join(' ')}` : null, `Conversation: /inbox?c=${thread.id}`, '', facts].filter((x) => x !== null).join('\n'),
+  await createTask(ctx, { subject: sentToo && m.status !== 'failed' ? 'Call: no answer to an urgent message' : member ? 'Call the member: a message did not arrive' : 'Call about a message that did not arrive', description: [why ? `Urgent: ${why}` : null, m.reasons?.length ? `Why it wasn’t sent: ${m.reasons[0] ?? ''}` : null, `Conversation: /inbox?c=${thread.id}`, '', facts].filter((x) => x !== null).join('\n'),
     member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
   const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);
@@ -1397,7 +1400,7 @@ async function awayReply(agencyId: string, thread: ThreadRow, channel: string, p
   const { sendToPerson } = await import('./send.js');
   const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: person.object, id: person.id } }, channel: 'email', use: 'away_reply', words, subject: { en: 'Automatic reply', es: 'Respuesta automática' }, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:away:${ooo.from ?? ''}:${ooo.until ?? ''}`,
     ...(person.quietStart ? {} : { urgent: 'Reply to a message that just arrived' }) });
-  await addEvent(agencyId, thread.id, answer.sent ? (answer.again ? 'The automatic reply was already sent.' : `Automatic reply sent: “${words}”`) : `No automatic reply. ${answer.reasons.join(' ')}`, null);
+  await addEvent(agencyId, thread.id, answer.sent ? (answer.again ? 'The automatic reply was already sent.' : `Automatic reply sent: “${words}”`) : `No automatic reply. ${answer.reasons[0] ?? ''}`, null);
 }
 
 // ---------- A member's communication log ----------

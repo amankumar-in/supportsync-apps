@@ -1,5 +1,7 @@
 /* SupportSync styles. Rule: no inline styles anywhere; everything visual is here and uses Ant Design tokens. */
 html, body, #root { height: 100%; }
+/* What gets the focus by keyboard is never left behind the bar at the bottom: Save, or the menu of a phone. */
+html { scroll-padding-bottom: calc(var(--ss-bottom) + 80px); }
 body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
 .ss-full { width: 100%; }

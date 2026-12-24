@@ -569,7 +569,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
   if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
   if (handOver) return { signer_id: signer.id, url, delivered: false };
-  const refused = `Not sent. ${answer.reasons.join(' ')} ${OTHER_WAYS}`;
+  const refused = `Not sent. ${answer.reasons[0] ?? ''} ${OTHER_WAYS}`;
   await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);
   return { signer_id: signer.id, url: null, delivered: false, refused };
 }

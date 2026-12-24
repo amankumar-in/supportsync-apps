@@ -27,13 +27,13 @@ export async function callInstead(agencyId: string, person: Person | null, use: 
   if (checks.some((c) => !c.passed && c.code === 'staff_assisted')) return tellInstead(agencyId, person.memberId, { what: rule.tell, key: `${about?.id ?? person.memberId}:${use}` });
   if (!('callInstead' in rule) || checks.some((c) => !c.passed && NO_CALL.includes(c.code))) return;
   const ctx = await systemCtx(agencyId);
-  await createTask(ctx, { subject: `Call the member: ${rule.label.toLowerCase()} message not sent`, description: `${reasons.join(' ')}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `call_instead:${about?.id ?? person.memberId}:${use}` });
+  await createTask(ctx, { subject: `Call the member: ${rule.label.toLowerCase()} message not sent`, description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `call_instead:${about?.id ?? person.memberId}:${use}` });
 }
 
 /** An urgent message that could not go: somebody calls today, whatever it was about (COMM-170). The words stay in the conversation. */
 export async function urgentCall(agencyId: string, person: Person | null, by: string | null, reasons: string[], key: string): Promise<void> {
   if (!person?.memberId) return; const ctx = await systemCtx(agencyId);
-  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', description: `${reasons.join(' ')}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
+  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
 }
 
 /** The member is marked "No app: staff-assisted": whatever would have notified them is a task to tell them. The same thing is asked for once, also after the task was done. */

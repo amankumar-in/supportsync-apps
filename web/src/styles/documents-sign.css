@@ -3,6 +3,9 @@
 /* ----- The signer's page (mobile first) ----- */
 .ss-sign { min-height: 100%; display: flex; flex-direction: column; background: var(--ant-color-bg-layout); }
 .ss-sign-head { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--ant-color-bg-container); border-bottom: 1px solid var(--ant-color-border-secondary); }
+html:has(.ss-sign-head) { scroll-padding-top: 72px; }
+html:has(.ss-sign-bar) { scroll-padding-bottom: 120px; }
+.ss-sign-agency .ant-typography { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.3; }
 .ss-sign-agency { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
 .ss-sign-logo { height: 28px; width: auto; }
 .ss-sign-head .ant-segmented-item-label { min-height: 36px; line-height: 36px; padding-inline: 10px; }
@@ -69,7 +72,7 @@
 .ss-sign-pad-foot .ant-btn { min-height: 44px; }
 .ss-sign-styles.ant-radio-group { display: grid; gap: 8px; margin-top: 12px; width: 100%; }
 .ss-sign-styles .ant-radio-wrapper { min-height: 52px; align-items: center; padding: 4px 12px; margin: 0; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
-.ss-sign-typed { font-size: 26px; color: #0b1a5c; white-space: nowrap; }
+.ss-sign-typed { font-size: 26px; color: var(--ss-ink); white-space: nowrap; }
 .ss-sign-font-1 { font-family: 'Snell Roundhand', 'Brush Script MT', 'Segoe Script', cursive; font-style: italic; }
 .ss-sign-font-2 { font-family: 'Bradley Hand', 'Lucida Handwriting', 'Segoe Print', cursive; }
 .ss-sign-font-3 { font-family: Georgia, 'Times New Roman', serif; font-style: italic; }
