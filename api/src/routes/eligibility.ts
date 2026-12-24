@@ -6,6 +6,7 @@ import '../modules/eligibility/questions.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import '../modules/eligibility/events.js';
 import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';

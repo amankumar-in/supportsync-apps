@@ -1,6 +1,7 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { publish } from '../developer/events.js';
 import { titleFor } from '../scheduling/access.js';
 import { isEcmSql } from './program-rules.js';
 import { z } from 'zod';
@@ -174,7 +175,7 @@ export async function flagUnits(): Promise<number> {
   for (const a of rows) await inAgency(a.agency_id, async () => {
     const s = authSettings({ settings: a.settings ?? {} }); const percent = Math.round((a.used / a.approved) * 100); const own = a.alert_left !== null ? a.approved - a.used <= a.alert_left : a.alert_percent !== null ? percent >= a.alert_percent : percent >= s.unitPercent; if (!own) return;
     const ctx = await systemCtx(a.agency_id); const supervisor = a.owner ? await supervisorOf(ctx, a.owner, a.episode_id) : null; const { billingPeople } = await import('../billing/payer-rules.js'); const billing = await billingPeople(ctx, { payerId: a.payer_id, programId: a.program_id });
-    await sysUpdate(ctx, 'authorization', a.id, { units_alerted_on: dayIn(a.timezone, now()) }, `${percent}% of the units are used`);
+    await sysUpdate(ctx, 'authorization', a.id, { units_alerted_on: dayIn(a.timezone, now()) }, `${percent}% of the units are used`); await publish(a.agency_id, 'authorization.alert_sent', { object: 'authorization', id: a.id });
     for (const id of uniq([a.owner, supervisor, ...billing].filter((x): x is string => Boolean(x)))) await notify(a.agency_id, id, { title: `Authorization ${a.number}: ${count(a.approved - a.used, 'unit')} left of ${a.approved}`, body: 'Ask the plan for more units, or start the renewal.', link: `/o/authorization/${a.id}`, kind: 'action' });
     if (a.owner) await createTask(ctx, { subject: `Ask the plan for more units on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: addDays(dayIn(a.timezone, now()), 3), priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:units` });
     told += 1;
