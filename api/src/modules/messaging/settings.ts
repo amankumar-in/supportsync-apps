@@ -64,7 +64,7 @@ export async function saveMessagingSettings(ctx: Ctx, patch: Partial<MessagingSe
 export async function clearAutoClose(): Promise<void> {
   for (const a of await query<{ id: string; days: string }>(`select id, settings->'messaging'->>'autoCloseDays' as days from agency where settings->'messaging'->>'autoCloseDays' is not null`)) {
     await write(a.id, { autoCloseDays: null });
-    await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close by themselves. They used to close after ${count(Number(a.days), 'day')} without an answer.` });
+    await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close automatically. Before, they closed after ${count(Number(a.days), 'day')} without a reply.` });
   }
 }
 async function write(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {

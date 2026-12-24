@@ -127,7 +127,7 @@ export async function postMessage(ctx: Ctx, channelId: string, input: { body: st
   if (input.parentId) {
     const parent = await query<{ parent_id: string | null }>(`select parent_id from chat_message where id = $1 and channel_id = $2`, [input.parentId, channelId]);
     if (!parent[0]) throw notFound('Message');
-    if (parent[0].parent_id) throw badRequest('Reply in the thread’s first message.');
+    if (parent[0].parent_id) throw badRequest('Reply to the first message in the thread.');
   }
   const mentions = mentionIds(body);
   const [message] = await query<ChatMessage>(`insert into chat_message (agency_id, channel_id, parent_id, user_id, body, attachments, mentions, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
@@ -156,7 +156,7 @@ export async function editMessage(ctx: Ctx, id: string, patch: { body?: string; 
     const users = new Set(reactions[emoji] ?? []);
     if (users.has(ctx.user.id)) users.delete(ctx.user.id); else users.add(ctx.user.id);
     if (users.size) reactions[emoji] = [...users]; else delete reactions[emoji];
-    if (Object.keys(reactions).length > 20) throw badRequest('This message has enough different reactions.');
+    if (Object.keys(reactions).length > 20) throw badRequest('This message has too many different reactions.');
     await query(`update chat_message set reactions = $2 where id = $1`, [id, JSON.stringify(reactions)]);
     return;
   }

@@ -23,7 +23,7 @@ export function ownLink(text: string, bases: string[]): string | null {
 }
 
 /** Carriers expect a text to say who sends it, so the agency chooses a neutral name before the first discreet text goes. A code that somebody asked for a moment ago goes without one. */
-export const NO_NAME = 'The member has discreet notifications. Texts to them wait for a neutral name of your agency: add “Name in discreet notifications” in Setup, Texting and email.';
+export const NO_NAME = 'The member has discreet notifications. Texts to them are held until your agency has a neutral name: add “Name in discreet notifications” in Setup > Texting and email.';
 /** The exact words that leave, or null when nothing useful is left to say. */
 export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input: { text: string; name: string | null; phone: string | null; onSite: boolean; lang: Lang; unsubscribeUrl?: string | null }): DiscreetWords | null {
   const { lang } = input; const es = lang === 'es'; const base = publicBaseUrl(); const title = es ? 'Notificación nueva' : 'New notification'; const name = input.name?.trim() || null;

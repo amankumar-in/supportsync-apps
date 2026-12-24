@@ -47,7 +47,7 @@ const no = (...reasons: string[]): SendAnswer => ({ sent: false, reasons, checks
 export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [input.agencyId]); if (!agency) throw notFound('Agency');
   const rule: SendUseRule = SEND_USES[input.use]; if (!rule) { const error = new Error(`Unknown kind of message: ${String(input.use)}`); logFailure('Send request')(error); throw badRequest('This kind of message is not known, so nothing was sent.'); }
-  if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed words. Leave the words and the template out.' : 'Give the words of the message or a template, one of the two.');
+  if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed text. Don’t add text or a template.' : 'Enter a message or select a template, not both.');
   const who = 'person' in input.to ? input.to.person : 'memberId' in input.to ? { object: 'member', id: input.to.memberId } : { object: 'member_contact', id: input.to.helperId }; const person = await loadPerson(agency.id, who.object, who.id); if (!person) throw notFound(who.object === 'member' ? 'Member' : who.object === 'member_contact' ? 'Helper' : 'Person');
   if (input.key && !input.ask) {
     const [before] = await query<{ id: string; channel: 'sms' | 'email' }>(`select id, channel from outbox_message where agency_id = $1 and kind = $2 and meta ->> 'key' = $3 and status in ('queued', 'sent', 'delivered') limit 1`, [agency.id, input.use, input.key]); if (before) return { sent: true, channel: before.channel, messageId: before.id, at: null, waits: null, again: true };
@@ -55,7 +55,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   // A staff-assisted member gets no notice from any step: staff tell them.
   if (person.kind === 'member' && person.staffAssisted && !rule.answers && !person.deceased && (rule.afterClose || !(await caseIsClosed(agency.id, person.id, input.episodeId ?? null)))) {
     if (!input.ask) await tellInstead(agency.id, person.id, { what: input.tell ?? rule.tell, key: `${input.key ?? input.about?.id ?? person.id}:${input.use}`, episodeId: input.episodeId ?? null, fallback: input.userId });
-    return no(input.ask ? STAFF_ASSISTED : `${STAFF_ASSISTED} They have a task for it.`);
+    return no(input.ask ? STAFF_ASSISTED : `${STAFF_ASSISTED} A task was created for them.`);
   }
   if (input.channel === 'either') {
     const text = await one('sms', true); if (text.sent) return one('sms', input.ask === true); const answer = await one('email', input.ask === true); if (answer.sent) return answer;

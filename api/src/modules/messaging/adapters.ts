@@ -31,13 +31,13 @@ const failure = (error: string, retry: boolean): DeliveryResult => ({ ok: false,
 /** Plain-language reason for the Twilio error codes staff are most likely to meet. */
 export function twilioErrorText(code: number | string | null | undefined, fallback?: string | null): string {
   switch (Number(code)) {
-    case 21211: case 21614: return 'This is not a mobile number that can get texts.';
+    case 21211: case 21614: return 'This number can’t receive texts. Enter a mobile number.';
     case 21610: return 'This number opted out of texts with the carrier (replied STOP).';
     case 21408: return 'Texting to this region is not turned on for the agency’s number.';
     case 30003: return 'The phone is switched off or out of reach.';
     case 30004: return 'The phone blocked the message.';
     case 30005: return 'The number is no longer in service.';
-    case 30006: return 'This is a landline or cannot be reached by text.';
+    case 30006: return 'This is a landline or can’t receive texts.';
     case 30007: return 'The carrier filtered the message.';
     case 30034: return 'The agency’s texting number is not registered with carriers yet.';
     default: return fallback?.trim() || 'The text could not be delivered.';
@@ -60,7 +60,7 @@ export const twilioAdapter: DeliveryAdapter = {
       });
     } catch { return failure('The texting service could not be reached.', true); }
     const data = (await response.json().catch(() => ({}))) as { sid?: string; status?: string; code?: number; message?: string };
-    if (!response.ok) return failure(twilioErrorText(data.code, response.status === 401 ? 'The texting account’s keys were refused.' : data.message), response.status >= 500 || response.status === 429);
+    if (!response.ok) return failure(twilioErrorText(data.code, response.status === 401 ? 'The texting service rejected the account keys.' : data.message), response.status >= 500 || response.status === 429);
     return { ok: true, providerId: data.sid ?? null, status: 'sent', error: null, retry: false, simulated: false };
   },
 };

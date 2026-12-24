@@ -30,9 +30,9 @@ export const BROADCAST_LIMIT = 5000;
 /** Refuses an audience the agency has not turned on, and a list chosen by details that a message must not depend on. */
 async function checkAudience(ctx: Ctx, input: BroadcastInput): Promise<void> {
   if ((input.audience === 'member' || input.audience === 'lead') && !messagingSettings(ctx.agency).broadcastTo.includes(input.audience)) throw badRequest(`Broadcasts to ${input.audience === 'member' ? 'members' : 'leads'} are off for your agency. An administrator can turn them on under Texting and email.`);
-  const allowed = LIST_FIELDS[input.audience]; if (!allowed) return; if (input.q?.trim()) throw badRequest('Choose the people with filters, not with a search.'); const filters = input.filters ?? [];
+  const allowed = LIST_FIELDS[input.audience]; if (!allowed) return; if (input.q?.trim()) throw badRequest('Select recipients with filters, not search.'); const filters = input.filters ?? [];
   // Rows ticked in a list may come from a list of a diagnosis or a plan, and nobody could tell.
-  if (filters.some((f) => f.field === 'id')) throw badRequest(`${input.audience === 'member' ? 'Members' : 'Leads'} picked in a list cannot get a broadcast, because the list may be chosen by health or coverage. Choose them with the filters of the broadcast.`);
+  if (filters.some((f) => f.field === 'id')) throw badRequest(`${input.audience === 'member' ? 'Members' : 'Leads'} selected from a list can’t receive a broadcast, because the list may be based on health or coverage. Use the broadcast filters instead.`);
   if (filters.some((f) => !allowed.includes(f.field))) throw badRequest(`A broadcast to ${input.audience === 'member' ? 'members' : 'leads'} cannot be filtered by health, coverage or case details. Take that filter out.`);
   const groups = filters.filter((f) => f.field === 'member_group').flatMap((f) => [f.value].flat()).filter((v): v is string => typeof v === 'string');
   const byRules = groups.length ? await query<{ name: string; filters: Array<{ field: string }> | null }>(`select name, filters from o_member_group where agency_id = $1 and id = any($2::uuid[]) and kind = 'rules'`, [ctx.agency.id, groups]) : [];
@@ -122,9 +122,9 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
   if (!b) throw notFound('Broadcast');
   if (b.status === 'sent' || b.status === 'cancelled') throw badRequest('This broadcast has already finished.');
   const at = now();
-  const stopped = await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'pending' returning id`, [id, JSON.stringify(['The broadcast was stopped before this message went.'])]);
+  const stopped = await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'pending' returning id`, [id, JSON.stringify(['The broadcast was stopped before this message was sent.'])]);
   await query(`update outbox_message set status = 'cancelled' where agency_id = $1 and status = 'queued' and meta->>'broadcast_id' = $2`, [ctx.agency.id, id]);
-  await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'queued'`, [id, JSON.stringify(['The broadcast was stopped before this message went.'])]);
+  await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'queued'`, [id, JSON.stringify(['The broadcast was stopped before this message was sent.'])]);
   await query(`update o_broadcast set status = 'cancelled', finished_at = $2, updated_at = $2 where id = $1`, [id, at]);
   await recount(id);
   return { stopped: stopped.length };

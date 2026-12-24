@@ -38,7 +38,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
   const action = root ? 'Add language' : start.record ? 'Save template' : 'Create template';
   return (
     <Drawer open size={720} className="ss-form-drawer" title={root ? `Add a language to ${root.name}` : start.record ? `Edit ${start.record.name}` : 'New template'} onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => form.submit()}>{action}</Button></div>}>
-      <Notice of={[problem && { tone: 'bad', title: problem }, start.record?.approved && { tone: 'info', title: 'New wording waits for approval', why: 'The approved wording stays in use until then.' }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, start.record?.approved && { tone: 'info', title: 'New wording needs approval', why: 'The approved wording stays in use until then.' }]} />
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial} onValuesChange={() => setDirty(true)} onFinish={(x) => void submit(x)} scrollToFirstError>
         {variant ? <Form.Item name="language" label="Language" rules={[{ required: true, message: 'Language is required.' }]}><Select disabled={Boolean(start.record)} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={(picklist('language')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, disabled: start.taken?.includes(o.value) }))} /></Form.Item> : <>
           <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
@@ -55,7 +55,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
         <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={!toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.wide ? 'accented letters or symbols shorten each part, ' : ''}${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
           {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <WordsEditor groups={groups} label={label} />}
         </Form.Item>
-        {!variant && !toDo && !v.used_for && <Form.Item name="shortcut" label="Shortcut" extra="Typed after / in a reply."><Input prefix="/" maxLength={30} /></Form.Item>}
+        {!variant && !toDo && !v.used_for && <Form.Item name="shortcut" label="Shortcut" extra="Type / and this name in a reply."><Input prefix="/" maxLength={30} /></Form.Item>}
         {!variant && !v.used_for && <><Form.Item name="folder" label="Folder"><PicklistInput picklist="template_folder" /></Form.Item><Form.Item name="scope" label="Visibility"><PicklistInput picklist="template_scope" /></Form.Item></>}
       </Form>
     </Drawer>

@@ -40,13 +40,13 @@ function RuleForm({ rule: r, next, onClose, onSaved }: { rule: Rule | null; next
           <Form.Item name="channels" label="Comes by"><Checkbox.Group options={CHANNELS} /></Form.Item>
           <Form.Item name="who" label="Is from" rules={[{ required: true, message: 'Choose who it is from.' }]}><Choose options={[{ value: 'any', label: 'Anybody' }, { value: 'member', label: 'A member or helper' }, { value: 'unknown', label: 'Somebody unknown' }]} /></Form.Item>
           <Form.Item name="keywords" label="Has one of these words"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} placeholder="Type a word and press Enter" /></Form.Item>
-          <Form.Item name="fromContains" label="Sender has"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} placeholder="Part of a number or address" /></Form.Item>
-          <Form.Item name="subjectContains" label="Subject has"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} placeholder="Type a word and press Enter" /></Form.Item>
-          <Form.Item name="office" label="Office" rules={[{ required: true, message: 'Choose the office hours.' }]}><Choose options={[{ value: 'any', label: 'Any time' }, { value: 'open', label: 'While open' }, { value: 'closed', label: 'While closed' }]} /></Form.Item>
+          <Form.Item name="fromContains" label="Sender contains"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} placeholder="Part of a number or address" /></Form.Item>
+          <Form.Item name="subjectContains" label="Subject contains"><Select mode="tags" open={false} suffix={null} tokenSeparators={[',']} placeholder="Type a word and press Enter" /></Form.Item>
+          <Form.Item name="office" label="Office" rules={[{ required: true, message: 'Choose the office hours.' }]}><Choose options={[{ value: 'any', label: 'Any time' }, { value: 'open', label: 'During office hours' }, { value: 'closed', label: 'Outside office hours' }]} /></Form.Item>
           <Form.Item name="languages" label="Person’s language"><Select mode="multiple" allowClear showSearch={searchBox(languages.length)} placeholder="Any language" options={languages} /></Form.Item>
         </Section>
         <Section title="Then">
-          <Form.Item name="assign" label="Give it to" ><Choose options={[{ value: 'care_manager', label: 'The care manager' }, { value: 'user', label: 'One person' }, { value: 'queue', label: 'A team inbox' }, { value: 'nobody', label: 'Leave it as it is' }]} /></Form.Item>
+          <Form.Item name="assign" label="Assign to" ><Choose options={[{ value: 'care_manager', label: 'The care manager' }, { value: 'user', label: 'One person' }, { value: 'queue', label: 'A team inbox' }, { value: 'nobody', label: 'No change' }]} /></Form.Item>
           {assign === 'user' && <Form.Item name="userId" label="Person" rules={[{ required: true, message: 'Person is required.' }]}><UserInput /></Form.Item>}
           {assign === 'queue' && <Form.Item name="queueId" label="Team inbox" rules={[{ required: true, message: 'Team inbox is required.' }]}><Choose options={queues} /></Form.Item>}
           <Form.Item name="replyTemplateId" label="Reply with" extra="An approved template. Consent, hours and limits still apply."><Select allowClear placeholder="No reply" options={templates} /></Form.Item>

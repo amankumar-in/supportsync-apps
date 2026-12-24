@@ -33,7 +33,7 @@ function NotConnected({ data }: { data: SettingsData }) {
   return <Notice of={[{ tone: stuck ? 'warn' : 'info',
     title: off.length ? `${off.map(words).join(' and ')} ${stuck ? 'cannot be sent' : 'are only simulated'}. Mailboxes and lines are not connected.` : 'Mailboxes and lines are not connected',
     why: 'SupportSync sets up the connections.',
-    details: <>{off.map((c) => <p key={c.channel}>{words(c)} also need a signed agreement with the provider that covers health information{c.channel === 'sms' ? ', and a number registered for business texting' : ''}. Missing: {c.missing.map((k) => NEEDED[k] ?? k).join(', ')} ({c.missing.join(', ')}).</p>)}<p>Until then nothing arrives by itself. A saved email, a fax PDF or a voicemail recording can be added by hand.</p></> }]} />;
+    details: <>{off.map((c) => <p key={c.channel}>{words(c)} also need a signed agreement with the provider that covers health information{c.channel === 'sms' ? ', and a number registered for business texting' : ''}. Missing: {c.missing.map((k) => NEEDED[k] ?? k).join(', ')} ({c.missing.join(', ')}).</p>)}<p>Until then nothing arrives automatically. A saved email, a fax PDF, or a voicemail recording can be added by hand.</p></> }]} />;
 }
 export function Connections({ data }: { data: SettingsData }) {
   return <><NotConnected data={data} />{data.connections.map((c) => <One key={c.channel} c={c} data={data} />)}

@@ -211,7 +211,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
               : <Input.TextArea {...textProps} onChange={(e) => write(e.target.value)} readOnly={lockedToTemplate} autoSize={{ minRows: 2, maxRows: 12 }} className="msg-textarea"
                   placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}</WriteWithAi></>}
       {channel !== 'sms' && <FileChips files={files} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
-      {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>A text cannot carry files. They stay in the draft and go by email or secure message.</span></div>}
+      {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>Texts can’t include files. The files stay in the draft and go by email or secure message.</span></div>}
       <div className="msg-composer-foot">
         <Space size={4} wrap>
           {channel !== 'sms' && <AttachButton files={files} word />}
