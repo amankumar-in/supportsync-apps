@@ -2,7 +2,7 @@
 // people, chat and what staff need for care. A question to a person (recording, an observer, a picture) stands alone in front, with a yes and a no of
 // the same size. What a device can do without asking the others (layout, captions, camera) is in "More".
 // Precedents: Zoom (controls and speaker view), Google Meet (one side panel), Doxy.me (nothing to learn for the member). Requirements: TELE-009 to 046.
-import { App, Badge, Button, Dropdown, Form, Input, Modal, Switch, type MenuProps } from 'antd';
+import { App, Badge, Button, Dropdown, Form, Input, Modal, Select, Switch, type MenuProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock, formatMoney } from '../../lib/format';
 import { API_URL } from '../../config';
@@ -103,7 +103,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     { key: 'pin', icon: <Icon name="pin" />, label: pinned === p.id ? t.unpin : t.pin, onClick: () => setPinned(pinned === p.id ? null : p.id) },
     ...(host ? [
       { key: 'spot', icon: <Icon name="view" />, label: room.spotlight === p.id ? 'Stop showing to everyone' : 'Show to everyone', onClick: () => actions.spotlight(room.spotlight === p.id ? null : p.id) }, ...(p.hand !== null ? [{ key: 'hand', icon: <Icon name="hand" />, label: 'Lower hand', onClick: () => actions.lowerHand(p.id) }] : []),
-      ...(p.role === 'member' && visitId ? [{ type: 'divider' as const }, { key: 'task', icon: <Icon name="signature" />, label: 'Send document or payment', onClick: () => setDialog({ kind: 'task', peer: p }) }, ...(features.snapshots ? [{ key: 'picture', icon: <Icon name="camera" />, label: 'Request snapshot', disabled: !p.cam, onClick: () => { actions.snapshotAsk(p.id); void message.info(`${p.name} is asked`); } }] : [])] : []),
+      ...(p.role === 'member' && visitId ? [{ type: 'divider' as const }, { key: 'task', icon: <Icon name="signature" />, label: 'Send document, form, or payment', onClick: () => setDialog({ kind: 'task', peer: p }) }, ...(features.snapshots ? [{ key: 'picture', icon: <Icon name="camera" />, label: 'Request snapshot', disabled: !p.cam, onClick: () => { actions.snapshotAsk(p.id); void message.info(`${p.name} is asked`); } }] : [])] : []),
       { type: 'divider' as const }, { key: 'mute', icon: <Icon name="micOff" />, label: p.phone && !p.mic ? 'Unmute' : 'Mute', disabled: !p.mic && !p.phone, onClick: () => actions.hostMute(p.id) }, ...(p.phone ? [] : [{ key: 'stop', icon: <Icon name="videoOff" />, label: 'Turn off camera', disabled: !p.cam, onClick: () => actions.hostStopVideo(p.id) }]),
       { key: 'rename', icon: <Icon name="edit" />, label: 'Rename', onClick: () => setDialog({ kind: 'rename', peer: p }) }, ...(p.role === 'staff' ? [{ key: 'cohost', icon: <Icon name="staff" />, label: 'Make co-host', onClick: () => actions.cohost(p.id) }] : []),
       { type: 'divider' as const }, { key: 'remove', icon: <Icon name="signout" />, danger: true, label: 'Remove from visit', onClick: () => setDialog({ kind: 'remove', peer: p }) },
@@ -162,7 +162,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     : mustAnswer ? <Question icon="record" title={t.recQuestion(rec.by ?? '')} actions={<><Button onClick={() => answer(true)}>{t.yes}</Button><Button onClick={() => answer(false)}>{t.no}</Button></>}><p>{t.recWhy} {rec.words && t.recWords}</p></Question>
     : room.observe?.state === 'asking' ? <Question icon="view" title={t.observeAsk(room.observe.name)} actions={<><Button onClick={() => actions.observeAnswer(room.observe!.seat, true)}>{t.yes}</Button><Button onClick={() => actions.observeAnswer(room.observe!.seat, false)}>{t.no}</Button></>}><p>{t.observeWhy}</p></Question>
     : room.snapshotAsk ? <Question icon="camera" title={t.pictureAsk(room.snapshotAsk.by)} actions={<><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, true)}>{t.yes}</Button><Button onClick={() => actions.snapshotAnswer(room.snapshotAsk!.id, false)}>{t.no}</Button></>}><p>{t.pictureWhy}</p></Question>
-    : task ? <Question icon={task.kind === 'sign' ? 'signature' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { if (task.kind === 'sign') setPaper({ url: task.url, title: task.title }); else window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
+    : task ? <Question icon={task.kind === 'sign' ? 'signature' : task.kind === 'form' ? 'assessment' : 'billing'} title={task.kind === 'sign' ? t.signAsk(task.from) : task.kind === 'form' ? t.formAsk(task.from) : t.payAsk(task.from)} actions={<><Button onClick={() => { if (task.kind !== 'pay') setPaper({ url: `${task.url}${task.url.includes('?') ? '&' : '?'}lang=${lang}`, title: task.title }); else window.open(task.url, '_blank', 'noopener'); actions.taskDone(task.id); }}>{t.openTask}</Button><Button type="text" onClick={() => actions.taskDone(task.id)}>{t.laterTask}</Button></>}><p>{task.title}</p></Question> : null;
 
   const agreed = rec.consents.some((c) => c.name === room.me.name && c.agreed);
   const more: MenuProps['items'] = [
@@ -178,6 +178,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
 
   return (
     <div ref={root} className={`vv-room${open ? ' vv-with-panel' : ''}`}>
+      <h1 className="ss-sr-only">{t.title}</h1>
       {/* A document is read and signed over the picture: sound and camera go on. A payment opens at the payment service, in a window of its own. */}
       {paper && <section className="vv-paper" aria-label={paper.title}><header><h2>{paper.title}</h2><Button onClick={() => setPaper(null)}>{t.backToVisit}</Button></header><iframe src={paper.url} title={paper.title} /></section>}
       <div className="vv-main">
@@ -219,12 +220,19 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
   );
 }
 
-interface Todo { to_sign: Array<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>; owes: number | string | null }
-/** A document or a payment on the member's own screen. The member signs or pays, never staff. */
+interface Todo { to_sign: Array<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>; forms: Array<{ assignment_id: string; name: string }>; more_forms: Array<{ form_id: string; name: string }>; owes: number | string | null }
+/** A document, a form or a payment on the member's own screen. The member signs, answers or pays, never staff. */
 function GiveTask({ visitId, seat, name, onClose }: { visitId: string; seat: string; name: string; onClose: () => void }) {
   const [data, setData] = useState<Todo | null>(null); const [problem, setProblem] = useState<string | null>(null); const { message } = App.useApp(); const load = useCallback(() => { setProblem(null); act<Todo>('list_visit_member_tasks', { visit_id: visitId }).then(setData, (e) => setProblem(errorText(e))); }, [visitId]); useEffect(() => { load(); }, [load]);
-  const owes = Number(data?.owes ?? 0); const options = useMemo(() => [...(data?.to_sign ?? []).map((x) => ({ value: `s:${x.request_id}:${x.signer_id}`, label: `Sign: ${x.title}`, note: x.signer })), ...(owes > 0 ? [{ value: 'pay', label: `Pay ${formatMoney(owes)}`, note: 'Open balance' }] : [])], [data, owes]);
-  return <Ask title="Send document or payment" ok={options.length ? 'Send to member' : undefined} onClose={onClose} onOk={async (x: { what?: string }) => { const [kind, request, signer] = x.what!.split(':'); await act('give_visit_task', kind === 'pay' ? { visit_id: visitId, seat, amount: owes } : { visit_id: visitId, seat, request_id: request, signer_id: signer }); void message.success(`Sent to ${name}`); }}>{problem ? <p className="vv-late">{problem} <Button size="small" onClick={load}>Try again</Button></p> : !data ? <p>Loading…</p> : !options.length ? <p>{name} has no documents to sign and no open balance.</p> : <Form.Item name="what" initialValue={options.length === 1 ? options[0]!.value : undefined} label={`It opens on ${name}’s own screen`} rules={needed('Item')}><Choose label="Item" options={options} /></Form.Item>}</Ask>;
+  const owes = Number(data?.owes ?? 0); const waiting = useMemo(() => [...(data?.to_sign ?? []).map((x) => ({ value: `s:${x.request_id}:${x.signer_id}`, label: `Sign: ${x.title} (${x.signer})` })), ...(data?.forms ?? []).map((x) => ({ value: `a:${x.assignment_id}`, label: `Form: ${x.name}` })), ...(owes > 0 ? [{ value: 'pay', label: `Pay ${formatMoney(owes)}` }] : [])], [data, owes]);
+  const more = (data?.more_forms ?? []).map((x) => ({ value: `f:${x.form_id}`, label: x.name })); const any = waiting.length + more.length > 0;
+  const give = async (x: { what?: string }) => { const [kind, id, signer] = x.what!.split(':'); await act('give_visit_task', { visit_id: visitId, seat, ...(kind === 'pay' ? { amount: owes } : kind === 'a' ? { assignment_id: id } : kind === 'f' ? { form_id: id } : { request_id: id, signer_id: signer }) }); void message.success(`Sent to ${name}`); };
+  return (
+    <Ask title="Send document, form, or payment" ok={any ? 'Send to member' : undefined} onClose={onClose} onOk={give}>
+      {problem ? <p className="vv-late">{problem} <Button size="small" onClick={load}>Try again</Button></p> : !data ? <p>Loading…</p> : !any ? <p>{name} has no documents to sign, no forms, and no open balance.</p>
+        : <Form.Item name="what" initialValue={waiting.length === 1 ? waiting[0]!.value : undefined} label={`Opens on ${name}’s screen`} rules={needed('Item')}><Select showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={[...(waiting.length ? [{ label: 'Waiting for the member', options: waiting }] : []), ...(more.length ? [{ label: waiting.length ? 'Other forms' : 'Forms', options: more }] : [])]} /></Form.Item>}
+    </Ask>
+  );
 }
 
 const sizeWord = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`);

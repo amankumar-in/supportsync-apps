@@ -110,7 +110,7 @@ export function ConsoleApp() {
           <Dropdown trigger={['click']} menu={{ items: [
             { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{operator.user.name}</strong><span>{operator.user.email}</span></div> },
             { type: 'divider' }, ...(mine.includes('staff') ? [{ key: 'app', label: <Link to="/">Agency app</Link> }] : []), ...(mine.includes('member') ? [{ key: 'member', label: <Link to="/my">Member website</Link> }] : []), { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
-          ] }}><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(operator.user.name)}</Avatar></Button></Dropdown>
+          ] }}><Button type="text" className="ss-user-button" aria-label={`Account ${initials(operator.user.name)}`}><Avatar size={28} className="ss-avatar">{initials(operator.user.name)}</Avatar></Button></Dropdown>
         </>
       )}
     >

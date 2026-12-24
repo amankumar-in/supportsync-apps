@@ -134,7 +134,7 @@ p.vv-late { margin: 0; }
 .vv-video.vv-contain { object-fit: contain; }
 .vv-video.vv-mirror { transform: scaleX(-1); }
 .vv-precall { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-24); align-items: start; }
-.vv-precall h2 { margin: 0; font-size: var(--ss-text-section); }
+.vv-precall h1, .vv-precall h2 { margin: 0; font-size: var(--ss-text-section); }
 .vv-precall-view, .vv-precall-side { display: grid; gap: var(--ss-12); align-content: start; min-width: 0; }
 .vv-preview, .vv-self-preview { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--ss-radius); background: var(--vv-black); color: var(--vv-text); }
 .vv-preview > img, .vv-preview > video { width: 100%; height: 100%; object-fit: contain; }

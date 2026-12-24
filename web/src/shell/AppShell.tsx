@@ -200,7 +200,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
           <Bell />
           <Dropdown trigger={['click']} menu={accountMenu}>
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
+            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label={`Account ${initials(meta.user.name)}`}><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
           </Dropdown>
         </>
       )}

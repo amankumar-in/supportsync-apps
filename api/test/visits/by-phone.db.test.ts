@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { visitHarness } from './harness.js';
 
-const url = process.env.TEST_DATABASE_URL; const KEYS = { VISIT_MEDIA_PROVIDER: 'livekit', LIVEKIT_URL: 'wss://media.example.test', LIVEKIT_API_KEY: 'zztestkey', LIVEKIT_API_SECRET: 'zztest-media-secret-0123456789', LIVEKIT_SIP_HOST: 'sip.example.test', TWILIO_AUTH_TOKEN: 'zztest-twilio', DEEPSEEK_API_KEY: 'stand-in-key' };
+const url = process.env.TEST_DATABASE_URL; const KEYS = { SPEECH_TOKEN: 'zztest-speech-token-0123456789', VISIT_MEDIA_PROVIDER: 'livekit', LIVEKIT_URL: 'wss://media.example.test', LIVEKIT_API_KEY: 'zztestkey', LIVEKIT_API_SECRET: 'zztest-media-secret-0123456789', LIVEKIT_SIP_HOST: 'sip.example.test', TWILIO_AUTH_TOKEN: 'zztest-twilio', DEEPSEEK_API_KEY: 'stand-in-key' };
 describe.skipIf(!url)('a video visit by phone', () => {
   let h: Awaited<ReturnType<typeof visitHarness>>; let dial: typeof import('../../src/modules/visits/dial-in.js'); let day = 3; const real = globalThis.fetch;
   const asked: Array<{ method: string; body: Record<string, unknown> }> = [];
@@ -65,5 +65,17 @@ describe.skipIf(!url)('a video visit by phone', () => {
   it('takes nothing about a line from a caller who cannot sign as the phone service', async () => {
     const send = (signature: string) => h.app.inject({ method: 'POST', url: `/api/public/visit-dial/line/${caller}`, headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-twilio-signature': signature }, payload: 'CallStatus=completed' }); expect((await send('wrong')).statusCode).toBe(403);
     const { publicApiUrl } = await import('../../src/modules/messaging/service.js'); expect((await send(createHmac('sha1', KEYS.TWILIO_AUTH_TOKEN).update(`${publicApiUrl()}/api/public/visit-dial/line/${caller}CallStatuscompleted`).digest('base64'))).statusCode).toBe(200);
+  });
+
+  it('offers no phone and no captions in a visit about a sensitive service while those companies keep data outside California (TELE-062)', async () => {
+    const { captionProblem } = await import('../../src/modules/visits/speech.js'); const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); const { approveService } = await import('../approve-service.js');
+    const r = await inRoom(); const visit = (await h.visits.refreshVisit(r.id))!; const pin = await phone(r); await approveService('texting', 'twilio'); await approveService('speech', 'self_hosted'); const { visitSettings } = await import('../../src/modules/visits/settings.js'); await setting({ speechToText: 'self_hosted' }); await approveService('media', 'livekit');
+    const plain = await h.db.query<{ settings: unknown }>(`select settings from agency where id = $1`, [h.ana.agency.id]); await patchPlatformInfo(h.ana.agency.id, { kind: 'production', baaReference: 'ZZTEST BAA', baaRecordedAt: '2026-11-01' } as never); await h.fresh(h.ana);
+    expect((await h.visits.publicInfo(r.room) as { dialIn: unknown }).dialIn).toBeTruthy();
+    const { inAgency } = await import('../../src/db/scope.js'); await inAgency(h.ana.agency.id, () => h.db.query(`update o_calendar_event set sensitive_tags = '{sensitive_service}' where id = $1`, [visit.event_id]));
+    expect((await h.visits.publicInfo(r.room) as { dialIn: unknown }).dialIn ?? null).toBeNull(); expect(await dial.pinEntered('+18055550100', pin)).not.toContain('sip:'); await expect(dial.callGuest(h.ana, r.id, { phone: '805-555-0199', role: 'Interpreter' })).rejects.toThrow(/number|phone|line/i);
+    expect(await captionProblem(h.ana.agency, visitSettings(h.ana.agency), visit)).toBe('Captions are not available in this visit.');
+    await h.db.query(`update pc_processor set in_california = true`); expect((await h.visits.publicInfo(r.room) as { dialIn: unknown }).dialIn).toBeTruthy();
+    await h.db.query(`update agency set settings = $2 where id = $1`, [h.ana.agency.id, plain[0]!.settings]); await h.fresh(h.ana); r.host.close(); r.guest.close();
   });
 });

@@ -40,7 +40,7 @@ export const packetInput = z.object({
 });
 export type PacketItem = z.infer<typeof itemInput>;
 export interface AssignmentItem { kind: 'form' | 'consent'; name: string; required: boolean; form_id?: string; consent_key?: string; consent_type?: string; response_id?: string }
-export type SendHow = 'none' | 'portal' | 'link' | 'email' | 'text' | 'kiosk';
+export type SendHow = 'none' | 'portal' | 'link' | 'email' | 'text' | 'kiosk' | 'visit';
 
 export async function savePacket(ctx: Ctx, input: z.infer<typeof packetInput>): Promise<RecordRow> {
   assertCan(ctx, 'forms.build');
@@ -126,12 +126,12 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
     for (const item of consents) {
       if (!item.consent_key || (await consentInForce(ctx.agency.id, input.memberId, String(item.consent_type), today))) continue;
       // Consents go through the one consent path; a refusal there (no approved wording, already waiting) is told, not hidden.
-      await sendConsents(ctx, { member_id: input.memberId, forms: [String(item.consent_key)], delivery: input.send === 'kiosk' ? 'in_person' : 'send' }).catch((e) => { ifRefused(null)(e); problems.push(`${item.name}: ${(e as Error).message}`); });
+      await sendConsents(ctx, { member_id: input.memberId, forms: [String(item.consent_key)], delivery: input.send === 'kiosk' || input.send === 'visit' ? 'in_person' : 'send' }).catch((e) => { ifRefused(null)(e); problems.push(`${item.name}: ${(e as Error).message}`); });
     }
   }
   const name = input.name ?? (packet ? String(packet.name) : items[0]!.name);
   let assignment = await createRecord(ctx, 'form_assignment', sys({ name, member_id: input.memberId, episode_id: input.episodeId ?? null, packet_id: packet?.id ?? null, status: 'open', due_date: due, reminder_days: input.reminderDays ?? packet?.reminder_days ?? null, items, language, sent_how: SENT_WORDS[input.send], source_key: input.sourceKey ?? null }), { system: true });
-  const link = input.send === 'none' || input.send === 'portal' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
+  const link = input.send === 'none' || input.send === 'portal' || input.send === 'visit' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
   if (input.send === 'email' || input.send === 'text' || input.send === 'portal') {
     const answer = await tellMember(ctx, member.id, assignment.id, input.send === 'text' ? 'sms' : input.send === 'email' ? 'email' : 'either', link?.path ?? null);
     // On the member website the forms are there with or without a notice.
@@ -141,7 +141,7 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   assignment = await getRecord(ctx, 'form_assignment', assignment.id);
   return { assignment, link: link && (input.send === 'link' || input.send === 'kiosk') ? link : link ? { path: '', code: link.code } : null, problems };
 }
-const SENT_WORDS: Record<SendHow, string> = { none: 'Not sent', portal: 'Member website', link: 'Link', email: 'Email', text: 'Text message', kiosk: 'This device' };
+const SENT_WORDS: Record<SendHow, string> = { none: 'Not sent', portal: 'Member website', link: 'Link', email: 'Email', text: 'Text message', kiosk: 'This device', visit: 'Video visit' };
 
 /** A new private link for an assignment. 0 days is a hand-over on this device, good for two hours. */
 export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{ path: string; code: string | null }> {
@@ -154,6 +154,13 @@ export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{
   const token = randomBytes(32).toString('base64url');
   const code = await openLink(ctx, { token, kind: 'assignment', targetId: id, check, memberId: String(a.member_id), kiosk: days === 0, expires: new Date(now().getTime() + (days ? days * 86_400_000 : 2 * 3_600_000)) });
   return { path: `/form/${token}`, code };
+}
+
+/** Assigned forms on the member's own screen in a video visit, where staff confirmed who they are: no second check, good for two hours, and a link sent earlier still works. */
+export async function visitFormLink(ctx: Ctx, assignment: { id: string; member_id: string }): Promise<string> {
+  assertCan(ctx, 'forms.assign'); const token = randomBytes(32).toString('base64url');
+  await openLink(ctx, { token, kind: 'assignment', targetId: assignment.id, check: 'none', memberId: assignment.member_id, beside: true, expires: new Date(now().getTime() + 2 * 3_600_000) });
+  return `/form/${token}`;
 }
 
 /** A neutral notice: that there are forms, and where. No name of a form and nothing about health. Every rule about whether it may go (agreement to the

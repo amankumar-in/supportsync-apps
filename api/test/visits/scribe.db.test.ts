@@ -147,4 +147,20 @@ describe.skipIf(!url)('note drafts from sessions', () => {
   it('counts how it is used without naming anybody', async () => {
     const r = await act(h.admin, 'get_telehealth_use', { from: '2027-04-01', to: '2027-04-30' }); expect(r.visits.total).toBeGreaterThan(5); expect(r.drafts.rows.some((x: any) => x.result === 'approved' || x.result.endsWith('edited') || x.result === 'unchanged')).toBe(true); expect(r.drafts.reasons).toContainEqual({ reason: 'Too long', n: 1 }); expect(JSON.stringify(r)).not.toMatch(/Vega|Zed|Ortiz/);
   });
+
+  it('opens what was recorded in a restricted session like the rest of that record: approved, with a reason, and in California (TELE-062)', async () => {
+    const scope = await import('../../src/db/scope.js'); const { rec, ana } = h; const { openFrom } = await import('../../src/platform/sensitive.js'); const { sessionGate, askerOf } = await import('../../src/modules/visits/capture.js');
+    const m = await h.member(); const r = await h.inRoom(m, '2027-07-20T16:00:00Z'); await h.agree(r); const saved = await rec.saveRecording(ana, r.id, { audio: Buffer.from('ZZTEST not real audio'), mime: 'audio/webm', seconds: 42 });
+    const id = saved.id!; expect((await rec.recordingAudio(ana, r.id, id)).bytes.toString()).toBe('ZZTEST not real audio'); await h.db.query(`insert into visit_recording_share (recording_id, agency_id, user_id, shared_by, reason, shared_at) values ($1,$2,$3,$4,'ZZTEST',now())`, [id, ana.agency.id, h.admin.user.id, ana.user.id]); expect((await rec.recordingAudio(h.admin, r.id, id)).mime).toContain('audio');
+    await scope.inAgency(ana.agency.id, () => h.db.query(`update o_calendar_event set sensitive_tags = '{sensitive_service}' where id = (select event_id from video_visit where id = $1)`, [r.id]));
+    const as = <T>(tags: string[], run: () => Promise<T>): Promise<T> => scope.runScope(scope.requestScope(null), async () => { scope.enterAgency(ana.agency.id); if (tags.length) scope.enterTags(m, tags); return run(); });
+    // Its own host does not get it before opening it, and is told nothing that names a reason.
+    await expect(as([], () => rec.recordingAudio(ana, r.id, id))).rejects.toThrow(/not found/i); await expect(as([], () => rec.recordings(ana, r.id))).rejects.toThrow(/not found/i); await expect(as([], () => rec.liveTranscript(ana, r.id))).rejects.toThrow(/not found/i);
+    // A colleague it was shared with before does not keep it, and only somebody approved for the tag is told what to open.
+    expect(await rec.restrictedVisit(ana, r.id)).toEqual({ record_id: null }); await h.db.query(`insert into tag_approval (agency_id, tag, user_id, approved, note, decided_by, decided_by_name, decided_at) values ($1, 'sensitive_service', $2, true, 'ZZTEST', 'zztest', 'ZZTEST', now())`, [ana.agency.id, ana.user.id]); expect((await rec.restrictedVisit(ana, r.id)).record_id).toBeTruthy(); await expect(as([], () => rec.recordingAudio(h.admin, r.id, id))).rejects.toThrow(/not found/i);
+    
+    expect((await as(openFrom(['sensitive_service'], 'california'), () => rec.recordingAudio(ana, r.id, id))).bytes.toString()).toBe('ZZTEST not real audio'); await expect(as(openFrom(['sensitive_service'], 'elsewhere'), () => rec.recordingAudio(ana, r.id, id))).rejects.toThrow(/not found/i);
+    const gate = await sessionGate(ana.agency, (await h.visits.refreshVisit(r.id))!, await askerOf(ana.agency.id, ana.user.id)); for (const what of ['recording', 'transcription', 'notes'] as const) expect(gate[what].map((x) => x.key)).toContain('sensitive');
+    r.host.close(); r.guest.close();
+  });
 });

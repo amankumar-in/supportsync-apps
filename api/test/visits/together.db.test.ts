@@ -172,4 +172,21 @@ describe.skipIf(!url)('together in a visit', () => {
     const task = await r.guest.until((x) => x.t === 'task'); expect(task).toMatchObject({ kind: 'sign', title: 'ZZTEST release 2027-05-18' }); const token = String(task.url).split('/sign/')[1]!; await esign.publicSample(token, 'test'); expect(await esign.publicConsent(token, true, '', 'test')).toBeTruthy();
     expect(r.host.got.some((x) => x.t === 'task')).toBe(false); r.host.close(); r.guest.close();
   });
+
+  it('gives the member a form on their own screen, keeps a link sent before, and gives it to nobody else (TELE-041)', async () => {
+    const forms = await import('../../src/modules/clinical/forms.js'); const { assign, assignmentLink } = await import('../../src/modules/forms/assign.js'); const m = await h.member(); const r = await h.inRoom(m, '2027-05-19T16:00:00Z');
+    const made = async (key: string, who: string[]) => { const f = (await forms.createForm(h.admin, { key, name: `ZZTEST ${key}`, definition: { schema: 1, key, title: `ZZTEST ${key}`, languages: ['en'], pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'story', type: 'short_text', label: 'Story', required: true }] }] }], settings: { whoMayFill: who } } } as never)).form; await forms.publishForm(h.admin, f.id); return f.id; };
+    const own = await made('zz_visit_form', ['member', 'staff']); const inside = await made('zz_staff_form', ['staff']);
+    const list = await share.memberTasks(h.ana, r.id); expect(list.forms).toEqual([]); expect(list.more_forms.map((f) => f.form_id)).toContain(own); expect(list.more_forms.map((f) => f.form_id)).not.toContain(inside);
+    const seat = async (role: string) => (await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = $2`, [r.id, role]))[0]!.id; const to = await seat('member');
+    await expect(share.giveTask(h.ana, r.id, { seat: to, form_id: own })).rejects.toThrow(/Confirm who the member is/);
+    await h.visits.saveChecks(h.ana, r.id, { identity: { identifiers: (await import('../../src/modules/visits/settings.js')).visitSettings(h.ana.agency).identifiers.slice(0, 2) } });
+    await expect(share.giveTask(h.ana, r.id, { seat: await seat('host'), form_id: own })).rejects.toThrow(/Only the member|not in the visit/); expect((await share.memberTasks(h.ana, r.id)).forms).toEqual([]);
+    await share.giveTask(h.ana, r.id, { seat: to, form_id: own }); const task = await r.guest.until((x) => x.t === 'task'); expect(task).toMatchObject({ kind: 'form', title: 'ZZTEST zz_visit_form' }); expect(task.url).toMatch(/^\/form\/[\w-]{40,}$/);
+    // Asked again, it is the same assignment, and what was sent before still opens.
+    const [waits] = (await share.memberTasks(h.ana, r.id)).forms; await share.giveTask(h.ana, r.id, { seat: to, assignment_id: waits!.assignment_id }); await r.guest.until((x) => x.t === 'task'); expect((await share.memberTasks(h.ana, r.id)).forms).toHaveLength(1);
+    expect((await h.db.query(`select 1 from form_link where target_id = $1`, [waits!.assignment_id])).length).toBe(2); expect(await h.kinds(r.id)).toContain('form_offered');
+    const other = await assign(h.admin, { memberId: await h.member(), formId: own, send: 'none' }); await expect(share.giveTask(h.ana, r.id, { seat: to, assignment_id: other.assignment.id })).rejects.toThrow(); expect((await assignmentLink(h.ana, waits!.assignment_id)).path).toMatch(/^\/form\//);
+    r.host.close(); r.guest.close();
+  });
 });

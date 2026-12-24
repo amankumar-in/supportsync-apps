@@ -37,7 +37,7 @@ export type CaptionLang = 'spoken' | 'en' | 'es';
 export interface CaptionState { on: boolean; test: boolean; live: boolean; /** This person's own choice, or null when they have captions off. */ mine: CaptionLang | null; lines: Array<{ id: string; name: string; text: string; translated: boolean; language: string | null; shown: number }> }
 const mineOf = (x: unknown): CaptionLang | null => (x === 'spoken' || x === 'en' || x === 'es' ? x : null);
 export interface Observe { state: 'asking' | 'waiting' | 'agreed' | 'declined'; seat: string; name: string }
-export interface VisitTask { id: number; kind: 'sign' | 'pay'; url: string; title: string; from: string }
+export interface VisitTask { id: number; kind: 'sign' | 'form' | 'pay'; url: string; title: string; from: string }
 export interface Closing { next: { start: string; timeZone: string; video: boolean } | null; feedback: string | null; todos: string | null }
 
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
@@ -94,17 +94,17 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     };
     const direct = () => new Mesh({ selfId: seatId, iceServers, send: (to, data) => live.current?.send({ t: 'signal', to, data }), onChange, onQuality });
     let m: Transport = direct(); let server: Sfu | null = null; let turn = 0; let over = false;
-    const use = (next: Transport) => {
+    const switchTo = (next: Transport) => {
       if (next !== m) { m.close(); m = next; }
       mesh.current = m; m.setCamera(mediaRef.current.stream); m.setScreen(screenRef.current); if (seen.current) m.watch?.(...seen.current);
       if (import.meta.env.DEV) (window as unknown as { __vvMesh?: Transport }).__vvMesh = m;
     };
-    use(m);
+    switchTo(m);
     // With a pass, sound and picture go through the media server; without one, straight between the devices.
     const carry = async (pass: { url: string; token: string } | undefined) => {
       const mine = ++turn;
-      if (!pass) { if (server) { server = null; use(direct()); } return; }
-      if (!server) { const made = await import('./sfu').catch(() => null); if (mine !== turn || over) return; if (!made) { note({ kind: 'error', text: 'The video part of this page did not load. Reload the page.' }); return; } server = new made.Sfu({ ask: () => live.current?.send({ t: 'media' }), onChange, onQuality }); use(server); for (const p of peersRef.current) server.add(p.id); }
+      if (!pass) { if (server) { server = null; switchTo(direct()); } return; }
+      if (!server) { const made = await import('./sfu').catch(() => null); if (mine !== turn || over) return; if (!made) { note({ kind: 'error', text: 'The video part of this page did not load. Reload the page.' }); return; } server = new made.Sfu({ ask: () => live.current?.send({ t: 'media' }), onChange, onQuality }); switchTo(server); for (const p of peersRef.current) server.add(p.id); }
       void server.open(pass.url, pass.token);
     };
     const handle = (msg: Msg) => {
