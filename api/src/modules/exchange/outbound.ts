@@ -675,7 +675,7 @@ export { deliverOutbound, recordEnteredByHand } from './send.js';
 
 export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { reference: string; receivedOn?: string | null; note?: string | null }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
-  if (file.direction !== 'outbound' || !['sent', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');
+  if (file.direction !== 'outbound' || !['sent', 'recorded', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');
   if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation: a reference number, or who confirmed and how.');
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'acknowledged', ack_reference: input.reference.trim().slice(0, 250), ack_on: input.receivedOn ?? todayIn(ctx.agency.timezone), ack_recorded_by: ctx.user.id }, { system: true });
   for (const k of ['ack', 'ack_late']) await closeTask(ctx, `exchange_file:${fileId}:${k}`);

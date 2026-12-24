@@ -97,8 +97,8 @@ export async function checkConnection(next: Record<string, unknown>, before: Rec
 // ---------- sending from SupportSync ----------
 /** What still stands between this connection and a file that leaves from here. Empty when it may be used. */
 export function sendingGaps(c: RecordRow, signIn: boolean): string[] {
-  return [!FILE_ROUTES.includes(String(c.route)) ? 'secure file transfer as the submission method' : '', !String(c.outbound_folder ?? '').trim() ? 'the folder the plan gave you for your files' : '', !signIn ? 'the password or key' : '', c.route !== 'ftps' && !c.host_fingerprint ? 'the server fingerprint, approved' : '', c.last_test_ok !== true ? 'a test that worked' : '',
-    !['none', 'pgp'].includes(String(c.file_encryption ?? '')) ? 'the plan’s answer about file encryption' : ''].filter(Boolean);
+  return [!FILE_ROUTES.includes(String(c.route)) ? 'secure file transfer as the submission method' : '', !String(c.outbound_folder ?? '').trim() ? 'outbound folder' : '', !signIn ? 'password or key' : '', c.route !== 'ftps' && !c.host_fingerprint ? 'approved server fingerprint' : '', c.last_test_ok !== true ? 'successful test' : '',
+    !['none', 'pgp'].includes(String(c.file_encryption ?? '')) ? 'file encryption confirmed by the plan' : ''].filter(Boolean);
 }
 defineAction({
   name: 'set_plan_file_sending', title: 'Switch sending from SupportSync', effect: 'final', permission: ['exchange_connection.edit', 'plan_files.manage'], description: 'Switches on or off that approved plan files leave through this connection. Switching it on needs a tested connection, the plan’s written approval and the agency’s written authorization.',
