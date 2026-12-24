@@ -26,6 +26,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm, cache-dependency-path: '*/package-lock.json' }
+      # The way of releasing: its order, and that every failure stops it.
+      - run: bash scripts/say-why.sh python3 -W ignore server/release_test.py && bash scripts/say-why.sh node --test server/uptime/worker.test.mjs
       - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: api
       - run: bash ../scripts/say-why.sh npm ci --no-fund

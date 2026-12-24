@@ -2,7 +2,7 @@
 
 | What | How |
 | --- | --- |
-| Release | `python3 server/release.py release`. Asks whether the checks of the commit succeeded, makes a backup, restores it beside the original and counts it, then starts the server and the pages. Each step has to succeed before the next one. The host waits until a new version reports healthy before it moves the traffic, so people keep working |
+| Release | `python3 server/release.py release`. Asks whether the checks of the commit succeeded, makes a backup, restores it beside the original and counts it, then starts the server and the pages. Each step has to succeed before the next one. The host waits until a new version reports healthy before it moves the traffic, so people keep working. The one that is replaced has 40 seconds to finish. The settings for this and those of the web server (`web/server/site.conf`) are sent with each release. Images older than the last three releases are removed |
 | Way back | `python3 server/release.py back`. When the version before does not know the agencies' keys, the server stands still for a few minutes while `go-back.js` undoes the encryption; what was saved in between stays |
 | What runs | `python3 server/release.py show`; with `--dry`, a release or a way back names its steps and changes nothing |
 

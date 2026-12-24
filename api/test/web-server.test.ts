@@ -24,7 +24,7 @@ describe('pages inside other websites', () => {
     for (const line of ['frame-ancestors $framed_by', 'X-Frame-Options $frame_options', 'nosniff', 'strict-origin-when-cross-origin']) expect(shell).toContain(line);
     expect(conf).toMatch(/location \/ \{ try_files \$uri \/index\.html; \}/);
     // The release takes this file along, so the server never keeps an older one.
-    expect(readFileSync(new URL('../../e2e/ship.sh', import.meta.url), 'utf8')).toContain('base64 < web/server/site.conf');
+    const release = readFileSync(new URL('../../server/release.py', import.meta.url), 'utf8'); expect(release).toContain(`git('show', f'{commit}:web/server/site.conf')`); expect(release).toContain(`'custom_nginx_configuration'`);
   });
 });
 
