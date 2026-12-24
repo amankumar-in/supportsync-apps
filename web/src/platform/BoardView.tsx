@@ -46,7 +46,7 @@ function Column({ option, count, money, folded, onFold, children }: { option: Pi
   const { setNodeRef, isOver } = useDroppable({ id: option.value });
   return (
     <section ref={setNodeRef} className={['bd-col', isOver && 'is-over', folded && 'is-folded'].filter(Boolean).join(' ')} aria-label={option.label}>
-      <button type="button" className="bd-head" aria-expanded={!folded} onClick={onFold}><b>{option.label}</b><span className="pg-count">{count}</span><Icon name={folded ? 'right' : 'left'} size={12} label={folded ? 'Unfold' : 'Fold'} />{money && !folded && <small>{money}</small>}</button>
+      <button type="button" className="bd-head" aria-expanded={!folded} onClick={onFold}><b>{option.label}</b><span className="pg-count">{count}</span><Icon name={folded ? 'right' : 'left'} size={12} label={folded ? 'Expand' : 'Collapse'} />{money && !folded && <small>{money}</small>}</button>
       {!folded && <div className="bd-cards">{children}</div>}
     </section>
   );

@@ -29,7 +29,7 @@ export function useStageMove(def: ObjectDef): { move: (record: RecordRow, to: Pi
     void client.invalidateQueries({ queryKey: ['stage-history', def.key, record.id] }); void client.invalidateQueries({ queryKey: ['board-facts', def.key] });
     const before = all.find((o) => o.value === record[key]); const id = `stage-${record.id}`;
     // A pipeline that only moves forward, and a record that was closed, have no way back to offer.
-    const undo = before && !forward(record) ? <Button type="link" size="small" onClick={() => { message.destroy(id); save.mutate({ id: record.id, values: { [key]: before.value } }, { onSuccess: () => message.success(`Back in ${before.label}`), onError: (e) => message.error(e instanceof Error ? e.message : 'Could not move it back.') }); }}>Undo</Button> : null;
+    const undo = before && !forward(record) ? <Button type="link" size="small" onClick={() => { message.destroy(id); save.mutate({ id: record.id, values: { [key]: before.value } }, { onSuccess: () => message.success(`Moved back to ${before.label}`), onError: (e) => message.error(e instanceof Error ? e.message : 'Could not move it back.') }); }}>Undo</Button> : null;
     message.open({ key: id, type: 'success', content: <>Moved to {to.label}{undo}</>, duration: 6 });
   };
   const attempt = async (record: RecordRow, to: PicklistOption, more: Record<string, unknown> = {}) => {

@@ -332,7 +332,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const isStandard = 'standard' in activeView && activeView.standard; const saved = isStandard ? null : (activeView as SavedView); const mayChange = Boolean(saved && (saved.mine || (saved.shared && can('setup.customize'))));
 
   const items = [
-    { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
+    { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
