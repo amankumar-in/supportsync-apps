@@ -3,6 +3,8 @@ import { getObject } from '../../platform/registry.js';
 import { healthFieldsIn, isAboutMember } from '../messaging/wording.js';
 import { mergeFieldsIn } from '../messaging/rules.js';
 import { ruleEvent } from './rule-events.js';
+import { badRequest, type HttpError } from '../../lib/errors.js';
+import { guarded } from '../../platform/guardrails.js';
 import type { Action, Trigger } from './types.js';
 
 const SIGNS = /^(signed|cosigned|co_signed|attested|verified|approved)(_|$)|_(signed|attested|verified|approved)_(at|by|on)$/;
@@ -72,3 +74,6 @@ export function triggerRefusal(object: string, trigger: Trigger, hasConditions: 
 }
 /** A person set these off, so the rule can use that person's access. */
 export const byPerson = (t: Trigger): boolean => !['date_reached', 'schedule', 'inactivity', 'incoming_call'].includes(t.type) && !(t.type === 'platform_event' && t.event === 'message_received');
+
+/** The refusal of a rule. What a protected rule of the product forbids names that rule and its source, and the try is kept. */
+export const ruleRefusal = (no: string): HttpError => (/A person does that\.$/.test(no) ? guarded('person_signs', no) : /part of a record that is kept\.$/.test(no) ? guarded('audit_trail', no) : /^A notification cannot include/.test(no) ? guarded('sensitive_records', no) : badRequest(no));

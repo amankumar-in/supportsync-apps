@@ -360,7 +360,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const { policySchema, forgetSessionLimits, twoStepAlways } = await import('../auth/policy.js');
-    const patch = policySchema.parse(request.body ?? {});
+    const asked = (request.body ?? {}) as { idleMinutes?: unknown; maxHours?: unknown; requireTwoStep?: unknown };
+    if (Number(asked.idleMinutes) > 15) throw guarded('session_limits', 'The screen locks after 15 minutes at the latest.', 'idleMinutes');
+    if (Number(asked.maxHours) > 12) throw guarded('session_limits', 'A sign-in ends after 12 hours at the latest.', 'maxHours');
+    if (asked.requireTwoStep !== undefined && asked.requireTwoStep !== 'everyone' && twoStepAlways(ctx.agency)) throw guarded('two_steps', 'Two-step sign-in cannot be turned off at an agency with real records.', 'requireTwoStep');
+    const patch = policySchema.parse(asked);
     const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
     const next = { ...before, ...patch };

@@ -74,7 +74,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
   }
   const missing = messageProblems([...body.actions, ...body.actions.flatMap((a) => (a as { onFail?: { actions?: Action[] } }).onFail?.actions ?? [])])[0]; if (missing) throw badRequest(missing);
   const start = triggerRefusal(object, trigger, Boolean(body.conditions?.conditions.length)); if (start) throw badRequest(start);
-  const no = actionRefusals(object, trigger, body.actions)[0]; if (no) throw badRequest(no);
+  const no = actionRefusals(object, trigger, body.actions)[0]; if (no) throw ruleRefusal(no);
   if (body.settings?.runAs?.type === 'person' && !byPerson(trigger)) throw badRequest('Nobody sets this rule off, so it cannot run with that person’s access. Choose another access.');
   if (body.actions.filter((a) => a.type === 'wait').length > 5) throw badRequest('A rule can wait at most five times.');
   return body;
