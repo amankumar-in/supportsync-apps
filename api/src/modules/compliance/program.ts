@@ -55,6 +55,9 @@ export async function completeDuty(ctx: Ctx, id: string, input: { done_on: strin
 }
 
 // ---------- Policies ----------
+/** The roles a policy asks to read it; none chosen means everyone (WORK-076). */
+const ackRoles = (r: RecordRow): string[] | null => (Array.isArray(r.ack_roles) && r.ack_roles.length ? (r.ack_roles as string[]) : null);
+
 export async function publishPolicy(ctx: Ctx, id: string, input: { effective_on: string; reack: boolean }): Promise<RecordRow> {
   officer(ctx);
   const r = await getRecord(ctx, 'policy', id);
@@ -62,7 +65,7 @@ export async function publishPolicy(ctx: Ctx, id: string, input: { effective_on:
   if (r.assignee_id === ctx.user.id && (await query(`select 1 from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'compliance.manage' = any(held_permissions(m.agency_id, m.user_id)) limit 1`, [ctx.agency.id, ctx.user.id])).length) throw badRequest('Another person must approve a policy you own.');
   const version = r.status === 'draft' && !r.effective_on ? 1 : input.reack ? Number(r.version ?? 1) + 1 : Number(r.version ?? 1);
   const saved = await sysUpdate(ctx, 'policy', id, { status: 'active', version, effective_on: input.effective_on, approved_by: ctx.user.id }, 'Policy approved');
-  if (r.needs_ack && input.reack) for (const p of await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])) {
+  if (r.needs_ack && input.reack) for (const p of await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ($2::text[] is null or x.key = any($2::text[]))`, [ctx.agency.id, ackRoles(saved)])) {
     await createTask(ctx, { subject: `Read and acknowledge policy ${r.number}`, assignee_id: p.user_id, due_date: null, source: 'Compliance', source_key: `policy:${id}:${version}:${p.user_id}` });
   }
   return saved;
@@ -76,7 +79,7 @@ export async function acknowledgePolicy(ctx: Ctx, id: string): Promise<{ ok: tru
 }
 export async function policyAcks(ctx: Ctx, id: string) {
   const r = await getRecord(ctx, 'policy', id);
-  const rows = await query<{ user_id: string; name: string; at: Date | null }>(`select m.user_id, u.name, a.at from membership m join "user" u on u.id = m.user_id left join policy_ack a on a.agency_id = m.agency_id and a.policy_id = $2 and a.version = $3 and a.user_id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id, id, String(r.version)]);
+  const rows = await query<{ user_id: string; name: string; at: Date | null }>(`select m.user_id, u.name, a.at from membership m join "user" u on u.id = m.user_id left join policy_ack a on a.agency_id = m.agency_id and a.policy_id = $2 and a.version = $3 and a.user_id = m.user_id join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ($4::text[] is null or x.key = any($4::text[]) or a.at is not null) order by u.name`, [ctx.agency.id, id, String(r.version), ackRoles(r)]);
   const mine = rows.find((x) => x.user_id === ctx.user.id)?.at ?? null;
   return { version: r.version, mine, people: manages(ctx) ? rows : [] };
 }

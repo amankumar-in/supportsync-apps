@@ -108,7 +108,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 /* Public forms */
 .ss-public-card { width: 100%; max-width: 560px; box-shadow: var(--ant-box-shadow-tertiary); }
 .ss-honeypot { position: absolute; left: -9999px; height: 0; overflow: hidden; }
-.ss-check-column.ant-checkbox-group { display: grid; gap: 6px; }
+.ss-check-column.ant-checkbox-group, .ss-check-column.ant-radio-group { display: grid; gap: 6px; }
 
 /* Shell: the frame itself is styles/frame.css */
 .ss-toolbar-spacer { flex: 1; }
@@ -721,3 +721,4 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-active { flex: 1; min-width: 0; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
+.ai-optional { color: var(--ant-color-text-secondary); }

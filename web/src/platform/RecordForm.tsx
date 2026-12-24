@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { sectionActionFor } from '../modules/registry';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday, youngerThan, zoned } from '../lib/format';
@@ -10,6 +11,7 @@ import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
+import { isRequired } from '../lib/required';
 
 interface Props {
   object: string;
@@ -79,6 +81,18 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     setDirty(false);
     setAllFields(false);
   }, [open, record, defaults, fields, form, meta.user.id]);
+
+  // A record added from a case opens with what the case already says: its program and health plan. What was typed stays.
+  const caseId = !record && typeof defaults?.episode_id === 'string' ? defaults.episode_id : null;
+  useEffect(() => {
+    const wanted = ['program_id', 'payer_id'].filter((key) => fields.has(key));
+    if (!open || !caseId || !wanted.length) return undefined;
+    let gone = false;
+    void api<Record<string, unknown>>(`/api/o/episode/${caseId}`).then((from) => {
+      if (!gone) form.setFieldsValue(Object.fromEntries(wanted.filter((key) => from[key] && !form.getFieldValue(key)).map((key) => [key, from[key]])));
+    }).catch(() => undefined); // Only a convenience: the fields stay to be chosen by hand.
+    return () => { gone = true; };
+  }, [open, caseId, fields, form]);
 
   useEffect(() => {
     if (!open || !focus) return undefined;
@@ -165,6 +179,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
 
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
+      {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
       {section.fields.filter(visible).map((field) => (
         <Col key={field.key} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
@@ -172,7 +187,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={needed(field) ? [{ required: true, message: isRequired(field.label) }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />

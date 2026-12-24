@@ -21,7 +21,7 @@ export function useWorkforceRefresh() {
 
 export interface Person {
   user_id: string; name: string; email: string; image: string | null; role_key: string; role_name: string; team_name: string | null; account_status: string; last_sign_in?: string | null; profile_id: string | null;
-  preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
+  preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; site_name?: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
   supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
   caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;

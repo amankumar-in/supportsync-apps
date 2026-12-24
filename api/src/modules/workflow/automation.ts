@@ -185,7 +185,7 @@ export async function alertOwner(rule: RuleRow, why: string, always = false): Pr
   const [mine] = await query<{ id: string }>(`update auto_rule set alerted_at = $2 where id = $1 and ($3 or alerted_at is null or alerted_at < $2::timestamptz - interval '1 day') returning id`, [rule.id, now(), always]); if (!mine) return;
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [rule.agency_id])).map((m) => m.user_id));
   const owner = [rule.body.settings?.alertUserId, rule.updated_by, rule.created_by].find((u) => u && active.has(u));
-  const to = owner ? [owner] : (await query<{ user_id: string }>(`select m.user_id from staff_account m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'automation.activate' = any(r.permissions) limit 5`, [rule.agency_id])).map((m) => m.user_id);
+  const to = owner ? [owner] : (await query<{ user_id: string }>(`select m.user_id from staff_account m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'automation.activate' = any(held_permissions(m.agency_id, m.user_id)) limit 5`, [rule.agency_id])).map((m) => m.user_id);
   for (const user of to) await notify(rule.agency_id, user, { event: 'automation.failed', kind: 'automation', title: `The automation rule “${rule.name}” needs you`, body: why, link: `/setup/automation/${rule.id}?tab=runs` });
 }
 

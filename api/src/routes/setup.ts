@@ -5,6 +5,7 @@ import { placesOf } from '../auth/places.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
+import '../modules/casework/renewal-rules.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -508,7 +509,7 @@ export async function setupRoutes(app: FastifyInstance) {
   const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
   app.get<{ Params: { id: string } }>('/api/members/:id/authorization', async (request) => (await import('../modules/casework/authorization.js')).authorizationPanel(await requireMember(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/request', async (request, reply) => {
-    const body = z.object({ planFormId: z.string().uuid().nullable().optional(), route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone', 'mail', 'in_person']), requestedOn: dayString.nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional(), portalUser: z.string().trim().max(120).nullable().optional() }).parse(request.body);
+    const body = z.object({ planFormId: z.string().uuid().nullable().optional(), route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone', 'mail', 'in_person']), requestedOn: dayString.nullable().optional(), requestedTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional(), portalUser: z.string().trim().max(120).nullable().optional() }).parse(request.body);
     const auth = await import('../modules/casework/authorization.js'); const ctx = await requireMember(request); auth.requireProof(body);
     reply.code(201);
     return auth.submitRequest(ctx, z.string().uuid().parse(request.params.id), body);

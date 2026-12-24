@@ -53,7 +53,7 @@ defineObject({
   description: 'Hours by activity and funding source', nameTemplate: '{date} {activity}',
   fields: [
     user('user_id', 'Staff member', { required: true }), date('date', 'Date', { required: true }), pick('activity', 'Activity', 'staff_activity', { required: true }), num('minutes', 'Minutes', { required: true }), ref('funding_source_id', 'Funding source', 'funding_source', { required: true }),
-    ref('program_id', 'Program', 'program'), text('cost_code', 'Cost code', { maxLength: 40 }), text('note', 'Note', { maxLength: 300 }), bool('from_card', 'From the approved time card', { readOnly: true }),
+    ref('program_id', 'Program', 'program'), pick('cost_code', 'Cost code', 'wf_cost_code'), text('note', 'Note', { maxLength: 300 }), bool('from_card', 'From the approved time card', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Staff time', columns: 3, fields: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code', 'note', 'from_card'] }],
   listColumns: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code'], defaultSort: { field: 'date', dir: 'desc' }, rowFilter: ownOrTeam, hooks: through('Staff time'),
@@ -63,7 +63,7 @@ defineObject({
   description: 'Mileage and expenses', nameTemplate: '{number}',
   fields: [
     user('user_id', 'Staff member', { required: true }), pick('type', 'Type', 'staff_expense_type', { required: true }), date('date', 'Date', { required: true }), text('description', 'Purpose', { required: true, maxLength: 300 }), text('from_place', 'From', { maxLength: 200 }), text('to_place', 'To', { maxLength: 200 }),
-    num('miles', 'Miles'), num('rate', 'Rate per mile'), money('amount', 'Amount', { required: true }), ref('funding_source_id', 'Funding source', 'funding_source', { required: true }), ref('program_id', 'Program', 'program'), text('cost_code', 'Cost code', { maxLength: 40 }),
+    num('miles', 'Miles'), num('rate', 'Rate per mile'), money('amount', 'Amount', { required: true }), ref('funding_source_id', 'Funding source', 'funding_source', { required: true }), ref('program_id', 'Program', 'program'), pick('cost_code', 'Cost code', 'wf_cost_code'),
     ref('calendar_event_id', 'Appointment', 'calendar_event'), ref('note_id', 'Note', 'note'), text('receipt_name', 'Receipt'), text('receipt_sha256', 'Receipt fingerprint'), text('receipt_mime', 'Receipt file type'), pick('status', 'Status', 'staff_expense_status', { default: 'draft' }),
     datetime('submitted_at', 'Submitted'), user('decided_by', 'Decided by'), datetime('decided_at', 'Decision date'), text('decision_note', 'Approver note'), ref('grant_expense_id', 'Grant spending entry', 'grant_expense'), datetime('exported_at', 'Exported'),
   ],

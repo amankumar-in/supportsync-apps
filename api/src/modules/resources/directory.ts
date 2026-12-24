@@ -27,7 +27,7 @@ const how = z.enum(['phone', 'website', 'visit', 'email']);
 
 /** Who looks after the directory: somebody whose role names the right comes before a role that may do everything. */
 export async function directoryManager(agencyId: string): Promise<string | null> {
-  const [m] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (r.permissions @> array['resources.manage']::text[] or r.permissions @> array['*']::text[]) order by (r.permissions @> array['resources.manage']::text[]) desc, (r.permissions @> array['*']::text[]), m.created_at limit 1`, [agencyId]);
+  const [m] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (held_permissions(m.agency_id, m.user_id) @> array['resources.manage']::text[] or held_permissions(m.agency_id, m.user_id) @> array['*']::text[]) order by (held_permissions(m.agency_id, m.user_id) @> array['resources.manage']::text[]) desc, (held_permissions(m.agency_id, m.user_id) @> array['*']::text[]), m.created_at limit 1`, [agencyId]);
   return m?.user_id ?? null;
 }
 const verifyDays = (ctx: Ctx) => referralSettings(ctx.agency.settings as Record<string, unknown> | null).verify_days;

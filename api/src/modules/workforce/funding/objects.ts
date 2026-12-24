@@ -287,7 +287,7 @@ defineObject({
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Funding source', { required: true, searchable: true }), pick('type', 'Type', 'funding_source_type', { required: true, default: 'other' }), ref('payer_id', 'Payer', 'payer', { visibleWhen: { field: 'type', in: ['medi_cal_plan'] } }),
-    ref('grant_id', 'Grant', 'grant', { readOnly: true }), text('cost_code', 'Cost code'), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
+    ref('grant_id', 'Grant', 'grant', { readOnly: true }), pick('cost_code', 'Cost code', 'wf_cost_code', { help: 'The agency adds and retires codes under Admin, Dropdown lists.' }), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Funding source', columns: 2, fields: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active', 'system_created', 'notes'] }],
   listColumns: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active'],

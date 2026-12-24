@@ -9,7 +9,7 @@ import { coverageInUseSql } from './in-use.js';
 import { belongsTo, identityDifferences } from './match.js';
 import { escalateChanges } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
-import { agencyToday, dayIn } from '../../lib/agency-date.js';
+import { addDays as addCalendarDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
@@ -217,6 +217,11 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   );
   const provider = providers[0];
   const providerNpi = str(payer.eligibility_provider_npi) || str(provider?.npi) || str(ctx.agency.npi);
+  // A Medicare check goes out only for an NPI registered for it on the approved route (ELIG-139).
+  if (medicare && transport !== 'manual' && transport !== 'simulator') {
+    const { approvedRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
+    if (!route || !registeredNpis(route).includes(providerNpi)) throw badRequest(`NPI ${providerNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
+  }
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
 
   const sex = str(member.sex_at_birth).toLowerCase();
@@ -226,7 +231,9 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   };
   const subscriberName = str(coverage?.subscriber_name);
   // Medi-Cal and Medicare give every person their own ID, so the member is always the subscriber there (ELIG-041).
-  const isDependent = Boolean(subscriberName) && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare && payer.eligibility_no_dependents !== true;
+  // The member's own name and birth date as subscriber (“Copy from member”) is the member, not a dependent.
+  const ownName = subscriberName.toLowerCase() === `${str(member.first_name)} ${str(member.last_name)}`.toLowerCase() && dateOnly(coverage?.subscriber_date_of_birth) === dateOnly(member.date_of_birth);
+  const isDependent = Boolean(subscriberName) && !ownName && !/^self$/i.test(str(coverage?.subscriber_relationship)) && !payerType.startsWith('medi_cal') && !medicare && payer.eligibility_no_dependents !== true;
   const lookup = str(payer.eligibility_search) || 'any'; if (transport !== 'manual' && lookup !== 'any') { const lacks = [!subscriberId && 'member ID', lookup.includes('name') && !(patient.firstName && patient.lastName) && 'full name', lookup.includes('dob') && !patient.dateOfBirth && 'date of birth'].filter(Boolean); if (lacks.length) throw badRequest(`${payerLabel} needs the member’s ${lacks.join(' and ')} to find them.`); }
   const ownTypes = str(payer.eligibility_service_types).toUpperCase().split(/[\s,;]+/).filter((x) => /^[A-Z0-9]{1,2}$/.test(x));
   const serviceTypes = (input.serviceTypes?.length ? input.serviceTypes : ownTypes.length ? ownTypes : settings.defaultServiceTypes).map((c) => String(c).toUpperCase());
@@ -782,6 +789,29 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
  * Members with an appointment in the coming days are checked each morning, for the month of the visit, unless that month was
  * already answered within the days the agency chose. The batch says it was automatic; its results show on the day sheet and the visit.
  */
+export async function askForStaleRechecks(at: Date = now(), options: { agencyIds?: string[] } = {}): Promise<number> {
+  let made = 0;
+  const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
+  for (const agency of agencies) await inAgency(agency.id, async () => {
+    try {
+      const ctx = await systemContext(agency.id); if (!ctx) return;
+      const today = todayIn(agency.timezone, at); const before = addCalendarDays(today, -eligibilitySettings(ctx).recheckDays);
+      // Members with an open case whose newest answer has passed the interval. Checks never run are the monthly run's work.
+      const stale = await query<{ coverage_id: string; member_id: string; verified: string; care_manager_id: string | null; episode_id: string; payer: string }>(
+        `select distinct on (c.member_id) c.id as coverage_id, c.member_id, to_char(c.last_verified_on, 'YYYY-MM-DD') as verified, e.care_manager_id, e.id as episode_id, coalesce(p.short_name, p.name) as payer
+           from o_coverage c join o_payer p on p.id = c.payer_id join o_episode e on e.agency_id = c.agency_id and e.member_id = c.member_id and e.deleted_at is null and coalesce(e.stage, '') <> 'closed'
+          where c.agency_id = $1 and c.last_verified_on < $2::date and ${coverageInUseSql('c', '$3::date')} order by c.member_id, coalesce(c.rank, 1) limit 200`, [agency.id, before, today]);
+      const { createTask } = await import('../clinical/common.js');
+      for (const row of stale) {
+        if (!row.care_manager_id) continue;
+        await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: row.care_manager_id, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
+        made += 1;
+      }
+    } catch (error) { console.error('Re-check tasks failed for agency', agency.id, (error as Error).message); }
+  });
+  return made;
+}
+
 export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
   for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) await inAgency(agency.id, async () => {
@@ -821,6 +851,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
   const tick = () => {
     resumeBatches().catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
     runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed'));
+    askForStaleRechecks().catch((error: Error) => log.error({ error: error.message }, 'Eligibility re-check tasks failed'));
     escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };

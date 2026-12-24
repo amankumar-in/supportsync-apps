@@ -5,6 +5,7 @@ import { requireMember } from '../lib/context.js';
 import * as intake from '../modules/intake/inbox.js';
 import '../modules/intake/criteria.js';
 import '../modules/intake/services.js';
+import '../modules/intake/read-text.js';
 import '../modules/intake/program-criteria.js';
 import '../modules/intake/mailbox.js';
 import '../modules/intake/loop.js';

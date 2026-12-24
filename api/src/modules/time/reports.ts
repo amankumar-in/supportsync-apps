@@ -57,7 +57,8 @@ export async function staffTimeReport(ctx: Ctx, f: ReportFilter) {
 export async function staffTimeCsv(ctx: Ctx, f: ReportFilter): Promise<string> {
   const r = await staffTimeReport(ctx, f); const labels = new Map((await picklistOptions(ctx.agency.id, 'staff_activity')).map((o) => [o.value, o.label]));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'staff_time', recordId: null, recordLabel: 'Staff time report', summary: `Exported staff time for ${f.from} to ${f.to}` });
-  return toCsv([['Staff member', 'Activity', 'Funding source', 'Program', 'Cost code', 'Hours'], ...r.people.flatMap((p) => p.lines.map((l) => [p.name, labels.get(l.activity) ?? l.activity, l.funding_source, l.program, l.cost_code, hoursText(l.minutes)]))]);
+  const codes = new Map((await picklistOptions(ctx.agency.id, 'wf_cost_code')).map((o) => [o.value, o.label]));
+  return toCsv([['Staff member', 'Activity', 'Funding source', 'Program', 'Cost code', 'Hours'], ...r.people.flatMap((p) => p.lines.map((l) => [p.name, labels.get(l.activity) ?? l.activity, l.funding_source, l.program, l.cost_code ? codes.get(l.cost_code) ?? l.cost_code : l.cost_code, hoursText(l.minutes)]))]);
 }
 
 // ----- Payroll file -----
@@ -97,7 +98,8 @@ export async function makeExpenseFile(ctx: Ctx, from: string, to: string) {
       where e.agency_id = $1 and e.status = 'approved' and e.exported_at is null and e.date between $2::date and $3::date and e.deleted_at is null order by u.name, e.date`, [ctx.agency.id, from, to]);
   if (!rows.length) throw badRequest('No approved expenses that have not been exported in these dates.');
   const labels = new Map((await picklistOptions(ctx.agency.id, 'staff_expense_type')).map((o) => [o.value, o.label]));
-  const csv = toCsv([['Expense', 'Payroll ID', 'Employee', 'Date', 'Type', 'Purpose', 'Miles', 'Rate', 'Amount', 'Funding source', 'Cost code', 'Program', 'Approved by'], ...rows.map((r) => [r.number, r.payroll_id, r.person, r.date, labels.get(r.type ?? '') ?? r.type, r.description, r.miles, r.rate, Number(r.amount).toFixed(2), r.source, r.cost_code, r.program, r.approver] as Array<string | null>)]);
+  const codes = new Map((await picklistOptions(ctx.agency.id, 'wf_cost_code')).map((o) => [o.value, o.label]));
+  const csv = toCsv([['Expense', 'Payroll ID', 'Employee', 'Date', 'Type', 'Purpose', 'Miles', 'Rate', 'Amount', 'Funding source', 'Cost code', 'Program', 'Approved by'], ...rows.map((r) => [r.number, r.payroll_id, r.person, r.date, labels.get(r.type ?? '') ?? r.type, r.description, r.miles, r.rate, Number(r.amount).toFixed(2), r.source, r.cost_code ? codes.get(r.cost_code) ?? r.cost_code : r.cost_code, r.program, r.approver] as Array<string | null>)]);
   const [file] = await query<{ id: string }>(`insert into time_export (agency_id, kind, period_start, period_end, rows, people, csv, by_id, by_name, at) values ($1,'expenses',$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, period.start, period.end, rows.length, new Set(rows.map((r) => r.user_id)).size, csv, ctx.user.id, ctx.user.name, now()]);
   for (const r of rows) await sysUpdate(ctx, 'staff_expense', r.id, { exported_at: now().toISOString() });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'staff_expense', recordId: null, recordLabel: `${from} to ${to}`, summary: `Exported ${rows.length} approved expenses` });

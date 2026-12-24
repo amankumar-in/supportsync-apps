@@ -357,6 +357,12 @@ permissions and agency. The audit trail names the person with "(assistant)".
   (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields (`ai/own-words.ts`) are never written; the assistant may put only a real quote there (`assistant/quotes.ts` looks it up).
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
+## Who is cleared, and what arrives from outside
+- **Cleared to work with members** (`modules/workforce/clearance.ts`) is worked out, never stored: a missing item counts as not cleared. When the agency enforces it, `memberOf` takes member records out of the person's permissions and
+  `assertAssignable` refuses them; code that gives members to staff asks it. A new requirement is a line in `CLEARANCE_ITEMS`. A health item is named only to HR (`forViewer`).
+- **A referral from outside** (web form, partner form) goes through `takeInboundReferral` (`modules/intake/web-referral.ts`): consent, junk, a repeat by the same sender, then the referral. No second intake path.
+- A part that also stands on a page without a sign-in must not call `useMeta` (`DateInput` asks `useAgencyZone`). A date of birth there is `BirthDate`.
+
 ## Out of scope
 Removed by the owner on 2026-12-22: hiring, performance review cycles, social marketing, client stories, website kit, benchmarking,
 community, training badges, passport sharing, plan training dashboards, project portfolios, goals and sprints, the drag-and-drop email

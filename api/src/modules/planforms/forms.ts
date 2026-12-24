@@ -79,6 +79,14 @@ export function pathOf(ctx: Ctx, form: FormDef, subject: Subject): 'file' | 'cop
 /** Electronic signatures on a plan's form need the plan's written word. The state's consent forms allow them. */
 export function esignOk(ctx: Ctx, form: FormDef, subject: Subject): boolean { if (form.kind === 'consent' || practice(ctx)) return true; const p = subject.payer; return ['yes', 'conditions'].includes(String(p?.form_esign ?? '')) && Boolean(String(p?.form_esign_ref ?? '').trim()); }
 
+/** A form a staff member signs is signed on screen only after the plan accepted that in writing. Until then it is printed, signed by hand and uploaded (PROG-075).
+ *  The button and the step ask here, so that the screen never offers what the server then refuses. */
+async function ruleRefusesEsign(ctx: Ctx, form: FormDef, subject: Subject): Promise<boolean> {
+  if (form.kind === 'consent' || !subject.episode) return false;
+  const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'esign_accepted', subject.today);
+  return Boolean(rule && !(rule.value === 'yes' && rule.confirmed));
+}
+
 export interface PageProgress { page: number; questions: number; answered: number; first: string | null }
 /**
  * How much of an assessment is answered, page by page. A question is a set of choices where the form expects one answer
@@ -387,7 +395,7 @@ export async function view(ctx: Ctx, id: string) {
     identity: subject.identity, refusal: no,
     // One word for where a draft stands, worked out in this order.
     state: !draft ? null : no || holds.length || live!.todo.some((t) => t.kind === 'conflict') || rules.some((r) => r.level === 'hold') ? 'hold' : live!.todo.length ? 'needs_staff' : shown.controls.filter((c) => c.mode === 'entry').length > 20 && !shown.controls.some((c) => c.mode === 'entry' && (c.text || c.checked)) ? 'body_open' : 'ready',
-    rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
+    rules, newer: draft || record.status === 'finalized' ? newerThan(record, form) : null, path, esign: esignOk(ctx, form, subject) && !(await ruleRefusesEsign(ctx, form, subject)), practice: practice(ctx), route: subject.payer ? await routeOf(ctx, String(subject.payer.id)) : null, conditions: subject.payer?.form_copy === 'conditions' ? subject.payer.form_copy_note ?? null : null, portal: subject.payer?.provider_portal_url ?? null,
     map: { version: Number(record.form_map_version ?? 1), hash: String(record.blank_sha256 ?? form.sha256) }, exception: record.route_exception ?? null, editionReason: record.edition_reason ?? null,
     answer: record.answer ? { value: record.answer, on: record.answered_on, reference: record.answer_reference, note: record.answer_note } : null, answerBy: record.answer_by ?? null, answerLate: record.status === 'acknowledged' && !record.answer && Boolean(record.answer_by) && String(record.answer_by instanceof Date ? record.answer_by.toISOString() : record.answer_by).slice(0, 10) < today,
     named: namedOn(form, shown.controls), controls: shown.controls, answers: answersOf(form, shown.controls), progress: progressOf(form, shown.controls), todo: live?.todo ?? [], limits: await limits(set, form), attested: entriesOf(record).attested,
@@ -647,8 +655,7 @@ export async function startSigning(ctx: Ctx, id: string): Promise<{ requestId: s
   const no = refusal(subject, form);
   if (no) throw conflict(no);
   if (needsReview(form) && record.review_status !== 'approved') throw conflict('The reviewer approves this form before it is signed.');
-  // A form a staff member signs is signed on screen only after the plan accepted that in writing. Until then it is printed, signed by hand and uploaded (PROG-075).
-  if (form.kind !== 'consent' && subject.episode) { const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'esign_accepted', subject.today); if (rule && !(rule.value === 'yes' && rule.confirmed)) throw conflict(`${String(subject.payer?.name ?? 'The plan')} has not confirmed that it accepts electronic signatures. Print the form, have it signed by hand and upload the signed copy.`); }
+  if (await ruleRefusesEsign(ctx, form, subject)) throw conflict(`${String(subject.payer?.name ?? 'The plan')} has not confirmed that it accepts electronic signatures. Print the form, have it signed by hand and upload the signed copy.`);
   const state = compute(form, subject, entriesOf(record));
   if (state.todo.some((t) => t.kind === 'conflict') || (await openHolds(String(record.id))).length) throw conflict('This form is on hold. Clear the hold before asking for a signature.');
   const tied = new Set(form.controls.filter((c) => c.name === form.tied?.control).map((c) => keyOf(c)));

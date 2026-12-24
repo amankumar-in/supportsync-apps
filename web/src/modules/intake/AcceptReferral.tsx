@@ -66,8 +66,8 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
         </Form.Item>
         {other === 'yes' && <Form.Item name="otherProgramName" label="Program" rules={[{ required: true, whitespace: true, message: 'Program is required.' }]}><Input maxLength={250} /></Form.Item>}
         <div className="ri-accept-team">
-          <Form.Item name="careManagerId" label="Lead care manager"><UserInput roles={CARE_ROLES} /></Form.Item>
-          <Form.Item name="backupCareManagerId" label="Backup care manager" rules={[{ validator: (_, v) => (v && v === lead ? Promise.reject(new Error('Choose a different person from the lead.')) : Promise.resolve()) }]}><UserInput roles={CARE_ROLES} /></Form.Item>
+          <Form.Item name="careManagerId" label="Lead care manager"><UserInput roles={CARE_ROLES} members /></Form.Item>
+          <Form.Item name="backupCareManagerId" label="Backup care manager" rules={[{ validator: (_, v) => (v && v === lead ? Promise.reject(new Error('Choose a different person from the lead.')) : Promise.resolve()) }]}><UserInput roles={CARE_ROLES} members /></Form.Item>
         </div>
       </Form>
       {problem && <Alert type="error" showIcon title={problem} />}

@@ -16,6 +16,7 @@ import { badRequest } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { dayOf, evaluateCredentialGate, evaluateTrainingGate, readableDay, type CompletionLike, type CredentialLike, type GateResult, type RequirementLike, type TrainingGateResult } from './logic.js';
 import { loadWorkforceSettings, todayIn } from './settings.js';
+import { clearanceFor, notClearedWords } from './clearance.js';
 
 export async function credentialGate(agencyId: string, userId: string, action: 'schedule' | 'sign', onDate?: string): Promise<GateResult> {
   const settings = await loadWorkforceSettings(agencyId);
@@ -73,6 +74,8 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
 
 /** Refuses a person who may not be given a case: an essential credential has expired under a blocking rule. Missing training is said to whoever assigns and never stops them, so that no member goes without a care manager. */
 export async function assertAssignable(agencyId: string, userId: string): Promise<void> {
+  const words = notClearedWords((await clearanceFor(agencyId, [userId])).get(userId));
+  if (words) throw badRequest(`This person cannot be assigned members. ${words}`);
   const credential = await credentialGate(agencyId, userId, 'schedule');
   if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`);
 }

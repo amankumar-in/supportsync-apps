@@ -79,7 +79,7 @@ export function HandFormPage({ id }: { id: string }) {
           {ask !== null && ['filled', 'signed', 'sent', 'receipt', 'accepted'].includes(ask) && <Form.Item name="on" label={{ filled: 'Date filled', signed: 'Date signed', sent: 'Date sent', receipt: 'Date received by the plan', accepted: 'Date of the answer' }[ask as 'filled']} rules={[{ required: true, message: 'Date is required.' }]}><DateInput /></Form.Item>}
           {(ask === 'sent' && !v.due.days.receipt || ask === 'receipt' && !v.due.days.answer) && <Form.Item name="due_on" label={ask === 'sent' ? 'Receipt due' : 'Answer due'} extra="No time is set for this plan."><DateInput /></Form.Item>}
           {ask === 'silent' && <Form.Item name="note" label="What was tried to reach the plan" rules={need('What was tried to reach the plan')}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>}
-          {ask === 'review' && <Form.Item name="reviewer_id" label="Reviewer"><UserInput /></Form.Item>}
+          {ask === 'review' && <Form.Item name="reviewer_id" label="Reviewer"><UserInput reviewers /></Form.Item>}
           {(ask === 'correct' || ask === 'cancel') && <Form.Item name="reason" label={ask === 'correct' ? 'What is corrected and why' : 'Reason'} rules={need(ask === 'correct' ? 'What is corrected and why' : 'Reason')}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>}
           {ask === 'task' && <><Form.Item name="subject" label="Task" rules={need('Task')}><Input maxLength={200} /></Form.Item><Form.Item name="due_on" label="Due date"><DateInput /></Form.Item><Form.Item name="assignee_id" label="Assigned to"><UserInput /></Form.Item></>}
         </Form>

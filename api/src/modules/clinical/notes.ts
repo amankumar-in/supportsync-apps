@@ -9,6 +9,7 @@ import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, 
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
+import { assertDisclosed } from '../workforce/disclosure.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -145,7 +146,7 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 }
 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
-  if (input.member_id) await assertTraineeSupervised(ctx);
+  if (input.member_id) { await assertTraineeSupervised(ctx); await assertDisclosed(ctx, String(input.member_id)); }
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
