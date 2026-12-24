@@ -535,6 +535,7 @@ export function TimeGrid(props: Props) {
         </div>
       </div>
 
+      {props.emptyHint}
       <div ref={scrollRef} className="cal-tg-scroll">
         <div className="cal-tg-body">
           <div className="cal-tg-gutter" aria-hidden>
@@ -619,7 +620,6 @@ export function TimeGrid(props: Props) {
                 </div>
               );
             })}
-            {props.emptyHint}
           </div>
         </div>
       </div>

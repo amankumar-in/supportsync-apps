@@ -173,11 +173,11 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
       {page.require_phone ? (
         <>
           <Form.Item name="phone" label={t.phoneCall} rules={[{ required: true, message: t.needPhone }, { pattern: /(\D*\d){10}/, message: t.needPhone }]}><Input maxLength={30} autoComplete="tel" inputMode="tel" /></Form.Item>
-          <Form.Item name="email" label={t.email} extra={t.oneContact} rules={[{ type: 'email', message: t.badEmail }]}><Input maxLength={200} autoComplete="email" inputMode="email" /></Form.Item>
+          <Form.Item name="email" label={t.email} rules={[{ type: 'email', message: t.badEmail }]}><Input maxLength={200} autoComplete="email" inputMode="email" /></Form.Item>
         </>
       ) : (
         <>
-          <Form.Item name="email" label={t.email} rules={[{ type: 'email', message: t.badEmail }, ({ getFieldValue }) => ({ validator: (_, v) => (v || getFieldValue('phone') ? Promise.resolve() : Promise.reject(new Error(t.needContact))) })]}><Input maxLength={200} autoComplete="email" inputMode="email" /></Form.Item>
+          <Form.Item name="email" label={t.email} extra={t.oneContact} rules={[{ type: 'email', message: t.badEmail }, ({ getFieldValue }) => ({ validator: (_, v) => (v || getFieldValue('phone') ? Promise.resolve() : Promise.reject(new Error(t.needContact))) })]}><Input maxLength={200} autoComplete="email" inputMode="email" /></Form.Item>
           <Form.Item name="phone" label={t.phone} dependencies={['email']}><Input maxLength={30} autoComplete="tel" inputMode="tel" /></Form.Item>
         </>
       )}
