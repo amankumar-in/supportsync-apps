@@ -82,10 +82,10 @@ export function RichTextView({ html, className }: { html: string | null | undefi
 }
 
 /** A list that opens while typing: "@" and a name, or "." and the name of a phrase. What is chosen takes the place of what was typed. */
-export interface Suggest { sign: '@' | '.'; options: Choice[]; /** Asks the server for more choices while the word is typed. */ find?: (word: string) => Promise<Choice[]> }
+export interface Suggest { sign: '@' | '.' | '#'; options: Choice[]; /** Asks the server for more choices while the word is typed. */ find?: (word: string) => Promise<Choice[]> }
 export interface Choice { key: string; label: string; more?: string; text: string; /** Put in as formatted text instead of the words. */ html?: string }
 interface Typing { sign: Suggest['sign']; word: string; node: Text; from: number; to: number }
-const SIGNS: Array<[Suggest['sign'], RegExp]> = [['@', /(?:^|[\s(])@([\p{L}\p{N}.' -]{0,40})$/u], ['.', /(?:^|\s)\.([a-z][a-z0-9_-]{0,30})$/i]];
+const SIGNS: Array<[Suggest['sign'], RegExp]> = [['@', /(?:^|[\s(])@([\p{L}\p{N}.' -]{0,40})$/u], ['.', /(?:^|\s)\.([a-z][a-z0-9_-]{0,30})$/i], ['#', /(?:^|\s)#([a-z][a-z0-9_-]{0,30})$/i]];
 function typed(root: HTMLElement | null): Typing | null {
   const sel = window.getSelection(); const node = sel?.anchorNode; if (!root || !sel?.isCollapsed || !node || node.nodeType !== Node.TEXT_NODE || !root.contains(node)) return null;
   const before = (node.textContent ?? '').slice(0, sel.anchorOffset).replace(/\u00a0/g, ' ');
