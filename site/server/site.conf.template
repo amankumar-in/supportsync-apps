@@ -1,0 +1,36 @@
+# How the public website is served. For the nginx image, which fills ${CONTACT_FORM_URL} in from the environment when it starts:
+# <server>/api/public/lead-forms/<token>, a lead form of our own CRM (kind "partner"), whose settings say who receives the messages.
+map $sent_http_content_type $kept {
+    default                 "public, max-age=300, must-revalidate";
+    ~image/|~font/          "public, max-age=2592000";
+    ~text/html              "no-cache";
+}
+
+server {
+    listen 80;
+    absolute_redirect off;
+    root /usr/share/nginx/html;
+    index index.html;
+    error_page 404 /404.html;
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml application/xml;
+
+    add_header Cache-Control $kept always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Content-Security-Policy "frame-ancestors 'self'; base-uri 'self'; form-action 'self'" always;
+
+    location / { try_files $uri $uri/ =404; }
+    location = /404.html { internal; }
+
+    # The contact form. The visitor's address goes along, because the form accepts only a few messages a minute from one address.
+    location = /send {
+        limit_except POST { deny all; }
+        client_max_body_size 32k;
+        proxy_pass ${CONTACT_FORM_URL};
+        proxy_ssl_server_name on;
+        proxy_set_header Cookie "";
+        proxy_set_header X-Forwarded-For $remote_addr;
+    }
+}

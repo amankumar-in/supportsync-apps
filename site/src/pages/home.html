@@ -1,83 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SupportSync | EHR and CRM software for Medi-Cal community care</title>
-<meta name="description" content="SupportSync brings referrals, care management, scheduling, and billing together for California agencies that serve Medi-Cal members.">
-<meta name="theme-color" content="#0b1f3a">
-<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="styles.css">
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-
-<header class="top">
-  <div class="wrap top-row">
-    <a class="logo" href="#main" aria-label="SupportSync home">
-      <svg viewBox="2 6 93 72" aria-hidden="true"><circle cx="34" cy="20.5" r="12.5" fill="#fff"/><path d="M4 76C6.5 53 21 39 41 38 51.500 37.500 59 40.500 63.500 46.500 50 46 37 53.500 31 76Z" fill="#fff"/><circle cx="74.500" cy="30" r="10.500" fill="#ef6a53"/><path d="M33 76C46 75 54 68.500 60.500 58 64.500 51 69.500 44.500 78.500 44.500 87.500 44.500 93 51.500 93 61.500L93 76Z" fill="#ef6a53"/></svg>
-      <span>SupportSync</span>
-    </a>
-    <nav class="top-nav" aria-label="Main">
-      <details class="menu" name="top">
-        <summary>Product {{i:chevron-down}}</summary>
-        <div class="menu-panel menu-wide">
-          <a href="#crm">{{i:handshake}}CRM</a>
-          <a href="#referrals">{{i:inbox}}Referrals and intake</a>
-          <a href="#eligibility">{{i:shield-check}}Eligibility and authorizations</a>
-          <a href="#ehr">{{i:stethoscope}}EHR</a>
-          <a href="#scheduling">{{i:calendar-days}}Scheduling and tasks</a>
-          <a href="#member-website">{{i:smartphone}}Member website</a>
-          <a href="#billing">{{i:receipt-text}}Billing and claims</a>
-          <a href="#reporting">{{i:chart-column}}Reporting</a>
-          <a href="#ai">{{i:sparkles}}AI assistant</a>
-        </div>
-      </details>
-      <details class="menu" name="top">
-        <summary>Who we serve {{i:chevron-down}}</summary>
-        <div class="menu-panel">
-          <a href="#ecm">{{i:heart-handshake}}Enhanced Care Management</a>
-          <a href="#community-supports">{{i:house}}Community Supports</a>
-          <a href="#chw">{{i:users}}Community health workers</a>
-          <a href="#doulas">{{i:baby}}Doulas</a>
-          <a href="#justice-involved">{{i:scale}}Justice-involved services</a>
-          <a href="#foster-care">{{i:house-heart}}Foster care</a>
-        </div>
-      </details>
-    </nav>
-    <div class="top-end">
-      <a class="top-login" href="{{LOGIN_URL}}">Log in</a>
-      <a class="btn btn-solid btn-small" href="{{BOOK_URL}}">Book a demo</a>
-      <details class="menu burger">
-        <summary aria-label="Menu"><span class="when-shut">{{i:menu}}</span><span class="when-open">{{i:x}}</span></summary>
-        <div class="menu-panel">
-          <p>Product</p>
-          <a href="#crm">CRM</a>
-          <a href="#referrals">Referrals and intake</a>
-          <a href="#eligibility">Eligibility and authorizations</a>
-          <a href="#ehr">EHR</a>
-          <a href="#scheduling">Scheduling and tasks</a>
-          <a href="#member-website">Member website</a>
-          <a href="#billing">Billing and claims</a>
-          <a href="#reporting">Reporting</a>
-          <a href="#ai">AI assistant</a>
-          <p>Who we serve</p>
-          <a href="#ecm">Enhanced Care Management</a>
-          <a href="#community-supports">Community Supports</a>
-          <a href="#chw">Community health workers</a>
-          <a href="#doulas">Doulas</a>
-          <a href="#justice-involved">Justice-involved services</a>
-          <a href="#foster-care">Foster care</a>
-          <a class="burger-login" href="{{LOGIN_URL}}">Log in</a>
-        </div>
-      </details>
-    </div>
-  </div>
-</header>
-
-<main id="main">
-
 <section class="hero">
   <div class="wrap hero-row">
     <div class="hero-text">
@@ -85,13 +5,13 @@
       <h1>Run your entire agency with one EHR and CRM platform</h1>
       <p class="lead">SupportSync brings referrals, care management, scheduling, and billing together for California agencies that serve Medi-Cal members. Built-in AI drafts notes and care plans and helps with everyday admin work.</p>
       <div class="actions">
-        <a class="btn btn-solid" href="{{BOOK_URL}}">Book a demo</a>
-        <a class="btn btn-line" href="{{CONTACT_URL}}">Contact us</a>
+        <a class="btn btn-solid" href="/book-a-demo/">Book a demo</a>
+        <a class="btn btn-line" href="/contact/">Contact us</a>
       </div>
     </div>
     <div class="hero-art">
       <span class="head" aria-hidden="true"></span>
-      <img class="hero-photo" src="img/care-visit-1440.webp" srcset="img/care-visit-800.webp 800w, img/care-visit-1440.webp 1440w" sizes="(max-width: 900px) 100vw, 720px" width="1440" height="1018" alt="A care worker and an older woman smiling together" fetchpriority="high">
+      <img class="hero-photo" src="/img/care-visit-1440.webp" srcset="/img/care-visit-800.webp 800w, /img/care-visit-1440.webp 1440w" sizes="(max-width: 900px) 100vw, 720px" width="1440" height="1018" alt="A care worker and an older woman smiling together" fetchpriority="high">
       <div class="ui hero-card hero-note" aria-hidden="true">
         <div class="ui-row"><b>Home visit</b><span class="tag tag-blue">Draft</span></div>
         <p class="hero-goal">Goal: Keep blood pressure medication filled</p>
@@ -148,16 +68,11 @@
         <li>{{i:check}}Pipelines for partnerships, contracts, and grants</li>
         <li>{{i:check}}Follow-up reminders and outreach campaigns</li>
       </ul>
+      <p class="more"><a href="/product/crm/">See the CRM{{i:arrow-right}}</a></p>
     </div>
     <div class="photo-art">
-      <img src="img/partner-meeting-1300.webp" srcset="img/partner-meeting-760.webp 760w, img/partner-meeting-1300.webp 1300w" sizes="(max-width: 900px) 100vw, 640px" width="1300" height="953" alt="Two women talking over a tablet in a meeting room" loading="lazy">
-      <div class="ui org-card" aria-hidden="true">
-        <div class="ui-row"><div><b>Bayview Family Clinic</b><small>Referral partner since 2024</small></div><span class="tag tag-green">Active</span></div>
-        <p class="ui-label">Referrals received</p>
-        <div class="bars"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="b5"></i><i class="b6 on"></i></div>
-        <div class="bars-x"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-        <div class="org-next">{{i:phone}}<span>Follow-up call with Dana Ortiz</span><small>Jan 12</small></div>
-      </div>
+      <img src="/img/partner-meeting-1300.webp" srcset="/img/partner-meeting-760.webp 760w, /img/partner-meeting-1300.webp 1300w" sizes="(max-width: 900px) 100vw, 640px" width="1300" height="953" alt="Two women talking over a tablet in a meeting room" loading="lazy">
+      {{> org}}
     </div>
   </div>
 </section>
@@ -199,6 +114,7 @@
       <li>Outreach tracking for calls, texts, and visits</li>
       <li>Referral status reporting for health plans</li>
     </ul>
+    <p class="more"><a href="/product/referrals-and-intake/">See referrals and intake{{i:arrow-right}}</a></p>
   </div>
 </section>
 
@@ -214,21 +130,9 @@
         <li>{{i:check}}Alerts for expiring authorizations and low units</li>
         <li>{{i:check}}Authorization requests and renewals</li>
       </ul>
+      <p class="more"><a href="/product/eligibility-and-authorizations/">See eligibility and authorizations{{i:arrow-right}}</a></p>
     </div>
-    <div class="elig-art ui" aria-hidden="true">
-      <div class="elig-check">
-        <span class="dot-ok">{{i:check}}</span>
-        <div><b>Medi-Cal active</b><small>Checked Dec 24, 2026</small></div>
-        <dl><div><dt>Health plan</dt><dd>CenCal Health</dd></div><div><dt>County</dt><dd>Santa Barbara</dd></div></dl>
-      </div>
-      <div class="units">
-        <div class="ui-row"><b>Housing navigation</b><span class="tag tag-amber">Ends Jan 15</span></div>
-        <p class="units-big"><strong>14</strong> of 64 units remaining</p>
-        <div class="units-bar"><i class="u-used"></i><i class="u-sched"></i><i class="u-left"></i></div>
-        <div class="units-key"><span><i class="u-used"></i>Used 38</span><span><i class="u-sched"></i>Scheduled 12</span><span><i class="u-left"></i>Remaining 14</span></div>
-        <span class="ui-btn ui-btn-main">Request renewal</span>
-      </div>
-    </div>
+    {{> elig}}
   </div>
 </section>
 
@@ -246,6 +150,7 @@
         <li>{{i:check}}Health plan forms filled from the member record</li>
         <li>{{i:check}}E-signatures and supervisor co-signing</li>
       </ul>
+      <p class="more"><a href="/product/ehr/">See the EHR{{i:arrow-right}}</a></p>
     </div>
     <div class="ui record" aria-hidden="true">
       <div class="rec-head">
@@ -284,39 +189,15 @@
         <li>{{i:check}}Google, Microsoft, and Apple calendar sync</li>
         <li>{{i:check}}Team task queues and overdue alerts</li>
       </ul>
+      <p class="more"><a href="/product/scheduling-and-tasks/">See scheduling and tasks{{i:arrow-right}}</a></p>
     </div>
-    <div class="sched-art" aria-hidden="true">
-      <div class="ui week">
-        <div class="week-head"><span></span><span>Mon <b>14</b></span><span>Tue <b>15</b></span><span class="today">Wed <b>16</b></span><span>Thu <b>17</b></span><span>Fri <b>18</b></span></div>
-        <div class="week-grid">
-          <div class="hours"><span>9 AM</span><span>10 AM</span><span>11 AM</span><span>12 PM</span><span>1 PM</span><span>2 PM</span></div>
-          <div class="day"><i class="ev ev-navy e1"><b>Home visit</b>Rosa Medina</i><i class="ev ev-blue e2"><b>Phone call</b>Grace Lim</i></div>
-          <div class="day"><i class="ev ev-coral e3"><b>Wellness group</b>8 members</i><i class="ev ev-navy e4"><b>Office visit</b>James Tran</i></div>
-          <div class="day"><i class="ev ev-navy e5"><b>Home visit</b>Darnell White</i><i class="ev ev-blue e6"><b>Video visit</b>Elena Cruz</i></div>
-          <div class="day"><i class="ev ev-blue e7"><b>Video visit</b>Leticia Ochoa</i><i class="ev ev-navy e8"><b>Home visit</b>Karen Boyd</i></div>
-          <div class="day"><i class="ev ev-coral e9"><b>Team meeting</b>6 staff</i><i class="ev ev-navy e10"><b>Home visit</b>Samuel Flores</i></div>
-        </div>
-      </div>
-      <div class="ui tasks">
-        <h4>Team tasks</h4>
-        <div><span class="box"></span><p>Call the pharmacy<small>Rosa Medina</small></p><span class="tag tag-red">Overdue</span></div>
-        <div><span class="box"></span><p>Co-sign visit note<small>James Tran</small></p><small>Today</small></div>
-        <div><span class="box box-on">{{i:check}}</span><p>Send care plan<small>Elena Cruz</small></p><small>Done</small></div>
-      </div>
-    </div>
+    {{> schedule}}
   </div>
 </section>
 
 <section class="member" id="member-website">
   <div class="wrap member-row">
-    <div class="member-art">
-      <img src="img/member-phone-1300.webp" srcset="img/member-phone-760.webp 760w, img/member-phone-1300.webp 1300w" sizes="(max-width: 900px) 100vw, 660px" width="1300" height="914" alt="An older woman reading a message on her phone at home" loading="lazy">
-      <div class="phone ui" aria-hidden="true">
-        <div class="phone-top"><b>Hello, Rosa</b><span>English <em>Español</em></span></div>
-        <div class="phone-next"><small>Next appointment</small><b>Tue, Jan 5 at 10:00 AM</b><p>{{i:video}}Video visit with Priya Nair</p><span class="ui-btn ui-btn-main">Join visit</span></div>
-        <div class="phone-list"><span>{{i:mail}}Messages<em>1 new</em></span><span>{{i:pen-line}}Sign your care plan<em>Due</em></span><span>{{i:calendar-days}}Book an appointment</span><span>{{i:users}}Family and helpers</span></div>
-      </div>
-    </div>
+    {{> member}}
     <div class="split-text">
       <p class="kicker">Member website</p>
       <h2>Keep members connected to their care</h2>
@@ -327,6 +208,7 @@
         <li>{{i:check}}Digital forms and e-signatures</li>
         <li>{{i:check}}English and Spanish</li>
       </ul>
+      <p class="more"><a href="/product/member-website/">See the member website{{i:arrow-right}}</a></p>
     </div>
   </div>
 </section>
@@ -350,6 +232,7 @@
       <li>Payment posting and deposit matching</li>
       <li>Denial and appeal tracking</li>
     </ul>
+      <p class="more"><a href="/product/billing-and-claims/">See billing and claims{{i:arrow-right}}</a></p>
   </div>
 </section>
 
@@ -365,24 +248,9 @@
         <li>{{i:check}}Health plan return files</li>
         <li>{{i:check}}Grant and funding reports</li>
       </ul>
+      <p class="more"><a href="/product/reporting/">See reporting{{i:arrow-right}}</a></p>
     </div>
-    <div class="rep-art ui" aria-hidden="true">
-      <div class="panel p-line">
-        <div class="ui-row"><h4>Members enrolled</h4><small>Jul to Dec 2026</small></div>
-        <svg viewBox="0 0 520 170" preserveAspectRatio="none"><g stroke="#dbe3ee"><path d="M0 20H520M0 70H520M0 120H520M0 169H520"/></g><path d="M0 138C60 132 70 124 104 118S170 112 208 96 280 88 312 72 380 60 416 46 490 30 520 22V170H0Z" fill="#e4ecf8"/><path d="M0 138C60 132 70 124 104 118S170 112 208 96 280 88 312 72 380 60 416 46 490 30 520 22" fill="none" stroke="#2a5bd7" stroke-width="4"/></svg>
-        <div class="bars-x"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
-      </div>
-      <div class="panel p-case">
-        <h4>Open cases by care manager</h4>
-        <p><span>Priya Nair</span><i class="w1"></i>42</p><p><span>Marcus Reed</span><i class="w2"></i>36</p><p><span>Ana Solis</span><i class="w3"></i>29</p><p><span>Joel Kim</span><i class="w4"></i>21</p>
-      </div>
-      <div class="panel p-due">
-        <h4>Required reports</h4>
-        <p><b>ECM return file</b><small>Due Jan 8</small><span class="tag tag-green">Ready</span></p>
-        <p><b>Quarterly report</b><small>Due Jan 30</small><span class="tag tag-blue">In review</span></p>
-        <p><b>Housing grant</b><small>Due Jan 31</small><span class="tag tag-amber">Started</span></p>
-      </div>
-    </div>
+    {{> reports}}
   </div>
 </section>
 
@@ -392,16 +260,9 @@
       <p class="kicker">AI assistant</p>
       <h2>AI that helps your team get more done</h2>
       <p class="lead">Find a member, draft a note, book an appointment, or prepare a claim by asking the assistant.</p>
+      <p class="more"><a href="/product/ai-assistant/">See the AI assistant{{i:arrow-right}}</a></p>
     </div>
-    <div class="ui chat" aria-hidden="true">
-      <p class="me">Which members have an authorization ending in January?</p>
-      <div class="it"><span class="it-face">{{i:sparkles}}</span><div><p>Two members have an authorization that ends in January.</p>
-        <div class="it-list"><span><b>James Tran</b>Housing navigation, 14 units left<em>Jan 15</em></span><span><b>Samuel Flores</b>Medically tailored meals<em>Jan 31</em></span></div></div></div>
-      <p class="me">Prepare the renewal for James</p>
-      <div class="it"><span class="it-face">{{i:sparkles}}</span><div><p>The request is ready. Check it before it goes to CenCal Health.</p>
-        <div class="it-ask"><span class="ui-btn ui-btn-main">Review request</span><span class="ui-btn">Cancel</span></div></div></div>
-      <div class="ask">Ask about members, visits, or claims<span>{{i:arrow-up}}</span></div>
-    </div>
+    {{> chat}}
     <div class="ai-three">
       <div><h3>Get answers from your records</h3><p>Ask about members, visits, authorizations, or claims, and get an answer with links to the records.</p></div>
       <div><h3>Draft notes and care plans</h3><p>Start from a visit recording, an assessment, or a few words. Staff review and sign the final version.</p></div>
@@ -417,12 +278,12 @@
       <p class="body">Set up the intake steps, forms, care plan templates, and billing rules for each program, and manage them all from one system.</p>
     </div>
     <div class="six">
-      <article id="ecm"><span>{{i:heart-handshake}}</span><h3>Enhanced Care Management</h3><p>Track outreach, enrollment, assessments, care plans, and monthly reporting.</p></article>
-      <article id="community-supports"><span>{{i:house}}</span><h3>Community Supports</h3><p>Manage authorizations, service delivery, and billing for each support you provide.</p></article>
-      <article id="chw"><span>{{i:users}}</span><h3>Community health workers</h3><p>Document visits, track recommendations and units, and bill for services.</p></article>
-      <article id="doulas"><span>{{i:baby}}</span><h3>Doulas</h3><p>Record prenatal and postpartum visits, track visit limits, and submit claims.</p></article>
-      <article id="justice-involved"><span>{{i:scale}}</span><h3>Justice-involved services</h3><p>Coordinate care before and after a member’s release from custody.</p></article>
-      <article id="foster-care"><span>{{i:house-heart}}</span><h3>Foster care</h3><p>Manage resource family homes, approvals, placements, and licensing files.</p></article>
+      <article id="ecm"><span>{{i:heart-handshake}}</span><h3><a href="/programs/enhanced-care-management/">Enhanced Care Management</a></h3><p>Track outreach, enrollment, assessments, care plans, and monthly reporting.</p></article>
+      <article id="community-supports"><span>{{i:house}}</span><h3><a href="/programs/community-supports/">Community Supports</a></h3><p>Manage authorizations, service delivery, and billing for each support you provide.</p></article>
+      <article id="chw"><span>{{i:users}}</span><h3><a href="/programs/community-health-workers/">Community health workers</a></h3><p>Document visits, track recommendations and units, and bill for services.</p></article>
+      <article id="doulas"><span>{{i:baby}}</span><h3><a href="/programs/doulas/">Doulas</a></h3><p>Record prenatal and postpartum visits, track visit limits, and submit claims.</p></article>
+      <article id="justice-involved"><span>{{i:scale}}</span><h3><a href="/programs/justice-involved-services/">Justice-involved services</a></h3><p>Coordinate care before and after a member’s release from custody.</p></article>
+      <article id="foster-care"><span>{{i:house-heart}}</span><h3><a href="/programs/foster-care/">Foster care</a></h3><p>Manage resource family homes, approvals, placements, and licensing files.</p></article>
     </div>
   </div>
 </section>
@@ -448,15 +309,9 @@
         <li>{{i:scroll-text}}Audit logs</li>
         <li>{{i:lock}}Encryption for sensitive records</li>
       </ul>
+      <p class="more"><a href="/security/">See security and privacy{{i:arrow-right}}</a></p>
     </div>
-    <div class="ui roles" aria-hidden="true">
-      <div class="roles-row roles-head"><span>Visit notes</span><span>View</span><span>Edit</span><span>Sign</span><span>Export</span></div>
-      <div class="roles-row"><b>Care manager</b><i class="y">{{i:check}}</i><i class="y">{{i:check}}</i><i class="y">{{i:check}}</i><i></i></div>
-      <div class="roles-row"><b>Supervisor</b><i class="y">{{i:check}}</i><i class="y">{{i:check}}</i><i class="y">{{i:check}}</i><i class="y">{{i:check}}</i></div>
-      <div class="roles-row"><b>Billing specialist</b><i class="y">{{i:check}}</i><i></i><i></i><i></i></div>
-      <div class="roles-row"><b>Auditor</b><i class="y">{{i:check}}</i><i></i><i></i><i class="y">{{i:check}}</i></div>
-      <div class="roles-lock">{{i:lock}}<p><b>Restricted record</b>Approval and a reason are needed to open it.</p></div>
-    </div>
+    {{> roles}}
   </div>
 </section>
 
@@ -471,6 +326,7 @@
       <li><h3>Set up your agency</h3><p>We configure your programs, forms, roles, and health plans, and import records from your current system.</p></li>
       <li><h3>Train your staff and go live</h3><p>Your staff practice with sample records before you switch.</p></li>
     </ol>
+    <p class="more"><a href="/getting-started/">See how getting started works{{i:arrow-right}}</a></p>
   </div>
 </section>
 
@@ -493,35 +349,10 @@
       <h2>See how SupportSync works for your agency</h2>
       <p class="lead">Book a demo with our team and bring your questions about your programs, health plans, and billing.</p>
       <div class="actions">
-        <a class="btn btn-white" href="{{BOOK_URL}}">Book a demo</a>
-        <a class="btn btn-line" href="{{CONTACT_URL}}">Contact us</a>
+        <a class="btn btn-white" href="/book-a-demo/">Book a demo</a>
+        <a class="btn btn-line" href="/contact/">Contact us</a>
       </div>
     </div>
-    <img src="img/home-visit-1300.webp" srcset="img/home-visit-760.webp 760w, img/home-visit-1300.webp 1300w" sizes="(max-width: 900px) 100vw, 640px" width="1300" height="985" alt="Two women laughing together at home with a laptop" loading="lazy">
+    <img src="/img/home-visit-1300.webp" srcset="/img/home-visit-760.webp 760w, /img/home-visit-1300.webp 1300w" sizes="(max-width: 900px) 100vw, 640px" width="1300" height="985" alt="Two women laughing together at home with a laptop" loading="lazy">
   </div>
 </section>
-</main>
-
-<footer class="foot">
-  <div class="wrap">
-    <div class="foot-row">
-      <a class="logo" href="#main" aria-label="SupportSync home">
-        <svg viewBox="2 6 93 72" aria-hidden="true"><circle cx="34" cy="20.500" r="12.500" fill="#fff"/><path d="M4 76C6.500 53 21 39 41 38 51.500 37.500 59 40.500 63.500 46.500 50 46 37 53.500 31 76Z" fill="#fff"/><circle cx="74.500" cy="30" r="10.500" fill="#ef6a53"/><path d="M33 76C46 75 54 68.500 60.500 58 64.500 51 69.500 44.500 78.500 44.500 87.500 44.500 93 51.500 93 61.500L93 76Z" fill="#ef6a53"/></svg>
-        <span>SupportSync</span>
-      </a>
-      <nav aria-label="Product"><h2>Product</h2><a href="#crm">CRM</a><a href="#referrals">Referrals and intake</a><a href="#eligibility">Eligibility and authorizations</a><a href="#ehr">EHR</a><a href="#scheduling">Scheduling and tasks</a><a href="#member-website">Member website</a><a href="#billing">Billing and claims</a><a href="#reporting">Reporting</a><a href="#ai">AI assistant</a></nav>
-      <nav aria-label="Who we serve"><h2>Who we serve</h2><a href="#ecm">Enhanced Care Management</a><a href="#community-supports">Community Supports</a><a href="#chw">Community health workers</a><a href="#doulas">Doulas</a><a href="#justice-involved">Justice-involved services</a><a href="#foster-care">Foster care</a></nav>
-      <nav aria-label="Company"><h2>Company</h2><a href="{{CONTACT_URL}}">Contact us</a><a href="{{BOOK_URL}}">Book a demo</a><a href="{{LOGIN_URL}}">Log in</a><a href="{{PRIVACY_URL}}">Privacy policy</a><a href="{{TERMS_URL}}">Terms of use</a></nav>
-    </div>
-    <div class="foot-end"><p>SupportSync is not affiliated with or endorsed by CenCal Health. Screens show fictional people.</p><p>© 2026 SupportSync. All rights reserved.</p></div>
-  </div>
-</footer>
-<script>
-// Close an open menu after a choice, a click outside it, or Escape.
-const menus = [...document.querySelectorAll('.menu')]
-const shut = (except) => menus.forEach((m) => { if (m !== except) m.open = false })
-document.addEventListener('click', (e) => shut(e.target.closest('.menu-panel a') ? null : e.target.closest('.menu')))
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const m = menus.find((x) => x.open); if (m) { m.open = false; m.querySelector('summary').focus() } } })
-</script>
-</body>
-</html>
