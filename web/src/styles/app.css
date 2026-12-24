@@ -221,8 +221,8 @@ th:hover > .ls-edge::after { opacity: 1; }
 .at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
-.at-start { display: flex; gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.at-start .at-open { flex: 1; margin: 0; }
+.at-start { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.at-start .at-open { flex: 1; margin: 0; white-space: nowrap; }
 .at-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .at-note { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 var(--ss-24); }
 .at-draft { overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
@@ -709,7 +709,7 @@ td .pg-nothing p { margin-inline: auto; }
 
 /* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
 .ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
-.ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; }
+.ant-form-item .ant-form-item-label > label, .ant-form-large .ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; min-height: 0; }
 /* The room the library keeps for a colon that is never shown sends a label that just fits to a second line. */
 .ant-form-vertical .ant-form-item-label > label::after { display: none; }
 /* A finger needs more than the drawing of a switch. */

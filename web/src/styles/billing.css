@@ -213,6 +213,8 @@ td .bl-needs { min-width: 16rem; }
   .bl-dialog-foot > span:first-child { flex: 0 0 100%; margin: 0; }
   .bl-dialog-foot > span:first-child .ant-btn { width: 100%; }
   .bl-dialog-foot > span:first-child:empty { display: none; }
+  .bl-dialog-foot > span:first-child:has(> .ant-btn-icon-only:only-child) { flex: none; }
+  .bl-dialog-foot > span:first-child .ant-btn-icon-only { width: auto; aspect-ratio: 1; }
   .bl-cond { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
   .bl-cond > :nth-child(2), .bl-cond > :nth-child(3) { grid-column: span 2; }
   .bl-dx-tag button { min-width: 32px; min-height: 32px; }

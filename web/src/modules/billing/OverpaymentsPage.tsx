@@ -22,7 +22,7 @@ import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, M
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
 const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
 /** The step a case waits for. */
-const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Return the money');
+const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Refund payer');
 
 export function OverpaymentsPage() {
   const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
@@ -38,7 +38,7 @@ export function OverpaymentsPage() {
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'overpayment') }} columns={[
             { title: 'Case', key: 'n', render: (_, r) => <b className="ss-keep">{String(r.number)}</b> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'No payer') }, { title: 'Claim', key: 'c', render: (_, r) => label(r, 'claim_id', 'None') }, { title: 'Cause', key: 'w', render: (_, r) => <PickTag list="overpayment_cause" value={r.cause} fallback="None" /> },
             ...(tab === 'open' ? [{ title: 'Next step', key: 's', render: (_: unknown, r: RecordRow) => nextStep(r) }, { title: 'Return by', key: 'd', render: (_: unknown, r: RecordRow) => <DeadlineTag date={r.return_by as string | null} warnDays={14} showDate /> }] : [{ title: 'Status', key: 's', render: (_: unknown, r: RecordRow) => <PickTag list="overpayment_status" value={r.status} /> }, { title: 'Returned', key: 'd', render: (_: unknown, r: RecordRow) => formatDate(r.returned_on) || 'No' }]),
-            { title: 'Assigned to', key: 'o', render: (_, r) => label(r, 'assignee_id', 'Nobody') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
+            { title: 'Assigned to', key: 'o', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
           ]} />
       )}
       {adding && <CaseForm onClose={() => setAdding(false)} onSaved={(id) => { refresh(); navigate(paths.overpayment(id)); }} />}
@@ -65,7 +65,7 @@ function CaseForm({ c, onClose, onSaved }: { c?: RecordRow; onClose: () => void;
         <Form.Item name="member_id" label="Member"><LookupInput object="member" initialLabel={c ? label(c, 'member_id', '') : undefined} /></Form.Item>
         <Form.Item name="assignee_id" label="Assigned to"><UserInput /></Form.Item>
         <Form.Item name="identified_on" label="Date identified" rules={[required('Date identified')]}><DateInput disabledDate={(d) => d.isAfter(dayjs(agencyToday()), 'day')} /></Form.Item>
-        <Form.Item name="return_by" label="Return by" extra={c ? undefined : 'Left empty, it is counted from the date identified.'}><DateInput /></Form.Item>
+        <Form.Item name="return_by" label="Return by" extra={c ? undefined : 'If blank, counted from the date identified.'}><DateInput /></Form.Item>
       </div>
       <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item>
     </FormDialog>
@@ -98,11 +98,11 @@ function Case({ c }: { c: RecordRow }) {
     <Page>
       <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
         actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
-      <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Return money' }]} />
+      <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Refund payer' }]} />
       <Notice of={[nobody, late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so someone else who posts payments records that the money went back.' }]} />
       <Columns side={<Side title="Overpayment"><Facts items={[
         ['Amount', <Money key="a" value={size(c)} strong />], Number(c.recouped ?? 0) > 0 && ['Taken back by the payer', <Money key="r" value={c.recouped} />], ['Cause', <PickTag key="c" list="overpayment_cause" value={c.cause} fallback="None" />], ['Claim', c.claim_id ? <Link key="l" to={paths.claim(String(c.claim_id))}>{label(c, 'claim_id')}</Link> : 'None'], c.member_id && ['Member', <Link key="m" to={paths.record('member', String(c.member_id))}>{label(c, 'member_id')}</Link>],
-        c.remittance_id && ['Remittance', <Link key="e" to={paths.remittance(String(c.remittance_id))}>{label(c, 'remittance_id')}</Link>], ['Identified', formatDate(c.identified_on)], ['Return by', formatDate(c.return_by) || 'None'], ['Assigned to', label(c, 'assignee_id', 'Nobody')],
+        c.remittance_id && ['Remittance', <Link key="e" to={paths.remittance(String(c.remittance_id))}>{label(c, 'remittance_id')}</Link>], ['Identified', formatDate(c.identified_on)], ['Return by', formatDate(c.return_by) || 'None'], ['Assigned to', label(c, 'assignee_id', 'Unassigned')],
       ].map((x) => x || false) as Array<[string, React.ReactNode] | false>} /></Side>}>
         <Section title="Notice to the payer" extra={c.notice_approved_by ? <Status tone="good">Approved</Status> : undefined}>
           <Facts items={[['Reason', String(c.reason_sent ?? '') || 'Not written yet'], ['Contains', checked.length ? lines(items.filter((i) => checked.includes(i.key))) : 'Nothing marked yet'], missing.length > 0 && checked.length > 0 && ['Still missing', lines(missing)], Boolean(c.notice_approved_by) && ['Approved by', `${label(c, 'notice_approved_by')}${c.notice_approved_at ? `, ${formatDateTime(String(c.notice_approved_at))}` : ''}`]]} />

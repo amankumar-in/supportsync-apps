@@ -240,7 +240,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     for (const [rtfColumn, mifColumn] of Object.entries(x.rtfPopulationFromMif as Record<string, string>)) {
       const answer = ours[rtfColumn]; values[rtfColumn] = !assessed ? 'NA' : plan?.[mifColumn] === '1' ? '0' : answer === 'yes' ? '1' : answer === 'no' ? '0' : ''; if (!values[rtfColumn]) open.push(rtfColumn);
     }
-    for (const id of open) hints[id] = { message: `${open.length} not recorded as Yes or No on the case.`, fix: episodeLink, once: 'Populations of focus' };
+    for (const id of open) hints[id] = { message: `${open.length} not recorded as Yes or No on the episode.`, fix: episodeLink, once: 'Populations of focus' };
 
     const enrolled = Boolean(e.enrolled_on);
     // The first billable ECM service, from the signed record. A start date entered before this agency's records began is kept.

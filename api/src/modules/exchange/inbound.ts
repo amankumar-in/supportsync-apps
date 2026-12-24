@@ -294,7 +294,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const identityError = rowProblems.some((p) => p.level === 'error' && p.column !== null && [identity.cin, identity.first, identity.last, identity.dob].includes(p.column));
     let fits: 'matched' | 'new' | null = null;
     let match: Awaited<ReturnType<typeof matchMember>> | { status: 'invalid' | 'skipped'; memberId: null; label: null; reason: string; candidates: Candidate[] };
-    if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'The Medi-Cal ID, name or date of birth is missing or not readable, so this row cannot be matched to a person.', candidates: [] };
+    if (blocked || identityError) match = { status: 'invalid', memberId: null, label: null, reason: 'Can’t match: the Medi-Cal ID, name or date of birth is missing or unreadable.', candidates: [] };
     else if (repeatOf !== undefined) match = { status: 'skipped', memberId: null, label: null, reason: `Same member as row ${repeatOf + 1}, which is the row used.`, candidates: [] };
     else {
       match = await matchMember(ctx, personOf(input.kind, row), settings);

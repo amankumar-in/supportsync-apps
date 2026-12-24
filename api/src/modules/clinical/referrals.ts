@@ -324,7 +324,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
       if (contact) suggestion = { status: 'outreach_initiated', why: 'A contact with the member after the referral is in the contact log.' };
     }
     if (!history.some((h) => ['accepted', 'declined'].includes(h.status))) unknown.push('Whether the receiving organization accepted the referral');
-    if (!r.first_service_on) unknown.push('Whether the member received the service');
+    if (!r.first_service_on) unknown.push('Service received');
     if (!r.follow_up_date) unknown.push('The date of the next follow-up');
   }
   return { planDuties: duties, planLines: lines, planCalendar: { confirmed: cal.confirmed, source: cal.source }, closureNotice: tracked ? { how: payer?.how ?? null, confirmed: Boolean(payer?.source?.trim()) } : null, suggestion, unknown };

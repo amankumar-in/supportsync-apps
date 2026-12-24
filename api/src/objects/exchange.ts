@@ -18,7 +18,7 @@ definePicklist('exchange_file_kind', 'File kind', [
 definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('outbound', 'Sent')], true);
 definePicklist('exchange_file_status', 'File status', [
   c('received', 'Received', 'default'), c('checked', 'Checked', 'blue'), c('blocked', 'Cannot be read', 'red'), c('applied', 'Applied', 'green', true),
-  c('draft', 'Being prepared', 'default'), c('awaiting_approval', 'Pending approval', 'gold'), c('approved', 'Approved', 'blue'), c('generated', 'File made, not sent', 'cyan'),
+  c('draft', 'In progress', 'default'), c('awaiting_approval', 'Pending approval', 'gold'), c('approved', 'Approved', 'blue'), c('generated', 'Generated, not sent', 'cyan'),
   c('simulated', 'Simulated, not sent', 'purple', true), c('recorded', 'Recorded manually', 'green', true),
   c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
@@ -26,8 +26,8 @@ definePicklist('exchange_profile_status', 'Plan confirmation', [
   c('reference', 'DHCS statewide layout (reference)', 'blue'), c('fictional', 'Sample plan (fictional)', 'purple'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),
 ], true);
 definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
-definePicklist('exchange_collect', 'File collection', [c('off', 'By hand'), c('hour', 'Every hour'), c('day', 'Every day')], true);
-definePicklist('exchange_plan_collect', 'Plan file collection', [c('off', 'By hand'), c('expected', 'When a file is expected'), c('day', 'Every day'), c('hour', 'Every hour')], true);
+definePicklist('exchange_collect', 'File collection', [c('off', 'Manual'), c('hour', 'Every hour'), c('day', 'Every day')], true);
+definePicklist('exchange_plan_collect', 'Plan file collection', [c('off', 'Manual'), c('expected', 'When a file is expected'), c('day', 'Every day'), c('hour', 'Every hour')], true);
 definePicklist('exchange_file_encryption', 'File encryption', [c('not_confirmed', 'Not confirmed', 'orange'), c('none', 'None'), c('pgp', 'OpenPGP, with the plan’s public key')], true);
 definePicklist('exchange_plan_send', 'Sending from SupportSync', [c('off', 'Off'), c('ask', 'When a person sends the file'), c('made', 'As soon as the file is made')], true);
 definePicklist('exchange_sftp_auth', 'Authentication', [c('password', 'Password'), c('key', 'Private key')], true);
@@ -72,7 +72,7 @@ defineObject({
     user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), datetime('generated_at', 'Generated date', { readOnly: true }),
     user('applied_by', 'Applied by', { readOnly: true }), datetime('applied_at', 'Applied date', { readOnly: true }),
     user('delivered_by', 'Delivered by', { readOnly: true }), datetime('delivered_at', 'Delivery date', { readOnly: true }), pick('delivery_route', 'Delivery route', 'exchange_route', { readOnly: true }), text('delivery_reference', 'Delivery reference', { readOnly: true }),
-    text('ack_reference', 'Plan confirmation reference', { readOnly: true }), date('ack_on', 'Plan confirmation date', { readOnly: true }), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }), json('plan_replies', 'Plan’s answers', { readOnly: true }),
+    text('ack_reference', 'Plan confirmation reference', { readOnly: true }), date('ack_on', 'Plan confirmation date', { readOnly: true }), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }), json('plan_replies', 'Plan responses', { readOnly: true }),
     area('notes', 'Notes'),
   ],
   sections: [
