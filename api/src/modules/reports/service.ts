@@ -90,26 +90,26 @@ async function peopleMap(agencyId: string) {
 }
 
 /** What the reader chose in the filter bar beside the period, in words: a file that holds one payer or one person says so. */
-async function chosenWords(ctx: Ctx, asked: DashboardFilters | null | undefined): Promise<string[]> {
+async function chosenWords(ctx: Ctx, asked: DashboardFilters | null | undefined, who = 'Care manager'): Promise<string[]> {
   if (!asked) return [];
   const names = async (table: 'o_program' | 'o_payer' | 'team', ids: string[]) => (ids.length ? (await query<{ name: string }>(`select name from ${table} where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, ids])).map((r) => r.name) : []);
   const out: string[] = []; const say = (label: string, list: string[]) => { if (list.length) out.push(`${label}: ${list.join(', ')}`); };
   say('Program', await names('o_program', asked.program ?? []));
   const words = asked.payerCategory?.length ? (await reportPicklists(ctx.agency.id)).get('payer_category') ?? [] : [];
   say('Payer', [...(asked.payerCategory ?? []).map((c) => words.find((o) => o.value === c)?.label ?? c), ...(await names('o_payer', asked.payer ?? []))]);
-  if (asked.careManager?.length) { const people = await peopleMap(ctx.agency.id); say('Care manager', asked.careManager.map((id) => (id === 'me' ? ctx.user.name : people.get(id) ?? '')).filter(Boolean)); }
+  if (asked.careManager?.length) { const people = await peopleMap(ctx.agency.id); say(who, asked.careManager.map((id) => (id === 'me' ? ctx.user.name : people.get(id) ?? '')).filter(Boolean)); }
   say('Team', await names('team', asked.team ? [asked.team] : []));
   say('Site', asked.site?.length ? (await query<{ name: string }>(`select name from o_site where agency_id = $1 and id = any($2::uuid[]) order by name`, [ctx.agency.id, asked.site])).map((r) => r.name) : []);
   return out;
 }
-async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = []): Promise<ExportMeta> {
+async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, asked: DashboardFilters | null = null, extraNotes: string[] = [], who?: string): Promise<ExportMeta> {
   const filters: string[] = []; let phi = false;
   if (def && def.object !== 'pack') {
     const [objects, picklists, people] = await Promise.all([loadObjects(ctx), reportPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
     filters.push(...describeFilters(def, objects, picklists, people, askedFilters(def, asked?.asks))); phi = Boolean(result?.phi);
   }
   if (period) filters.push(`Period: ${period}`);
-  filters.push(...(await chosenWords(ctx, asked)));
+  filters.push(...(await chosenWords(ctx, asked, who)));
   const scope = asked?.scope ?? def?.scope; if (scope && scope !== 'all') filters.push(scope === 'mine' ? `Records: ${ctx.user.name}’s own` : 'Records: own team');
   const notes = [...(phi ? [PHI_NOTE] : []), ...extraNotes];
   if (result?.suppressed) notes.push(NOT_SHOWN_NOTE);
@@ -214,7 +214,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
     try {
       const { runWidget } = await import('./widgets.js'); const { title, description, definition, result } = await runWidget(ctx, widget, { filters: applied, compare: board.definition.compare }, board);
       if (!mayExport(ctx, definition.object)) { notExported.push(title); continue; }
-      const about = await metaFor(ctx, title, description, definition, result, null, applied); phi ||= Boolean(about.phi);
+      const about = await metaFor(ctx, title, description, definition, result, null, applied, [], board.definition.people === 'provider' ? 'Provider' : undefined); phi ||= Boolean(about.phi);
       sections.push({ title, description, filters: about.filters, notes: about.notes, result, def: definition });
     } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }

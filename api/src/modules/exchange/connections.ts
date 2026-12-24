@@ -14,7 +14,7 @@ import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, sysUpdate, todayOf } from '../clinical/common.js';
-import { agencyKey, seal, unseal } from '../migration/agency-key.js';
+import { openFor, sealFor } from '../migration/agency-key.js';
 
 type Who = Pick<Ctx, 'user'> | null;
 /** Every sign-in, transfer and change of a connection, with who did it. */
@@ -32,7 +32,7 @@ const onServer = (name: unknown): string | null => (typeof name === 'string' && 
 /** What the connection signs in with: what was typed here, else the older server setting. For the sign-in only; no answer ever carries it. */
 export async function secretOf(c: RecordRow): Promise<string | null> {
   const [row] = await query<{ sealed: Buffer }>(`select sealed from exchange_secret where agency_id = $1 and connection_id = $2`, [c.agency_id, c.id]);
-  return row ? unseal(await agencyKey(String(c.agency_id)), row.sealed).toString('utf8') : onServer(c.secret_name);
+  return row ? (await openFor(String(c.agency_id), `connection:${c.id}`, row.sealed)).toString('utf8') : onServer(c.secret_name);
 }
 /** Which of these connections have something to sign in with. */
 export async function withSecret(agencyId: string, list: Array<{ id: string; secret_name?: unknown }>): Promise<Set<string>> {
@@ -43,7 +43,7 @@ export async function withSecret(agencyId: string, list: Array<{ id: string; sec
 export async function saveSecret(ctx: Ctx, id: string, secret: string): Promise<{ set_on: string }> {
   const c = await getRecord(ctx, 'exchange_connection', id); const at = now(); const [had] = await query(`select 1 from exchange_secret where agency_id = $1 and connection_id = $2`, [ctx.agency.id, id]);
   if (c.auth === 'key' && !/BEGIN [A-Z ]*PRIVATE KEY/.test(secret)) throw fieldError('secret', 'Paste the whole private key, with its first and last line.');
-  await query(`insert into exchange_secret (connection_id, agency_id, sealed, set_by, set_at) values ($1,$2,$3,$4,$5) on conflict (connection_id) do update set sealed = excluded.sealed, set_by = excluded.set_by, set_at = excluded.set_at`, [id, ctx.agency.id, seal(await agencyKey(ctx.agency.id), Buffer.from(secret, 'utf8')), ctx.user.id, at]);
+  await query(`insert into exchange_secret (connection_id, agency_id, sealed, set_by, set_at) values ($1,$2,$3,$4,$5) on conflict (connection_id) do update set sealed = excluded.sealed, set_by = excluded.set_by, set_at = excluded.set_at`, [id, ctx.agency.id, sealFor(ctx.agency.id, `connection:${id}`, Buffer.from(secret, 'utf8')), ctx.user.id, at]);
   await sysUpdate(ctx, 'exchange_connection', id, { secret_set_at: at.toISOString(), secret_set_by: ctx.user.id, last_test_ok: null, last_test_message: null });
   await changed(ctx, c, 'credential_changed', `${c.auth === 'key' ? 'Private key' : 'Password'} ${had ? 'replaced' : 'added'}`); return { set_on: at.toISOString() };
 }
@@ -85,7 +85,7 @@ export async function openFromPlan(c: RecordRow, data: Buffer): Promise<Buffer> 
   const [row] = await query<{ sealed: Buffer }>(`select sealed from exchange_file_key where agency_id = $1 and connection_id = $2`, [c.agency_id, c.id]);
   if (!row) return data;
   try {
-    const key = await readPrivateKey({ armoredKey: unseal(await agencyKey(String(c.agency_id)), row.sealed).toString('utf8') });
+    const key = await readPrivateKey({ armoredKey: (await openFor(String(c.agency_id), `file key:${c.id}`, row.sealed)).toString('utf8') });
     const message = armored ? await readMessage({ armoredMessage: data.toString('utf8') }) : await readMessage({ binaryMessage: new Uint8Array(data) });
     const opened = await decrypt({ message, decryptionKeys: key, format: 'binary', date: now() });
     return Buffer.from(opened.data as Uint8Array);
@@ -97,7 +97,7 @@ defineAction({
   run: async (ctx, i) => {
     const c = await getRecord(ctx, 'exchange_connection', i.connection_id);
     const { privateKey, publicKey } = await generateKey({ type: 'rsa', rsaBits: 3072, userIDs: [{ name: `${ctx.agency.name} eligibility and claim files` }], format: 'armored', date: now() });
-    await query(`insert into exchange_file_key (connection_id, agency_id, sealed, made_by, made_at) values ($1,$2,$3,$4,$5) on conflict (connection_id) do update set sealed = excluded.sealed, made_by = excluded.made_by, made_at = excluded.made_at`, [c.id, ctx.agency.id, seal(await agencyKey(ctx.agency.id), Buffer.from(privateKey, 'utf8')), ctx.user.id, now()]);
+    await query(`insert into exchange_file_key (connection_id, agency_id, sealed, made_by, made_at) values ($1,$2,$3,$4,$5) on conflict (connection_id) do update set sealed = excluded.sealed, made_by = excluded.made_by, made_at = excluded.made_at`, [c.id, ctx.agency.id, sealFor(ctx.agency.id, `file key:${c.id}`, Buffer.from(privateKey, 'utf8')), ctx.user.id, now()]);
     await sysUpdate(ctx, 'exchange_connection', c.id, { our_public_key: publicKey });
     await changed(ctx, c, 'file_key_made', 'Our key for encrypted files was made');
     return { public_key: publicKey };

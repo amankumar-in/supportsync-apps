@@ -305,19 +305,9 @@ async function previousAnswer(agencyId: string, memberId: string, payerId: strin
   };
 }
 
-/**
- * The step below holds one database connection while the record engine asks for a second. Only a few run it at a time, so
- * that many batches together can never take every connection and wait for each other.
- */
-const waiting: Array<() => void> = []; let inside = 0; const FEW = 3;
-async function oneOfFew<T>(work: () => Promise<T>): Promise<T> {
-  if (inside >= FEW) await new Promise<void>((go) => { waiting.push(go); }); else inside += 1;
-  try { return await work(); } finally { const next = waiting.shift(); if (next) next(); else inside -= 1; }
-}
-
 /** Finds a check this request should reuse, or creates the placeholder that marks it as started. One at a time per key. */
 async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, create: () => Promise<RecordRow>): Promise<{ check: RecordRow; duplicate: boolean }> {
-  return oneOfFew(() => transaction(async (q) => {
+  return transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`${ctx.agency.id}:${key}`]);
     const at = now();
     const rows = await q<Row>(
@@ -333,7 +323,7 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
       if (reuse) return { check: await getRecord(ctx, 'eligibility_check', String(found.id), { system: true, audit: false }), duplicate: true };
     }
     return { check: await create(), duplicate: false };
-  }));
+  });
 }
 
 /** A real payer is asked only about somebody the agency serves: a referral, a case, an appointment or a charge is on file (ELIG-035). */
@@ -421,7 +411,48 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
 
-    return await settle(ctx, check, { member, coverage, payer, serviceDate, settings, subscriberId: prepared.subscriberId, practice, traceNumber: built.traceNumber, leadId: input.leadId ?? null }, { x12: outcome.response.x12, reference: outcome.response.reference ?? null }, sent, finish);
+    const reply = outcome.response;
+    const raw = { ...sent, response_x12: reply.x12, transport_reference: reply.reference ?? null };
+    let parsed;
+    try { parsed = parseResponse(reply.x12); } catch (error) {
+      const saved = await finish({ ...raw, status: 'error', headline: 'The payer’s reply could not be read.', reject_reason: (error as Error).message, reject_fix: 'The reply is saved with this check. Check on the payer’s portal and tell SupportSync support.' });
+      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+    }
+    if (parsed.kind !== '271') {
+      const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer rejected the request as invalid.' : `${parsed.statusLabel}: ${parsed.note}.`;
+      const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer rejected the request and didn’t search for the member.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
+      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+    }
+
+    const summary = summarize271(parsed);
+    // A payer that says it is unavailable counts as no answer; any other answer proves the connection works again.
+    if (summary.status === 'payer_unavailable') await countFailures(ctx, payer, payerName); else { const { closeTask } = await import('../clinical/common.js'); await closeTask(ctx, `eligibility_connection:${String(payer.id)}`); }
+    const differences = identityDifferences(member, coverage, prepared.subscriberId, parsed);
+    const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
+    if (!belongsTo(built.traceNumber, traces, differences)) {
+      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
+      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
+    }
+    const previous = input.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
+    const changes = compareResults(previous?.result ?? null, comparable(summary));
+    const first = summary.rejections[0];
+    const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
+    let saved = await finish({
+      ...raw, status: summary.status, active: summary.active, headline: summary.headline, plan_name: summary.planName || null, managed_care_plan: summary.managedCarePlan || null,
+      coverage_start: summary.coverageStart, coverage_end: summary.coverageEnd, aid_code: summary.aidCode || null, county_code: summary.countyCode || null, share_of_cost: summary.shareOfCost,
+      pcp: summary.primaryCareProvider || null, other_coverage: [...new Set(other)].join('; ') || null, medicare: Boolean(summary.medicare),
+      trace_number: summary.traceNumber || built.traceNumber, reject_reason: first ? first.meaning : null, reject_code: first?.code ?? null, reject_fix: first?.fix ?? null,
+      benefits: (parsed.patient === 'dependent' ? parsed.dependent : parsed.subscriber)?.benefits ?? [], parsed, summary,
+      previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null,
+    });
+
+    let taskId: string | null = null;
+    // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
+    if (!practice && !input.leadId) try {
+      taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
+      if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
+    } catch (error) { console.error('The eligibility answer could not be applied', error); }
+    return { check: saved, summary, changes, duplicate: false, taskId };
   } catch (error) {
     // Never leave a check stuck on "Checking…".
     await finish({ status: 'error', headline: 'The check could not be completed.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking. Please try again.' }).catch(() => undefined);
@@ -541,7 +572,7 @@ async function connectionProblem(ctx: Ctx, payerId: string, payerName: string, w
   try {
     const { createTask } = await import('../clinical/common.js'); const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
     if (admin) await createTask(ctx, { subject: `Fix the eligibility connection to ${payerName}`, description: why, assignee_id: admin.user_id, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: `eligibility_connection:${payerId}` });
-  } catch (error) { console.error('Couldn’t send the alert about the connection problem', (error as Error).message); }
+  } catch (error) { console.error('Couldn’t send the alert about the connection problem', error); }
 }
 
 /** Staff looked the member up on the payer's portal (or by phone) and record what they saw. */
@@ -595,7 +626,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   try {
     taskId = await applyAnswer(ctx, member, coverage, payer, { check, status: input.result, summary: summaryLike, changes, differences: [], source: 'portal', serviceDate: prepared.serviceDate, fallbackAssigneeId: prepared.settings.fallbackAssigneeId });
     if (taskId) check = await updateRecord(ctx, 'eligibility_check', check.id, { task_id: taskId }, { system: true });
-  } catch (error) { console.error('The eligibility answer could not be applied', (error as Error).message); }
+  } catch (error) { console.error('The eligibility answer could not be applied', error); }
   return { check, summary: null, changes, duplicate: false, taskId };
 }
 
@@ -767,7 +798,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
           const expected = error instanceof HttpError && error.statusCode < 500;
           next.state = expected ? 'skipped' : 'failed';
           next.message = expected ? (manual ? 'No electronic check for this payer.' : (error as Error).message) : 'Couldn’t check this member.';
-          if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, (error as Error).message); }
+          if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, error); }
         }
         items[index] = next;
         await query(
@@ -786,7 +817,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
     await updateRecord(ctx, 'eligibility_batch', batchId, { status: problems ? 'completed_with_problems' : 'completed', finished_at: now().toISOString() }, { system: true });
     await tellAboutRun(ctx, batch, items);
   } catch (error) {
-    console.error('Eligibility batch stopped', batchId, (error as Error).message);
+    console.error('Eligibility batch stopped', batchId, error);
   } finally {
     running.delete(batchId);
   }
@@ -868,7 +899,7 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
       started.push(batch.id);
     } catch (error) {
       // "No members to check" is normal for a new agency.
-      if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Monthly eligibility re-check failed for agency', agency.id, (error as Error).message);
+      if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Monthly eligibility re-check failed for agency', agency.id, error);
     }
   });
   return started;
@@ -900,7 +931,7 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
         await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: assignee, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
         made += 1;
       }
-    } catch (error) { console.error('Re-check tasks failed for agency', agency.id, (error as Error).message); }
+    } catch (error) { console.error('Re-check tasks failed for agency', agency.id, error); }
   });
   return made;
 }
@@ -950,7 +981,7 @@ export async function runRecheckRules(at: Date = now(), deps: ServiceDeps = {}, 
           const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Scheduled: ${payer.name}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
           started.push(batch.id);
         }
-      } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Scheduled eligibility check failed for agency', agency.id, (error as Error).message); }
+      } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Scheduled eligibility check failed for agency', agency.id, error); }
     }
   });
   return started;
@@ -981,7 +1012,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
           started.push(batch.id);
         }
       }
-    } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
+    } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, error); }
   });
   return started;
 }

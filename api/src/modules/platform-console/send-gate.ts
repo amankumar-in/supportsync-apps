@@ -22,7 +22,7 @@ export async function planOfPayer(agency: AgencyLike, payerId: string): Promise<
 
 /** Real only when every condition is on record. Whatever cannot be decided, an error included, is a stop. */
 export async function sendGate(agency: AgencyLike | null | undefined, input: { what: Sending; payerId?: string | null; program?: string | null }): Promise<GateAnswer> {
-  try { return await decide(agency, input); } catch (e) { console.error('Send gate failed', (e as Error).message); return { go: 'stop', code: 'unavailable', message: 'Couldn’t check whether this can be sent, so nothing was sent. Try again.' }; }
+  try { return await decide(agency, input); } catch (e) { console.error('Send gate failed', e); return { go: 'stop', code: 'unavailable', message: 'Couldn’t check whether this can be sent, so nothing was sent. Try again.' }; }
 }
 async function decide(given: AgencyLike | null | undefined, input: { what: Sending; payerId?: string | null; program?: string | null }): Promise<GateAnswer> {
   const stop = (code: string, message: string): GateAnswer => ({ go: 'stop', code, message }); const rule = RULES[input.what]; if (!rule || !given?.id) return stop('unknown', 'Nothing was sent.');

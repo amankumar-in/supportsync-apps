@@ -76,7 +76,7 @@ async function fresh(connection: MailConnection, adapter: MailAdapter): Promise<
   let tokens = JSON.parse(decryptSecret(connection.tokens_enc)) as Tokens;
   if (tokens.expires_at < now().getTime() + 60_000) {
     tokens = await adapter.refresh(tokens);
-    await query(`update mail_connection set tokens_enc = $2 where id = $1`, [connection.id, encryptSecret(JSON.stringify(tokens))]);
+    await query(`update mail_connection set tokens_enc = $2 where id = $1`, [connection.id, encryptSecret(connection.agency_id, JSON.stringify(tokens))]);
   }
   return tokens;
 }
@@ -160,7 +160,7 @@ export async function finishMail(ctx: Ctx, state: string, code: string) {
   // Mail from before the connection is not read.
   const [row] = await query<{ id: string }>(`insert into mail_connection (agency_id, user_id, provider, address, tokens_enc, since, created_at) values ($1,$2,$3,$4,$5,$6,$6)
     on conflict (agency_id, user_id, address) do update set provider = excluded.provider, tokens_enc = excluded.tokens_enc, needs_sign_in = false, last_error = null returning id`,
-    [ctx.agency.id, ctx.user.id, pending.provider, email, encryptSecret(JSON.stringify(tokens)), now()]);
+    [ctx.agency.id, ctx.user.id, pending.provider, email, encryptSecret(ctx.agency.id, JSON.stringify(tokens)), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'mailbox', recordId: row!.id, recordLabel: email, summary: 'Connected a mailbox for email logging' });
   return { id: row!.id, address: email };
 }

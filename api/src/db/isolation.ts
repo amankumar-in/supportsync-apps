@@ -13,9 +13,9 @@ const id = (name: string) => `"${name.replace(/"/g, '""')}"`;
 /** The agency of the transaction, or nothing. Compared with the column directly, so that the index on the agency is used. */
 const AGENCY = `(nullif(current_setting('app.agency', true), ''))::uuid`;
 
-interface Table { name: string; key: 'agency_id' | 'id' | null; /** The columns that say for which member, and for which record, the tags must be open, on a table whose rows can have tags. */ /** The column that says whether a row is about a member; such rows are closed to SupportSync's own staff. */ person: 'id' | 'member_id' | null; tagged: string | null; record: string | null; secured: boolean; rules: string[]; app: boolean; system: boolean }
+interface Table { name: string; key: 'agency_id' | 'id' | null; /** The columns that say for which member, and for which record, the tags must be open, on a table whose rows can have tags. */ /** The column that says whether a row is about a member; such rows are closed to SupportSync's own staff. */ person: 'id' | 'member_id' | null; tagged: string | null; record: string | null; secured: boolean; rules: string[]; app: boolean; /** Work inside an agency may change it. */ writes: boolean; system: boolean }
 const tables = () => q<Table>(
-  `select c.relname as name, c.relrowsecurity as secured, has_table_privilege($1, c.oid, 'select') as app, has_table_privilege($2, c.oid, 'select') as system,
+  `select c.relname as name, c.relrowsecurity as secured, has_table_privilege($1, c.oid, 'select') as app, has_table_privilege($1, c.oid, 'insert, update, delete') as writes, has_table_privilege($2, c.oid, 'select') as system,
           case when c.relname = 'agency' then 'id' when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'agency_id' and not a.attisdropped) then 'agency_id' end as key,
           case when c.relname = 'o_member' then 'id' when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'member_id' and not a.attisdropped) then 'member_id' end as person,
           (select case when exists (select 1 from pg_attribute b where b.attrelid = c.oid and b.attname = 'member_of_tags' and not b.attisdropped) then 'member_of_tags' else 'member_id' end from pg_attribute a where a.attrelid = c.oid and a.attname = 'sensitive_tags' and not a.attisdropped) as tagged,
@@ -67,7 +67,8 @@ export async function protectTables(): Promise<void> {
     if (!(await q(`select 1 where to_regprocedure('public.ss_no_operator(uuid)') is not null`)).length) await q(TAG_FUNCTIONS);
     for (const t of await tables()) {
       const table = `public.${id(t.name)}`;
-      if (!t.key) { const who = SHARED[t.name]?.[0]; if (who && !(who === 'everyone' ? t.app : t.system)) await q(`grant select, insert, update, delete on ${table} to ${who === 'everyone' ? both : id(SYSTEM_ROLE)}`); continue; }
+      if (!t.key) { const who = SHARED[t.name]?.[0]; if (who && !(who === 'everyone' ? t.app : t.system)) await q(`grant select, insert, update, delete on ${table} to ${who === 'everyone' ? both : id(SYSTEM_ROLE)}`);
+        if (who === 'read' && (!t.app || t.writes)) await q(`revoke insert, update, delete on ${table} from ${id(APP_ROLE)}; grant select on ${table} to ${id(APP_ROLE)}`); continue; }
       const rule = `${id(t.key)} = ${AGENCY}`;
       if (t.secured && t.app && ruleStands(t)) continue;
       await q(`do $$ begin
@@ -145,7 +146,7 @@ export async function checkServingAccount(url = appUrl()): Promise<void> {
 export async function isolationProblems(): Promise<string[]> {
   const out: string[] = [];
   for (const t of await tables()) {
-    if (!t.key) { if (!SHARED[t.name]) out.push(`Table ${t.name} has no agency_id. Add "agency_id uuid not null references agency(id) on delete cascade", or, when its rows belong to no agency, name it with the reason in src/db/shared-tables.ts.`); else if (SHARED[t.name]![0] === 'ways' && t.app) out.push(`Table ${t.name} is open to work inside an agency, and should not be.`); }
+    if (!t.key) { if (!SHARED[t.name]) out.push(`Table ${t.name} has no agency_id. Add "agency_id uuid not null references agency(id) on delete cascade", or, when its rows belong to no agency, name it with the reason in src/db/shared-tables.ts.`); else if (SHARED[t.name]![0] === 'ways' && t.app) out.push(`Table ${t.name} is open to work inside an agency, and should not be.`); else if (SHARED[t.name]![0] === 'read' && t.writes) out.push(`Table ${t.name} can be changed by work inside an agency, and should only be read there.`); }
     else { if (SHARED[t.name]) out.push(`Table ${t.name} has an agency_id and is also named as shared.`); if (!t.secured || !ruleStands(t)) out.push(`Table ${t.name} does not have the agency rule.`); }
   }
   for (const name of Object.keys(APPEND_ONLY)) for (const role of [APP_ROLE, SYSTEM_ROLE]) {

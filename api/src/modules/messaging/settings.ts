@@ -59,7 +59,7 @@ export const numberOf = (agency: Parameters<typeof messagingSettings>[0]): strin
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
   const saved = ((agency.settings ?? {}) as Record<string, unknown>).messaging as Partial<MessagingSettings> | undefined;
   const merged = { ...DEFAULT_SETTINGS, displayName: agency.name, helpPhone: agency.phone ?? null, ...(saved ?? {}) };
-  return { ...merged, helpPhone: merged.helpPhone || (agency.phone ?? null), secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
+  return { ...merged, helpPhone: phoneText(merged.helpPhone || agency.phone) || null, secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
 }
 
 /** Saves some settings and writes the old and the new values of those into the setup history. */

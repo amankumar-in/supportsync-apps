@@ -63,6 +63,12 @@ describe.skipIf(!url)('member groups and quality measures', () => {
     const all = await act(admin, 'get_quality_measure', { measure: 'depression_screening', year: 2026 }); expect(all.rate).toBe(Math.round((all.met / (all.met + all.gap)) * 1000) / 10); expect((await act(admin, 'list_care_gaps', { member_id: pos })).gaps.map((g: any) => g.key)).toContain('depression_screening');
   });
 
+  it('gives the results as a summary for the receiving program, with the same counts as the page and no member', async () => {
+    const page = await act(admin, 'get_quality_measure', { measure: 'depression_screening', year: 2026 }); const f = await act(admin, 'export_quality_results', { format: 'fhir', year: 2026 }); expect(f.file_name).toMatch(/2026.*\.json$/);
+    const reports = JSON.parse(f.content).entry.map((e: any) => e.resource).filter((r: any) => r.resourceType === 'MeasureReport'); expect(reports.length).toBeGreaterThan(0); expect(reports.every((r: any) => r.type === 'summary' && !r.subject)).toBe(true);
+    const count = (r: any, code: string) => r.group[0].population.find((p: any) => p.code.coding[0].code === code)?.count; expect(reports.some((r: any) => count(r, 'numerator') === page.met && count(r, 'denominator') === page.met + page.gap + (page.excluded ?? 0) + (page.exception ?? 0))).toBe(true);
+    const csv = (await act(admin, 'export_quality_results', { format: 'csv', year: 2026 })).content as string; for (const text of [f.content as string, csv]) expect(text).not.toMatch(/ZZTEST Q\d|1970-02-03/); await expect(act(cm, 'export_quality_results', { format: 'csv', year: 2026 })).rejects.toThrow();
+  });
   it('judges blood pressure, weight, A1c, tobacco and medication review as published', async () => {
     const m = await member(); const first = await visit(m, '2026-03-02'); await visit(m, '2026-09-01', { contact_method: 'video' }); for (const [code, description] of [['I10', 'Hypertension'], ['E11.9', 'Diabetes']]) await make('diagnosis', { member_id: m, code, description, status: 'active', onset_date: '2020-01-01' });
     const vital = (taken_at: string, v: Record<string, unknown>) => make('vital_sign', { member_id: m, taken_at, ...v }); await vital('2026-03-02T18:00:00Z', { systolic: 150, diastolic: 95, height_in: 65, weight_lb: 130 }); expect((await line('blood_pressure_control', m)).standing).toBe('gap'); expect((await line('bmi_screening', m))).toMatchObject({ standing: 'met', detail: 'BMI 21.6' });

@@ -1,6 +1,7 @@
 // Pictures and readable views of files, made on our own server and never sent to an outside viewer: a small thumbnail
 // kept once per file content, Word, Excel, and CSV files as plain safe HTML, and text recognition for scans.
 import { XMLParser } from 'fast-xml-parser';
+import { openFile, sealFile } from '../../db/tags.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -33,14 +34,14 @@ export async function thumbnailOf(ctx: Ctx, id: string): Promise<{ image: Buffer
   const doc = await getDocument(ctx, id, { deleted: true });
   if (doc.sensitive || !(doc.mime === 'application/pdf' || doc.mime.startsWith('image/'))) return { image: null, wanted: false };
   const [kept] = await query<{ image: Buffer | null }>(`select image from doc_thumb where agency_id = $1 and sha256 = $2`, [ctx.agency.id, doc.sha256]);
-  if (kept) return { image: kept.image, wanted: !kept.image && doc.mime === 'application/pdf' };
+  if (kept) return { image: kept.image && openFile(ctx.agency.id, `thumb:${doc.sha256}`, kept.image), wanted: !kept.image && doc.mime === 'application/pdf' };
   let image: Buffer | null = null;
   try {
     const data = await readBlob(ctx.agency.id, doc.sha256);
     const source = doc.mime === 'application/pdf' ? (await pageImages(data, 1))[0] : data;
     if (source) image = await shrink(source);
   } catch (error) { if ((error as { code?: string }).code === 'integrity') throw error; }
-  await query(`insert into doc_thumb (agency_id, sha256, image) values ($1,$2,$3) on conflict (agency_id, sha256) do nothing`, [ctx.agency.id, doc.sha256, image]);
+  await query(`insert into doc_thumb (agency_id, sha256, image) values ($1,$2,$3) on conflict (agency_id, sha256) do nothing`, [ctx.agency.id, doc.sha256, image && sealFile(ctx.agency.id, `thumb:${doc.sha256}`, image)]);
   return { image, wanted: !image && doc.mime === 'application/pdf' };
 }
 
@@ -49,7 +50,7 @@ export async function keepThumbnail(ctx: Ctx, id: string, picture: Buffer): Prom
   const doc = await getDocument(ctx, id);
   if (doc.sensitive || doc.mime !== 'application/pdf' || !ctx.can('document.edit')) return;
   const image = await shrink(picture).catch(() => { throw badRequest('This picture could not be read.'); });
-  await query(`insert into doc_thumb (agency_id, sha256, image) values ($1,$2,$3) on conflict (agency_id, sha256) do update set image = excluded.image where doc_thumb.image is null`, [ctx.agency.id, doc.sha256, image]);
+  await query(`insert into doc_thumb (agency_id, sha256, image) values ($1,$2,$3) on conflict (agency_id, sha256) do update set image = excluded.image where doc_thumb.image is null`, [ctx.agency.id, doc.sha256, sealFile(ctx.agency.id, `thumb:${doc.sha256}`, image)]);
 }
 
 // ---------- Office files ----------

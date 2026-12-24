@@ -27,3 +27,15 @@ describe('pages inside other websites', () => {
     expect(readFileSync(new URL('../../e2e/ship.sh', import.meta.url), 'utf8')).toContain('base64 < web/server/site.conf');
   });
 });
+
+describe('what a page of the app may load', () => {
+  // The policy is built into every page (web/vite.config.ts). It names our own files and our own server, so analytics, advertising and session replay cannot run even when somebody adds them.
+  it('names no address but its own, and runs no script written into a page', () => {
+    const build = readFileSync(new URL('../../web/vite.config.ts', import.meta.url), 'utf8'); const rules = build.slice(build.indexOf('export const contentPolicy'), build.indexOf('const pagePolicy')); expect(build).toContain('pagePolicy()');
+    const lines = Object.fromEntries([...rules.matchAll(/'([a-z]+-[a-z]+|default-src|base-uri)': \[([^\]]*)\]/g)].map((m) => [m[1]!, m[2]!.split(',').map((x) => x.trim().replace(/"/g, ''))]));
+    expect(Object.keys(lines).sort()).toEqual(['base-uri', 'connect-src', 'default-src', 'font-src', 'form-action', 'frame-src', 'img-src', 'media-src', 'object-src', 'script-src', 'style-src', 'worker-src']);
+    const known = ["'self'", "'none'", "'unsafe-inline'", "'wasm-unsafe-eval'", 'own', 'live', "'data:'", "'blob:'"]; for (const [name, from] of Object.entries(lines)) expect(from.filter((x) => !known.includes(x)), name).toEqual([]);
+    expect(lines['script-src']).toEqual(["'self'", "'wasm-unsafe-eval'"]);
+    expect(readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8')).not.toMatch(/<script(?![^>]*src=)[^>]*>[^<]|https?:\/\/(?!www\.w3\.org)/);
+  });
+});

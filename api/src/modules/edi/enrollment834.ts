@@ -2,6 +2,7 @@
 // that sends 834s gives the same facts (who is enrolled with which coverage, from when to when, and where to reach
 // them). Each member is matched on the Medi-Cal ID (or subscriber ID); a new member is created, a known one updated,
 // and the coverage opened, changed or ended. Nothing is merged on a name alone.
+import { matchKey } from '../../db/tags.js';
 import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -65,7 +66,7 @@ export async function import834(ctx: Ctx, payerId: string, text: string, fileNam
     const name = `${m.firstName} ${m.lastName}`.trim();
     const id = m.cin ?? m.subscriberId;
     if (!id) { review.push({ name, reason: 'No Medi-Cal ID or subscriber ID: a person must match this member.' }); continue; }
-    const [found] = await query<{ id: string }>(`select id from o_member where agency_id = $1 and deleted_at is null and (upper(cin) = $2 or plan_member_id = $3) limit 2`, [ctx.agency.id, id.toUpperCase(), m.subscriberId ?? id]);
+    const [found] = await query<{ id: string }>(`select id from o_member where agency_id = $1 and deleted_at is null and (cin__match = $2 or plan_member_id = $3) limit 2`, [ctx.agency.id, matchKey(ctx.agency.id, 'cin', id), m.subscriberId ?? id]);
     const reason = `From the plan’s enrollment file${fileName ? ` ${fileName}` : ''} (834, ${m.action})`;
     const facts = { first_name: m.firstName || undefined, last_name: m.lastName || undefined, middle_name: m.middleName ?? undefined, date_of_birth: m.dob ?? undefined, sex_at_birth: m.sex ?? undefined, phone: m.phone ?? undefined, street: m.street ?? undefined, city: m.city ?? undefined, state: m.state ?? undefined, zip: m.zip ?? undefined, cin: m.cin ?? undefined, plan_member_id: m.subscriberId ?? undefined };
     const clean = Object.fromEntries(Object.entries(facts).filter(([, v]) => v !== undefined && v !== ''));

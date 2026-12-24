@@ -1,3 +1,5 @@
+import { maskValues } from './safe-log.js';
+
 export class HttpError extends Error {
   constructor(
     public readonly statusCode: number,
@@ -21,7 +23,7 @@ export const ifMissing = <T>(empty: T) => (error: unknown): T => { if (error ins
 /** The same for a question the rules may refuse for any reason (a person who left the team, a list that has no such filter). A fault is still passed on. */
 export const ifRefused = <T>(empty: T) => (error: unknown): T => { if (error instanceof HttpError && error.statusCode < 500) return empty; throw error; };
 /** For a side step that must not undo the main one: the failure is written to the log, not lost. */
-export const logFailure = (what: string) => (error: unknown): undefined => { console.error(`${what}:`, error instanceof Error ? error.message : error); return undefined; };
+export const logFailure = (what: string) => (error: unknown): undefined => { console.error(`${what}:`, error instanceof Error ? maskValues(error.message) : error); return undefined; };
 
 /** A refusal because something has to be put in first, on another page. The screen offers the way there (web/src/shell/FixFirst.tsx), only to who holds `may`. */
 export function needs(message: string, fix: { to: string; label: string; may?: string }, field?: string): HttpError {

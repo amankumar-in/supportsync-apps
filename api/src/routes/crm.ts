@@ -102,7 +102,7 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
   }
   // The ID on a plan card may stand on the coverage only.
   if (objectKey === 'member' && values.plan_member_id) {
-    add(await query(`${base} and exists (select 1 from o_coverage c where c.agency_id = t.agency_id and c.member_id = t.id and c.deleted_at is null and upper(c.member_number_text) = upper($2)) limit 10`, [ctx.agency.id, String(values.plan_member_id)]), `Same ${label('plan_member_id')}`, 90);
+    add(await query(`${base} and exists (select 1 from o_coverage c where c.agency_id = t.agency_id and c.member_id = t.id and c.deleted_at is null and c.member_number_text__match = $2) limit 10`, [ctx.agency.id, matchKey(ctx.agency.id, 'member_number_text', String(values.plan_member_id))]), `Same ${label('plan_member_id')}`, 90);
   }
   // A name the person had before counts too: the same date of birth with that name in the other record's former names.
   if (objectKey === 'member' && values.last_name && values.date_of_birth) {
@@ -238,15 +238,10 @@ export async function crmRoutes(app: FastifyInstance) {
       // Everything else kept about the record: files linked to it, and every table that names it. A row the kept record
       // already has its own of (one sign-in for the member website, say) stays where it is, and the undo knows that.
       for (const other of await linkedTables(objectKey)) {
-        await q('savepoint moved');
-        try {
-          const rows = await q<{ id: string }>(`update ${other.table} set ${other.field} = $1 where ${other.field} = $2 and agency_id = $3${other.byObject ? ' and object = $4' : ''} returning ${other.id} as id`, [master.id, duplicate.id, ctx.agency.id, ...(other.byObject ? [objectKey] : [])]);
-          if (rows.length) moved.push({ table: other.table, field: other.field, ids: rows.map((r) => r.id) });
-          await q('release savepoint moved');
-        } catch (error) {
-          if ((error as { code?: string }).code !== '23505') throw error;
-          await q('rollback to savepoint moved');
-        }
+        // One of its own that the kept record already has: the rows of that table stay.
+        const rows = await transaction((step) => step<{ id: string }>(`update ${other.table} set ${other.field} = $1 where ${other.field} = $2 and agency_id = $3${other.byObject ? ' and object = $4' : ''} returning ${other.id} as id`, [master.id, duplicate.id, ctx.agency.id, ...(other.byObject ? [objectKey] : [])]))
+          .catch((error: { code?: string }) => { if (error.code !== '23505') throw error; return []; });
+        if (rows.length) moved.push({ table: other.table, field: other.field, ids: rows.map((r) => r.id) });
       }
       await q(`insert into activity_link (activity_id, agency_id, object, record_id) select activity_id, agency_id, object, $1 from activity_link where record_id = $2 and agency_id = $3 on conflict do nothing`, [master.id, duplicate.id, ctx.agency.id]);
       await q(`update ${table} set deleted_at = $2, updated_at = $2, updated_by = $3 where id = $1`, [duplicate.id, at, ctx.user.id]);

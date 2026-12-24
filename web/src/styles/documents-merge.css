@@ -24,3 +24,5 @@
 .dm.is-plain .dm-chip { padding-block: 0; }
 .dm-put.ant-select { flex: 0 0 auto; min-width: 7em; }
 @media (max-width: 600px) { .dm.is-plain { flex-direction: column; align-items: stretch; } .dm-put.ant-select { width: auto; } }
+.dm-columns { display: grid; gap: var(--ss-8); justify-items: start; }
+.dm-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--ss-8); width: 100%; }

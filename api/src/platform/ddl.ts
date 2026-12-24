@@ -99,7 +99,7 @@ async function makeTables(): Promise<void> {
     for (const field of def.fields) {
       if (field.sql) continue; // worked out when read
       await query(`alter table ${table} add column if not exists "${field.key}" ${sqlType(field)}`);
-      if (field.sealed) await query(`alter table ${table} add column if not exists "${field.key}__match" text; create index if not exists ${table}_${field.key}_match_idx on ${table} (agency_id, "${field.key}__match") where "${field.key}__match" is not null`);
+      if (field.sealed === true) await query(`alter table ${table} add column if not exists "${field.key}__match" text; create index if not exists ${table}_${field.key}_match_idx on ${table} (agency_id, "${field.key}__match") where "${field.key}__match" is not null`);
       if (field.type === 'lookup') {
         await query(`create index if not exists ${table}_${field.key}_idx on ${table} (agency_id, "${field.key}")`);
       }

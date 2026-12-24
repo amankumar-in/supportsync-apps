@@ -8,13 +8,13 @@ Branch `area/customization`. It holds main `07e76be4`; no later main is in it. T
 - **Picklists** (`picklists.ts`, `picklist-actions.ts`): dates, order, colors, where used, deactivate, locked lists.
 - **Agency profile and branding** (`setup/brand.ts`, `agency-actions.ts`, `documents/letterhead.ts`, `messaging/email-html.ts`): one logo, color, address line and footer for letters, copies, emails, sign-in, member website and staff app. "The logo shows our name" stops the name from standing twice. Our own addresses in emails are buttons.
 - **Names** (`setup/names.ts`, page `/setup/names`): the agency's own words for member, care manager, episode and site.
+- **Templates**: letters with tables of a member's records (`documents/letter-table`), six ready letters, first day and draft beside the live version, where a letter, message or form is used; programs and roles per template; checks of the wording of texts and emails (`messaging/template-tools.ts`); templates for everyone, one team or only oneself.
+- **Own words** also in ready-made reports, dashboards and notifications.
 
 ## How far the agency's own words reach
 They reach: menus, page titles, buttons, column headings, messages and help in the staff app (the build wraps the fixed texts, `web/own-words.vite.ts`, `web/src/lib/own-words.ts`); labels of record types, fields, sections and picklists; refusals from the server; **new** tasks and most notifications; English texts and emails with fixed wording; headings and labels of record copies; the assistant's instructions.
 
 They do not reach:
-- ready-made reports and dashboards (names, descriptions, chart titles), which are stored per agency;
-- notifications written with their own insert (documents, workflow, workforce, reports, platform console, urgent forms);
 - message, letter and form templates, consent wording, plan and state forms, and health plan file fields (the last three on purpose);
 - Spanish wording, and the member website, whose English hardly uses these words;
 - tasks and notifications that already exist.
@@ -31,19 +31,16 @@ Speed, measured on the built app with demo data on one machine: setup pages, mem
 Tests: `test/setup/home.db.test.ts`, `features.test.ts`, `protected.db.test.ts`, `test/security/support-access.db.test.ts`.
 
 ## Left, in order
-1. Reports: word library rows in `reports/store.ts` (`listReports`, `getReport`, `listDashboards`, `getDashboard`, `homeDashboard`) when `library_key` is set.
-2. Send the direct notification inserts through `inOwnWords`.
-3. Needed fields: about 17 fields on setup pages that the server refuses when empty are not marked. Look at the other setup pages for stored values on screen (the audit log is not part of this).
-4. CUST-101, 103, 104: field checks hold on every way of saving; a built-in check cannot be switched off. A required field must never block a note or a safety record.
-5. CUST-085: refuse a layout that hides safety alerts, the confidential address, allergies or consent status, with the reason.
-6. CUST-067: labels per language with a list of what needs translation.
-7. Open rows not looked at in full: CUST-001, 004, 005, 007, 055, 056, 058, 071.
+1. Needed fields: about 17 fields on setup pages that the server refuses when empty are not marked. Look at the other setup pages for stored values on screen (the audit log is not part of this).
+2. CUST-101, 103, 104: field checks hold on every way of saving; a built-in check cannot be switched off. A required field must never block a note or a safety record.
+3. CUST-085: refuse a layout that hides safety alerts, the confidential address, allergies or consent status, with the reason.
+4. CUST-067: labels per language with a list of what needs translation.
+5. Open rows not looked at in full: CUST-001, 004, 005, 007, 055, 056, 058.
 
 ## Faults known
 - The names page was looked at on a desktop in light only, not at 390 pixels or in dark. The scan for left-over words covered the main list pages, not record pages, dialogs or step pages.
 - After a change of names, a person who has the app open sees the new words at the next page load.
 - The state picker finds "CA" but not "California", because the labels of that list are the codes.
-- Not built: browser icon, second color, letterhead per site or program.
 
 ## Decisions and why
 - Names are changed when the app is built, not on each screen, so every screen follows and nobody has to remember a helper. Only fixed text is touched, never data. A file with `@standard-words` is left out. `nouns.ts` is the same file in `api` and `web`; a test compares them.

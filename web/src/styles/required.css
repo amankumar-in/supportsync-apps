@@ -17,3 +17,9 @@
 .rq-page h1 { font-size: 22px; margin: 0; }
 .rq-page h2 { font-size: 16px; margin: 24px 0 8px; }
 .rq-page p { white-space: pre-wrap; }
+
+/* Checks and the columns of a file: one line each, stacked on a phone. */
+.rq-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--ss-8); }
+.rq-row .ant-form-item { margin-bottom: var(--ss-8); flex: 1 1 30%; min-width: 0; }
+.rq-row .ant-form-item:has(.ant-checkbox-wrapper) { flex: 0 0 auto; }
+.rq-row .ant-form-item:has(.ant-input-number) { flex: 0 1 96px; }

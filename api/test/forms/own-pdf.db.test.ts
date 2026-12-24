@@ -77,7 +77,8 @@ describe.skipIf(!url)('own PDF of a form', () => {
 
   it('writes a staff member’s name only after they signed', async () => {
     const id = await published([...name, { key: 'staff', type: 'signature', label: 'Staff', signer: 'staff', required: false } as FormField]); await setPdf(id, await blank(), [place('story'), place('staff', { y: 0.7 })]);
-    const response = await finished(id, { story: 'ZZTEST staff form' }); expect((await pdfOf(response)).join(' ')).not.toContain('Ana Ortiz');
+    const response = await finished(id, { story: 'ZZTEST staff form' }); // The foot of the page names who made the copy, which is no signature.
+    expect((await pdfOf(response)).join(' ').replace(/Exported by Ana Ortiz/g, '')).not.toContain('Ana Ortiz');
     await db.query(`update o_form_response set status = 'signed', signed_at = $2, signed_by = $3, signer_name = 'Ana Ortiz' where id = $1`, [response, clock.now(), people.ana!.id]);
     expect((await pdfOf(response))[0]).toContain('Ana Ortiz'); const copies = await filed(response); expect((await words(await bytesOf(copies[0].sha256)))[0]).toContain('Ana Ortiz');
   });

@@ -24,7 +24,7 @@ export async function endAccessAfterLastDay(options: { agencyIds?: string[] } = 
         await audit({ agencyId: agency.id, userId: null, userName: 'SupportSync', action: 'setup', object: 'user', recordId: person.user_id, summary: 'Access ended after the last day' });
         ended += 1;
       }
-    } catch (error) { console.error('Access after the last day could not be ended', agency.id, (error as Error).message); }
+    } catch (error) { console.error('Access after the last day could not be ended', agency.id, error); }
   });
   return ended;
 }

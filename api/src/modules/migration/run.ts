@@ -2,6 +2,7 @@
 // so its results are the real results and nothing of it stays. A real run saves row by row, can be paused, and can be run again:
 // a record that is already here and did not change is left alone. Nothing reacts to an imported record: no task, message, deadline
 // or claim. What the software cannot decide goes to the review queue. Precedents: Salesforce sandbox loads and Bulk API jobs; PL-223, PL-224, PL-228.
+import { getObject } from '../../platform/registry.js';
 import { matchKey } from '../../db/tags.js';
 import { atOnce, outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -104,7 +105,7 @@ async function row(w: W, u: Unit, i: number): Promise<Result> {
   if (cells.every((c) => !c.trim())) return done(out('skipped', { reason: 'empty', detail: 'The row is empty.' })); if (!ext) return done(out('failed', { reason: 'no_id', detail: 'ID in prior system is empty.' }));
   const key = `${object}|${ext}`; if (w.seen.has(key)) return done(out('skipped', { reason: 'duplicate_row', detail: 'The same ID is in the export twice.' }));
   let o: Outcome;
-  try { o = await step(w, u, i, ext, { cell, special }); } catch (e) { if (e instanceof Stop) o = e.outcome; else if (e instanceof HttpError) o = out('failed', { reason: 'refused', detail: e.message.slice(0, 500) }); else { console.error('Migration row failed', w.run.id, object, (e as Error).message); o = out('failed', { reason: 'error', detail: 'This row could not be saved.' }); } }
+  try { o = await step(w, u, i, ext, { cell, special }); } catch (e) { if (e instanceof Stop) o = e.outcome; else if (e instanceof HttpError) o = out('failed', { reason: 'refused', detail: e.message.slice(0, 500) }); else { console.error('Migration row failed', w.run.id, object, e); o = out('failed', { reason: 'error', detail: 'This row could not be saved.' }); } }
   w.seen.set(key, o.state); return done(o);
 }
 
@@ -164,9 +165,10 @@ async function knownById(w: W, object: string, ext: string): Promise<string | nu
   const [x] = await query<{ record_key: string }>(`select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and external_id = $4`, [w.p.agency_id, object, systemOf(w.p), ext]); if (!x) return null;
   const id = await keptRecord(w.p.agency_id, object, x.record_key); return (await raw(object, id, w.p.agency_id)) ? id : null;
 }
+const SEALED = (k: string) => getObject('member')?.fields.some((f) => f.key === k && f.sealed === true) ?? false;
 async function strong(w: W, object: string, data: Record<string, unknown>): Promise<string | null> {
   const keys = object === 'member' ? w.p.settings.strong_key : []; if (!keys.length || keys.some((k) => empty(data[k])) || !keys.some((k) => ['cin', 'mbi', 'ssn', 'plan_member_id'].includes(k))) return null;
-  const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => (k === 'ssn' ? `t.ssn__match = $${i + 2}` : `upper(t."${k}"::text) = upper($${i + 2})`)).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => (k === 'ssn' ? matchKey(w.p.agency_id, k, String(data[k])) : String(data[k]))), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
+  const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => (SEALED(k) ? `t."${k}__match" = $${i + 2}` : `upper(t."${k}"::text) = upper($${i + 2})`)).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => (SEALED(k) ? matchKey(w.p.agency_id, k, String(data[k])) : String(data[k]))), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
 }
 
 async function remember(w: W, u: { file: FileRow; sheet: { object: string } }, n: number, ext: string, id: string, action: string, data: Record<string, unknown>, rowHash: string, dates: Record<string, string | undefined>, missing: string[]): Promise<void> {
@@ -229,7 +231,7 @@ async function namedBy(w: W, f: FileRow): Promise<string | null> {
 /** Copies an original out of staging into the agency's own store, where it stays. A trial run only reads it. */
 async function originalOf(w: W, f: FileRow): Promise<{ data: Record<string, unknown> }> {
   const data = await stagedBytes(w.p.agency_id, f); let text: string | null = null;
-  if (!w.dry) { await keepUpload(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); text = (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null; }
+  if (!w.dry) { await keepUpload(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); text = (await extractText(data, f.mime ?? ''))?.text ?? null; }
   return { data: { file_name: f.name, mime: f.mime, size: f.size, pages: f.pages, sha256: f.sha256, text_layer: text } };
 }
 
@@ -311,7 +313,7 @@ async function fullExport(w: W): Promise<boolean> {
   // The files of documents belong to their rows, also when a row is already here.
   const numbers = new Set(tables.filter((t) => t.kind === 'document').flatMap((t) => { const at = t.headers.findIndex((h) => /number$/i.test(h)); return t.rows.map((r) => (r[at] ?? '').toLowerCase()); })); for (const f of new Set([...w.docs.values()].flat())) if (numbers.has(f.name.split(' ')[0]!.toLowerCase()) || f.name === 'files not included.csv') w.used.add(f.id);
   return loadOwn({ ctx: w.ctx, dry: w.dry, staff, reason: `Loaded from a full export: run ${w.run.number}`,
-    document: async (number, name, plain = false) => { const want = safe(`${number} ${name}`).toLowerCase(); const f = [...w.docs.values()].flat().find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().startsWith(`${number.toLowerCase()} `)); if (!f) return null; w.used.add(f.id); const data = await stagedBytes(w.p.agency_id, f); if (w.dry || plain) return { data, text: null }; await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); return { data, text: (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null }; },
+    document: async (number, name, plain = false) => { const want = safe(`${number} ${name}`).toLowerCase(); const f = [...w.docs.values()].flat().find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().startsWith(`${number.toLowerCase()} `)); if (!f) return null; w.used.add(f.id); const data = await stagedBytes(w.p.agency_id, f); if (w.dry || plain) return { data, text: null }; await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); return { data, text: (await extractText(data, f.mime ?? ''))?.text ?? null }; },
     keep: async (data, mime) => { if (!w.dry) await keepBuffer(w.p.agency_id, data, mime); }, known: async (object, ext) => (await query<{ record_id: string }>(`select record_id from mig_record where agency_id = $1 and project_id = $2 and object = $3 and external_id = $4`, [w.p.agency_id, w.p.id, object, ext]))[0]?.record_id ?? null,
     remember: async (object, file, n, ext, id, missing) => { const [now_] = await query<Record<string, unknown>>(`select * from ${tableOf(object)} where id = $1`, [id]); await query(`insert into mig_record (agency_id, project_id, object, external_id, record_id, run_id, file_id, n, mapping_version, row_hash, saved, source_dates, missing, action, imported_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'{"in":{},"out":{}}','{}',$11,'created',$12) on conflict do nothing`, [w.p.agency_id, w.p.id, object, ext, id, w.run.id, file.id, n, w.run.mapping_version, hashOf(now_?.updated_at ?? null), missing, now()]); },
     done: async (rows) => { await store(w, rows as Result[]); return (await outsideIf(() => query(`update mig_run set lease_until = $2 where id = $1 and status = 'running' returning id`, [w.run.id, new Date(now().getTime() + LEASE_MS)]))).length > 0; } }, tables);
@@ -339,7 +341,7 @@ async function partOf(run: Run): Promise<boolean> {
     if (run.status === 'undoing') { await undo(run); return true; }
     if (run.mode === 'dry') { await query(`delete from mig_result where run_id = $1`, [run.id]); const w = await prepare({ ...run, cursor: {} }); w.seen.clear(); if ((await rehearse(() => workThrough(w))) === 'done') await close(w); }
     else { const w = await prepare(run); if ((await workThrough(w)) === 'done') await close(w); }
-  } catch (e) { console.error('Migration run stopped', run.id, (e as Error).message); await query(`update mig_run set status = 'failed', problem = $2, finished_at = $3, lease_until = null where id = $1`, [run.id, e instanceof HttpError ? e.message : 'The run stopped before it was finished.', now()]); const ctx = await systemCtx(run.agency_id); await warnPrivacy(ctx, await loadProject(run.agency_id, run.project_id), `Migration run ${run.number} stopped`); }
+  } catch (e) { console.error('Migration run stopped', run.id, e); await query(`update mig_run set status = 'failed', problem = $2, finished_at = $3, lease_until = null where id = $1`, [run.id, e instanceof HttpError ? e.message : 'The run stopped before it was finished.', now()]); const ctx = await systemCtx(run.agency_id); await warnPrivacy(ctx, await loadProject(run.agency_id, run.project_id), `Migration run ${run.number} stopped`); }
   return true;
 }
 
@@ -380,7 +382,7 @@ async function undo(run: Run): Promise<void> {
 
 let busy = false; let timer: Job | null = null;
 export async function drainMigrations(): Promise<void> { if (busy) return; busy = true; try { while (await migrationStep()); } finally { busy = false; } }
-const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e.message))); };
+const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e))); };
 export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = every(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); }
 /** What a rollback takes back, and what a loaded full export leaves behind: setup, messages and history have no undo of their own. */
 export async function rollbackPreview(ctx: Ctx, projectId: string, runId: string): Promise<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }> {

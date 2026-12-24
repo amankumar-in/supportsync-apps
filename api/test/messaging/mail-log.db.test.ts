@@ -21,7 +21,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('email logged from a connected m
     ids.other = await make('contact', { first_name: 'Zztest', last_name: 'Excluded', email: 'x@blocked.example' });
     ids.lead = await make('lead', { type: 'member', first_name: 'Zztest', last_name: 'Prospect', phone: '8055550100', source: 'website_form', email: 'prospect@home.example' });
     const { encryptSecret } = await import('../../src/modules/scheduling/crypto.js'); me = f.officer.user.id;
-    const [row] = await f.db.query<any>(`insert into mail_connection (agency_id, user_id, provider, address, tokens_enc, since, created_at) values ($1,$2,'google','me@zztest.example',$3,'2026-12-01',now()) returning *`, [f.agencyId, me, encryptSecret(JSON.stringify({ access_token: 't', expires_at: 0 }))]);
+    const [row] = await f.db.query<any>(`insert into mail_connection (agency_id, user_id, provider, address, tokens_enc, since, created_at) values ($1,$2,'google','me@zztest.example',$3,'2026-12-01',now()) returning *`, [f.agencyId, me, encryptSecret(f.agencyId, JSON.stringify({ access_token: 't', expires_at: 0 }))]);
     connection = row;
   }, 180_000);
   afterAll(async () => { await f?.end(); });

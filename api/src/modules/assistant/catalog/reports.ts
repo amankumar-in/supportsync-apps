@@ -41,3 +41,4 @@ card('GET /api/reports/runs/:id/file', 'download_report_run', 'Download a schedu
 card('GET /api/reports/releases/:id/file', 'download_released_report', 'Download an approved report', 'id: the approved report.', { does: 'file', button: 'Download' });
 card('POST /api/reports/ecm-summary/export', 'export_ecm_summary', 'Export the ECM summary', 'format: xlsx or pdf; from, to: the period.', { does: 'file', button: 'Download' });
 route('POST /api/reports/:id/favorite', 'favorite_report', 'Mark a report as favorite', 'change', 'Adds a report to the person’s favorites or takes it off. id: the report.');
+card('POST /api/reports/required/:id/file', 'download_required_report_file', 'Download the file of a required report', 'id: the approved period of the report.', { does: 'file', button: 'Download' });

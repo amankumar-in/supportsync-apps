@@ -149,7 +149,8 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
 export async function applyAnswer278(ctx: Ctx, response: string, options: { note?: string | null } = {}): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
   const answer = parse278(response);
   if (!answer.trace) throw badRequest('The response has no trace number, so it can\'t be matched to a request.');
-  const [found] = await rows(ctx, 'authorization_request', `t.request_x12 like $2`, [`%BHT*0007*13*${answer.trace}*%`], 'order by t.sent_at desc limit 1');
+  // What was sent is kept encrypted, so the database cannot look inside it.
+  const found = (await rows(ctx, 'authorization_request', `t.request_x12 is not null`, [], 'order by t.sent_at desc')).find((r) => String(r.request_x12).includes(`BHT*0007*13*${answer.trace}*`));
   if (!found) throw badRequest(`No request with trace number ${answer.trace} was sent from SupportSync.`);
   const auth = await get(ctx, 'authorization', String(found.authorization_id));
   const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${count(answer.units, 'unit')}` : ''}${answer.startDate ? ` from ${usDay(answer.startDate)} to ${usDay(answer.endDate ?? answer.startDate)}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;

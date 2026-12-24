@@ -6,7 +6,7 @@
 // an attestation (scope rule CM-R52).
 import { assertApprove } from '../../platform/record-rights.js';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { forget, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -49,7 +49,7 @@ export interface RequestRow {
 // ---------- Processes ----------
 
 const processCache = new Map<string, { byObject: Map<string, ProcessRow[]>; at: number }>();
-export const forgetProcesses = (agencyId: string) => processCache.delete(agencyId);
+export const forgetProcesses = (agencyId: string) => forget(() => processCache.delete(agencyId));
 
 async function processesFor(agencyId: string, object: string, q: typeof query = query): Promise<ProcessRow[]> {
   let hit = processCache.get(agencyId);

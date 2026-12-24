@@ -1,3 +1,4 @@
+import { nameInLog } from './safe-log.js';
 import { assertTraineeStays } from '../platform/trainee-limits.js';
 import { refuseWhileReadOnly } from '../modules/platform-console/read-only.js';
 import type { SensitiveTag } from '../platform/sensitive.js';
@@ -115,10 +116,10 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const row = rows[0];
   if (!row) {
     const s = agencyId ? await (await import('../modules/platform-console/support-access.js')).supportCtx(request, user, agencyId) : null;
-    if (s) { request.ownAgency = s.agency.id; if (request.staff) request.staff.device = (await factOf(request.staff.sessionId)).device_id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
+    if (s) { request.ownAgency = s.agency.id; nameInLog(request, s.agency.id, user.id); if (request.staff) request.staff.device = (await factOf(request.staff.sessionId)).device_id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
-  const agency = row.agency as AgencyRow; request.ownAgency = agency.id; if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name, device: row.device_id });
+  const agency = row.agency as AgencyRow; request.ownAgency = agency.id; nameInLog(request, agency.id, user.id); if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name, device: row.device_id });
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');

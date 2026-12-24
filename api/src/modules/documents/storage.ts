@@ -9,7 +9,8 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query } from '../../db/client.js';
 import { inAgency, scopeNow } from '../../db/scope.js';
-import { isSealedFile, openFile, sealFile } from '../../db/tags.js';
+import { isSealedFile } from '../../db/tags.js';
+import { keepSealed, readSealed } from '../../platform/kept-files.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
@@ -162,7 +163,7 @@ export async function keepBlob(agencyId: string, received: Received, mime: strin
   const target = blobPath(agencyId, received.sha256);
   await mkdir(path.dirname(target), { recursive: true });
   const exists = await stat(target).then(() => true, () => false);
-  if (exists) await discard(received); else await rename(received.tmpPath, target);
+  if (!exists) await keepSealed(agencyId, target, { from: received.tmpPath }); await discard(received);
   await query(
     `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, sha256) do update set scan_status = 'clean', scan_detail = null where excluded.scan_status = 'clean' and doc_blob.scan_status <> 'clean'`,
     [agencyId, received.sha256, received.size, mime, scanner.connected ? 'clean' : 'not_scanned', scan.detail ?? null, now()],
@@ -181,11 +182,7 @@ export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mi
   const target = blobPath(agencyId, sha256);
   await mkdir(path.dirname(target), { recursive: true });
   const exists = await stat(target).then(() => true, () => false);
-  if (!exists) {
-    const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
-    await writeFile(tmp, buffer, { mode: 0o600 });
-    await rename(tmp, target);
-  }
+  if (!exists) await keepSealed(agencyId, target, buffer);
   await query(
     `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,'made_by_system',null,$5) on conflict (agency_id, sha256) do nothing`,
     [agencyId, sha256, buffer.length, mime, now()],
@@ -199,13 +196,13 @@ export async function dropBuffer(agencyId: string, sha256: string): Promise<void
   await unlink(blobPath(agencyId, sha256)).catch(() => undefined); await query(`delete from doc_blob where agency_id = $1 and sha256 = $2 and scan_status = 'made_by_system'`, [agencyId, sha256]);
 }
 
-/** The contents as they were stored, also of a file that is sealed. Nobody reads the store in another way: a sealed file would come out unreadable. */
-export const readStored = async (agencyId: string, sha256: string): Promise<Buffer> => openFile(agencyId, sha256, await readFile(blobPath(agencyId, sha256)));
-/** Closes the contents of a tagged record's file with the second key, and drops its small picture. The same file on an ordinary record is read as before. It stays closed when a tag is taken off: whoever may open the record reads it the same way. */
+/** The contents as they came in. Nobody reads the store in another way: every file lies there sealed. */
+export const readStored = async (agencyId: string, sha256: string): Promise<Buffer> => readSealed(agencyId, blobPath(agencyId, sha256));
+/** Drops the small picture of a tagged record's file, and seals one that was kept before every file was sealed. */
 export async function sealBlobs(agencyId: string, hashes: string[]): Promise<void> {
   for (const sha256 of new Set(hashes)) {
     const target = blobPath(agencyId, sha256); const data = await readFile(target).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; }); if (!data) continue;
-    if (!isSealedFile(data)) { const tmp = `${target}.${randomBytes(6).toString('hex')}.tmp`; await writeFile(tmp, sealFile(agencyId, sha256, data), { mode: 0o600 }); await rename(tmp, target); }
+    if (!isSealedFile(data)) await keepSealed(agencyId, target, data);
     await query(`delete from doc_thumb where agency_id = $1 and sha256 = $2`, [agencyId, sha256]);
   }
 }

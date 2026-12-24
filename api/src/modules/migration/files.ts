@@ -13,7 +13,7 @@ import { scanBytes, sha256Of, virusScanner } from '../documents/storage.js';
 import { readTable, type Table } from '../exchange/table.js';
 import { officerFor } from '../compliance/settings.js';
 import { guessFields, isCredential, profile } from '../imports/detect.js';
-import { agencyKey, seal, unseal } from './agency-key.js';
+import { openFor, sealFor } from './agency-key.js';
 import { fhirLeftOut, fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
 import { describesExport, OWN_EXPORT, ownKind } from './own-export.js';
@@ -24,11 +24,11 @@ const DOCS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png',
 const ext = (name: string) => /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const place = (agencyId: string, id: string) => path.join(path.resolve(env.UPLOAD_DIR), agencyId, 'staging', id.slice(0, 2), `${id}.sealed`);
 
-async function keep(agencyId: string, id: string, data: Buffer): Promise<void> { const file = place(agencyId, id); await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, seal(await agencyKey(agencyId), data), { mode: 0o600 }); }
+async function keep(agencyId: string, id: string, data: Buffer): Promise<void> { const file = place(agencyId, id); await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, sealFor(agencyId, `staged:${id}`, data), { mode: 0o600 }); }
 /** The bytes of a staged file, checked against the fingerprint of the manifest. */
 export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha256' | 'state'>): Promise<Buffer> {
   if (f.state === 'disposed') throw badRequest('This file was destroyed after sign-off.'); let data: Buffer;
-  try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
+  try { data = await openFor(agencyId, `staged:${f.id}`, await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
   if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file has changed since it was saved. Stop and tell the privacy approver.'); return data;
 }
 /** A copy counts as destroyed only when it is gone. */

@@ -50,6 +50,8 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
 
 // ---------- Letters and packets ----------
 
+const isRow = (line: string | undefined): boolean => /^\s*\|.*\|\s*$/.test(line ?? '');
+
 export interface LetterOptions {
   title: string; body: string; agencyName: string; footer?: string; fontSize?: number;
   /** The head and foot of the agency's paper. Without it the page starts with its text. */
@@ -70,7 +72,8 @@ export interface SignatureAnchor { page: number; signature: { x: number; y: numb
 
 /**
  * Turns merged template text into a PDF. Lines starting "# " and "## " are headings, "- " are list
- * items, a line with only "---" starts a new page, **text** on its own line is bold.
+ * items, a line with only "---" starts a new page, **text** on its own line is bold, and lines of cells
+ * between bars ("| a | b |") are a table whose first row is its head.
  */
 export async function textToPdf(options: LetterOptions): Promise<Uint8Array> {
   return (await textToPdfWithAnchors(options)).bytes;
@@ -118,7 +121,22 @@ async function layOut(options: LetterOptions, keepTogether = false): Promise<{ b
     }
     return need;
   };
+  /** A table: columns as wide as their words need, the head again on every page, and no row torn in two. */
+  const table = (rows: string[][]) => {
+    const small = Math.max(size - 1, 8); const pad = 5; const n = Math.max(...rows.map((r) => r.length)); const cell = (r: string[], i: number) => (r[i] ?? '').trim();
+    const need = Array.from({ length: n }, (_, i) => Math.min(Math.max(...rows.map((r) => regular.widthOfTextAtSize(drawable(bold)(cell(r, i)), small) * 1.08)), width * 0.6) + pad * 2 + 2); const sum = need.reduce((a, b) => a + b, 0);
+    const least = Math.min(48, width / n); const spare = need.reduce((a, w) => a + Math.max(w - least, 0), 0); const wide = sum <= width ? need.map((w) => w + (width - sum) / n) : need.map((w) => Math.min(w, least) + (Math.max(w - least, 0) * (width - need.reduce((a, x) => a + Math.min(x, least), 0))) / (spare || 1));
+    const row = (r: string[], head: boolean): void => {
+      const font = head ? bold : regular; const parts = wide.map((w, i) => wrap(cell(r, i), font, small, w - pad * 2)); const tall = Math.max(1, ...parts.map((p) => p.length)) * small * 1.35 + pad * 2;
+      if (y - tall < MARGIN + 18 && y < LETTER[1] - MARGIN - 1 && tall < LETTER[1] / 2) { newPage(); if (!head) row(rows[0]!, true); }
+      const many = Math.max(1, ...parts.map((p) => p.length)); if (head) page.drawRectangle({ x: MARGIN, y: y - tall, width, height: tall, color: rgb(0.95, 0.95, 0.96) });
+      y -= pad; for (let k = 0; k < many; k++) { if (y - small < MARGIN + 18) newPage(); y -= small; let x = MARGIN; wide.forEach((w, i) => { const l = parts[i]![k]; if (l) drawLine(page, l, { x: x + pad, y: y + small * 0.12, size: small, font, bold: head, color: rgb(0.1, 0.1, 0.12), width: w - pad * 2 }); x += w; }); y -= small * 0.35; }
+      y -= pad; page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + width, y }, thickness: 0.5, color: rgb(0.78, 0.78, 0.8) });
+    };
+    y -= 4; rows.forEach((r, i) => row(r, i === 0)); y -= size * 0.5;
+  };
   const write = (text: string) => { let listed = false; const lines = safe(text).replace(/\r\n?/g, '\n').split('\n'); let after = ''; for (const [i, raw] of lines.entries()) {
+    if (isRow(raw)) { if (isRow(lines[i - 1])) continue; const rows: string[][] = []; for (let k = i; isRow(lines[k]); k++) rows.push(lines[k]!.trim().slice(1, -1).split('|')); table(rows); after = ''; continue; }
     const line = raw.trimEnd(); if (listed && !/^[-•] /.test(line.trim())) { tags.now(null); listed = false; } const before = after; after = /^(#|\*\*)/.test(line) ? 'head' : line.trim() ? 'text' : '';
     if (/^(#{1,2} |\*\*.+\*\*$)/.test(line.trim())) { const need = together(lines, i); if (y - need < MARGIN + 18 && need < LETTER[1] / 2) newPage(); }
     if (/^-{3,}$/.test(line.trim())) { newPage(); continue; }

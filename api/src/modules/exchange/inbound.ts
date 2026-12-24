@@ -5,6 +5,7 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { matchKey } from '../../db/tags.js';
 import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
 import { claim, release } from './sftp.js';
@@ -73,7 +74,7 @@ export async function matchMember(ctx: Ctx, person: Person, settings: ExchangeSe
   if (person.cin) {
     const rows = await query<{ id: string; first_name: string; last_name: string; dob: string | null }>(
       `select id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
-        where agency_id = $1 and deleted_at is null and (upper(cin) = upper($2) or upper(plan_member_id) = upper($2)) limit 5`, [ctx.agency.id, person.cin]);
+        where agency_id = $1 and deleted_at is null and (cin__match = $3 or upper(plan_member_id) = upper($2)) limit 5`, [ctx.agency.id, person.cin, matchKey(ctx.agency.id, 'cin', person.cin)]);
     if (rows.length === 1) {
       const m = rows[0]!;
       const label = `${m.last_name}, ${m.first_name}`;

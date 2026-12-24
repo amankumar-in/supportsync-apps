@@ -1,13 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { HttpError } from '../lib/errors.js';
+import { env } from '../env.js';
+import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
 import { across, operatorOf, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
 import { openAnswers, sealingKey } from './tags.js';
-import { CONNECTIONS, inTurn, takeTurn } from './turns.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
 pg.types.setTypeParser(1082, (value) => value);
@@ -15,34 +15,68 @@ pg.types.setTypeParser(1700, (value) => Number(value));
 pg.types.setTypeParser(20, (value) => Number(value));
 openAnswers();
 
-/** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
-// A connection that cannot be had is an error after a while, never a wait without end, and one that was left with work open is taken back by the database.
-export const pool = new pg.Pool({ connectionString: appUrl(), max: CONNECTIONS, connectionTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 10 * 60_000 });
-pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
-
-/** A connection of the pool. When none comes free in time the person is told to try again; work that had begun is taken back with its transaction. */
-async function connection(): Promise<pg.PoolClient> {
-  try { return await pool.connect(); }
-  catch (error) { if (!/timeout exceeded when trying to connect/i.test((error as Error).message)) throw error; console.error('No database connection came free in time', { all: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }); throw new HttpError(503, 'busy', 'SupportSync is busy right now. Try again in a moment.'); }
+/** Teaches a new connection the words that travel with every question, before anybody gets it. A connection that cannot learn them is not used. */
+async function prepareConnection(client: pg.ClientBase): Promise<void> {
+  await client.query(`prepare ss_scope(text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true)`);
+  await new Promise<void>((resolve, reject) => { client.query(new PreparedSteps((error) => { if (error) reject(error); else resolve(); }) as unknown as pg.Submittable); });
 }
+const POOL = { connectionString: appUrl(), max: env.DATABASE_POOL, onConnect: prepareConnection,
+  // A connection that cannot be had is an error after a while, never a wait without end, and one that was left with work open is taken back by the database.
+  connectionTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 10 * 60_000 };
+/** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
+export const pool = new pg.Pool(POOL);
+/** For what is written beside a transaction, whatever becomes of it (`outside`), and for signing in within one. Work here never asks the pool above, so the two cannot wait for each other. */
+const sidePool = new pg.Pool({ ...POOL, max: 3, allowExitOnIdle: true });
+const endPool = pool.end.bind(pool) as () => Promise<void>;
+pool.end = (async () => { await Promise.all([endPool(), sidePool.ending ? undefined : sidePool.end()]); }) as typeof pool.end;
 
-/** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
-interface Rehearsal { client: Client; ask: (scope: Scope, text: string, params: unknown[]) => Promise<pg.QueryResult>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
-const rehearsal = new AsyncLocalStorage<Rehearsal>();
-export const rehearsing = () => rehearsal.getStore()?.trial === true;
+/**
+ * An open transaction, or a step of one. Everything asked while it runs goes over its one connection: what a hook, a listener or another module asks on the way
+ * sees the changes so far, is kept or taken back with them, and never waits for a second connection. Ten saves that each held one connection and asked for
+ * another stopped the whole server (2026-12-24).
+ */
+interface Work {
+  client: pg.PoolClient; side: boolean; parent: Work | null; root: Work;
+  /** False for work that is kept, true inside a rehearsal. */ trial: boolean;
+  state: 'open' | 'kept' | 'undone';
+  /** One connection answers one question at a time (kept by the root). */ line: Promise<unknown>;
+  /** Steps of one transaction follow each other. */ steps: Promise<unknown>;
+  /** The step that runs now, and whether something outside it wrote meanwhile: then it cannot be taken back alone. */ step: Work | null; mixed: boolean;
+  /** Kept by the root: when it is over, and what follows then. */ over: Promise<unknown>; after: Array<{ run: () => unknown; always: boolean }>;
+}
+const work = new AsyncLocalStorage<Work | 'beside'>();
+/** The transaction this work belongs to. What a transaction started and did not wait for goes on by itself once it is kept, and stops when it was taken back. */
+function current(): Work | null {
+  let at = work.getStore(); if (!at || at === 'beside') return null;
+  for (let w: Work | null = at; w; w = w.parent) if (w.state === 'undone') throw new Error('The transaction this work belongs to was taken back.');
+  while (at.state === 'kept') { if (!at.parent) return null; at = at.parent; }
+  return at;
+}
+/** The same for a question: what goes on by itself first waits until the changes it follows are really there. */
+const present = async (): Promise<Work | null> => { const at = current(); const was = work.getStore(); if (!at && was && was !== 'beside') { await was.root.over; return current(); } return at; };
+const beside = () => { const at = work.getStore(); return at === 'beside' || (at?.side ?? false); };
+export const rehearsing = () => { const at = work.getStore(); return at !== undefined && at !== 'beside' && at.trial; };
 
-interface Wire { bind(m: { portal: string; statement: string; values: string[] }): void; execute(m: { portal: string; rows: number }): void }
-interface Parts { prepare(c: Wire): void; handleDataRow(m: unknown): void; handleCommandComplete(m: unknown, c: Wire): void }
+interface Wire { bind(m: { portal: string; statement: string; values: string[] }): void; execute(m: { portal: string; rows: number }): void; parse(m: { name: string; text: string; types: number[] }): void; sync(): void }
+const step = (c: Wire, statement: string, values: string[] = []) => { c.bind({ portal: '', statement, values }); c.execute({ portal: '', rows: 0 }); };
+interface Parts { prepare(c: Wire): void; _getRows(c: Wire, rows?: number): void; handleDataRow(m: unknown): void; handleCommandComplete(m: unknown, c: Wire): void }
 const Base = pg.Query as unknown as new (config: { text: string; values: unknown[]; queryMode: 'extended' }, done: (error: Error | null, result: pg.QueryResult) => void) => Parts;
 /** Names the agency and asks the question in one message. The database treats both as one transaction, so the name is gone with the answer and
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
-  private named = false;
-  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
-  override prepare(c: Wire) { c.bind({ portal: '', statement: 'ss_scope', values: this.scope }); c.execute({ portal: '', rows: 0 }); super.prepare(c); }
-  // The first answer is the one to the naming.
-  override handleDataRow(m: unknown) { if (this.named) super.handleDataRow(m); }
-  override handleCommandComplete(m: unknown, c: Wire) { if (this.named) super.handleCommandComplete(m, c); else this.named = true; }
+  private before: number; private answered = false;
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string], private readonly alone: boolean, done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); this.before = alone ? 2 : 1; }
+  override prepare(c: Wire) { step(c, 'ss_scope', this.scope); if (this.alone) step(c, 'ss_save'); super.prepare(c); }
+  // Inside a transaction each question is a step of its own, so that one that fails and is answered for (`catch`) does not spoil the rest.
+  override _getRows(c: Wire) { c.execute({ portal: '', rows: 0 }); if (this.alone) step(c, 'ss_free'); c.sync(); }
+  // The first answers are the ones to the naming and to the step, the last one to its end.
+  override handleDataRow(m: unknown) { if (!this.before) super.handleDataRow(m); }
+  override handleCommandComplete(m: unknown, c: Wire) { if (this.before) this.before -= 1; else if (!this.answered) { this.answered = true; super.handleCommandComplete(m, c); } }
+}
+/** Tells a new connection the words of a step once, so that they travel with a question and cost no time of their own. */
+class PreparedSteps extends Base {
+  constructor(done: (error: Error | null) => void) { super({ text: 'steps', values: [], queryMode: 'extended' }, done); }
+  override prepare(c: Wire) { c.parse({ name: 'ss_save', text: 'savepoint ss_step', types: [] }); c.parse({ name: 'ss_free', text: 'release savepoint ss_step', types: [] }); c.sync(); }
 }
 
 type Client = Pick<pg.PoolClient, 'query'>;
@@ -52,88 +86,127 @@ function scoped(): Scope {
   return scope;
 }
 /** One question on one connection, as the agency or the named way of the work that asks. */
-function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown } = {}): Promise<pg.QueryResult> {
-  const from = new Error(); const tags = tagsOf(scope);
+function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
+  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more;
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], alone, (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);
   });
 }
 
+const busy = (): never => { console.error('No database connection came free in time', { all: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, transactions: turns.taken, before: turns.waiting.length }); throw new HttpError(503, 'busy', 'SupportSync is busy right now. Try again in a moment.'); };
+/** A connection of the pool. When none comes free in time the person is told to try again, and nothing was begun. */
+async function take(from: pg.Pool): Promise<pg.PoolClient> { try { return await from.connect(); } catch (error) { if (/timeout exceeded when trying to connect/i.test((error as Error).message)) return busy(); throw error; } }
+/** Transactions wait their turn before they take a connection, so that some are always left for single questions: pages go on answering while many saves run. */
+const turns = { taken: 0, waiting: [] as Array<() => void> };
+const TURNS = () => Math.max(1, (pool.options.max ?? 10) - 4);
+async function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (turns.taken < TURNS()) turns.taken += 1;
+  else await new Promise<void>((resolve, reject) => {
+    const go = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => { turns.waiting.splice(turns.waiting.indexOf(go), 1); try { busy(); } catch (error) { reject(error as Error); } }, pool.options.connectionTimeoutMillis ?? 30_000);
+    turns.waiting.push(go);
+  });
+  // The turn goes straight to the next one, so nobody comes in between.
+  try { return await run(); } finally { const next = turns.waiting.shift(); if (next) next(); else turns.taken -= 1; }
+}
+
 /** The pool of the sign-in library (auth/auth.ts): people, sessions and second steps, which work inside an agency cannot reach. */
 class SignInPool {
-  async query(config: { text: string; rowMode?: 'array'; types?: unknown }, params?: unknown[]) { const client = await this.take(); try { return await client.query(config, params); } finally { client.release(); } }
-  /** For several questions that belong together. */
-  async connect() { const done = await takeTurn(); try { const c = await this.take(); return { query: c.query, release: () => { c.release(); done(); } }; } catch (error) { done(); throw error; } }
-  private async take() {
-    const client = await connection();
+  async query(config: { text: string; rowMode?: 'array'; types?: unknown }, params?: unknown[]) { const client = await this.connect(); try { return await client.query(config, params); } finally { client.release(); } }
+  async connect() {
+    // Within a transaction it asks beside it, so that the transaction never waits for the pool it stands in.
+    const client = await take(current() || beside() ? sidePool : pool);
     const query = (config: { text: string; rowMode?: 'array'; types?: unknown }, params: unknown[] = []) => /^\s*(begin|commit|rollback|savepoint|release)\b/i.test(config.text) ? client.query(config.text) : ask(client, { agency: null, way: 'sign-in' }, config.text, params, config);
     return { query, release: () => client.release() };
   }
 }
 export const db = drizzle(new SignInPool() as unknown as pg.Pool, { schema, casing: 'snake_case' });
 
+const lost = () => undefined;
+async function connected<T>(run: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await take(beside() ? sidePool : pool); client.on('error', lost);
+  try { return await run(client); } finally { client.off('error', lost); client.release(); }
+}
+function inLine<T>(at: Work, run: () => Promise<T>): Promise<T> { const next = at.root.line.then(run); at.root.line = next.catch(() => undefined); return next; }
+function askIn(at: Work, scope: Scope, text: string, params: unknown[]): Promise<pg.QueryResult> {
+  return inLine(at, async () => {
+    try {
+      const result = await ask(at.client, scope, text, params, { alone: true });
+      if (result.command !== 'SELECT') for (let s = at.step; s; s = s.step) s.mixed = true;
+      return result;
+    } catch (error) { await at.client.query('rollback to savepoint ss_step; release savepoint ss_step').catch(() => undefined); throw error; }
+  });
+}
+
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
-  const scope = scoped(); const inside = rehearsal.getStore();
-  if (scope.owner) return (await ownerPool.query(text, params)).rows as T[];
-  if (inside) return (await inside.ask(scope, text, params)).rows as T[];
-  const client = await connection(); const lost = () => undefined;
-  client.on('error', lost);
-  try { return (await ask(client, scope, text, params)).rows as T[]; } finally { client.off('error', lost); client.release(); }
+  if (/^\s*(begin|commit|rollback|savepoint|release)\b/i.test(text)) throw new Error('A step that may be taken back is `transaction`, also inside another one; `query` takes no words of a transaction.');
+  const scope = scoped(); if (scope.owner) return (await ownerPool.query(text, params)).rows as T[];
+  const at = await present(); return (await (at ? askIn(at, scope, text, params) : connected((client) => ask(client, scope, text, params)))).rows as T[];
 }
 
 /** One question by a named way, in work that otherwise belongs to an agency: a person's sessions, a switch that holds for all agencies. */
 export const queryAs = <T = Record<string, unknown>>(way: Way, text: string, params: unknown[] = []): Promise<T[]> => across(way, () => query<T>(text, params));
 
-export async function transaction<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
-  const inside = rehearsal.getStore();
-  if (inside) return savepoint(inside, async () => run(query));
-  return inTurn(() => together(run));
-}
-async function together<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
-  const client = await connection();
+/** Several questions and saves that belong together: all of them are kept, or none. Everything asked inside belongs to it, with `q` or with `query`. Inside another transaction it is one step of it. */
+export async function transaction<T>(run: (q: typeof query) => Promise<T>): Promise<T> { const at = await present(); return at ? stepOf(at, () => run(query)) : begin(() => run(query), false); }
+export const atOnce = <T>(run: () => Promise<T>): Promise<T> => transaction(run);
+/** A rehearsal: everything inside it sees its own changes, and is taken back at the end. Records of its result must be written after it, or with `outside`. */
+export async function rehearse<T>(run: () => Promise<T>): Promise<T> { if (rehearsing()) throw new Error('A rehearsal is already running'); const at = await present(); return at ? stepOf(at, run, () => false, true) : begin(run, true); }
+/** One step of a rehearsal. Unless its result is worth keeping for the next steps it is taken back at once, which also frees the rows it locked. */
+export async function rehearseStep<T>(run: () => Promise<T>, keep: (result: T) => boolean): Promise<T> { const at = current(); if (!at || !rehearsing()) throw new Error('Not in a rehearsal'); return stepOf(at, run, keep); }
+/** A write that is kept whatever becomes of the transaction or rehearsal around it, such as the progress of a trial run. It does not see what is not kept yet; for a log line see `afterwards`. */
+export const outside = <T>(run: () => Promise<T>): Promise<T> => work.run('beside', run);
+
+/** The same agency and way as now, and no longer inside the transaction. */
+const later = (at: Work, run: () => unknown) => { const here = AsyncLocalStorage.snapshot(); return () => here(() => (at.side ? work.run('beside', run) : work.exit(run))); };
+
+/** Does this when the transaction around it is over, whichever way it ended, or now when there is none: a cache that is read again, a refusal that stays in the log although the step was taken back. */
+export async function afterwards(run: () => unknown): Promise<void> { const at = current(); if (at) at.root.after.push({ run: later(at, run), always: true }); else await run(); }
+/** Forgets something remembered now and once more when the transaction around it is over: until then others read, and remember, what was there before. */
+export function forget(run: () => unknown): void { run(); const at = work.getStore(); if (at && at !== 'beside' && at.root.state === 'open') at.root.after.push({ run, always: true }); }
+/** Does this once the changes are kept, or now when no transaction is open: telling open windows, starting work that reads them. Changes that are taken back tell nobody. */
+export async function whenKept(run: () => unknown): Promise<void> { const at = current(); if (at) at.root.after.push({ run: later(at, run), always: false }); else await run(); }
+
+let steps = 0;
+const newWork = (client: pg.PoolClient, parent: Work | null, trial: boolean, side: boolean): Work => {
+  const at = { client, side, parent, trial, state: 'open', line: Promise.resolve(), steps: Promise.resolve(), step: null, mixed: false, over: Promise.resolve(), after: [] } as unknown as Work; at.root = parent?.root ?? at; return at;
+};
+async function begin<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
+  const side = beside(); let after: Work['after'] = []; let kept = false;
+  const held = (work: () => Promise<T>) => (side ? work() : inTurn(work));
   try {
-    await client.query('begin');
-    const q = (async (text: string, params: unknown[] = []) => (await ask(client, scoped(), text, params)).rows) as typeof query;
-    const result = await run(q);
-    await client.query('commit');
-    return result;
-  } catch (error) {
-    // A connection that was lost has nothing to take back; the first error is the one to tell.
-    await client.query('rollback').catch(() => undefined);
-    throw error;
+    return await held(() => connected(async (client) => {
+      const at = newWork(client, null, trial, side); after = at.after;
+      const end = async (text: 'commit' | 'rollback') => { await at.steps; await inLine(at, () => client.query(text)); };
+      try {
+        await client.query('begin'); const result = await work.run(at, run);
+        if (at.mixed && !trial) throw new Error('A step of this transaction was taken back while something beside it was saved.');
+        at.state = trial ? 'undone' : 'kept'; at.over = end(trial ? 'rollback' : 'commit'); await at.over; kept = !trial; return result;
+      } catch (error) { at.state = 'undone'; await end('rollback').catch(() => undefined); throw error; }
+    }));
   } finally {
-    client.release();
+    // Outside the transaction and after its connection was given back.
+    for (const f of after) if (kept || f.always) try { await f.run(); } catch (error) { console.error('Work after a transaction failed', error); }
   }
 }
+function stepOf<T>(parent: Work, run: () => Promise<T>, keep: (result: T) => boolean = () => true, trial = parent.trial): Promise<T> {
+  const next = parent.steps.then(async () => {
+    const at = newWork(parent.client, parent, trial, parent.side); const name = `ss_${++steps}`; const say = (text: string) => inLine(at, () => at.client.query(text));
+    // What was saved beside a step that is taken back would be lost without a word, so then nothing is kept.
+    const undo = async () => { at.state = 'undone'; await at.steps; await say(`rollback to savepoint ${name}; release savepoint ${name}`); if (at.mixed) parent.root.mixed = true; };
+    await say(`savepoint ${name}`); parent.step = at;
+    try {
+      let result: T; try { result = await work.run(at, run); } catch (error) { await undo(); throw error; }
+      if (keep(result)) { at.state = 'kept'; await at.steps; await say(`release savepoint ${name}`); } else await undo();
+      return result;
+    } finally { parent.step = null; }
+  });
+  parent.steps = next.catch(() => undefined); return next;
+}
 
-async function savepoint<T>(at: Rehearsal, run: () => Promise<T>, keep: (result: T) => boolean = () => true): Promise<T> {
-  const name = `r${++at.depth}`;
-  await at.client.query(`savepoint ${name}`);
-  try { const result = await run(); await at.client.query(keep(result) ? `release savepoint ${name}` : `rollback to savepoint ${name}`); return result; }
-  catch (error) { await at.client.query(`rollback to savepoint ${name}`); throw error; }
-}
-/** Runs work whose changes are never kept. Records of its result must be written after it, or with `outside`. */
-export const rehearse = <T>(run: () => Promise<T>): Promise<T> => onOneConnection(run, true);
-/** Several saves that belong together: all of them are kept, or none. Inside a rehearsal it is one step of it. */
-export const atOnce = <T>(run: () => Promise<T>): Promise<T> => { const at = rehearsal.getStore(); return at ? savepoint(at, run) : onOneConnection(run, false); };
-async function onOneConnection<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
-  if (rehearsal.getStore()) throw new Error('A rehearsal is already running');
-  return inTurn(() => onOne(run, trial));
-}
-async function onOne<T>(run: () => Promise<T>, trial: boolean): Promise<T> {
-  const client = await connection();
-  // One connection answers one question at a time, so questions asked together wait for each other.
-  let line: Promise<unknown> = Promise.resolve();
-  const turn = <R>(run: () => Promise<R>): Promise<R> => { const next = line.then(run); line = next.catch(() => undefined); return next; };
-  const inTurn = { query: (text: string) => turn(() => client.query(text)) } as unknown as Client;
-  try { await client.query('begin'); const result = await rehearsal.run({ client: inTurn, ask: (scope, text, params) => turn(() => ask(client, scope, text, params)), depth: 0, trial }, run); if (!trial) await client.query('commit'); return result; }
-  finally { await client.query('rollback').catch(() => undefined); client.release(); }
-}
-/** One step of a rehearsal. Unless its result is worth keeping for the next steps it is taken back at once, which also frees the rows it locked. */
-export async function rehearseStep<T>(run: () => Promise<T>, keep: (result: T) => boolean): Promise<T> { const at = rehearsal.getStore(); if (!at) throw new Error('Not in a rehearsal'); return savepoint(at, run, keep); }
-/** Inside a rehearsal: a write that is kept, such as the progress and the results. */
-export const outside = <T>(run: () => Promise<T>): Promise<T> => rehearsal.exit(run);
+/** A connection of its own for the locks of background work (db/locks.ts): it stands in no pool, so work that runs for minutes takes nobody's place. */
+export async function lockConnection(onLost: () => void): Promise<pg.Client> { const client = new pg.Client({ connectionString: POOL.connectionString }); client.on('error', onLost); await client.connect(); return client; }

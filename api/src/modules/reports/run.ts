@@ -18,6 +18,8 @@ import { tableOf } from '../../platform/ddl.js';
 import { agingRanges } from '../billing/figure-rules.js';
 import { getSettings } from './store.js';
 import { rowsOf } from './visits.js';
+import { matchKey } from '../../db/tags.js';
+import { mayBeNumber, sealedFilter } from '../../platform/sealed-fields.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
 import { accessSql, readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject, programColumn } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
@@ -43,6 +45,8 @@ interface Val {
   format?: ValueFormat;
   decimals?: number;
   masked?: boolean;
+  /** Stored encrypted: found by the whole number only, through this column with its key. It sorts, groups and totals nothing. */
+  sealed?: { field: FieldDef; match: string };
   /** For buckets: the labels in the order they were defined. */
   order?: string[];
   /** The field is gone or closed to this person. */
@@ -220,7 +224,7 @@ class Builder {
       if (field.privateOf && !this.options.system && !readsStaffPrivate(this.ctx)) throw forbidden(`"${field.label}" is private to each staff member. Your role cannot use it in a report.`);
       if (field.restrictedBy && !this.options.system && !this.ctx.can('phi.sensitive')) return { sql: `(case when upper(${columnExpr(field, alias)}) = any(${alias}.${field.restrictedBy}) then '•••••' else ${columnExpr(field, alias)} end)`, kind: 'text', label };
       return {
-        sql: key === 'id' ? `${alias}.id::text` : this.column(object, field, alias), kind, label, field, ref: field.ref, picklist: field.picklist,
+        sql: key === 'id' ? `${alias}.id::text` : this.column(object, field, alias), kind, label, field, ...(field.sealed ? { sealed: { field, match: `${alias}."${field.key}__match"` } } : {}), ref: field.ref, picklist: field.picklist,
         format: field.type === 'currency' ? 'currency' : field.type === 'percent' ? 'percent' : kind === 'number' ? 'number' : undefined,
       };
     }
@@ -354,7 +358,7 @@ class Builder {
       return `${filter.op === 'with' ? '' : 'not '}exists (select 1 ${this.relatedQuery(this.relatedSpec(filter.field.slice(4))).from})`;
     }
     const val = this.ref(filter.field);
-    const col = val.sql;
+    const col = val.sql; if (val.sealed) return sealedFilter(val.sealed.field, this.ctx.agency.id, filter, col, val.sealed.match, (v) => this.p(v));
     const isArray = val.kind === 'array';
     const isText = ['text', 'choice', 'person', 'bucket'].includes(val.kind);
     const isDate = val.kind === 'date' || val.kind === 'datetime';
@@ -383,13 +387,14 @@ class Builder {
         return parts.length ? `(${parts.join(' and ')})` : 'true';
       }
       case 'in_team': {
+        if (isArray) return `${col} && array(select user_id from membership where agency_id = ${p(this.ctx.agency.id)} and team_id = ${p(String(value))}::uuid)`;
         if (val.kind !== 'person') throw badRequest(`"${val.label}" is not a person.`);
         return `${col} in (select user_id from membership where agency_id = ${p(this.ctx.agency.id)} and team_id = ${p(String(value))}::uuid)`;
       }
       case 'in': case 'not_in': {
         const list = (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null && v !== '');
         if (!list.length) return 'true';
-        if (isArray) return filter.op === 'in' ? `${col} && ${p(list.map(String))}::text[]` : `not (coalesce(${col}, '{}') && ${p(list.map(String))}::text[])`;
+        if (isArray) { const named = list.map((v) => (v === 'me' ? this.ctx.user.id : String(v))); return filter.op === 'in' ? `${col} && ${p(named)}::text[]` : `not (coalesce(${col}, '{}') && ${p(named)}::text[])`; }
         if (val.kind === 'record') {
           const ids = list.filter(isUuid);
           if (!ids.length) return filter.op === 'in' ? 'false' : 'true';
@@ -628,7 +633,7 @@ interface BuiltGroup { meta: GroupMeta; expr: string; val: Val; unnest: boolean 
 function buildGroup(builder: Builder, spec: GroupSpec): BuiltGroup {
   const val = builder.ref(spec.field);
   const label = spec.label?.trim() || val.label;
-  if (val.kind === 'json') throw badRequest(`"${val.label}" cannot be used to group a report.`);
+  if (val.kind === 'json' || val.sealed) throw badRequest(`“${val.label}” cannot be used to group a report.`);
   if (val.kind === 'date' || val.kind === 'datetime') {
     const grain: Grain = GRAINS.includes(spec.grain as Grain) ? spec.grain! : 'month';
     return { meta: { field: spec.field, label, kind: 'date', grain }, expr: bucketSql(builder.dateSql(val), grain, builder.fiscalStart), val, unnest: false };
@@ -799,8 +804,8 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
       else {
         if (!val) throw badRequest(`Choose the field to ${measure.fn === 'count_distinct' ? 'count' : 'total'} for "${measure.label ?? measure.id}".`);
         if (val.kind === 'array' || val.kind === 'json') throw badRequest(`“${val.label}” can’t be totaled.`);
-        const numeric = val.kind === 'number' || val.kind === 'boolean';
-        const input = val.kind === 'boolean' ? `(case when ${val.sql} then 1 else 0 end)` : val.sql;
+        const numeric = val.kind === 'number' || val.kind === 'boolean'; if (val.sealed && measure.fn !== 'count' && !(measure.fn === 'count_distinct' && val.sealed.field.sealed === true)) throw badRequest(`“${val.label}” is stored encrypted, so it can only be counted.`);
+        const input = val.kind === 'boolean' ? `(case when ${val.sql} then 1 else 0 end)` : val.sealed && measure.fn === 'count_distinct' ? val.sealed.match : val.sql;
         select.push(`${measure.fn === 'count_distinct' ? `(${input})::text` : val.kind === 'datetime' && measure.fn !== 'count' ? builder.dateSql(val) : input} as v${i}`);
         switch (measure.fn) {
           case 'count': sql = `count(v${i})${tail}::float`; break;
@@ -889,10 +894,10 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
         else selects.push(`${val.sql} as c${i}`);
       });
       const order = (def.detailSort ?? []).slice(0, 3).map((s) => {
-        const val = detail.ref(s.field);
+        const val = detail.ref(s.field); if (val.sealed) { result.warnings.push(`Not sorted by “${val.label}”, because it is stored encrypted.`); return null; }
         const dir = s.dir === 'desc' ? 'desc nulls last' : 'asc nulls last';
         return `${val.kind === 'person' ? `(select u.name from "user" u where u.id = ${val.sql})` : val.sql} ${dir}`;
-      });
+      }).filter((x) => x !== null);
       order.push(root.base.defaultSort && root.fieldMap.has(root.base.defaultSort.field) ? `t."${root.base.defaultSort.field}" ${root.base.defaultSort.dir === 'asc' ? 'asc' : 'desc'} nulls last` : 't.created_at desc', 't.id asc');
       const paging = options.details || {};
       const pageSize = Math.min(Math.max(1, Math.trunc(paging.pageSize ?? 50)), 50_000);
@@ -935,8 +940,9 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
 /** Whether a column, as it is shown to the reader, holds some words: the name of a linked record or person, the label of a choice, a date in words. A closed column is never searched. */
 function shownContains(builder: Builder, val: Val, words: string, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>): string | null {
   if (val.masked || val.broken || val.kind === 'json') return null;
+  if (val.sealed) return val.sealed.field.sealed === true && mayBeNumber(words) ? `${val.sealed.match} = ${builder.p(matchKey(builder.ctx.agency.id, val.sealed.field.key, words))}` : null;
   const like = () => builder.p(`%${escapeLike(words)}%`); const lower = words.toLowerCase();
-  if (val.kind === 'record' && val.ref) { const ref = objects.get(val.ref)!; return `(select ${nameExpr(ref.base, 'r')} from ${tableOf(ref.base)} r where r.id = ${val.sql} and r.agency_id = ${builder.p(builder.ctx.agency.id)}) ilike ${like()}`; }
+  if (val.kind === 'record' && val.ref) { const ref = objects.get(val.ref)!; return `(select ${nameExpr(ref.base, 'r', true)} from ${tableOf(ref.base)} r where r.id = ${val.sql} and r.agency_id = ${builder.p(builder.ctx.agency.id)}) ilike ${like()}`; }
   if (val.kind === 'person') return `(select u.name from "user" u where u.id = ${val.sql}) ilike ${like()}`;
   if (val.kind === 'choice' || (val.kind === 'array' && val.picklist)) { const values = (picklists.get(val.picklist ?? '') ?? []).filter((o) => o.label.toLowerCase().includes(lower)).map((o) => o.value); return values.length ? (val.kind === 'array' ? `${val.sql} && ${builder.p(values)}::text[]` : `(${val.sql})::text = any(${builder.p(values)}::text[])`) : null; }
   if (val.kind === 'array') return `array_to_string(${val.sql}, ', ') ilike ${like()}`;

@@ -265,7 +265,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       dataIndex: key,
       // "Next follow-up" breaks between its words, not inside one.
       title: field.label.replace(/-/g, '\u2011'),
-      sorter: field.type !== 'json' && field.type !== 'multipicklist' && field.type !== 'tags' ? { multiple: index + 1 } : undefined,
+      sorter: !field.sealed && field.type !== 'json' && field.type !== 'multipicklist' && field.type !== 'tags' ? { multiple: index + 1 } : undefined,
       sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null,
       align: ['number', 'currency', 'percent'].includes(field.type) ? 'right' : undefined,
       ellipsis: ['text', 'textarea', 'richtext'].includes(field.type),

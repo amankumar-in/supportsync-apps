@@ -18,6 +18,7 @@ import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
 import { exportDashboard, exportReport, runSaved, type ExportedFile } from './service.js';
 import { ctxForUser, fullName, getDashboard, getReport, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters } from './types.js';
+import { keepSealed } from '../../platform/kept-files.js';
 import { every, once, type Job } from '../../lib/jobs.js';
 
 export interface Recipients { users?: string[]; roles?: string[] }
@@ -84,8 +85,8 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
   if (person.can('data.export') && (target.kind === 'dashboard' || target.row.kind === 'pack' || mayExport(person, target.row.definition.object))) {
     file = target.kind === 'dashboard' ? await exportDashboard(person, target.row, schedule.filters) : await exportReport(person, target.row, target.row.kind === 'pack' ? 'pdf' : schedule.format, { dashboard: schedule.filters, scheduled: true });
     // The file is kept on disk, outside the database, under the agency's own folder.
-    const dir = path.resolve(env.UPLOAD_DIR, 'reports', schedule.agency_id); await mkdir(dir, { recursive: true });
-    filePath = path.join(dir, `${runId}-${person.membership.id}.${file.format}`); await writeFile(filePath, file.buffer);
+    const dir = path.resolve(env.UPLOAD_DIR, 'reports', schedule.agency_id);
+    filePath = path.join(dir, `${runId}-${person.membership.id}.${file.format}`); await keepSealed(schedule.agency_id, filePath, file.buffer);
   }
   const via: string[] = []; const link = `/reports/runs/${runId}`;
   if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${title}` : `${title} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }

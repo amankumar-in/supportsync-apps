@@ -3,6 +3,8 @@
 // one agency. Reports and dashboards are private to their owner unless shared.
 import { WITHIN_SQL } from '../../platform/within.js';
 import { type Mail, mailText } from '../messaging/mail.js';
+import { withOwnWords } from '../../lib/nouns.js';
+import { agencyWords, inOwnWords } from '../../platform/engine.js';
 import { hasRole } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
@@ -121,6 +123,16 @@ function checkSharing(visibility: unknown, roles: unknown): { visibility: 'priva
   return { visibility: visibility === 'shared' ? 'shared' : 'private', roles: Array.isArray(roles) ? roles.map(String).filter((r) => /^[a-z0-9_]{1,60}$/.test(r)).slice(0, 50) : [] };
 }
 
+/** What the product ships (a report or dashboard with a library key) reads in the agency's own words for member, care manager, episode and site (CUST-064). A name that somebody gave stays as it is. */
+async function said<T extends object>(ctx: Ctx, rows: T[]): Promise<T[]> {
+  const words = await agencyWords(ctx.agency.id); if (!words) return rows; const own = (v: unknown) => (typeof v === 'string' ? withOwnWords(words, v) : v);
+  return rows.map((row) => {
+    const r = row as Record<string, unknown>; if (!r.library_key) return row; const out: Record<string, unknown> = { ...r }; for (const k of ['name', 'description', 'view_name', 'parent_name']) if (k in out) out[k] = own(out[k]);
+    const board = r.definition as { widgets?: Array<Record<string, unknown>> } | undefined; if (Array.isArray(board?.widgets)) out.definition = { ...board, widgets: board.widgets.map((w) => ({ ...w, ...('title' in w ? { title: own(w.title) } : {}), ...(typeof w.text === 'string' ? { text: own(w.text) } : {}) })) };
+    return out as T;
+  });
+}
+
 // ---------- Reports ----------
 
 export async function listReports(ctx: Ctx) {
@@ -142,8 +154,8 @@ export async function listReports(ctx: Ctx) {
   // A report about records that the role may not open is no use to the person: it would only refuse. One that shows totals to everybody stays.
   const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open); const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
   // A view whose report this person cannot open stands in the list by itself.
-  const names = new Map(open.map((r) => [r.id, r.name]));
-  return open.map((r) => ({ ...r, folder_level: r.folder_id ? levels.get(r.folder_id) ?? null : 'manage', view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
+  const read = await said(ctx, open); const names = new Map(read.map((r) => [r.id, r.name]));
+  return read.map((r) => ({ ...r, folder_level: r.folder_id ? levels.get(r.folder_id) ?? null : 'manage', view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
 }
 
 export async function getReport(ctx: Ctx, id: string, options: { system?: boolean } = {}): Promise<ReportRow> {
@@ -154,7 +166,7 @@ export async function getReport(ctx: Ctx, id: string, options: { system?: boolea
   let row: ReportRow | undefined; if (found) { const { counts_like: own, ...rest } = found; row = own ? { ...rest, definition: own } : rest; }
   if (row) row.folder_level = await folderLevelOf(ctx, row.folder_id);
   if (!row || (!options.system && !canSee(ctx, row))) throw notFound('Report');
-  return row;
+  return (await said(ctx, [row]))[0]!;
 }
 
 /** What a file or a message is called: a view that somebody saved also says of which report it is. */
@@ -241,18 +253,21 @@ export async function listDashboards(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params, 'd');
   const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
-  return (await query<Record<string, unknown> & { folder_id: string | null }>(
+  return (await said(ctx, await query<Record<string, unknown> & { folder_id: string | null }>(
     `select d.id, d.folder_id, d.name, d.description, d.visibility, d.shared_roles, d.default_roles, d.library_key, d.owner_id, u.name as owner_name, d.updated_at, jsonb_array_length(coalesce(d.definition->'widgets', '[]'::jsonb)) as widget_count,
             (select max(at) from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = d.agency_id and s.target_id = d.id and s.deleted_at is null and not s.paused) as schedules,
             d.archived_at, d.official_at,
             exists (select 1 from report_favorite f where f.agency_id = d.agency_id and f.user_id = $2 and f.kind = 'dashboard' and f.item_id = d.id) as favorite,
             (select at from report_recent x where x.agency_id = d.agency_id and x.user_id = $2 and x.kind = 'dashboard' and x.item_id = d.id) as opened_at,
-            exists (select 1 from report_home h where h.agency_id = d.agency_id and h.user_id = $2 and h.dashboard_id = d.id) as is_home
+            exists (select 1 from report_home h where h.agency_id = d.agency_id and h.user_id = $2 and h.dashboard_id = d.id) as is_home,
+            (select array_agg(distinct coalesce(w->'definition'->>'object', r.definition->>'object')) from jsonb_array_elements(coalesce(d.definition->'widgets', '[]'::jsonb)) w left join report r on r.id::text = w->>'reportId' and r.agency_id = d.agency_id) as objects
        from dashboard d left join "user" u on u.id = d.owner_id
       where d.agency_id = $1 and d.deleted_at is null and ${visible} order by lower(d.name)`,
     params,
-  )).map((d) => ({ ...d, folder_level: d.folder_id ? levels.get(d.folder_id) ?? null : 'manage' }));
+  // A board over records of which this person may read none (billing, for a role without it) is not offered. One with texts only names no records and stays.
+  ))).filter(({ objects, owner_id }) => { const read = (objects as Array<string | null> | null ?? []).filter((o): o is string => Boolean(o)); return owner_id === ctx.user.id || !read.length || read.some((o) => mayRead(ctx, o)); })
+    .map(({ objects: _objects, ...rest }) => rest as typeof rest & Record<string, unknown>).map((d) => ({ ...d, folder_level: d.folder_id ? levels.get(d.folder_id) ?? null : 'manage' }));
 }
 
 export async function getDashboard(ctx: Ctx, id: string): Promise<DashboardRow> {
@@ -260,7 +275,7 @@ export async function getDashboard(ctx: Ctx, id: string): Promise<DashboardRow> 
   const rows = await query<DashboardRow>(`select * from dashboard where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]);
   if (rows[0]) rows[0].folder_level = await folderLevelOf(ctx, rows[0].folder_id);
   if (!rows[0] || !canSee(ctx, rows[0])) throw notFound('Dashboard');
-  return rows[0];
+  return (await said(ctx, [rows[0]]))[0]!;
 }
 
 export interface DashboardInput { name: string; description?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; defaultRoles?: string[]; folderId?: string | null; note?: string | null }
@@ -326,7 +341,7 @@ export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
   );
   // The general overview is nobody's home: roles without a dashboard of their own work from what waits for them (home/waiting.ts), and so does the privacy officer.
   const board = rows[0]; if (!board || board.rank > 1 || (board.rank === 1 && board.library_key === 'home_executive' && hasRole(ctx, 'privacy_officer'))) return null;
-  return board;
+  return (await said(ctx, [board]))[0]!;
 }
 
 export async function pinHome(ctx: Ctx, dashboardId: string | null): Promise<void> {
@@ -397,5 +412,5 @@ export async function queueEmail(input: { agencyId: string; to: string; subject:
 }
 
 export async function notify(agencyId: string, userId: string, title: string, body: string | null, link: string | null, kind = 'report'): Promise<void> {
-  await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, userId, kind, title, body, link, now()]);
+  await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, userId, kind, await inOwnWords(agencyId, title), body && (await inOwnWords(agencyId, body)), link, now()]);
 }

@@ -1,6 +1,7 @@
 // Errors that happen in the browser, saved so a blank or broken screen is found without waiting for someone to
 // report it. The route needs no sign-in (the sign-in page and the public pages can fail too), so it is small,
 // limited per address, and stores no query string and nothing typed by a person.
+import { maskValues } from '../lib/safe-log.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -62,7 +63,7 @@ export async function clientErrorRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request).catch(ifMissing(null));
     const save = () => saveClientError(input, { agencyId: ctx?.agency.id ?? null, userId: ctx?.user.id ?? null }, String(request.headers['user-agent'] ?? '') || null);
     await (ctx ? save() : across('public', save)); // A page without a sign-in belongs to no agency yet.
-    request.log.warn({ clientError: { kind: input.kind, message: input.message, path: pathOnly(input.path), release: input.release } }, 'browser error');
+    request.log.warn({ clientError: { kind: input.kind, message: maskValues(input.message), path: pathOnly(input.path), release: input.release } }, 'browser error');
     return reply.code(204).send();
   });
   app.get<{ Querystring: { limit?: string } }>('/api/client-errors', async (request) => {

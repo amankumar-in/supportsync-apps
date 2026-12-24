@@ -42,5 +42,5 @@ export async function runRxDay(agencyId: string): Promise<void> {
 }
 export async function runRxJobs(): Promise<void> {
   for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join rx_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'clinical')} and coalesce((a.settings->'prescribing'->>'on')::boolean, false)`))
-    if (a.ran_on !== dayIn(a.timezone, now())) await runRxDay(a.id).catch((e: Error) => console.error('Daily prescribing checks failed', a.id, e.message));
+    if (a.ran_on !== dayIn(a.timezone, now())) await runRxDay(a.id).catch((e: Error) => console.error('Daily prescribing checks failed', a.id, e));
 }

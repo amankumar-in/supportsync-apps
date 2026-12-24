@@ -7,6 +7,7 @@ import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { assertSubject } from './files.js';
+import './letter-starters.js';
 import './template-drafts.js';
 import { disposition } from './http-files.js';
 import { fieldNames, mergeCatalog } from './merge.js';

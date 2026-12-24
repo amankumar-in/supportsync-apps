@@ -16,7 +16,7 @@ import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import websocket from '@fastify/websocket';
 import { fromNodeHeaders } from 'better-auth/node';
-import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import { ZodError } from 'zod';
 import './lib/zod-messages.js';
 import './objects/index.js';
@@ -53,7 +53,12 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   validateRegistry();
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
   // A signed link carries what it is about (an unsubscribe link holds the email address), so a part of an address can be long.
-  const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+  const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+
+  // One line for each request, with the number that every line of the request carries. Who asked and for which agency stand there as IDs once they are known (lib/safe-log.ts, nameInLog).
+  app.addHook('onResponse', (request, reply, done) => { if (request.url !== '/health') request.log.info({ req: request, status: reply.statusCode, ms: Math.round(reply.elapsedTime) }, 'request'); done(); });
+  // Fastify's own answer writes the whole address into the log.
+  app.setNotFoundHandler((request, reply) => reply.code(404).send({ code: 'not_found', message: sentenceIn(request.headers, 'This page was not found.') }));
 
   // An agency's own address opens its member website only; work of staff and the console answer at ours.
   app.addHook('onRequest', async (request, reply) => { await freshOwnAddresses(); if (askedAt(request.headers) && !MEMBER_ROUTES.test(request.url)) return reply.code(404).send({ code: 'not_found', message: 'Not found.' }); });

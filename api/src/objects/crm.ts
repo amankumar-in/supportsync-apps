@@ -120,7 +120,7 @@ defineObject({
     ref('program_id', 'Program', 'program', { visibleWhen: { field: 'type', in: ['member', null] } }),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
     pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true, offByDefault: true }),
-    date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
+    date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', sealed: true, visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
     ...address(), pick('county', 'County', 'county_ca'),
     /* Empty means nobody has asked, which is not the same as no. */
     bool('consent_to_contact', 'Consent to contact'), bool('sms_ok', 'OK to text'), bool('ok_voicemail', 'OK to leave voicemail'), bool('ok_mail', 'OK to mail'),

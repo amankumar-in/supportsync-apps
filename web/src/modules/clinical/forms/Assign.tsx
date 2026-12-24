@@ -35,8 +35,10 @@ function AssignForm({ title, memberId, onClose }: { title: string; memberId?: st
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], '/forms?status=published');
   const chosen = Form.useWatch('memberId', form) ?? memberId;
   const episodes = useMemberEpisodes(chosen);
+  // A packet kept for one program is offered to the members of that program.
+  const fits = (p: Packet) => !p.program_id || !chosen || !episodes.data || episodes.data.some((e) => e.program_id === p.program_id);
   const options = [
-    { label: 'Packets', options: (packets.data?.packets ?? []).filter((p) => p.status === 'active').map((p) => ({ value: `packet:${p.id}`, label: p.name })) },
+    { label: 'Packets', options: (packets.data?.packets ?? []).filter((p) => p.status === 'active' && fits(p)).map((p) => ({ value: `packet:${p.id}`, label: p.name })) },
     { label: 'Forms', options: (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template').map((f) => ({ value: `form:${f.id}`, label: f.name })) },
   ].filter((g) => g.options.length);
   const submit = async (v: { memberId?: string; what: string; episodeId?: string; due?: string; remind?: number; send: string }) => {

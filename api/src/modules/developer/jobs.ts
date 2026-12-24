@@ -14,7 +14,7 @@ import { dropBuffer, readBlob } from '../documents/storage.js';
 import { setApiReader, type ExportRow } from '../export/agency-export.js';
 import { importRowsNow } from '../imports/api.js';
 import { importType } from '../imports/types.js';
-import { agencyKey, seal, unseal } from '../migration/agency-key.js';
+import { openFor, sealFor } from '../migration/agency-key.js';
 import { assertNotOff } from '../platform-console/switches.js';
 import { systemCtx } from '../workflow/store.js';
 import { offered } from './catalog.js';
@@ -35,14 +35,14 @@ export async function startLoad(c: Caller, i: { record_type: string; mode: 'crea
   const odd = [...new Set(i.records.flatMap((r) => Object.keys(r)))].find((k) => !may.has(k) && k !== i.match_field && k !== 'owner_id'); if (odd) throw fieldError('records', `“${odd}” is not a field that can be loaded into ${o.plural.toLowerCase()}.`);
   const [w] = await query<{ n: number }>(`select count(*)::int as n from api_job where key_id = $1 and state in ('queued', 'running')`, [c.key.id]); if (w!.n >= LIMITS.loadsWaiting) throw new HttpError(429, 'too_many_jobs', `${LIMITS.loadsWaiting} jobs of this key are waiting. Ask again when one has finished.`);
   // What was sent waits sealed and is erased when the job has ended.
-  const [j] = await query<JobRow>(`insert into api_job (agency_id, key_id, object, mode, match_field, total, body, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning ${COLUMNS}`, [c.agency.id, c.key.id, o.key, i.mode, i.mode === 'upsert' ? i.match_field : null, i.records.length, seal(await agencyKey(c.agency.id), Buffer.from(JSON.stringify(i.records))), now()]);
+  const [j] = await query<JobRow>(`insert into api_job (agency_id, key_id, object, mode, match_field, total, body, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning ${COLUMNS}`, [c.agency.id, c.key.id, o.key, i.mode, i.mode === 'upsert' ? i.match_field : null, i.records.length, sealFor(c.agency.id, 'api job', Buffer.from(JSON.stringify(i.records))), now()]);
   await audit({ agencyId: c.agency.id, userId: c.ctx.user.id, userName: c.ctx.user.name, action: 'import', object: o.key, summary: `Started a load of ${i.records.length} ${o.plural.toLowerCase()} through the API`, ip: c.ctx.ip, userAgent: c.ctx.userAgent }); return jobView(j!);
 }
 async function runLoad(id: string): Promise<void> {
   const at = now(); const [j] = await query<JobRow & { body: Buffer; key: KeyRow; agency: AgencyRow }>(`update api_job j set state = 'running', started_at = coalesce(j.started_at, $2), lease_until = $3 from api_key k, agency a where j.id = $1 and (j.state = 'queued' or (j.state = 'running' and j.lease_until < $2)) and k.id = j.key_id and a.id = j.agency_id returning ${COLUMNS.split(', ').map((x) => `j.${x}`).join(', ')}, j.body, row_to_json(k) as key, row_to_json(a) as agency`, [id, at, new Date(at.getTime() + 15 * 60_000)]); if (!j) return;
   const end = (state: JobRow['state'], problem: string | null) => query(`update api_job set state = $2, problem = $3, body = null, lease_until = null, finished_at = $4 where id = $1 and state = 'running'`, [id, state, problem, now()]);
   try {
-    if (j.key.state !== 'active') { await end('stopped', 'The key was ended.'); return; } const ctx = await ctxOfKey(j.agency, j.key, 'job', 'SupportSync API'); const rows = JSON.parse(unseal(await agencyKey(j.agency_id), j.body).toString()) as Sent[];
+    if (j.key.state !== 'active') { await end('stopped', 'The key was ended.'); return; } const ctx = await ctxOfKey(j.agency, j.key, 'job', 'SupportSync API'); const rows = JSON.parse((await openFor(j.agency_id, 'api job', j.body)).toString()) as Sent[];
     // Parts that were saved before the server stopped are not saved again.
     for (let from = j.results.length; from < rows.length; from += PART) {
       const { results, import_id: made } = await importRowsNow(ctx, j.object, { rows: rows.slice(from, from + PART), matchField: j.match_field ?? undefined }); const mine: RowResult[] = results.map((r) => ({ row: from + r.row, status: r.status, ...(r.id ? { id: r.id } : {}), ...(r.message ? { message: r.message } : {}) }));

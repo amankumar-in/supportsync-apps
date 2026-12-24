@@ -1,5 +1,5 @@
 import { keepWords } from './audit-words.js';
-import { query } from '../db/client.js';
+import { afterwards, query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { registerDdl } from './ddl.js';
 import { logFailure } from '../lib/errors.js';
@@ -39,6 +39,12 @@ export interface AuditEntry {
 
 export async function audit(entry: AuditEntry, q: typeof query = query): Promise<void> {
   const at = scopeNow();
+  const refused = entry.outcome === 'refused' || /refused/.test(entry.action) || entry.action === 'security_event';
+  if (at?.trace) { at.trace.audited = true; if (entry.action === 'refused') at.trace.refused = true; }
+  // What was refused stays in the trail, although the step it was refused in is taken back.
+  if (refused) await afterwards(() => write(entry, at, query)); else await write(entry, at, q);
+}
+async function write(entry: AuditEntry, at: ReturnType<typeof scopeNow>, q: typeof query): Promise<void> {
   // The role and the sign-in belong to the person at work, not to a line about somebody else.
   const as = at?.as && at.user === entry.userId ? at.as : null;
   const changes = await keepWords(entry, q);
@@ -53,6 +59,5 @@ export async function audit(entry: AuditEntry, q: typeof query = query): Promise
       entry.outcome ?? (/refused/.test(entry.action) ? 'refused' : 'allowed'), as?.role ?? null, as?.session ?? null, as?.device ?? null, as?.clock ?? null,
     ],
   );
-  if (at?.trace) { at.trace.audited = true; if (entry.action === 'refused') at.trace.refused = true; }
   for (const watch of watchers) await watch(entry).catch(logFailure('A check on the audit trail failed'));
 }

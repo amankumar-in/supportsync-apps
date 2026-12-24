@@ -692,7 +692,7 @@ export async function retireHoldTasks(ctx: Ctx): Promise<number> {
 /** Unbilled charges from a date move to the member's new plan (a person confirmed it) and are priced and checked again there. */
 export async function recaptureForPlan(ctx: Ctx, memberId: string, oldPayer: string, newPayer: string, coverageId: string, from: string): Promise<number> {
   const list = await rows<{ id: string }>(ctx, 'service_line', `t.member_id = $2 and t.payer_id = $3 and t.service_date >= $4::date and t.claim_id is null and t.status in ('ready', 'held', 'encounter_only')`, [memberId, oldPayer, from], 'limit 1000');
-  for (const l of list) { await update(ctx, 'service_line', l.id, { payer_id: newPayer, coverage_id: coverageId, contract_id: null, rate_id: null, authorization_id: null, auth_counted: false }, 'The member’s plan changed'); await recheckLine(ctx, l.id).catch((e: Error) => console.error('Charge could not be checked again', e.message)); }
+  for (const l of list) { await update(ctx, 'service_line', l.id, { payer_id: newPayer, coverage_id: coverageId, contract_id: null, rate_id: null, authorization_id: null, auth_counted: false }, 'The member’s plan changed'); await recheckLine(ctx, l.id).catch((e: Error) => console.error('Charge could not be checked again', e)); }
   return list.length;
 }
 

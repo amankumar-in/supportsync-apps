@@ -13,17 +13,17 @@ const sources = files(src).map((path) => ({ path: relative(src, path).replace(/\
 
 describe('the ways around the agency rule, in the code', () => {
   const uses = (pattern: RegExp) => sources.filter((f) => pattern.test(f.text)).map((f) => f.path).sort();
-  it('works with the account that owns the tables only at start-up, and to delete a closed agency', () => {
-    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts']);
+  it('works with the account that owns the tables only at start-up, to delete a closed agency, and to seal everything again after a leak', () => {
+    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts', 'platform/go-back.ts', 'platform/replace-keys.ts']);
   });
   it('takes a connection of its own only for a lock', () => {
     // A question on a bare connection names no agency, so it would find nothing and say nothing.
-    expect(uses(/\bpool\.(query|connect)\b/)).toEqual(['db/client.ts', 'workflow/jobs.ts'].map((p) => (p.startsWith('workflow') ? `modules/${p}` : p)));
+    expect(uses(/\bpool\.(query|connect)\b/)).toEqual([]);
     expect(sources.filter((f) => /new pg\.(Pool|Client)/.test(f.text)).map((f) => f.path).sort()).toEqual(['db/client.ts', 'db/isolation.ts', 'db/owner.ts']);
   });
   it('writes the number of a job’s lock in one place, once', async () => {
     const { LOCKS } = await import('../../src/db/locks.js'); expect(new Set(Object.values(LOCKS)).size).toBe(Object.keys(LOCKS).length);
-    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/platform-console/tenants/deletion.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
+    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/platform-console/tenants/deletion.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
   });
   it('reads what belongs to a person or to SupportSync only by a named way, or in the console', async () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const closed = Object.entries(SHARED).filter(([, s]) => s[0] === 'ways').map(([name]) => name);
@@ -120,6 +120,10 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
     // Switching the rules off for a question makes the question fail, not answer.
     const client = await db.pool.connect(); try { await client.query('begin'); await client.query('set local row_security = off'); await expect(client.query('select * from o_member')).rejects.toThrow('row-level security'); } finally { await client.query('rollback'); client.release(); }
     for (const text of [`select * from session`, `select * from account`, `select * from two_factor`, `select * from platform_admin`]) await expect(scope.inAgency(B.id, () => db.query(text)), text).rejects.toThrow('permission denied');
+  });
+  it('lets an agency read the reference tables of the state, the plans and SupportSync, and change none', async () => {
+    const { SHARED } = await import('../../src/db/shared-tables.js'); const read = Object.entries(SHARED).filter(([, v]) => v[0] === 'read').map(([t]) => t); expect(read.length).toBeGreaterThan(12);
+    for (const t of read) { await scope.inAgency(B.id, () => db.query(`select 1 from ${t} limit 1`)); for (const text of [`delete from ${t} where false`, `insert into ${t} select * from ${t} where false`]) await expect(scope.inAgency(B.id, () => db.query(text)), text).rejects.toThrow(/permission denied/); }
   });
   it('refuses work that names no agency, instead of finding nothing', async () => { await expect(scope.runScope(scope.requestScope(null), () => db.query(`select 1`))).rejects.toThrow('names no agency'); });
 

@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { requiredReportFile } from '../modules/reports/required.js';
 import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
@@ -43,6 +44,7 @@ import {
 import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
 import { AUDIENCES, seesAll } from '../modules/reports/audience.js';
 import type { DashboardDefinition, ReportDefinition, WidgetSpec } from '../modules/reports/types.js';
+import { readSealed } from '../platform/kept-files.js';
 
 const ref = z.string().min(1).max(160).regex(/^(calc:|bucket:|rel:)?[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,2}$/, 'Choose a field.');
 const id = z.string().min(1).max(40).regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Names inside a report use letters, numbers and _.');
@@ -133,7 +135,7 @@ const widget = z.object({
   target: z.number().optional(), goal: z.enum(['at_least', 'at_most']).optional(), image: z.string().uuid().optional(), alt: z.string().trim().max(200).optional(),
   x: z.number().int().min(0).max(11), y: z.number().int().min(0).max(2000), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(40),
 });
-const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional() });
+const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional(), people: z.enum(['provider']).optional() });
 const dashboardInput = z.object({ name: z.string().trim().min(1, 'Give the dashboard a name.').max(120), description: z.string().max(1000).nullable().optional(), definition: dashboardDefinition, folderId: z.string().uuid().nullable().optional(), note: z.string().max(300).nullable().optional(), defaultRoles: z.array(z.string().max(60)).max(50).optional(), ...sharing });
 const scheduleInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -698,12 +700,13 @@ export async function reportRoutes(app: FastifyInstance) {
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
     if (run.target_kind === 'report') { const report = await getReport(ctx, run.target_id); if (report.kind === 'report') assertExport(ctx, report.definition.object); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
-    return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
+    return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(await readSealed(ctx.agency.id, run.file_path));
   });
 
   // ----- ECM provider summary -----
 
   const ecmInput = z.object({ from: isoDate, to: isoDate, programId: z.string().uuid().nullable().optional(), payerId: z.string().uuid().nullable().optional() }).refine((v) => v.from <= v.to, 'The period’s first day has to be on or before its last day.');
+  app.post<{ Params: { id: string } }>('/api/reports/required/:id/file', async (request, reply) => { const f = await requiredReportFile(await requireMember(request), z.uuid().parse(request.params.id)); return reply.header('Content-Type', f.mime).header('Content-Disposition', `attachment; filename="${encodeURIComponent(f.name)}"`).send(f.bytes); });
   app.post('/api/reports/ecm-summary', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');

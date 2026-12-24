@@ -7,9 +7,12 @@ import path from 'node:path';
 import { env } from '../../env.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { scanBytes, virusScanner } from '../documents/storage.js';
-import { agencyKey, seal, unseal } from '../migration/agency-key.js';
+import { openFile } from '../../db/tags.js';
+import { sealedAlready } from '../../platform/kept-files.js';
+import { openFor, sealFor } from '../migration/agency-key.js';
 
 const MARK = Buffer.from('SSPLANFILE1\n');
+sealedAlready(MARK);
 
 export const sha256Of = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
@@ -25,14 +28,14 @@ export async function keepFile(agencyId: string, data: Buffer): Promise<{ sha256
   const exists = await stat(target).then(() => true, () => false);
   if (!exists) {
     await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, Buffer.concat([MARK, seal(await agencyKey(agencyId), data)]), { flag: 'wx', mode: 0o440 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
+    await writeFile(target, sealFor(agencyId, sha256, data), { flag: 'wx', mode: 0o440 }).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'EEXIST') throw error; });
   }
   return { sha256, size: data.length };
 }
 
 /** Reads a kept file and confirms it still matches its hash. */
 export async function readKept(agencyId: string, sha256: string): Promise<Buffer> {
-  const kept = await readFile(filePath(agencyId, sha256)); const data = kept.subarray(0, MARK.length).equals(MARK) ? unseal(await agencyKey(agencyId), kept.subarray(MARK.length)) : kept;
+  const kept = await readFile(filePath(agencyId, sha256)); const data = kept.subarray(0, MARK.length).equals(MARK) ? await openFor(agencyId, sha256, kept.subarray(MARK.length)) : openFile(agencyId, sha256, kept);
   if (sha256Of(data) !== sha256) throw new Error('The stored file has changed since it was saved.');
   return data;
 }

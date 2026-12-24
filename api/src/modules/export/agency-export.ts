@@ -32,6 +32,7 @@ import { readZip } from '../migration/unzip.js';
 import { exportParts, plainSettings, SETTINGS_HEAD } from './setup-tables.js';
 import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
+import { fileBytes } from '../messaging/files.js';
 import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
@@ -162,7 +163,7 @@ async function documentZips(ctx: Ctx, row: ExportRow, step: Step): Promise<Expor
     try { const data = await readBlob(ctx.agency.id, d.sha256); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `${d.member ? safe(d.member) : 'Agency'}/${safe(`${d.number} ${d.name}`)}`, data }); bytes += data.length; } catch (e) { missing.push([d.number, d.name, (e as Error).message]); }
   }
   const chat = members ? [] : await query<{ id: string; name: string; storage_key: string }>(`select id, name, storage_key from attachment where agency_id = $1 and object = 'chat_channel' and deleted_at is null and storage_key like 'messaging%'`, [ctx.agency.id]); const { readFile } = await import('node:fs/promises'); const { resolve } = await import('node:path'); const { env } = await import('../../env.js');
-  for (const f of [...(await exportMessages(ctx.agency.id, members)).files, ...chat.map((a) => ({ name: `${a.id} ${a.name}`, read: () => readFile(resolve(env.UPLOAD_DIR, a.storage_key)) }))]) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
+  for (const f of [...(await exportMessages(ctx.agency.id, members)).files, ...chat.map((a) => ({ name: `${a.id} ${a.name}`, read: () => fileBytes(a) }))]) try { const data = await f.read(); if (bytes + data.length > PART_BYTES) await close(); batch.push({ name: `Messages/${f.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data }); bytes += data.length; } catch (e) { missing.push(['Message attachment', f.name, (e as Error).message]); }
   if (missing.length) batch.push({ name: 'files not included.csv', data: csv(['Document', 'Name', 'Why'], missing) }); await close(); return out;
 }
 
@@ -208,7 +209,7 @@ export async function runExport(id: string): Promise<void> {
     }
     const done = await query(`update data_export set state = 'ready', files = $2, progress = null, finished_at = $3, expires_at = $4 where id = $1 and state = 'running' returning 1`, [id, JSON.stringify(files.map(({ holds: _, ...f }) => f)), now(), new Date(now().getTime() + KEEP_DAYS * 86_400_000)]); if (!done.length) throw new Error('cancelled');
     for (const to of new Set([row.requested_by, ...(scopeOf(row).recipients ?? [])])) if (to) await notify(ctx, to, 'A data export is ready', `Download it within ${KEEP_DAYS} days.`, '/admin/data-export');
-  } catch (e) { for (const f of files) await dropBuffer(row.agency_id, f.sha256); if ((e as Error).message !== 'cancelled') { await query(`update data_export set state = 'failed', problem = $2, finished_at = $3 where id = $1`, [id, 'The export stopped before it was finished. Start it again.', now()]); console.error('Data export failed', id, (e as Error).message); if (row.requested_by) await notify(ctx, row.requested_by, 'Your data export stopped', 'Start it again.', '/admin/data-export'); } }
+  } catch (e) { for (const f of files) await dropBuffer(row.agency_id, f.sha256); if ((e as Error).message !== 'cancelled') { await query(`update data_export set state = 'failed', problem = $2, finished_at = $3 where id = $1`, [id, 'The export stopped before it was finished. Start it again.', now()]); console.error('Data export failed', id, e); if (row.requested_by) await notify(ctx, row.requested_by, 'Your data export stopped', 'Start it again.', '/admin/data-export'); } }
 }
 /** Reads the finished files again: each opens, has the fingerprint it was written with, and each CSV file has the columns of the published format. */
 async function compare(ctx: Ctx, files: ExportFile[], inside?: Map<string, NonNullable<ExportFile['holds']>>): Promise<string[]> {

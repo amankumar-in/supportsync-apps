@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -35,12 +36,13 @@ export function TemplatesPage() {
   const count = (f: string) => all.filter((r) => (f === NO_FOLDER ? !r.folder : r.folder === f)).length;
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [form] = Form.useForm<{ name: string; kind: string; folder?: string }>();
+  const [form] = Form.useForm<{ name: string; kind: string; folder?: string; start?: string }>(); const newKind = Form.useWatch('kind', form);
+  const starters = useQuery({ queryKey: ['letter-starters'], enabled: adding, staleTime: Infinity, queryFn: () => act<{ starters: Array<{ key: string; label: string; name: string; category: string; body: string }> }>('list_letter_starters', {}).then((r) => r.starters) });
   const make = async () => {
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
-    setBusy(true);
-    try { const record = await api<{ id: string }>('/api/o/document_template', { json: values }); void navigate(`/documents/templates/${record.id}`); }
+    const from = values.kind === 'letter' ? starters.data?.find((s) => s.key === values.start) : undefined; setBusy(true);
+    try { const record = await api<{ id: string }>('/api/o/document_template', { json: { name: values.name, kind: values.kind, ...(from ? { category: from.category, body: from.body } : {}) } }); void navigate(`/documents/templates/${record.id}`); }
     catch (error) { void message.error(errorText(error)); }
     finally { setBusy(false); }
   };
@@ -60,7 +62,7 @@ export function TemplatesPage() {
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             { title: 'Type', render: (_, r) => KINDS.find((k) => k.value === r.kind)?.label },
-            { title: 'Status', render: (_, r) => <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status> },
+            { title: 'Status', render: (_, r) => <><Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>{r.kind === 'signable' && r.status !== 'retired' && !r.lawyer_approval && <> <Status tone="warn">Not approved for real members</Status></>}</> },
             ...(rows.some((r) => approvalOf(r)) ? [{ title: 'Approval', render: (_: unknown, r: Row) => { const a = approvalOf(r); return a && <Status tone={a.tone}>{a.label}</Status>; } }] : []),
             { title: 'Category', render: (_, r) => (r.category ? option('document_category', r.category)?.label : null) },
             { title: 'Shared with', render: (_, r) => sharedWith(r) },
@@ -71,8 +73,9 @@ export function TemplatesPage() {
         </>)}
       <Modal open={adding} title="New template" okText="Create template" confirmLoading={busy} onCancel={() => setAdding(false)} onOk={() => void make()} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ kind: 'letter' }}>
-          <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} autoFocus /></Form.Item>
           <Form.Item name="kind" required label="Type"><Select options={KINDS} /></Form.Item>
+          {newKind === 'letter' && <Form.Item name="start" label="Start from"><Select loading={starters.isLoading} allowClear placeholder="A blank page" options={(starters.data ?? []).map((s) => ({ value: s.key, label: s.label }))} onChange={(key: string | undefined) => { const s = starters.data?.find((x) => x.key === key); const typed = form.getFieldValue('name') as string | undefined; if (s && (!typed || starters.data!.some((x) => x.name === typed))) form.setFieldValue('name', s.name); }} /></Form.Item>}
+          <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item>
           <Form.Item name="folder" label="Folder"><AutoComplete allowClear options={folders.map((f) => ({ value: f }))}><Input maxLength={80} /></AutoComplete></Form.Item>
         </Form>
       </Modal>

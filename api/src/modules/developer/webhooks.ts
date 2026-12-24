@@ -13,7 +13,7 @@ import { publicHttps, publicLookup } from '../../lib/public-address.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
-import { agencyKey, seal, unseal } from '../migration/agency-key.js';
+import { openFor, sealFor } from '../migration/agency-key.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { baaState } from '../workflow/destinations.js';
@@ -34,7 +34,7 @@ export const webhooksOf = (agencyId: string) => query<WebhookRow & { organizatio
    from api_webhook w where w.agency_id = $1 and w.deleted_at is null order by w.name`, [agencyId]);
 
 const newSecret = () => `whsec_${randomBytes(32).toString('base64url')}`;
-const kept = async (agencyId: string, secret: string) => seal(await agencyKey(agencyId), Buffer.from(secret)); const opened = async (agencyId: string, sealed: Buffer) => unseal(await agencyKey(agencyId), sealed).toString();
+const kept = (agencyId: string, secret: string) => sealFor(agencyId, 'webhook', Buffer.from(secret)); const opened = async (agencyId: string, sealed: Buffer) => (await openFor(agencyId, 'webhook', sealed)).toString();
 /** t=<unix seconds>,v1=<HMAC-SHA256 of "t.body">. While a secret is being changed there are two v1, one for each. */
 export function signatureOf(secrets: string[], body: string, at: Date): string { const t = Math.floor(at.getTime() / 1000); return [`t=${t}`, ...secrets.map((s) => `v1=${createHmac('sha256', s).update(`${t}.${body}`).digest('hex')}`)].join(','); }
 
@@ -51,12 +51,12 @@ export async function saveWebhook(ctx: Ctx, id: string | null, i: WebhookInput):
   if ((await query(`select 1 from api_webhook where agency_id = $1 and deleted_at is null and lower(url) = lower($2) and id is distinct from $3`, [ctx.agency.id, url, id])).length) throw fieldError('url', 'Another webhook has this address. Add the events there.');
   const secret = before ? null : newSecret(); const v = [ctx.agency.id, name, url, to.organization_id, own, events, now()];
   const [w] = before ? await query<WebhookRow>(`update api_webhook set name = $2, url = $3, organization_id = $4, own_system = $5, events = $6, updated_at = $7 where agency_id = $1 and id = $8 returning ${COLUMNS}`, [...v, id])
-    : await query<WebhookRow>(`insert into api_webhook (agency_id, name, url, organization_id, own_system, events, created_at, updated_at, secret, created_by, created_by_name) values ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10) returning ${COLUMNS}`, [...v, await kept(ctx.agency.id, secret!), ctx.user.id, ctx.user.name]);
+    : await query<WebhookRow>(`insert into api_webhook (agency_id, name, url, organization_id, own_system, events, created_at, updated_at, secret, created_by, created_by_name) values ($1,$2,$3,$4,$5,$6,$7,$7,$8,$9,$10) returning ${COLUMNS}`, [...v, kept(ctx.agency.id, secret!), ctx.user.id, ctx.user.name]);
   await recordSetupChange(ctx, { kind: 'webhook', item: w!.id, label: name, before: before ? await said(ctx, before) : null, after: await said(ctx, w!) }); forgetListeners(ctx.agency.id); return { webhook: w!, secret };
 }
 export async function rollSecret(ctx: Ctx, id: string, hours: number): Promise<string> {
   const w = await webhookOf(ctx, id); const secret = newSecret(); const ends = hours ? new Date(now().getTime() + hours * 3_600_000) : null;
-  await query(`update api_webhook set old_secret = case when $3::timestamptz is null then null else secret end, old_until = $3, secret = $2, updated_at = $4 where id = $1`, [id, await kept(ctx.agency.id, secret), ends, now()]);
+  await query(`update api_webhook set old_secret = case when $3::timestamptz is null then null else secret end, old_until = $3, secret = $2, updated_at = $4 where id = $1`, [id, kept(ctx.agency.id, secret), ends, now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'webhook', recordId: id, recordLabel: w.name, summary: 'Made a new signing secret for a webhook', ip: ctx.ip, userAgent: ctx.userAgent }); return secret;
 }
 export async function switchWebhook(ctx: Ctx, id: string, on: boolean): Promise<WebhookRow> {

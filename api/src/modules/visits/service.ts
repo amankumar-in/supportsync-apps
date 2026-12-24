@@ -662,7 +662,7 @@ export async function logFallback(ctx: Ctx, id: string, input: { what: 'called_c
 }
 
 /** The note draft starts by itself after a session, without holding anybody up. */
-const draftLater = (visitId: string): void => { void import('./scribe.js').then((m) => m.afterSession(visitId)).catch((e) => console.error('Note draft after a session:', (e as Error).message)); };
+const draftLater = (visitId: string): void => { void import('./scribe.js').then((m) => m.afterSession(visitId)).catch((e) => console.error('Note draft after a session:', e)); };
 /** The session's state on its appointment, so that the agency's own automations can react to it (member arrived, session open, ended, draft ready). A date of a series that is not yet an entry of its own is left alone. */
 export async function markSession(visit: Pick<VisitRow, 'id' | 'agency_id' | 'event_id' | 'occurrence'>, state: 'member_arrived' | 'open' | 'ended' | 'draft_ready'): Promise<void> {
   if (visit.occurrence) return;

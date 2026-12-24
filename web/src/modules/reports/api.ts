@@ -48,7 +48,7 @@ export interface ReportResult {
 }
 
 export interface WidgetSpec { id: string; title?: string; kind: 'report' | 'metric' | 'text' | 'tasks' | 'image'; reportId?: string; libraryKey?: string; definition?: ReportDefinition; chart?: ChartType; text?: string; compare?: boolean; trend?: 'week' | 'month' | 'quarter'; measure?: string; group?: GroupSpec; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number; target?: number; goal?: 'at_least' | 'at_most'; image?: string; alt?: string; x: number; y: number; w: number; h: number }
-export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: DashboardFilters; refreshSeconds?: number | null; compare?: 'previous' | 'year' | null }
+export interface DashboardDefinition { widgets: WidgetSpec[]; filters?: DashboardFilters; refreshSeconds?: number | null; compare?: 'previous' | 'year' | null; people?: 'provider' }
 
 export interface ReportSummary {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; folder_level: FolderLevel | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;

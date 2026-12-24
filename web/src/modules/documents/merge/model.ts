@@ -64,6 +64,14 @@ export function readField(code: string): FieldCode {
 }
 export const writeField = (f: FieldCode) => [f.path, f.filters, f.fallback.trim() && `default:"${f.fallback.trim().replace(/["|{}]/g, '')}"`].filter(Boolean).join(' | ');
 
+export interface TableCode { path: string; columns: Array<{ path: string; label: string }> }
+/** A table of a list: `table member.medications: name = "Medication"; start_date | date = "Since"`. */
+export function readTable(code: string): TableCode {
+  const c = code.trim().replace(/^table\s+/, ''); const at = c.indexOf(':');
+  return { path: (at < 0 ? c : c.slice(0, at)).trim(), columns: (at < 0 ? '' : c.slice(at + 1)).split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/).flatMap((x) => { const m = /^\s*(.*?)\s*=\s*"([^"]*)"\s*$/.exec(x); return m ? [{ path: m[1]!, label: m[2]! }] : []; }) };
+}
+export const writeTable = (t: TableCode) => `table ${t.path}: ${t.columns.map((c) => `${c.path} = "${c.label.replace(/["|;{}]/g, ' ').trim()}"`).join('; ')}`;
+
 export type Test = 'filled' | 'empty' | 'is' | 'not';
 export interface Condition { path: string; test: Test; value: string }
 /** A condition a person can set in three choices, or null for one written by hand, which is shown and kept as it is. */
@@ -85,5 +93,6 @@ export function labelOf(code: string, groups: Group[], inside?: string | null): 
   const c = code.trim(); if (c === 'else') return 'Otherwise'; if (c === '/if') return 'End if'; if (c === '/each') return 'End list';
   if (c.startsWith('#each ')) return `For each: ${nameOf(c.slice(6).trim(), groups, inside)}`;
   if (c.startsWith('#if ')) { const t = readCondition(c); if (!t) return `If ${c.slice(4)}`; const n = nameOf(t.path, groups, inside); return t.test === 'filled' ? `If ${n} is filled` : t.test === 'empty' ? `If ${n} is empty` : `If ${n} ${t.test === 'is' ? 'is' : 'is not'} “${t.value}”`; }
+  if (c.startsWith('table ')) { const t = readTable(c); return `Table: ${nameOf(t.path, groups, inside)} (${t.columns.map((x) => x.label).join(', ')})`; }
   const f = readField(c); return `${nameOf(f.path, groups, inside, f.filters)}${f.fallback ? `, or “${f.fallback}”` : ''}`;
 }

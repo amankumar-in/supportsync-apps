@@ -3,6 +3,7 @@
 // stands, what is rejected says why, and an answer that matches no question waits for a person.
 import { createHash, randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { sealValue } from '../../db/tags.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, HttpError, ifMissing, notFound } from '../../lib/errors.js';
@@ -88,7 +89,7 @@ const setFile = (agencyId: string, id: string, patch: Partial<Record<keyof FileR
 };
 const keep = (ctx: Ctx, m: { payerId: string | null; batchId?: string | null; fileId?: string | null; direction: 'out' | 'in'; kind: string; fileName: string; route: string; content: string; unmatched?: string | null }) =>
   query<{ id: string }>(`insert into eligibility_message (agency_id, payer_id, batch_id, file_id, direction, kind, file_name, route, sha256, content, at, unmatched) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
-    [ctx.agency.id, m.payerId, m.batchId ?? null, m.fileId ?? null, m.direction, m.kind, m.fileName, m.route, sha(m.content), m.content, now(), m.unmatched ?? null]);
+    [ctx.agency.id, m.payerId, m.batchId ?? null, m.fileId ?? null, m.direction, m.kind, m.fileName, m.route, sha(m.content), sealValue(ctx.agency.id, m.content), now(), m.unmatched ?? null]);
 
 /** The payer's way of taking batch files, when it has one: a connection that names eligibility (270) and moves files. */
 export async function fileConnection(ctx: Ctx, payerId: string): Promise<RecordRow | null> {

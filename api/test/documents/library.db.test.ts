@@ -12,7 +12,7 @@ describe.skipIf(!url)('document library', () => {
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(admin, object, data, { system: true });
   const pdfOf = async (...pages: string[]) => { const { PDFDocument, StandardFonts } = await import('@cantoo/pdf-lib'); const pdf = await PDFDocument.create(); const font = await pdf.embedFont(StandardFonts.Helvetica); for (const words of pages) pdf.addPage([612, 792]).drawText(words, { x: 50, y: 700, size: 14, font }); return Buffer.from(await pdf.save()); };
   const add = async (ctx: any, name: string, data: Buffer, more: Record<string, unknown> = {}) => files.createDocumentFromBuffer(ctx, data, { name, mime: 'application/pdf', ...more });
-  const textOf = async (doc: any) => { const { extractText } = await import('../../src/modules/documents/text.js'); return (await extractText(storage.blobPath(agencyId, doc.sha256), 'application/pdf'))?.text ?? ''; };
+  const textOf = async (doc: any) => { const { extractText } = await import('../../src/modules/documents/text.js'); return (await extractText(await storage.readStored(agencyId, doc.sha256), 'application/pdf'))?.text ?? ''; };
   const seen = async (ctx: any, id: string) => files.getDocument(ctx, id).then(() => true, () => false);
 
   beforeAll(async () => {

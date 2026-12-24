@@ -15,17 +15,18 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
+import { ChecksInput, checksOf, checksShown, LayoutInput, layoutOf, layoutShown, type Check, type ChecksShown, type Layout, type LayoutShown } from './RequiredFile';
 import '../../styles/required.css';
 
 export interface State { text: string; tone: 'warn' | 'info' | 'plain' | 'done' }
 interface Line { key: string; name: string; goes_to: string; period: string; due: string; sent_on: string | null; confirmed: boolean; own_date: boolean; status: State; owner: string | null; path: string }
 interface Due { kind: string; days?: number | null; date?: string | null; from?: string | null; to?: string | null }
-export interface Rule { id: string; name: string; goes_to: string; payer_id: string | null; figures: string | null; every: string; due: Due; confirmed: boolean; source: string | null; edition?: string | null; sections: Array<{ key: string; label: string; ai?: 'figures' | 'words' | null }>; owner_id: string | null; owner?: string | null; starts_on: string; active: boolean }
+export interface Rule { id: string; name: string; goes_to: string; payer_id: string | null; figures: string | null; every: string; due: Due; confirmed: boolean; source: string | null; edition?: string | null; sections: Array<{ key: string; label: string; ai?: 'figures' | 'words' | null }>; owner_id: string | null; owner?: string | null; starts_on: string; active: boolean; checks: Check[]; layout: Layout | null }
 interface Listed { id: string | null; name: string; goes_to: string; every: string; confirmed: boolean; source: string | null; owner: string | null; active: boolean; path: string | null; edit?: Rule }
-interface Answer { today: string; due: Line[]; sent: Line[]; reports: Listed[]; can_edit: boolean; figures: Array<{ key: string; label: string }> }
+interface Answer { today: string; due: Line[]; sent: Line[]; reports: Listed[]; can_edit: boolean; figures: Array<{ key: string; label: string; rows: Array<{ key: string; label: string }> }> }
 const TONE: Record<State['tone'], Tone> = { warn: 'warn', info: 'info', plain: 'none', done: 'good' };
 export const StateTag = ({ s }: { s: State }) => <Status tone={TONE[s.tone]}>{s.text}</Status>;
-const EVERY = [{ value: 'month', label: 'Every month' }, { value: 'quarter', label: 'Every quarter' }, { value: 'year', label: 'Every year' }, { value: 'once', label: 'Once' }];
+const EVERY = [{ value: 'month', label: 'Monthly' }, { value: 'quarter', label: 'Quarterly' }, { value: 'year', label: 'Yearly' }, { value: 'once', label: 'Once' }];
 const DUE = [{ value: 'days_after', label: 'A number of days after the period' }, { value: 'last_business_day', label: 'Last business day of the period' }, { value: 'last_business_day_next_month', label: 'Last business day of the next month' }];
 /** Names the research lists without a due date. The agency sets the date, and the schedule says that it is not confirmed. */
 const IDEAS: Array<{ name: string; goes_to: string; every: string; figures?: string; sections: string[] }> = [
@@ -61,15 +62,15 @@ export function RequiredReportsPage() {
   );
 }
 
-interface Values { name: string; goes_to: string; payer_id?: string | null; figures?: string | null; every: string; due_kind: string; days?: number | null; date?: string | null; period?: [Dayjs, Dayjs] | null; confirmed: boolean; source?: string; edition?: string; sections: string[]; owner_id?: string | null; active: boolean }
+interface Values { name: string; goes_to: string; payer_id?: string | null; figures?: string | null; every: string; due_kind: string; days?: number | null; date?: string | null; period?: [Dayjs, Dayjs] | null; confirmed: boolean; source?: string; edition?: string; sections: string[]; owner_id?: string | null; active: boolean; checks?: ChecksShown; file?: LayoutShown }
 function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['figures']; onClose: (saved: boolean) => void }) {
   const { message, modal } = App.useApp(); const { meta } = useMeta(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [touched, setTouched] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const every = Form.useWatch('every', form); const kind = Form.useWatch('due_kind', form); const sure = Form.useWatch('confirmed', form); const counted = Form.useWatch('figures', form); const once = every === 'once';
+  const every = Form.useWatch('every', form); const kind = Form.useWatch('due_kind', form); const sure = Form.useWatch('confirmed', form); const counted = Form.useWatch('figures', form); const sections = Form.useWatch('sections', form); const once = every === 'once'; const rows = figures.find((f) => f.key === counted)?.rows ?? [];
   const close = () => { if (touched) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: () => onClose(false) }); else onClose(false); };
   const save = async (v: Values) => {
     setBusy(true); setProblem(null); const known = new Map((rule?.sections ?? []).map((s) => [s.label, s])); const day = (i: 0 | 1) => v.period?.[i]?.format('YYYY-MM-DD') ?? null;
     try {
-      await act('save_required_report', { id: rule?.id ?? null, name: v.name, goes_to: v.goes_to, payer_id: v.payer_id ?? null, figures: v.figures ?? null, every: v.every, due: v.every === 'once' ? { kind: 'date', date: v.date ?? null, from: day(0), to: day(1) } : { kind: v.due_kind, days: v.due_kind === 'days_after' ? v.days ?? null : null }, confirmed: Boolean(v.confirmed), source: v.source?.trim() || null, edition: v.edition?.trim() || null, sections: v.sections.map((l, i) => known.get(l) ?? { key: slug(l), label: l, ai: i === 0 && v.figures ? 'figures' : 'words' }), owner_id: v.owner_id ?? null, starts_on: rule?.starts_on ?? null, active: v.active });
+      await act('save_required_report', { id: rule?.id ?? null, name: v.name, goes_to: v.goes_to, payer_id: v.payer_id ?? null, figures: v.figures ?? null, every: v.every, due: v.every === 'once' ? { kind: 'date', date: v.date ?? null, from: day(0), to: day(1) } : { kind: v.due_kind, days: v.due_kind === 'days_after' ? v.days ?? null : null }, confirmed: Boolean(v.confirmed), source: v.source?.trim() || null, edition: v.edition?.trim() || null, sections: v.sections.map((l, i) => known.get(l) ?? { key: slug(l), label: l, ai: i === 0 && v.figures ? 'figures' : 'words' }), owner_id: v.owner_id ?? null, starts_on: rule?.starts_on ?? null, active: v.active, checks: checksOf(v.checks), layout: layoutOf(v.file, new Map(v.sections.map((l) => [l, known.get(l)?.key ?? slug(l)]))) });
       void message.success(rule ? 'Report saved' : 'Report added'); onClose(true);
     } catch (e) {
       const at = (path: string) => (path === 'due' ? (v.every === 'once' ? 'date' : 'due_kind') : path) as keyof Values; const f = e instanceof ApiError ? e.fields : [];
@@ -77,7 +78,7 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
     } finally { setBusy(false); }
   };
   const start = (i: number) => { const x = IDEAS[i]!; form.setFieldsValue({ name: x.name, goes_to: x.goes_to || form.getFieldValue('goes_to'), every: x.every, figures: x.figures ?? null, sections: x.sections }); };
-  const initial: Partial<Values> = rule ? { name: rule.name, goes_to: rule.goes_to, payer_id: rule.payer_id, figures: rule.figures, every: rule.every, confirmed: rule.confirmed, owner_id: rule.owner_id, active: rule.active, due_kind: rule.due.kind === 'date' ? 'days_after' : rule.due.kind, days: rule.due.days, date: rule.due.date, period: rule.due.from && rule.due.to ? [dayjs(rule.due.from), dayjs(rule.due.to)] : null, source: rule.source ?? '', edition: rule.edition ?? '', sections: rule.sections.map((s) => s.label) }
+  const initial: Partial<Values> = rule ? { name: rule.name, goes_to: rule.goes_to, payer_id: rule.payer_id, figures: rule.figures, every: rule.every, confirmed: rule.confirmed, owner_id: rule.owner_id, active: rule.active, due_kind: rule.due.kind === 'date' ? 'days_after' : rule.due.kind, days: rule.due.days, date: rule.due.date, period: rule.due.from && rule.due.to ? [dayjs(rule.due.from), dayjs(rule.due.to)] : null, source: rule.source ?? '', edition: rule.edition ?? '', sections: rule.sections.map((s) => s.label), checks: checksShown(rule.checks), file: layoutShown(rule.layout, rule.sections) }
     : { every: 'quarter', due_kind: 'days_after', confirmed: false, active: true, owner_id: meta.user.id, sections: ['What the numbers show'] };
   return (
     <Drawer open size={640} className="ss-form-drawer" title={rule ? 'Edit required report' : 'Add required report'} onClose={close} footer={<div className="rp-foot"><span /><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{rule ? 'Save report' : 'Add report'}</Button></div>}>
@@ -91,6 +92,7 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
         </div>
         <Form.Item name="figures" label="Figures"><Select allowClear placeholder="No figures" showSearch={searchBox(figures.length)} options={figures.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
         <Form.Item name="sections" label="Sections" rules={[{ required: true, message: 'Sections are required.' }]} extra="Type a name and press Enter."><Select mode="tags" open={false} suffix={null} /></Form.Item>
+        <ChecksInput rows={rows} />
         <Form.Item name="every" label="Frequency" rules={[{ required: true, message: 'Frequency is required.' }]}><Choose options={EVERY} /></Form.Item>
         {once ? (
           <div className="rp-pair">
@@ -103,6 +105,7 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
             {kind === 'days_after' && <Form.Item name="days" label="Days after the period" rules={[{ required: true, message: 'Days after the period is required.' }]}><InputNumber min={0} max={366} precision={0} className="ss-full" /></Form.Item>}
           </div>
         )}
+        <LayoutInput rows={rows} sections={sections ?? []} />
         <Form.Item name="edition" label="Guide and edition"><Input maxLength={200} placeholder="ECM Policy Guide, September 2026" /></Form.Item>
         <Form.Item name="confirmed" valuePropName="checked"><Checkbox>The source states this date</Checkbox></Form.Item>
         <Form.Item name="source" label="Source" dependencies={['confirmed']} rules={[{ required: sure, whitespace: true, message: 'Source is required.' }]}><Input maxLength={400} placeholder="Contract, law or guide, with the page" /></Form.Item>

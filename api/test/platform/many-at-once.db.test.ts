@@ -1,4 +1,4 @@
-// Many saves at the same moment. Each holds a database connection and asks more questions on others; when all connections were held that way, the server answered nobody any more.
+// Many saves at the same moment. Each once held a database connection and asked more questions on others; when all connections were held that way, the server answered nobody any more. Now everything a save asks runs on its own connection (one-connection.db.test.ts), and a few connections stay free for single questions.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { setupAgency, url } from '../setup/people.js';
 
@@ -34,10 +34,10 @@ describe.skipIf(!url)('many saves at once', () => {
     const save = () => scope.inAgency(s.agency.id, () => s.engine.createRecord(admin, 'task', { subject: 'ZZTEST busy', assignee_id: admin.user.id } as never));
     try {
       await expect(save()).rejects.toMatchObject({ statusCode: 503, code: 'busy' });
-      // One connection is free: the save begins, and stops at the first question that needs a second one.
-      held.pop()!.release(); await save().catch((e: { code?: string }) => expect(e.code).toBe('busy'));
+      // One connection is free, and one is enough.
+      held.pop()!.release(); expect((await save()).id).toBeTruthy();
     } finally { for (const c of held) c.release(); options.connectionTimeoutMillis = before; }
-    const rows = await scope.inAgency(s.agency.id, () => s.db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and subject = 'ZZTEST busy'`, [s.agency.id])); expect(rows[0]!.n).toBeLessThanOrEqual(1);
+    const rows = await scope.inAgency(s.agency.id, () => s.db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and subject = 'ZZTEST busy'`, [s.agency.id])); expect(rows[0]!.n).toBe(1);
     expect((await save()).id).toBeTruthy();
   }, 30_000);
 

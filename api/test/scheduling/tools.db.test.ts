@@ -113,6 +113,25 @@ describe.skipIf(!url)('calendar tools', () => {
     await set({ search_scope: 'agency' }); expect(await found(ana)).toEqual([id]); await set({ search_scope: 'own' });
   });
 
+  it('compares booked with available hours: time off and holidays off, two at once count once, repeats by date', async () => {
+    const kai = await member('Booked', { owner_id: ben.user.id, care_manager_id: ben.user.id }); const { bookedTime } = await import('../../src/modules/scheduling/booked-time.js'); const week = { from: '2027-05-17', to: '2027-05-21' }; const of = async (ctx: Ctx, who = ben) => (await bookedTime(ctx, week)).rows.find((r) => r.user_id === who.user.id)!;
+    const before = await of(admin); const works = before.working; expect(works === null || works > 0).toBe(true); expect(before).toMatchObject({ booked: 0, appointments: 0 });
+    await visit(17, 9, kai, { staff_id: ben.user.id }, admin); await visit(17, 9, kai, { end_at: at(17, 11),  staff_id: ben.user.id }, admin); await visit(18, 9, kai, { rrule: 'FREQ=DAILY;COUNT=3',  staff_id: ben.user.id }, admin); const gone = await visit(20, 14, kai, { staff_id: ben.user.id }, admin); await db.query(`update o_calendar_event set status = 'cancelled_by_member' where id = $1`, [gone]);
+    const row = await of(admin); expect(row).toMatchObject({ booked: 5, appointments: 5, canceled: 1 });
+    if (row.available) { expect(row.share).toBe(Math.round((5 / row.available) * 1000) / 10); await actions.createEvent(admin, { kind: 'out_of_office', title: 'Sick', time_off_type: 'sick', start_at: at(17, 0), end_at: at(22, 0), staff_id: ben.user.id }, { override_reason: 'Test' }); const off = await of(admin); expect(off.away).toBeGreaterThan(0); expect(off.available).toBe(Math.round((off.working! - off.away!) * 100) / 100); }
+    await db.query(`delete from o_calendar_event where agency_id = $1 and (member_id = $2 or kind = 'out_of_office' and staff_id = $3)`, [admin.agency.id, kai, ben.user.id]);
+    // Somebody who neither schedules nor manages staff sees their own time only.
+    const plain = { ...ana, can: (p: string) => !['scheduling.manage_others', 'workforce.manage', 'workforce.hr'].includes(p) && ana.can(p) } as Ctx; expect((await bookedTime(plain, week)).rows.map((r) => r.user_id)).toEqual([ana.user.id]);
+  });
+  it('shows on Home what waits for this person: visits without a note, notes to co-sign, messages, approvals', async () => {
+    const { waitingWork } = await import('../../src/modules/home/waiting.js'); const n = async (ctx: Ctx, key: string) => (await waitingWork(ctx)).find((l) => l.key === key)?.count; const was = await n(ana, 'visits'); expect(was).toBeTypeOf('number');
+    const kay = await member('Waits'); const done = await visit(18, 9, kay); await db.query(`update o_calendar_event set status = 'completed' where id = $1`, [done]); setNow('2027-05-31T17:00:00Z'); expect(await n(ana, 'visits')).toBe(was! + 1); expect(await n(ben, 'visits')).toBe(0);
+    // A note waits for the person it names, for nobody else, and never for its author.
+    const note = async (author: Ctx, more: Record<string, unknown> = {}) => make('note', { member_id: kay, type: 'care_coordination', service_date: '2027-05-18', status: 'pending_cosign', author_id: author.user.id, ...more }); const before = (await n(admin, 'cosign'))!;
+    await note(ana); await note(ana, { cosigner_id: ben.user.id }); await note(admin); expect(await n(admin, 'cosign')).toBe(before + 1); expect(await n(ana, 'cosign')).toBeUndefined();
+    for (const key of ['approvals', 'sign', 'messages', 'booking', 'filing']) expect([key, await n(admin, key)]).toEqual([key, 0]);
+    await db.query(`delete from o_calendar_event where id = $1`, [done]);
+  });
   it('asks for its own right to move and to cancel an appointment', async () => {
     const id = await visit(13, 9, await member('Dogwood2')); const without = (key: string) => ({ ...ana, can: (p: string) => p !== key && ana.can(p) }) as Ctx;
     await expect(actions.cancelEvent(without('scheduling.cancel'), id, { reason: 'member_request' })).rejects.toThrow('cancel appointments');

@@ -28,6 +28,7 @@ import { across, enterAgency, inAgency, enterTags, enterWay } from '../../db/sco
 import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { nameInLog } from '../../lib/safe-log.js';
 import { approvedWords } from '../platform-console/wording-review.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, needs } from '../../lib/errors.js';
@@ -47,6 +48,7 @@ import { addressOf, addressState, loadPerson } from '../messaging/people.js';
 import { itemWords, langOf } from '../messaging/rules.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { keepSealed } from '../../platform/kept-files.js';
 import { env } from '../../env.js';
 import { isAway } from '../messaging/rules.js';
 import { userSetting } from '../messaging/settings.js';
@@ -269,7 +271,7 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
 export async function requireView(request: FastifyRequest): Promise<View> {
   const view = await across('member-website', () => viewOf(request)); await refuseWhileReadOnly(request, view.agency.id);
   view.seen = views.get(request)?.seen ?? new Map(); views.set(request, view);
-  enterAgency(view.agency.id);
+  enterAgency(view.agency.id); nameInLog(request, view.agency.id, view.viewer.kind === 'member' ? view.viewer.memberId : view.viewer.accountId);
   // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
   if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
   return view;
@@ -761,8 +763,7 @@ async function messageAttachment(agencyId: string, threadId: string, file: { nam
   const [row] = await query<{ id: string }>(`insert into attachment (agency_id, object, record_id, name, mime, size, storage_key, category, created_at) values ($1,'conversation',$2,$3,$4,$5,'pending','message',$6) returning id`,
     [agencyId, threadId, file.name, file.mime, file.size, now()]);
   const storageKey = path.join('messaging', agencyId, row!.id);
-  await mkdir(path.dirname(path.resolve(env.UPLOAD_DIR, storageKey)), { recursive: true });
-  await writeFile(path.resolve(env.UPLOAD_DIR, storageKey), file.bytes);
+  await keepSealed(agencyId, path.resolve(env.UPLOAD_DIR, storageKey), file.bytes);
   await query(`update attachment set storage_key = $2 where id = $1`, [row!.id, storageKey]);
   return { id: row!.id, name: file.name, mime: file.mime, size: file.size };
 }

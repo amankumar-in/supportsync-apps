@@ -4,7 +4,7 @@ import type { Audience } from './audience.js';
 import type { BucketSpec, CalcSpec, ChartType, GroupSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
 /** What billing figures count is written down in billing, once: the billing pages use the same rules (billing/figures.ts). */
-export { ANSWERED, DECIDED, FIRST_ANSWERED, OPEN_WITH_PAYER, PAID_CLAIMS, SENT, TROUBLE } from '../billing/figure-rules.js';
+export { ANSWERED, DECIDED, FIRST_ANSWERED, FIRST_SENT, OPEN_WITH_PAYER, PAID_CLAIMS, SENT, TROUBLE } from '../billing/figure-rules.js';
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {

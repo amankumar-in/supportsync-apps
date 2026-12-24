@@ -84,6 +84,13 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     expect(totals(await report('underpayments'))).toMatchObject(await one(`select count(*)::int as count, sum(expected)::float as expected, sum(paid)::float as paid, sum(paid - expected)::float as gap from o_service_line where agency_id = $1 and voided_at is null and result in ('paid', 'underpaid', 'overpaid')`));
   });
 
+  it('the practice dashboard shows the figures of its reports: charges, clean claims and money by month', async () => {
+    const first = await billing.firstPass(b.ctx, '2026-01-01', '2026-12-31'); expect(totals(await report('clean_claim_rate')).rate).toBe(first.cleanClaimRate);
+    const all = await one(`select sum(charge)::float as charge, sum(paid)::float as paid from o_service_line where agency_id = $1 and deleted_at is null and voided_at is null`); expect(totals(await report('charge_totals'))).toMatchObject(all);
+    expect(Object.values(totals(await report('cash_flow')))).toContain(75 + 60 + 60 + 50 + 75);
+    const board = library.LIBRARY_DASHBOARDS.find((x) => x.key === 'revenue')!; for (const w of board.definition.widgets) { const r = await run.runReport(b.ctx, (w.definition ?? library.libraryReport((w as any).libraryKey)!.definition), { details: false } as any); expect([w.title, r.warnings ?? []]).toEqual([w.title, []]); }
+  });
+
   it('money posted adds up to the ledger, and an entry nobody approved is not in it', async () => {
     const paid = 75 + 60 + 60 + 50 + 75; // the two that were taken back cancel out
     expect(totals(await report('payments_by_payer')).amount).toBe(paid); expect(totals(await report('daily_payments')).amount).toBe(paid);

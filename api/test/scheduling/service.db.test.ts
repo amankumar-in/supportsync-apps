@@ -728,7 +728,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   it('outside calendar sync: takes outside events in as private busy time and sends appointments out without names', async () => {
     const sync = await import('../../src/modules/scheduling/sync/engine.js');
     const { encryptSecret, decryptSecret } = await import('../../src/modules/scheduling/crypto.js');
-    const sealed = encryptSecret(JSON.stringify({ access_token: 'zztest-access', refresh_token: 'zztest-refresh', expires_at: Date.now() + 10 * 365 * 86_400_000 }));
+    const sealed = encryptSecret(ben.agency.id, JSON.stringify({ access_token: 'zztest-access', refresh_token: 'zztest-refresh', expires_at: Date.now() + 10 * 365 * 86_400_000 }));
     expect(sealed).not.toContain('zztest-access');
     expect(JSON.parse(decryptSecret(sealed)).access_token).toBe('zztest-access');
     const benCalendar = (await access.ensurePersonalCalendar(ben)).id;

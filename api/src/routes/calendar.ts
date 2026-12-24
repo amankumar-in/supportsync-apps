@@ -5,6 +5,8 @@ import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-r
 import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
+import { bookedInput, exportBookedTime } from '../modules/scheduling/booked-time.js';
+import { CONTENT_TYPES } from '../modules/reports/export.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
 import { trashList } from '../modules/scheduling/trash.js';
 import { agencyToday } from '../lib/agency-date.js';
@@ -313,6 +315,10 @@ export async function calendarRoutes(app: FastifyInstance) {
     assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
+  });
+  app.post('/api/calendar/booked-time/export', async (request, reply) => {
+    const ctx = await requireMember(request); const body = bookedInput.parse(request.body ?? {}); const { file, name } = await exportBookedTime(ctx, body);
+    return reply.header('Content-Type', CONTENT_TYPES[body.format]).header('Content-Disposition', `attachment; filename="${name}"`).send(file);
   });
   // The search text can be a member's name, so it travels in the request body, never in the address (which servers log).
   app.post('/api/calendar/search', async (request) => {

@@ -106,7 +106,7 @@ export async function runFosterDay(agencyId: string): Promise<number> {
 export async function runFosterJobs(): Promise<void> {
   for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join foster_run r on r.agency_id = a.id where a.settings->'foster'->>'on' = 'true' and ${moduleOpen('a.id', 'foster')}`)) await inAgency(a.id, async () => {
     if (a.ran_on === dayIn(a.timezone, now())) return;
-    await runFosterDay(a.id).catch((e: Error) => console.error('Foster care checks failed', a.id, e.message));
+    await runFosterDay(a.id).catch((e: Error) => console.error('Foster care checks failed', a.id, e));
   });
 }
 

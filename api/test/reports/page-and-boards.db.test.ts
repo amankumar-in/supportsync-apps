@@ -39,7 +39,7 @@ describe.skipIf(!url)('report page and dashboards (needs a test database)', () =
   it('finds words in what is shown, and never in a column that is closed to the reader', async () => {
     const r = await saved('ZZTEST Member numbers', { object: 'member', columns: [{ field: 'first_name' }, { field: 'last_name' }, { field: 'ssn' }] }); const closed: Ctx = { ...admin, can: (p: string) => p !== 'phi.sensitive' && admin.can(p) };
     const rows = async (ctx: Ctx, search: string) => (await service.runSaved(ctx, r, { search, details: {} })).details!.rows.length;
-    expect(await rows(admin, 'testthree')).toBe(1); expect(await rows(admin, '212113')).toBe(1); expect(await rows(closed, 'testthree')).toBe(1); expect(await rows(closed, '212113')).toBe(0);
+    expect(await rows(admin, 'testthree')).toBe(1); expect(await rows(admin, '212-11-3333')).toBe(1); expect(await rows(closed, 'testthree')).toBe(1); expect(await rows(closed, '212113333')).toBe(0);
   });
 
   it('puts two kinds of records side by side, and leaves out, by name, what the reader may not open', async () => {
@@ -80,6 +80,12 @@ describe.skipIf(!url)('report page and dashboards (needs a test database)', () =
     const b = await store.createDashboard(admin, { name: 'ZZTEST One reader', definition: { widgets: [{ ...figure, reportId: totals.id }] }, visibility: 'shared' }); await act(admin, 'set_dashboard_reader', { id: b.id, user_id: admin.user.id });
     const board = await store.getDashboard(manager, b.id); const shown = await widgets.runWidget(manager, board.definition.widgets[0]!, {}, board); expect(JSON.stringify(shown.result.rows)).not.toContain('"v":[3]'); expect(shown.result.details ?? null).toBeNull();
     const named = await store.createDashboard(admin, { name: 'ZZTEST Names', definition: { widgets: [{ ...figure, kind: 'report', reportId: list.id }] }, visibility: 'shared' }); await expect(act(admin, 'set_dashboard_reader', { id: named.id, user_id: admin.user.id })).rejects.toThrow();
+  });
+
+  it('offers a board only to people who may read at least one of its reports', async () => {
+    const board = async (name: string, objects: string[]) => db.query(`insert into dashboard (agency_id, name, visibility, definition) values ($1, $2, 'shared', $3)`, [agency, name, JSON.stringify({ widgets: objects.map((object, n) => ({ id: `w${n}`, kind: 'report', x: 0, y: n, w: 6, h: 4, definition: { object } })) })]);
+    await board('ZZTEST Money', ['claim', 'remittance']); await board('ZZTEST Mixed', ['claim', 'member']); await board('ZZTEST Empty', []); const names = async (ctx: Ctx) => (await store.listDashboards(ctx) as Array<{ name?: unknown }>).map((d) => d.name).filter((x) => String(x).startsWith('ZZTEST'));
+    expect(manager.can('claim.view')).toBe(false); expect(await names(admin)).toEqual(expect.arrayContaining(['ZZTEST Money', 'ZZTEST Mixed', 'ZZTEST Empty'])); expect(await names(manager)).not.toContain('ZZTEST Money'); expect(await names(manager)).toEqual(expect.arrayContaining(['ZZTEST Mixed', 'ZZTEST Empty']));
   });
 
   it('keeps a figure for its reader only, and counts again after a save', async () => {

@@ -534,6 +534,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort] { color: var(--ant-color-text); }
+.ant-table-wrapper .ant-table-thead > tr > th:last-child .ant-table-filter-trigger { margin-inline-end: 0; }
 .ant-table-wrapper .ant-table-thead th.ant-table-column-sort { background: transparent; }
 .ant-table-wrapper .ant-table-tbody td.ant-table-column-sort { background: transparent; }
 
@@ -797,6 +798,9 @@ main:focus { outline: none; }
 }
 /* On a phone a small table that keeps its columns still fits: long words break and fields take the width that is left. */
 @media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ant-input-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
+.ss-form-table { overflow-x: auto; margin-block: var(--ss-8); }
+.ss-form-table table { width: 100%; border-collapse: collapse; }
+.ss-form-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }
 /* Shown on a phone only. */
 .ss-only-narrow { display: none; }
 @media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }

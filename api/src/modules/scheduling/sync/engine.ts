@@ -118,7 +118,7 @@ async function connectAccount(ctx: Ctx, provider: string, adapter: CalendarAdapt
   const calendars = await adapter.listCalendars(tokens);
   const [known] = await query<ConnectionRow>(`select * from calendar_connection where agency_id = $1 and user_id = $2 and provider = $3 and lower(account_email) = lower($4)`, [ctx.agency.id, ctx.user.id, provider, email]);
   if (known) {
-    const [row] = await query<ConnectionRow>(`update calendar_connection set tokens_enc = $2, needs_sign_in = false, failures = 0, retry_at = null, last_error = null, updated_at = $3 where id = $1 returning *`, [known.id, encryptSecret(JSON.stringify(tokens)), now()]);
+    const [row] = await query<ConnectionRow>(`update calendar_connection set tokens_enc = $2, needs_sign_in = false, failures = 0, retry_at = null, last_error = null, updated_at = $3 where id = $1 returning *`, [known.id, encryptSecret(ctx.agency.id, JSON.stringify(tokens)), now()]);
     await log(ctx, row!, 'reconnected', `Signed in again to ${email ?? 'the account'}`);
     return { connection: connectionView(row!), calendars };
   }
@@ -126,7 +126,7 @@ async function connectAccount(ctx: Ctx, provider: string, adapter: CalendarAdapt
   const main = calendars.find((c) => c.primary && c.canEdit) ?? calendars.find((c) => c.canEdit) ?? calendars[0] ?? null;
   const [row] = await query<ConnectionRow>(
     `insert into calendar_connection (agency_id, user_id, provider, account_email, tokens_enc, calendar_id, external_calendar_id, external_name, direction, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) returning *`,
-    [ctx.agency.id, ctx.user.id, provider, email, encryptSecret(JSON.stringify(tokens)), calendar.id, main?.id ?? null, main?.name ?? null, main && !main.canEdit ? 'import_only' : 'two_way', now()]);
+    [ctx.agency.id, ctx.user.id, provider, email, encryptSecret(ctx.agency.id, JSON.stringify(tokens)), calendar.id, main?.id ?? null, main?.name ?? null, main && !main.canEdit ? 'import_only' : 'two_way', now()]);
   await log(ctx, row!, 'connected', `Connected ${email ?? 'an account'}`);
   return { connection: connectionView(row!), calendars };
 }
@@ -141,7 +141,7 @@ async function freshTokens(connection: ConnectionRow, adapter: CalendarAdapter):
   let tokens = JSON.parse(decryptSecret(connection.tokens_enc)) as Tokens;
   if (tokens.expires_at < now().getTime() + 60_000) {
     tokens = await adapter.refresh(tokens);
-    await query(`update calendar_connection set tokens_enc = $2, updated_at = $3 where id = $1`, [connection.id, encryptSecret(JSON.stringify(tokens)), now()]);
+    await query(`update calendar_connection set tokens_enc = $2, updated_at = $3 where id = $1`, [connection.id, encryptSecret(connection.agency_id, JSON.stringify(tokens)), now()]);
   }
   return tokens;
 }
@@ -409,7 +409,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pulled++;
       } catch (error) {
-        console.error('Calendar sync: couldn’t import an outside event', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t import an outside event', adapter.provider, error);
         result.skipped++;
       }
     }
@@ -479,7 +479,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         }
         result.pushed++;
       } catch (error) {
-        console.error('Calendar sync: couldn’t export an event', adapter.provider, (error as Error).message);
+        console.error('Calendar sync: couldn’t export an event', adapter.provider, error);
         result.skipped++;
       }
     }
@@ -494,7 +494,7 @@ const signInRefused = (error: unknown) => error instanceof ProviderError && (err
 async function recordFailure(connection: ConnectionRow, error: unknown): Promise<string> {
   const signIn = signInRefused(error); const name = providerName(connection.provider);
   const message = signIn ? `${name} refused the sign-in. Sign in again.` : error instanceof ProviderError ? `${name} did not answer as expected (${error.status}).` : `${name} could not be reached.`;
-  console.error('Calendar sync failed', connection.provider, (error as Error).message);
+  console.error('Calendar sync failed', connection.provider, error);
   const minutes = Math.min(360, 2 ** (Number(connection.failures) + 1));
   await query(`update calendar_connection set last_error = $2, failures = failures + 1, retry_at = $3, needs_sign_in = $4, updated_at = $5 where id = $1`, [connection.id, message, new Date(now().getTime() + minutes * 60_000), signIn || connection.needs_sign_in, now()]);
   if (signIn && !connection.needs_sign_in) await notifyUsers(connection.agency_id, [connection.user_id], { event: 'calendar.outside', title: `Sign in to ${name} again`, body: 'Your calendars have stopped syncing.', link: '/settings/accounts' });

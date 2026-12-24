@@ -23,9 +23,9 @@ export const goesAsMade = (url: string): boolean => AS_MADE.some(([path]) => pat
 
 export const markLine = (ctx: Ctx, word: 'Printed' | 'Exported'): string => `${word} by ${ctx.user.name}, ${ctx.agency.name}, ${new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: ctx.agency.timezone }).format(now())}`;
 
-/** The same pages with the line at the foot, or behind a cover sheet when the document is sealed or signed. A PDF locked with a password by its maker cannot be written into and stays as it is; the audit trail has the print. */
+/** The same pages with the line at the foot, or behind a cover sheet when the document is sealed or signed. A PDF locked with a password by its maker cannot be written into and stays as it is, and so does a damaged one; the audit trail has the print. */
 export async function marked(data: Buffer, line: string, sealed = false): Promise<Buffer> {
-  let pdf: PDFDocument; try { pdf = await PDFDocument.load(data, { updateMetadata: false }); } catch { return data; }
+  let pdf: PDFDocument; try { pdf = await PDFDocument.load(data, { updateMetadata: false }); pdf.getPages(); } catch { return data; }
   const font = await pdf.embedFont(StandardFonts.Helvetica); const gray = rgb(0.35, 0.35, 0.35);
   if (sealed || data.includes('/ByteRange')) {
     const bold = await pdf.embedFont(StandardFonts.HelveticaBold); const page = pdf.insertPage(0, [612, 792]);

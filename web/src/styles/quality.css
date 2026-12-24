@@ -18,3 +18,5 @@
 .qm-gaps li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .qm-gaps small { display: block; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .qm-wide { width: 100%; } .qm-def { grid-template-columns: 1fr; gap: 2px; } .qm-def dd { margin-bottom: 8px; } }
+.qm-formats { display: grid; gap: var(--ss-12); }
+.qm-formats small { display: block; color: var(--ant-color-text-secondary); }

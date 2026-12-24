@@ -28,7 +28,7 @@ export async function keepWords(entry: { agencyId?: string | null; object?: stri
   const texts = new Map<string, string>();
   const aside = (key: string, v: unknown): unknown => {
     if (v === null || v === undefined || v === '' || v === '(hidden)' || (Array.isArray(v) && !v.length)) return v; const f = def.fields.find((x) => x.key === key);
-    const words = f && !f.listOf && ['textarea', 'richtext', 'json'].includes(f.type) ? true : typeof v === 'string' ? v.length > LONG : !f && typeof v === 'object' && JSON.stringify(v).length > LONG;
+    const words = f && (f.sealed || f.apart) ? true : f && !f.listOf && ['textarea', 'richtext', 'json'].includes(f.type) ? true : typeof v === 'string' ? v.length > LONG : !f && typeof v === 'object' && JSON.stringify(v).length > LONG;
     if (!words) return v; const text = JSON.stringify(v); const id = createHmac('sha256', sealing(agencyId)).update(`${def.key}:${recordId}:${text}`).digest('hex'); texts.set(id, text); return `{{words:${id}}}`;
   };
   const out = Object.fromEntries(Object.entries(changes).map(([k, c]) => [k, c && typeof c === 'object' && ('from' in c || 'to' in c) ? { ...c, from: aside(k, c.from), to: aside(k, c.to) } : c]));

@@ -7,6 +7,7 @@ import { query } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import './tables.js';
+import { fileBytes } from './files.js';
 
 export const MESSAGE_FILES = { messages: 'messages.csv', people: 'conversation people.csv', links: 'conversation links.csv' } as const;
 export const MESSAGE_HEADS = {
@@ -28,7 +29,7 @@ export async function exportMessages(agencyId: string, members: string[] | null)
       { name: MESSAGE_FILES.people, title: 'People in conversations', head: MESSAGE_HEADS.people, rows: people.map((p) => [p.id, p.thread_id, p.kind, p.user_id, p.ref_object, p.ref_id, p.name, p.phone, p.email, p.about_member_id, p.is_primary, p.follower, p.last_read_at, p.created_at]) },
       { name: MESSAGE_FILES.links, title: 'Records linked to conversations', head: MESSAGE_HEADS.links, rows: links.map((l) => [`${l.thread_id}:${l.record_id}`, l.thread_id, l.object, l.record_id, l.name, l.staff, l.created_at]) },
     ],
-    files: stored.map((a) => ({ name: `${a.id} ${a.name}`, read: () => readFile(path.resolve(env.UPLOAD_DIR, a.storage_key)) })),
+    files: stored.map((a) => ({ name: `${a.id} ${a.name}`, read: () => fileBytes(a) })),
   };
 }
 

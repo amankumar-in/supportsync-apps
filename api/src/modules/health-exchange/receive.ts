@@ -1,6 +1,7 @@
 // Takes a record in, whatever the format, works out whose it is, and puts it in the review list. A file is matched without a
 // person only when a number that names one member (our record number or the Medi-Cal ID) and the birth date both agree.
 // Anything less waits for staff to confirm the member.
+import { matchKey } from '../../db/tags.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { zonedTime } from '../clinical/rules.js';
@@ -73,7 +74,7 @@ async function byOurOrder(ctx: Ctx, s: Summary): Promise<{ id: string; how: stri
 /** The one member this is about for certain, or nobody. */
 export async function certainMember(ctx: Ctx, p: Person | null): Promise<{ id: string; how: string } | null> {
   if (!p?.date_of_birth || !idsOf(p).length) return null;
-  const hits = (await facts(ctx, `(upper(number) = any($2) or upper(cin) = any($2) or upper(plan_member_id) = any($2))`, [idsOf(p)])).filter((m) => m.dob === p.date_of_birth);
+  const hits = (await facts(ctx, `(upper(number) = any($2) or cin__match = any($3) or upper(plan_member_id) = any($2))`, [idsOf(p), idsOf(p).map((v) => matchKey(ctx.agency.id, 'cin', v))])).filter((m) => m.dob === p.date_of_birth);
   return hits.length === 1 && flat(hits[0]!.last_name) === flat(p.last_name) ? { id: hits[0]!.id, how: 'Same ID number, birth date and last name' } : null;
 }
 export async function suggestions(ctx: Ctx, p: Person | null): Promise<Suggestion[]> {

@@ -10,7 +10,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, forbidden, notFound } from '../../lib/errors.js';
-import { agencyPicklists, createRecord, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
+import { agencyPicklists, createRecord, inOwnWords, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
@@ -1004,7 +1004,7 @@ export async function tell(agencyId: string, userId: string | null | undefined, 
   try {
     const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId]);
     if (!member.length) return;
-    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, title.slice(0, 300), body, link, now()]);
+    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, (await inOwnWords(agencyId, title)).slice(0, 300), body && (await inOwnWords(agencyId, body)), link, now()]);
   } catch (error) { console.error('Workforce notification failed', error); }
 }
 
@@ -1023,7 +1023,7 @@ export async function runWorkforceReminders(): Promise<number> {
   for (const agency of agencies) await inAgency(agency.id, async () => {
     const settings = await loadWorkforceSettings(agency.id);
     const today = todayIn(settings.timezone);
-    await moveWaiting(agency.id, today).catch((e: Error) => console.error('Waiting reviews could not be moved', agency.id, e.message));
+    await moveWaiting(agency.id, today).catch((e: Error) => console.error('Waiting reviews could not be moved', agency.id, e));
     const lead = settings.reminderDays;
     const maxLead = Math.max(...normalizeLeadDays(lead));
     const creds = await query<Record<string, unknown>>(
@@ -1071,7 +1071,7 @@ export async function runWorkforceReminders(): Promise<number> {
       }
     }
     // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
-    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e.message));
+    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e));
     // A contract is coming to its end or to the last day to give notice: its owner hears at each lead time (WORK-331).
     const ends = await query<{ id: string; name: string; owner_id: string; day: string }>(
       `select id, name, owner_id, to_char(end_date - coalesce(notice_days, 0)::int, 'YYYY-MM-DD') as day from o_agency_contract where agency_id = $1 and deleted_at is null and end_date is not null and end_date - coalesce(notice_days, 0)::int between $2::date and $3::date`, [agency.id, today, addDays(today, maxLead)]);

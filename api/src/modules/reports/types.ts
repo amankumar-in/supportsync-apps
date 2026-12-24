@@ -159,4 +159,6 @@ export interface DashboardDefinition {
   refreshSeconds?: number | null;
   /** Every figure beside the one of the period before. */
   compare?: 'previous' | 'year' | null;
+  /** Who the filter for people chooses, where it is not the care manager. */
+  people?: 'provider';
 }

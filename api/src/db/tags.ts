@@ -6,8 +6,9 @@
 //     index holds no words of it. The words are opened here, as the answer of a question arrives.
 // Left readable on purpose: which member, dates, numbers, yes and no, choices from lists and links. Deadlines, claims and retention count with them.
 // Precedents: Epic break-the-glass with segmented records; column sealing as in SQL Server Always Encrypted.
-import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
+import { keyOfVersion, keyReady, matchingKeyOf, sealingKeyOf } from './keyring.js';
 
 /** The database's answer to "is this row open?". Without a setting nothing is open. A row written about a record looks at that record's real tags (`ss_tags_of`), also when it is closed to the writer: its words are then refused, or sealed in the audit trail, never kept in plain text. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
 export const TAG_FUNCTIONS = `create extension if not exists pgcrypto;
@@ -18,11 +19,12 @@ create or replace function ss_no_operator(member uuid) returns boolean language 
     if current_setting('app.operator', true) = 'on' then raise exception 'An Operator reads no rows about members without support access that the agency approved' using errcode = 'SS020'; end if;
     return member = any(string_to_array(current_setting('app.operator', true), ',')::uuid[]); end $f$;
 create or replace function ss_seal(kind text, val text, agency uuid) returns text language plpgsql as $f$
-  declare k bytea; iv bytea; body bytea; at text := current_setting('app.tag_key', true); begin
+  declare k bytea; iv bytea; body bytea; at text := current_setting('app.tag_key', true); version text; begin
     if val is null or val = '' or val ~ '^\\{\\{sealed1:[0-9a-f:-]+\\}\\}$' then return val; end if;
     if coalesce(at, '') = '' or split_part(at, ':', 1) <> agency::text then raise exception 'The key for tagged records is not at hand, so this record is not saved' using errcode = 'SS001'; end if;
-    k := decode(split_part(at, ':', 2), 'hex'); iv := gen_random_bytes(16); body := iv || encrypt_iv(convert_to(kind || val, 'UTF8'), substring(k from 1 for 32), iv, 'aes');
-    return '{{sealed1:' || agency || ':' || encode(hmac(body, substring(k from 33 for 32), 'sha256') || body, 'hex') || '}}'; end $f$;
+    -- Agency, key, and the version of the key when it is not the first.
+    k := decode(split_part(at, ':', 2), 'hex'); version := split_part(at, ':', 3); iv := gen_random_bytes(16); body := iv || encrypt_iv(convert_to(kind || val, 'UTF8'), substring(k from 1 for 32), iv, 'aes');
+    return '{{sealed1:' || agency || ':' || case when version = '' then '' else version || ':' end || encode(hmac(body, substring(k from 33 for 32), 'sha256') || body, 'hex') || '}}'; end $f$;
 create or replace function ss_seal_json(val jsonb, agency uuid) returns jsonb language plpgsql as $f$ begin
   if val is null or val in ('null', '[]', '{}', '""') then return val; end if;
   if jsonb_typeof(val) = 'array' then return case when jsonb_array_length(val) = 1 and jsonb_typeof(val->0) = 'string' and val->>0 ~ '^\\{\\{sealed1:' then val else jsonb_build_array(ss_seal('j', val::text, agency)) end; end if;
@@ -99,59 +101,66 @@ export const TAG_RECORDS: Record<string, { object: string; id: string } & Sealed
   outbox_message: { object: 'related_object', id: 'related_id', text: ['subject', 'body', 'html'], json: [], lists: [], within: { meta: ['staff_body', 'staff_subject', 'doc', 'signature_doc', 'urgent_reason', 'mail'] } },
 };
 
-// ----- The key -----
-const master = (): string | null => process.env.SENSITIVE_RECORDS_KEY || (process.env.NODE_ENV === 'production' ? null : 'only for development and tests, never for real records');
+// ----- The key (keyring.ts) -----
 /** Without its own key on the server nothing can be tagged; the reason is shown, and nothing is stored half protected. */
-export const tagKeyReady = (): boolean => (master()?.length ?? 0) >= 32;
-const keys = new Map<string, Buffer>();
-function keyOf(agencyId: string): Buffer | null {
-  const have = keys.get(agencyId); if (have) return have; const from = master(); if (!from || from.length < 32) return null;
-  const key = Buffer.from(hkdfSync('sha256', from, agencyId, 'sensitive records', 64)); keys.set(agencyId, key); return key;
-}
-/** What the database gets to seal with: for this agency and this transaction only. */
-export const sealingKey = (agencyId: string): string => { const k = keyOf(agencyId); return k ? `${agencyId}:${k.toString('hex')}` : ''; };
+export const tagKeyReady = keyReady;
+/** What the database gets to seal with: for this agency and this transaction only. The first key of an agency goes without its number, as everything it sealed. */
+export const sealingKey = (agencyId: string): string => { const k = sealingKeyOf(agencyId); return k ? `${agencyId}:${k.key.toString('hex')}${k.version ? `:${k.version}` : ''}` : ''; };
+/** A value sealed with a key that is not here. It is never answered with other words, which a save could write back over it. */
+export class KeyMissing extends Error { constructor(agency: string, version: number) { super(`Key ${version} of agency ${agency} is not at hand, so what it protects cannot be opened`); } }
+const opening = (agencyId: string, version: number): Buffer => { const k = keyOfVersion(agencyId, version); if (!k) throw new KeyMissing(agencyId, version); return k; };
 
 // ----- One value of a record that is not tagged (FieldDef.sealed) -----
 /** The value as it is stored, in the form that `openAnswers` opens. The same value looks different on every record. */
-export function sealValue(agencyId: string, value: string): string {
-  const key = keyOf(agencyId); if (!key) throw new Error('The key for protected values is not at hand, so this value is not saved');
-  const iv = randomBytes(16); const c = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv); const body = Buffer.concat([iv, c.update(`t${value}`, 'utf8'), c.final()]);
-  return `{{sealed1:${agencyId.toLowerCase()}:${Buffer.concat([createHmac('sha256', key.subarray(32)).update(body).digest(), body]).toString('hex')}}}`;
+export function sealValue(agencyId: string, value: string, kind = 't'): string {
+  const at = sealingKeyOf(agencyId); if (!at) throw new Error('The key for protected values is not at hand, so this value is not saved'); const { key, version } = at;
+  const iv = randomBytes(16); const c = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv); const body = Buffer.concat([iv, c.update(`${kind}${value}`, 'utf8'), c.final()]);
+  return `{{sealed1:${agencyId.toLowerCase()}:${version ? `${version}:` : ''}${Buffer.concat([createHmac('sha256', key.subarray(32)).update(body).digest(), body]).toString('hex')}}}`;
 }
 /** What finds the same value on another record of this agency without opening any. */
-export const matchKey = (agencyId: string, field: string, value: string): string => createHmac('sha256', keyOf(agencyId) ?? agencyId).update(`match:${field}:${value.replace(/[^0-9a-z]/gi, '').toUpperCase()}`).digest('hex');
+export const matchKeyWith = (key: Buffer | string, field: string, value: string): string => createHmac('sha256', key).update(`match:${field}:${value.replace(/[^0-9a-z]/gi, '').toUpperCase()}`).digest('hex');
+export const matchKey = (agencyId: string, field: string, value: string): string => matchKeyWith(matchingKeyOf(agencyId) ?? agencyId, field, value);
 
 // ----- Files -----
-const FILE = Buffer.from('SSSEALED1\n');
-export const isSealedFile = (data: Buffer): boolean => data.length > FILE.length + 28 && data.subarray(0, FILE.length).equals(FILE);
-/** The contents of a file of a tagged record, as they lie in the store. Bound to its name there, so that one sealed file cannot stand in for another. */
-export function sealFile(agencyId: string, name: string, data: Buffer): Buffer {
-  const key = keyOf(agencyId); if (!key) throw new Error('The key for tagged records is not at hand, so this file is not saved');
-  const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key.subarray(0, 32), iv).setAAD(Buffer.from(`${agencyId}:${name}`)); const body = Buffer.concat([c.update(data), c.final()]); return Buffer.concat([FILE, iv, c.getAuthTag(), body]);
+/** Sealed with the first key of the agency; with a later one, whose number follows. */
+const FILE = Buffer.from('SSSEALED1\n'); const FILE_OF = Buffer.from('SSSEALED2\n');
+export const isSealedFile = (data: Buffer): boolean => data.length >= FILE.length + 28 && (data.subarray(0, FILE.length).equals(FILE) || data.subarray(0, FILE.length).equals(FILE_OF));
+/** Which key a file was sealed with, and where its contents start. */
+function headOf(data: Buffer): { version: number; at: number } { return data.subarray(0, FILE.length).equals(FILE) ? { version: 0, at: FILE.length } : { version: data.readUInt32BE(FILE.length), at: FILE.length + 4 }; }
+export const fileVersion = (data: Buffer): number | null => (isSealedFile(data) ? headOf(data).version : null);
+/** Seals in pieces, so that a large file needs no memory of its own. The mark of its contents (16 bytes) stands after `head` and is known only at the end. */
+export function fileSealer(agencyId: string, name: string) {
+  const k = sealingKeyOf(agencyId); if (!k) throw new Error('The key for protected files is not at hand, so this file is not saved'); const iv = randomBytes(12); const n = Buffer.alloc(4); n.writeUInt32BE(k.version);
+  return { head: Buffer.concat(k.version ? [FILE_OF, n, iv] : [FILE, iv]), cipher: createCipheriv('aes-256-gcm', k.key.subarray(0, 32), iv).setAAD(Buffer.from(`${agencyId}:${name}`)) };
 }
+/** The contents of a file as they lie in the store. Bound to its name there, so that one sealed file cannot stand in for another. */
+export function sealFile(agencyId: string, name: string, data: Buffer): Buffer { const { head, cipher } = fileSealer(agencyId, name); const body = Buffer.concat([cipher.update(data), cipher.final()]); return Buffer.concat([head, cipher.getAuthTag(), body]); }
 export function openFile(agencyId: string, name: string, data: Buffer): Buffer {
-  if (!isSealedFile(data)) return data; const key = keyOf(agencyId); if (!key) throw new Error('The key for tagged records is not at hand, so this file cannot be opened');
-  const at = FILE.length; const d = createDecipheriv('aes-256-gcm', key.subarray(0, 32), data.subarray(at, at + 12), { authTagLength: 16 }).setAAD(Buffer.from(`${agencyId}:${name}`)).setAuthTag(data.subarray(at + 12, at + 28)); return Buffer.concat([d.update(data.subarray(at + 28)), d.final()]);
+  if (!isSealedFile(data)) return data; const { version, at } = headOf(data); const key = opening(agencyId, version);
+  const d = createDecipheriv('aes-256-gcm', key.subarray(0, 32), data.subarray(at, at + 12), { authTagLength: 16 }).setAAD(Buffer.from(`${agencyId}:${name}`)).setAuthTag(data.subarray(at + 12, at + 28)); return Buffer.concat([d.update(data.subarray(at + 28)), d.final()]);
 }
 
 // ----- Opening what a question answered -----
-const TOKEN = /\{\{sealed1:([0-9a-f-]{36}):([0-9a-f]+)\}\}/gi;
+const TOKEN = /\{\{sealed1:([0-9a-f-]{36}):(?:(\d{1,9}):)?([0-9a-f]+)\}\}/gi;
 const MARK = /sealed1:/i;
 /** What stands in place of words that cannot be opened, such as a part of them that a question cut off. */
 const CLOSED = 'Restricted';
-function openToken(agency: string, hex: string): string | null {
-  const key = keyOf(agency.toLowerCase()); if (!key || hex.length % 2) return null; const all = Buffer.from(hex, 'hex'); if (all.length < 64) return null;
+function openToken(agency: string, version: string | undefined, hex: string): string | null {
+  if (hex.length % 2) return null; const key = opening(agency.toLowerCase(), Number(version ?? 0)); const all = Buffer.from(hex, 'hex'); if (all.length < 64) return null;
   const body = all.subarray(32); if (!timingSafeEqual(createHmac('sha256', key.subarray(32)).update(body).digest(), all.subarray(0, 32))) return null;
   const d = createDecipheriv('aes-256-cbc', key.subarray(0, 32), body.subarray(0, 16)); return Buffer.concat([d.update(body.subarray(16)), d.final()]).toString('utf8');
 }
+/** Every sealed part of a stored text, opened and put back as `again` says; null leaves it. For work on the store itself (platform/replace-keys.ts). */
+export const tokensIn = (stored: string, again: (words: string, of: { agency: string; version: number; kind: string }) => string | null): string => stored.replace(TOKEN, (all, agency: string, version: string | undefined, hex: string) => {
+  const open = openToken(agency, version, hex); if (open === null) throw new Error('A sealed value was changed or cut off, so it cannot be opened'); return again(open.slice(1), { agency: agency.toLowerCase(), version: Number(version ?? 0), kind: open[0]! }) ?? all; });
 export function unsealText(value: string): string {
   if (!MARK.test(value)) return value;
   // JSON that the question turned into text: the wrapping goes with it.
-  const out = value.replace(/(?:\{"sealed": ?|\[)"(\{\{sealed1:[0-9a-f-]{36}:[0-9a-f]+\}\})"[\]}]/gi, (_all, token: string) => `${token}`).replace(TOKEN, (_all, agency: string, hex: string) => openToken(agency, hex)?.slice(1) ?? CLOSED);
-  return MARK.test(out) ? (/^\{\{sealed1:[0-9a-f-]{36}:[0-9a-f]+\}\}/i.test(out) ? unsealText(out) : out.replace(/\{\{sealed1:[0-9a-f:-]*\}{0,2}/gi, CLOSED)) : out;
+  const out = value.replace(/(?:\{"sealed": ?|\[)"(\{\{sealed1:[0-9a-f-]{36}:(?:\d{1,9}:)?[0-9a-f]+\}\})"[\]}]/gi, (_all, token: string) => `${token}`).replace(TOKEN, (_all, agency: string, version: string | undefined, hex: string) => openToken(agency, version, hex)?.slice(1) ?? CLOSED);
+  return MARK.test(out) ? (/^\{\{sealed1:[0-9a-f-]{36}:(?:\d{1,9}:)?[0-9a-f]+\}\}/i.test(out) ? unsealText(out) : out.replace(/\{\{sealed1:[0-9a-f:-]*\}{0,2}/gi, CLOSED)) : out;
 }
 function unsealValue(v: unknown): unknown {
-  if (typeof v === 'string') { const one = /^\{\{sealed1:([0-9a-f-]{36}):([0-9a-f]+)\}\}$/i.exec(v); const open = one && openToken(one[1]!, one[2]!); return open?.startsWith('j') ? JSON.parse(open.slice(1)) : unsealText(v); }
+  if (typeof v === 'string') { const one = /^\{\{sealed1:([0-9a-f-]{36}):(?:(\d{1,9}):)?([0-9a-f]+)\}\}$/i.exec(v); const open = one && openToken(one[1]!, one[2], one[3]!); return open?.startsWith('j') ? JSON.parse(open.slice(1)) : unsealText(v); }
   if (Array.isArray(v)) { const all = v.map(unsealValue); return v.length === 1 && typeof v[0] === 'string' && Array.isArray(all[0]) ? all[0] : all; }
   if (v && typeof v === 'object') { const keysOf = Object.keys(v); if (keysOf.length === 1 && keysOf[0] === 'sealed') return unsealValue((v as { sealed: unknown }).sealed); return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unsealValue(x)])); }
   return v;

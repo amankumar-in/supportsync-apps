@@ -11,7 +11,7 @@ const CATEGORY = 'category:';
 type Dimension = FilterDimension;
 const SCOPES: Array<{ value: Scope; label: string }> = [{ value: 'all', label: 'All records' }, { value: 'team', label: 'My team’s records' }, { value: 'mine', label: 'My records' }];
 /** `only`: the field each filter works on; one without a field is left out. `usual`: what stands instead of "All time" when the report has a period of its own. */
-export function DashboardFilterBar({ value, onChange, only, usual = 'All time', scope }: { /** Whose records the report starts with. Left out where nobody chooses it. */ scope?: Scope; value: DashboardFilters; onChange: (next: DashboardFilters) => void; only?: Partial<Record<Dimension, string | null>>; usual?: string }) {
+export function DashboardFilterBar({ value, onChange, only, usual = 'All time', scope, people }: { /** What the filter for people is called here. */ people?: 'provider'; /** Whose records the report starts with. Left out where nobody chooses it. */ scope?: Scope; value: DashboardFilters; onChange: (next: DashboardFilters) => void; only?: Partial<Record<Dimension, string | null>>; usual?: string }) {
   const options = useFilterOptions(); const custom = Array.isArray(value.date); const range = custom ? (value.date as [string | null, string | null]) : [null, null]; const has = (d: Dimension) => !only || Boolean(only[d]);
   const set = (patch: DashboardFilters) => onChange({ ...value, ...patch });
   const pick = (list: Array<{ id: string; name: string }> | undefined) => (list ?? []).map((item) => ({ value: item.id, label: item.name }));
@@ -35,7 +35,7 @@ export function DashboardFilterBar({ value, onChange, only, usual = 'All time', 
       {has('payer') && payers.length > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Payer" aria-label="Payer" value={[...(value.payerCategory ?? []).map((c) => CATEGORY + c), ...(value.payer ?? [])]}
         onChange={(v: string[]) => { const chosen = v.filter((x) => x.startsWith(CATEGORY)).map((x) => x.slice(CATEGORY.length)); set({ payer: v.filter((x) => !x.startsWith(CATEGORY)), payerCategory: chosen.length ? chosen : undefined }); }}
         options={payerOptions} showSearch={{ optionFilterProp: 'label' }} />}
-      {several('careManager', 'Care manager', [{ value: 'me', label: 'Me' }, ...pick(options.data?.people)])}
+      {several('careManager', people === 'provider' ? 'Provider' : 'Care manager', [{ value: 'me', label: 'Me' }, ...pick(options.data?.people)])}
       {has('careManager') && (options.data?.teams.length ?? 0) > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={value.team ?? undefined} onChange={(team) => set({ team: team ?? null })} showSearch={searchBox(options.data!.teams.length)} options={pick(options.data?.teams)} />}
       {(options.data?.sites?.length ?? 0) > 1 && several('site', 'Site', pick(options.data?.sites))}
       {scope && <Select className="ss-dash-filter" aria-label="Whose records" value={value.scope ?? scope} options={SCOPES.filter((s) => s.value !== 'team' || options.data?.team)} onChange={(next: Scope) => set({ scope: next === scope ? undefined : next })} />}
