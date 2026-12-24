@@ -6,7 +6,7 @@ import { listsToCompare } from './processors.js';
 import { checkAuditChain, linkNewEntries } from '../../platform/audit-chain.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { query, queryAs } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, operatorWork } from '../../db/scope.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { env } from '../../env.js';
@@ -54,7 +54,8 @@ const QUEUES: Array<{ key: string; name: string; late: number; sql: string }> = 
   { key: 'migrations', name: 'Migrations', late: 60, sql: `select agency_id, count(*)::int as n, count(*) filter (where coalesce(lease_until, started_at) < $1)::int as late, min(started_at) as oldest from mig_run where status in ('running', 'undoing') and started_at <= $2 group by 1` },
 ];
 interface QueueRow { key: string; name: string; agency_id: string; n: number; late: number; oldest: Date | null }
-export async function queues(): Promise<QueueRow[]> { const out: QueueRow[] = []; for (const q of QUEUES) for (const r of await query<Omit<QueueRow, 'key' | 'name'>>(q.sql, [minutes(q.late), now()])) out.push({ key: q.key, name: q.name, ...r }); return out; }
+export async function queues(...input: Parameters<typeof readQueues>) { return operatorWork('figures', () => readQueues(...input)); }
+async function readQueues(): Promise<QueueRow[]> { const out: QueueRow[] = []; for (const q of QUEUES) for (const r of await query<Omit<QueueRow, 'key' | 'name'>>(q.sql, [minutes(q.late), now()])) out.push({ key: q.key, name: q.name, ...r }); return out; }
 
 // ---------- Checks that run once a day ----------
 
@@ -66,7 +67,8 @@ export async function brokenTrail(agencyId: string, c: { kind: 'missing' | 'chan
     what_happened: 'The nightly check found that entries of the audit trail were changed or are missing. The check compares every entry with the one before it.', facts: [{ name: 'Check', value: { missing: 'An entry is missing', changed: 'An entry was changed', order: 'The order was changed', cut: 'Entries at the end are missing' }[c.kind ?? 'changed'] }, { name: 'First entry that does not match', value: String(c.broken_at ?? 'the end of the trail') }, { name: 'Entries checked', value: c.entries }] }));
 }
 /** The chains of the console, of go-live and of signatures are recomputed. One changed entry anywhere is the most serious alert there is. */
-export async function dailyChecks(): Promise<void> {
+export async function dailyChecks(...input: Parameters<typeof runDailyChecks>) { return operatorWork('figures', () => runDailyChecks(...input)); }
+async function runDailyChecks(): Promise<void> {
   const own = await verifyConsoleAudit(); await check('audit_chain', null, own.intact, own.entries, own.intact ? null : `Entry ${own.brokenAt}`); const { verifyAgencyChain } = await import('../documents/chain.js'); const { goLiveChains } = await import('./readiness/golive.js');
   for (const a of await query<{ id: string }>(`select id from agency`)) await inAgency(a.id, async () => { const c = await verifyAgencyChain(query, a.id); await check('signature_chain', a.id, c.ok, null, null); const g = await goLiveChains(a.id); await check('golive_chain', a.id, g.every((x) => x.intact), g.length, null); });
   for (const a of await query<{ id: string }>(`select id from agency`)) { const c = await checkAuditChain(a.id); await check('agency_audit_chain', a.id, c.intact, c.entries, c.intact ? null : `${c.kind} at entry ${c.broken_at ?? 'the end'}`); if (!c.intact) await brokenTrail(a.id, c); }
@@ -84,7 +86,8 @@ export async function checkFiles(): Promise<void> {
  *  "working" needs a measurement of its own in the time given; without one the page says that it was not checked. */
 export type Measured = 'working' | 'trouble' | 'unknown';
 const PART_ALERTS: Record<string, RegExp> = { app: /^(server_errors|browser_errors|queue:(reports|exports|imports|migrations))$/, member_website: /^server_errors$/, messages: /^(queue:messages|link:(email|sms))$/, connections: /^link:(eligibility|claims|plan_files|partners)$/, files: /^check:files$/, assistant: /^link:assistant$/ };
-export async function measured(): Promise<Record<string, Measured>> {
+export async function measured(...input: Parameters<typeof runMeasured>) { return operatorWork('figures', () => runMeasured(...input)); }
+async function runMeasured(): Promise<Record<string, Measured>> {
   const open = await query<{ key: string; all: boolean; n: number }>(`select key, bool_or(agency_id is null) as all, count(distinct agency_id)::int as n from pc_alert where state <> 'closed' group by key`);
   const [t] = await query<{ alive: boolean; files: boolean; messages: boolean; connections: boolean; assistant: boolean }>(`select exists (select 1 from pc_beat where seen_at > $1) as alive, exists (select 1 from pc_check where name = 'files' and ok and at > $2) as files,
     exists (select 1 from outbox_message where status in ('sent', 'delivered') and sent_at > $3 and coalesce(provider_id, '') not like 'SIM-%') as messages, exists (select 1 from o_claim_submission where deleted_at is null and transport not in ('simulator', 'manual') and status in ('transmitted', 'received', 'accepted') and sent_at > $3) as connections,
@@ -104,7 +107,8 @@ async function findings(): Promise<Found[]> {
   const [old] = await query<{ at: Date | null }>(`select max(at) as at from pc_check where name = 'audit_chain'`); if (old?.at && old.at < minutes(36 * 60)) out.push({ key: 'daily_checks', agency: null, severity: 2, title: 'The daily checks did not run', n: 1 }); for (const l of await listsToCompare()) out.push({ key: 'service_list', agency: l.agency, severity: 3, title: l.title, n: 1 }); for (const d of await drillProblems()) out.push({ key: d.key, agency: null, severity: 2, title: d.title, n: 1, assignee: d.assignee }); return out;
 }
 /** One open alert for one cause. It is told once, and closes when the cause is gone. */
-export async function evaluateAlerts(): Promise<{ opened: number; closed: number }> {
+export async function evaluateAlerts(...input: Parameters<typeof runEvaluateAlerts>) { return operatorWork('figures', () => runEvaluateAlerts(...input)); }
+async function runEvaluateAlerts(): Promise<{ opened: number; closed: number }> {
   const found = await findings(); let opened = 0; const at = now(); for (const f of found) { const made = await query<{ fresh: boolean }>(`insert into pc_alert (key, agency_id, severity, title, n, first_at, last_at, assignee_id) values ($1,$2,$3,$4,$5,$6,$6,$7) on conflict (key, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) where state <> 'closed' do update set n = excluded.n, last_at = excluded.last_at returning (xmax = 0) as fresh`, [f.key, f.agency, f.severity, f.title, f.n, at, f.assignee ?? null]); if (made[0]!.fresh) { opened++; if (f.severity === 1) await tellOperators(f.title); if (f.agency && f.key.startsWith('link:')) await tellAgency(f.agency, f.key.slice(5)); } }
   const open = await query<{ id: string; key: string; agency_id: string | null }>(`select id, key, agency_id from pc_alert where state <> 'closed'`); let closed = 0; for (const a of open) if (!found.some((f) => f.key === a.key && f.agency === a.agency_id)) { await query(`update pc_alert set state = 'closed', closed_at = $2 where id = $1`, [a.id, at]); closed++; } return { opened, closed };
 }
@@ -136,7 +140,8 @@ export async function overview() {
   };
 }
 /** Connections, storage and record counts of the agencies. Counts by kind of record only. */
-export async function agencyHealth(agencyId: string | null) {
+export async function agencyHealth(...input: Parameters<typeof runAgencyHealth>) { return operatorWork('figures', () => runAgencyHealth(...input)); }
+async function runAgencyHealth(agencyId: string | null) {
   const { allObjects } = await import('../../platform/registry.js'); const { tableOf } = await import('../../platform/ddl.js'); const names = new Map((await query<{ id: string; name: string }>(`select id, name from agency where $1::uuid is null or id = $1 order by name`, [agencyId])).map((a) => [a.id, a.name])); const conn = await links(agencyId); const files = new Map((await query<{ agency_id: string; bytes: string; n: number }>(`select agency_id, sum(size) as bytes, count(*)::int as n from doc_blob where $1::uuid is null or agency_id = $1 group by 1`, [agencyId])).map((r) => [r.agency_id, r]));
   const rows = agencyId ? (await Promise.all(allObjects().map(async (o) => ({ label: o.plural, n: (await query<{ n: number }>(`select count(*)::int as n from ${tableOf(o)} where agency_id = $1 and deleted_at is null`, [agencyId]))[0]!.n })))).filter((r) => r.n).sort((a, b) => b.n - a.n) : [];
   return { agencies: [...names].map(([id, name]) => ({ id, name, bytes: Number(files.get(id)?.bytes ?? 0), files: files.get(id)?.n ?? 0, links: conn.filter((c) => c.agency_id === id) })), records: rows };

@@ -3,6 +3,7 @@
 // SupportSync get a line each until somebody confirmed that their copy is gone. The certificate is signed by a person of SupportSync, never by the software.
 // Precedents: Microsoft 365 end of a subscription (dated stages, deletion is final) and Iron Mountain's certificate of destruction (what, when, who signed).
 // Research: COMP-190, 191, 195 to 199; 45 CFR 164.504(e)(2)(ii)(J).
+import { operatorWork } from '../../../db/scope.js';
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type pg from 'pg';
@@ -46,7 +47,8 @@ const today = () => dayIn(DEFAULT_ZONE);
 const inState = (d: Deletion, ...states: DeletionState[]) => { if (!states.includes(d.state)) throw conflict('This step is already done, or not open yet.'); };
 
 /** Why the data of a closed agency may not be deleted today. */
-export async function deletionBlocks(agencyId: string): Promise<string[]> {
+export async function deletionBlocks(...input: Parameters<typeof runDeletionBlocks>) { return operatorWork('ending', () => runDeletionBlocks(...input)); }
+async function runDeletionBlocks(agencyId: string): Promise<string[]> {
   const a = await loadAgency(agencyId); const c = await lastClosing(agencyId); const out: string[] = [];
   if (a.status !== 'closed' || c?.state !== 'closed') return ['The agency is not closed.'];
   if (!c.choice || !c.keep_at) out.push('The agency’s instruction to return or delete its records is not recorded.');
@@ -56,7 +58,8 @@ export async function deletionBlocks(agencyId: string): Promise<string[]> {
 }
 export async function deletionOf(agencyId: string): Promise<{ id: string; state: DeletionState } | null> { const [d] = await query<{ id: string; state: DeletionState }>(`select id, state from pc_deletion where agency_id = $1 and state <> 'declined'`, [agencyId]); return d ?? null; }
 
-export async function askDeletion(o: Operator, agencyId: string, reason: string): Promise<{ id: string }> {
+export async function askDeletion(...input: Parameters<typeof runAskDeletion>) { return operatorWork('ending', () => runAskDeletion(...input)); }
+async function runAskDeletion(o: Operator, agencyId: string, reason: string): Promise<{ id: string }> {
   const a = await loadAgency(agencyId); const left = await deletionBlocks(agencyId); if (left.length) throw badRequest(left.join(' ')); const c = (await lastClosing(agencyId))!;
   const instruction: Instruction = { choice: c.choice!, text: c.keep_text, by: c.choice_by_name, title: c.choice_title, at: c.keep_at, reference: c.keep_reference, keep_until: c.keep_until, export_at: c.export_at, export_to: c.export_to, last_day: c.last_day, reason: c.reason };
   // What SupportSync agreed with the agency is its own business record and is kept beside the certificate.
@@ -65,7 +68,8 @@ export async function askDeletion(o: Operator, agencyId: string, reason: string)
   if (!d) throw conflict('The deletion of this agency’s data was already requested.');
   await consoleAudit(o, { action: 'deletion.ask', area: 'tenants', agencyId, target: d.id, summary: `Asked to delete the data of ${a.name}.`, reason }); return d;
 }
-export async function decideDeletion(o: Operator, id: string, i: { approve: boolean; name?: string | null; reason?: string | null }): Promise<void> {
+export async function decideDeletion(...input: Parameters<typeof runDecideDeletion>) { return operatorWork('ending', () => runDecideDeletion(...input)); }
+async function runDecideDeletion(o: Operator, id: string, i: { approve: boolean; name?: string | null; reason?: string | null }): Promise<void> {
   const d = await getDeletion(id); inState(d, 'asked');
   if (!i.approve) { if (!i.reason?.trim()) throw badRequest('Reason is required.'); await query(`update pc_deletion set state = 'declined', declined_reason = $2, approved_by_name = $3, approved_at = $4 where id = $1`, [id, i.reason.trim(), o.user.name, now()]); await consoleAudit(o, { action: 'deletion.decline', area: 'tenants', agencyId: d.agency_id, target: id, summary: `The data of ${d.agency_name} is not deleted.`, reason: i.reason }); return; }
   if (d.asked_by === o.user.id) throw forbidden('Another Operator must approve the deletion you requested.');
@@ -77,7 +81,8 @@ export async function decideDeletion(o: Operator, id: string, i: { approve: bool
 /** After a stop, or when a hold has ended, the work that was approved goes on. */
 export async function resumeDeletion(o: Operator, id: string): Promise<void> { const d = await getDeletion(id); inState(d, 'stopped', 'held'); await query(`update pc_deletion set state = 'approved', problem = null where id = $1`, [id]); await consoleAudit(o, { action: 'deletion.resume', area: 'tenants', agencyId: d.agency_id, target: id, summary: `Went on deleting the data of ${d.agency_name}.` }); }
 /** Nobody of a closed agency can sign in, so its written word that a hold has ended is recorded here. */
-export async function endHold(o: Operator, id: string, holdId: string, i: { reference: string; reason: string }): Promise<void> {
+export async function endHold(...input: Parameters<typeof runEndHold>) { return operatorWork('ending', () => runEndHold(...input)); }
+async function runEndHold(o: Operator, id: string, holdId: string, i: { reference: string; reason: string }): Promise<void> {
   const d = await getDeletion(id); inState(d, 'held'); const line = d.kept.find((k) => k.hold_id === holdId); if (!line) throw notFound('Legal hold');
   await query(`update o_legal_hold set released_on = $3, release_reason = $4, updated_at = $5 where agency_id = $1 and id = $2 and released_on is null`, [d.agency_id, holdId, today(), `${i.reason.trim()}. Reference ${i.reference.trim()}, recorded by ${o.user.name} (SupportSync).`, now()]);
   await query(`update pc_deletion set kept = $2 where id = $1`, [id, JSON.stringify(d.kept.filter((k) => k !== line))]);
@@ -146,7 +151,8 @@ async function dropUnnamed(agencyId: string, all: Columns[]): Promise<number> {
 
 /** Does the approved deletions. Called by the console's timer; a second server leaves one alone that is being worked on. What stopped keeps its reason. */
 export async function runDeletions(): Promise<number> { let n = 0; for (const d of await query<{ id: string }>(`select id from pc_deletion where state = 'approved' order by approved_at`)) { await runDeletion(d.id); n++; } return n; }
-export async function runDeletion(id: string): Promise<void> {
+export async function runDeletion(...input: Parameters<typeof runDeletionNow>) { return operatorWork('ending', () => runDeletionNow(...input)); }
+async function runDeletionNow(id: string): Promise<void> {
   const db = await ownerPool.connect(); let d: Deletion;
   try {
     if (!(await db.query<{ ok: boolean }>(`select pg_try_advisory_lock(hashtext('pc_deletion'), hashtext($1)) as ok`, [id])).rows[0]!.ok) return;

@@ -9,7 +9,7 @@ import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { query, transaction } from '../../db/client.js';
-import { across, enterWay } from '../../db/scope.js';
+import { across, enterOperator, enterWay } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
 import { forbidden, notFound } from '../../lib/errors.js';
@@ -59,7 +59,7 @@ export async function requireOperator(request: FastifyRequest, key?: string, opt
     if (host !== own) throw notFound('Page');
   }
   const operator = await across('sign-in', () => operatorOf(request, key));
-  enterWay('console');
+  enterWay('console'); enterOperator();
   // Only the page that sets the second step up is answered without it.
   const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
   return operator;

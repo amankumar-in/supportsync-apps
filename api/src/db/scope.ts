@@ -21,6 +21,7 @@ export type Way = keyof typeof WAYS;
 
 export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
+  /** A SupportSync Operator asks: the database refuses every row of a member (db/isolation.ts), or shows only the members that an agency approved for a support access. */ operator?: true | string[];
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
   /** The role and the sign-in of that person, for the audit trail. */ as?: { role: string; session: string | null; /** The device of the sign-in, as the list of a person's devices names it. */ device?: string | null; /** The number of a support access, which every line of the audit trail then names. */ support?: string };
   /** Whether this request wrote a line in the audit trail (platform/audit.ts). One object for the whole request. */ trace?: { audited: boolean; /** What the person said their signature means, when they sign in this request (modules/security/signing.ts). */ meaning?: string } }
@@ -52,6 +53,17 @@ export const TAG_WAYS = {
 } as const;
 export type TagWay = keyof typeof TAG_WAYS;
 
+/** The work that an Operator's request may start and that has to reach rows about members. None of it shows the Operator one: it counts, or it works on the agency as a whole.
+ *  A new one is a decision: name it here with its reason. Reading a member's record is no such work; that needs the agency's approval (platform-console/support-access.ts). */
+export const OPERATOR_WORK = {
+  figures: 'How many members, claims and messages an agency has, for its page, its package and the state of the server; numbers only',
+  'set-up': 'Making an agency, a test copy or its fictional records, and clearing them away',
+  ending: 'Counting, exporting and deleting for an agency that leaves; the Operator gets numbers, never a file',
+  sales: 'Leads and opportunities of SupportSync’s own workspace, which holds no members',
+  'support access': 'Finding which members an access covers that the agency approved',
+} as const;
+export type OperatorWork = keyof typeof OPERATOR_WORK;
+
 const current = new AsyncLocalStorage<Scope>();
 let fallback: Way | null = null;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -62,7 +74,7 @@ export const setDefaultWay = (way: 'script' | 'test'): void => { fallback = way;
 export const scopeNow = (): Scope | null => current.getStore() ?? (fallback ? { agency: null, way: fallback } : null);
 
 /** What a request may not see stays closed in everything it starts. Work without a request (jobs, start-up) counts every record: its rules are about deadlines and keeping, and what it writes names no kind of record. */
-const kept = (): Partial<Scope> => { const at = current.getStore(); return at ? { ...(at.tags === undefined ? {} : { tags: at.tags }), ...(at.trace ? { trace: at.trace, as: at.as, user: at.user } : {}) } : {}; };
+const kept = (): Partial<Scope> => { const at = current.getStore(); return at ? { ...(at.operator ? { operator: at.operator } : {}), ...(at.tags === undefined ? {} : { tags: at.tags }), ...(at.trace ? { trace: at.trace, as: at.as, user: at.user } : {}) } : {}; };
 export const tagsOf = (scope: Scope): string => scope.tags ?? '*';
 /** Runs a piece of work with every tag open, by one of the named ways. Keep what runs inside as small as the reason for it. */
 export function openTags<T>(_way: TagWay, run: () => T): T { const at = scopeNow(); return at ? current.run({ ...at, request: false, tags: '*' }, run) : run(); }
@@ -80,6 +92,15 @@ export function enterTagsBy(_way: TagWay): void { const at = current.getStore();
 
 /** What somebody adds inside a record they opened is open to them for the rest of the same request. */
 export function openAlso(id: string): void { const at = current.getStore(); const first = openedTags().split(';')[0]?.split(':')[1]; if (at?.request && first && uuid.test(id)) at.tags = `${openedTags()};${id.toLowerCase()}:${first}`; }
+
+/** The rest of this request is an Operator's: from now on the database refuses rows about members, whatever agency or way the work names. */
+export function enterOperator(): void { const at = current.getStore(); if (at) at.operator = true; }
+/** The rest of this request reads for a support access that names its members: the database shows rows of nobody else. */
+export function enterSupport(members: string[]): void { const at = current.getStore(); if (at) at.operator = members; }
+/** Nobody at all is not the same as no limit. */
+export const operatorOf = (scope: Scope): string => (scope.operator === true ? 'on' : scope.operator ? scope.operator.join(',') || '00000000-0000-0000-0000-000000000000' : '');
+/** A piece of an Operator's request that has to reach rows about members, by its name in the list. Keep what runs inside as small as the reason for it. */
+export function operatorWork<T>(_work: OperatorWork, run: () => T): T { const at = scopeNow(); return at?.operator ? current.run({ ...at, request: false, operator: undefined }, run) : run(); }
 
 /** Work for one agency: the database shows and accepts only its rows. */
 export function inAgency<T>(agencyId: string, run: () => T): T {

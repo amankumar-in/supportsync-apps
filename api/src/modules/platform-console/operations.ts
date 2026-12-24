@@ -3,7 +3,7 @@
 import { env } from '../../env.js';
 import { measured } from './health.js';
 import { query, queryAs } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, operatorWork } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -41,7 +41,8 @@ export async function answerPrivacy(o: Operator, id: string, answer: 'no' | 'yes
 export async function listIncidents() { return { incidents: await query(`select i.*, u.name as owner, (select coalesce(jsonb_agg(a.name order by a.name), '[]') from agency a where a.id = any(i.agencies)) as names, (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'by_name', x.by_name, 'state', x.state, 'text', x.text, 'told', x.told) order by x.at desc), '[]') from pc_incident_update x where x.incident_id = i.id) as updates from pc_incident i left join "user" u on u.id = i.owner_id order by i.state = 'resolved', i.started_at desc limit 200`), components: COMPONENTS, severities: SEVERITY, states: STATES }; }
 
 /** The parts that are offered now. Texts, email, payer connections and the assistant are named only while a real provider is connected: a simulator is not a service. */
-async function offered(): Promise<Partial<Record<Component, string>>> {
+async function offered(...input: Parameters<typeof runOffered>) { return operatorWork('figures', () => runOffered(...input)); }
+async function runOffered(): Promise<Partial<Record<Component, string>>> {
   const { adapterFor } = await import('../messaging/adapters.js'); const { providerReady } = await import('../assistant/provider.js'); const sms = Boolean(adapterFor('sms')?.live); const email = Boolean(adapterFor('email')?.live);
   const [t] = await query<{ website: boolean; claims: boolean }>(`select exists (select 1 from portal_account where status = 'active') as website, exists (select 1 from o_claim_submission where deleted_at is null and transport not in ('simulator', 'manual') and sent_at is not null) as claims`);
   return { app: COMPONENTS.app, ...(t!.website ? { member_website: COMPONENTS.member_website } : {}), files: COMPONENTS.files, ...(sms || email ? { messages: sms && email ? COMPONENTS.messages : sms ? 'Texts' : 'Email' } : {}), ...(env.ELIGIBILITY_TRANSPORT !== 'simulator' || t!.claims ? { connections: COMPONENTS.connections } : {}), ...(providerReady() ? { assistant: COMPONENTS.assistant } : {}) };
