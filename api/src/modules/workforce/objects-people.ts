@@ -4,7 +4,7 @@
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
@@ -475,6 +475,8 @@ defineObject({
       }
       if (value('is_substitute') && !value('end_date')) throw badRequest('A substitute needs an end date.');
       if (existing && next.supervisee_type !== undefined && next.supervisee_type !== existing.supervisee_type && !value('change_reason')) throw badRequest('Give a reason for changing the supervisee type.');
+      // Extending a placement or ending it early is kept with its reason (WORK-148).
+      if (existing?.end_date && next.end_date !== undefined && String(next.end_date ?? '') !== String(dayText(existing.end_date)) && !next.change_reason) throw fieldError('change_reason', 'Give a reason for changing the end date.');
     },
   },
 });
