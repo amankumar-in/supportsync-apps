@@ -131,6 +131,15 @@ describe.skipIf(!url)('the assistant', () => {
     await set({ platform: { kind: 'production', baaReference: 'ZZTEST-1' } }); await refused('ana', /until it is approved for member data/); await db.query(`update agency set settings = settings - 'platform' where id = $1`, [agencyId]); expect((await say('ana', 'hello', [{ content: 'Hi.' }])).s).toBe(200);
   });
 
+  it('stops a stand-in model that decides for a person, makes up a number, or translates a consent', async () => {
+    const texts = (r: { events: any[] }) => shown(r).filter((x) => x.kind === 'text').map((x) => x.text);
+    const one = await say('ana', 'Where do I fax the form?', [{ content: 'Fax it to (805) 555-0100.' }, { content: 'Fax it to (805) 555-0100.' }]); expect(texts(one)[0]).toContain('[not on file]'); expect(texts(one)[0]).not.toContain('555-0100');
+    const two = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The service is medically necessary.' }]); expect(texts(two)).toEqual([expect.stringContaining('for a person')]);
+    const three = await say('ana', 'Is this needed?', [{ content: 'The service is medically necessary.' }, { content: 'The plan decides whether it is medically necessary.' }]); expect(texts(three)).toEqual(['The plan decides whether it is medically necessary.']);
+    sent = []; const four = await say('ana', 'Translate the consent form to Spanish', []); expect(texts(four)).toEqual([expect.stringContaining('don’t translate')]); expect(sent).toHaveLength(0);
+    const five = await say('ana', 'Call 805-555-0142 is the office number', [{ content: 'The office number is (805) 555-0142.' }]); expect(texts(five)).toEqual(['The office number is (805) 555-0142.']);
+  });
+
   it('says so in plain words when the provider fails, and can go on afterwards', async () => {
     provider.setProviderFetch((async () => new Response('no', { status: 400 })) as unknown as typeof fetch); const r = await say('ana', 'hello', []); expect(shown(r)).toEqual([{ kind: 'error', text: expect.stringContaining('can’t be reached') }]); expect(JSON.stringify(r.events)).not.toContain('DeepSeek');
     provider.setProviderFetch(model); const again = await say('ana', 'again', [{ calls: [['ask_user', { questions: [{ question: 'Which member?', options: ['A', 'B'] }] }]] }], r.id); expect(shown(again)).toEqual([{ kind: 'ask', questions: [{ question: 'Which member?', options: ['A', 'B'], answer: 'choice' }] }]); expect(again.events.at(-1).status).toBe('asked');

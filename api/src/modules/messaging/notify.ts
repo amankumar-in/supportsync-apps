@@ -78,8 +78,8 @@ export async function notify(agencyId: string, userId: string | null | undefined
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
-        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null]);
+        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id, severity) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null, input.urgent ? 'urgent' : 'normal']);
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
