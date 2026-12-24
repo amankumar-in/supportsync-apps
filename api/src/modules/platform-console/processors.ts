@@ -17,7 +17,7 @@ registerDdl(`create table if not exists pc_processor (
   no_training boolean not null default false, terms text, approved_at timestamptz, approved_by_name text, removed_at timestamptz, created_at timestamptz not null, updated_at timestamptz not null)`,
 `create unique index if not exists pc_processor_one on pc_processor (service, provider) where removed_at is null`);
 
-export const SERVICES = { media: 'Video and sound of visits', speech: 'Speech to text', ai: 'AI writing and questions' } as const;
+export const SERVICES = { media: 'Video and sound of visits', speech: 'Speech to text', ai: 'AI writing and questions', phone: 'Phone calls' } as const;
 export type Service = keyof typeof SERVICES;
 export interface Processor {
   id: string; service: Service; provider: string; name: string; purpose: string; countries: string[]; baa_reference: string | null; baa_signed_on: string | null; baa_ends_on: string | null;
@@ -63,7 +63,7 @@ export async function removeProcessor(o: Operator, id: string, reason: string): 
 export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, service: Service, provider: string): Promise<string | null> {
   if (isFictionalOnly(agency)) return null;
   const [p] = await query<Processor>(`select ${COLUMNS} from pc_processor where service = $1 and provider = $2 and removed_at is null`, [service, provider]);
-  const what = { media: 'The service that carries the video and sound', speech: 'The speech-to-text service', ai: 'The AI service' }[service];
+  const what = { media: 'The service that carries the video and sound', speech: 'The speech-to-text service', ai: 'The AI service', phone: 'The phone service' }[service];
   if (!p) return `${what} is not in the register of approved services.`;
   const problem = p.approved_at ? approvalProblem(p, dayIn(DEFAULT_ZONE)) : { text: '' };
   return problem ? `${what} (${p.name}) is not approved for members’ information.${problem.text ? ` ${problem.text}` : ''}` : null;

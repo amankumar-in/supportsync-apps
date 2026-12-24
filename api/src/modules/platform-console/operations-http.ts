@@ -18,7 +18,7 @@ const processorInput = z.object({ id: z.uuid().nullish(), service: z.enum(keys(S
 /** The services this server is set up to use, by the key each one is known by in the code. */
 async function offered() {
   const [{ mediaProvider }, { processor }] = await Promise.all([import('../visits/media.js'), import('../assistant/provider.js')]); const m = mediaProvider(); const p = processor();
-  return [{ service: 'media', provider: m.key, name: m.label }, { service: 'speech', provider: 'self_hosted', name: 'Own speech service' }, { service: 'ai', provider: p.name.toLowerCase(), name: p.name }];
+  return [{ service: 'media', provider: m.key, name: m.label }, { service: 'speech', provider: 'self_hosted', name: 'Own speech service' }, { service: 'ai', provider: p.name.toLowerCase(), name: p.name }, { service: 'phone', provider: 'Twilio', name: 'Twilio' }];
 }
 export async function operationsRoutes(app: FastifyInstance) {
   const all = async (request: FastifyRequest, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };

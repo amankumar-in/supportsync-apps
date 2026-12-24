@@ -220,7 +220,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const window = windowOf(slot.start, slot.end, settings, at);
   const provider = mediaProvider();
   return {
-    id: visit.id, place: visit.place, people: visit.people ?? [], byHand: visit.by_hand, status: visit.status, modality: visit.modality, locked: visit.locked, hasPasscode: Boolean(visit.passcode_hash), startedAt: visit.started_at, endedAt: visit.ended_at, here: visit.place === 'video' ? null : await (await import('./here.js')).hereState(visit.id),
+    id: visit.id, place: visit.place, people: visit.people ?? [], byHand: visit.by_hand, status: visit.status, modality: visit.modality, locked: visit.locked, hasPasscode: Boolean(visit.passcode_hash), startedAt: visit.started_at, endedAt: visit.ended_at, here: visit.place === 'video' ? null : await (await import('./here.js')).hereState(visit.id), line: visit.place === 'phone' ? await (await import('./phone-line.js')).lineView(ctx, visit) : null,
     appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null },
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
