@@ -79,7 +79,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { required: true }), pick('service', 'Service', 'plan_service', { readOnly: true }), pick('outcome', 'Outcome', 'delivery_outcome', { required: true, default: 'delivered' }),
     date('delivered_on', 'First day', { required: true, default: '$today' }), date('delivered_to', 'Last day'), num('quantity', 'Quantity', { min: 0 }), pick('unit', 'Unit', 'delivery_unit'), money('cost', 'Cost', { min: 0 }), user('staff_id', 'Staff', { default: '$me' }),
-    area('evidence', 'Evidence'), ref('document_id', 'Evidence document', 'document'), ref('note_id', 'Note', 'note'), text('address', 'Address of the service', { maxLength: 240 }), json('household_ids', 'Household members', { listOf: 'member' }), text('reason', 'Reason', { maxLength: 300 }), bool('need_open', 'Need still open', { readOnly: true }),
+    area('evidence', 'Evidence'), ref('document_id', 'Evidence document', 'document'), ref('note_id', 'Note', 'note'), text('address', 'Address of the service', { maxLength: 240 }), json('household_ids', 'Household members', { listOf: 'member' }), text('reason', 'Reason', { maxLength: 300 }), bool('need_open', 'Need still unmet', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Delivery', columns: 2, fields: ['member_id', 'episode_id', 'service', 'outcome', 'delivered_on', 'delivered_to', 'quantity', 'unit', 'cost', 'staff_id', 'address', 'household_ids', 'evidence', 'document_id', 'note_id', 'reason', 'need_open'] }],
   listColumns: ['number', 'member_id', 'service', 'delivered_on', 'quantity', 'unit', 'outcome', 'staff_id'],

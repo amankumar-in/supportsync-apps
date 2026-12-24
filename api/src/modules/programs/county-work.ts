@@ -35,8 +35,8 @@ export async function countyStep(ctx: Ctx, r: RecordRow | Record<string, any>, t
   if (!r.reached_at) return step('reach', 'Reach the participant', 'Record contact', 'An attempt is recorded, and nobody was reached yet.', contactDue);
   if (!r.booked_at) return step('book', 'Book the first session', 'Record booking', null, bookingDue);
   const { sessions } = await countyLedger(ctx, String(r.id)); const unmarked = sessions.filter((x) => !x.attendance); const open = sessions.filter((x) => x.attendance && x.units === null).length;
-  if (unmarked.length) return step('attendance', `Mark the attendance of ${count(unmarked.length, 'session')}`, 'Open session', `The first one was on ${usDay(unmarked[0]!.on)}. Units follow from the attendance.`, null, `/calendar?event=${unmarked[0]!.event_id}`);
-  if (open) return step('units', `Set the units of ${count(open, 'session')}`, 'Set as suggested', 'Attendance is marked. Say how many units each session used and whether it goes on the invoice.', null, '#sessions');
+  if (unmarked.length) return step('attendance', `Mark the attendance of ${count(unmarked.length, 'session')}`, 'Open session', `The first one was on ${usDay(unmarked[0]!.on)}. Units are based on attendance.`, null, `/calendar?event=${unmarked[0]!.event_id}`);
+  if (open) return step('units', `Set the units of ${count(open, 'session')}`, 'Set as suggested', 'Attendance is marked. Enter the units used in each session and whether it goes on the invoice.', null, '#sessions');
   if (r.extension_status === 'requested') return step('answer', 'Record the county’s answer', 'Record answer', `Extension requested on ${usDay(iso(r.extension_requested_on)!)}.`);
   const left = Number(r.units ?? 0) - Number(r.units_used ?? 0); const end = iso(r.end_date)!;
   if (left <= 0 || end < today) return step('close', 'Close the referral or request an extension', 'Close referral', left <= 0 ? 'All authorized units are used.' : `The authorization ended on ${usDay(end)}.`);

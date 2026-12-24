@@ -22,14 +22,14 @@ export function CaseStatuses({ programId }: { programId: string }) {
       <DataTable<Row> rowKey="status" dataSource={d.statuses} pagination={false} opens={d.can_edit ? { run: setOpen } : null} cards={['Counts to the state as']} locale={{ emptyText: <Nothing title="No case statuses" /> }} columns={[
         { title: 'Status', key: 'label', render: (_, r) => <b>{r.label}</b> },
         { title: 'Counts to the state as', key: 'engagement', render: (_, r) => d.engagement.find((e) => e.value === r.engagement)?.label ?? <span className="pr-quiet">Engagement stays as it is</span> },
-        { title: 'May move to', key: 'next', render: (_, r) => (r.next.length ? r.next.map(name).join(', ') : <span className="pr-quiet">Any status</span>) },
+        { title: 'Can change to', key: 'next', render: (_, r) => (r.next.length ? r.next.map(name).join(', ') : <span className="pr-quiet">Any status</span>) },
       ]} />
       {d.can_edit && <p><Link to="/setup/lists/episode_sub_status">Add or rename statuses</Link></p>}
       {open && (
         <Ask title={open.label} ok="Save" done="Saved" onClose={() => setOpen(null)} initial={{ engagement: open.engagement ?? undefined, next: open.next }}
           run={(v) => act('set_case_status', { program_id: programId, status: open.status, engagement: (v.engagement as string | undefined) ?? null, next: (v.next as string[] | undefined) ?? [] })}>
           <Form.Item name="engagement" label="Counts to the state as"><Select allowClear placeholder="Engagement stays as it is" options={d.engagement} /></Form.Item>
-          <Form.Item name="next" label="May move to" extra="Leave empty to allow any status."><Select mode="multiple" allowClear placeholder="Any status" options={d.statuses.filter((s) => s.status !== open.status).map((s) => ({ value: s.status, label: s.label }))} /></Form.Item>
+          <Form.Item name="next" label="Can change to" extra="Leave empty to allow any status."><Select mode="multiple" allowClear placeholder="Any status" options={d.statuses.filter((s) => s.status !== open.status).map((s) => ({ value: s.status, label: s.label }))} /></Form.Item>
         </Ask>
       )}
     </>

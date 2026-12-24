@@ -22,7 +22,7 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
   // Community Supports is billed for what was delivered, with its evidence, never from a plan or a canceled delivery (PROG-142).
   if (programType === 'cs' && e && !line.is_outreach) {
     const [d] = await openTags('billing', () => query<Row>(`select number, outcome, quantity::float as quantity from o_service_delivery where agency_id = $1 and episode_id = $2 and deleted_at is null and (note_id = $3::uuid or $4::date between delivered_on and coalesce(delivered_to, delivered_on)) order by (note_id = $3::uuid) desc nulls last, (outcome in ('delivered', 'partial')) desc limit 1`, [ctx.agency.id, e.id, line.note_id ?? null, on]));
-    if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} was not made, so there is nothing to bill.`);
+    if (!d) hold('no_delivery', `No delivery is recorded for ${usDay(on)}. Record what was delivered on the case.`); else if (!['delivered', 'partial'].includes(d.outcome)) hold('no_delivery', `Delivery ${d.number} wasn’t completed, so there’s nothing to bill.`);
   }
   if (programType === 'reentry' || programType === 'prerelease') { const rule = await ruleFor(query, ctx.agency.id, line, 'reentry_billing', on); if (!(rule?.value === 'yes' && rule.confirmed)) hold('reentry_unconfirmed', 'Reentry bundle limits and modifiers are not confirmed against the state manual.'); }
   if ((programType === 'ccm' || isEcmType(programType)) && MEDICARE_CARE.includes(String(line.service_code))) { const [p] = await query<Row>(`select type from o_payer where id = $1`, [line.payer_id]); if (String(p?.type ?? '').startsWith('medi_cal')) hold('medicare_code', `${line.service_code} is a Medicare care management code. It is not billed in a Medi-Cal program.`); }
@@ -34,7 +34,7 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
   // Doula work and ECM for the same hour: compared by time only. The message names no record of the other program (PROG-165).
   if ((programType === 'doula' || isEcmType(programType)) && line.start_time && line.end_time) {
     const [other] = await query<Row>(`select 1 from o_service_line l join o_program p on p.id = l.program_id where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable' and p.type = any($3::text[]) and l.service_date = $4::date and l.start_time < $6::time and l.end_time > $5::time limit 1`, [ctx.agency.id, line.member_id, programType === 'doula' ? ECM_TYPES : ['doula'], on, line.start_time, line.end_time]);
-    if (other) hold('doula_ecm_same_time', 'Another program recorded work with this member at the same time. A person checks that both are separate services.');
+    if (other) hold('doula_ecm_same_time', 'Another program recorded work with this member at the same time. Someone must confirm these are separate services.');
   }
   return out.length ? out : null;
 }

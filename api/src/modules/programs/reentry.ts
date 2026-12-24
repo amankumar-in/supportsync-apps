@@ -30,10 +30,10 @@ export async function checkCustody(ctx: HookContext, next: Record<string, unknow
   if (!v.facility_id && !String(v.facility_name ?? '').trim()) throw badRequest('Facility is required.');
   if (v.facility_id && !v.facility_name) { const [f] = await ctx.query<{ name: string }>(`select name from o_facility_readiness where id = $1 and agency_id = $2`, [v.facility_id, ctx.agencyId]); next.facility_name = f?.name ?? null; }
   if (released && released > today) throw badRequest('Release date can’t be in the future. Use Expected release date.'); if (released && v.booked_on && released < day(v.booked_on)!) throw badRequest('Release date can’t be before Entry date.');
-  if (existing?.released_on && next.released_on === null) throw badRequest('A new time in custody is a new record.'); if (existing && existing.status !== 'in_custody' && next.status === 'in_custody') throw badRequest('A new time in custody is a new record.');
+  if (existing?.released_on && next.released_on === null) throw badRequest('Record each new custody period separately.'); if (existing && existing.status !== 'in_custody' && next.status === 'in_custody') throw badRequest('Record each new custody period separately.');
   if (released && v.status === 'in_custody') next.status = 'released'; if (v.status === 'released' && !released) throw badRequest('Release date is required.');
   const [other] = await ctx.query<{ number: string }>(`select number from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'in_custody' and ($3::uuid is null or id <> $3) limit 1`, [ctx.agencyId, v.member_id, existing?.id ?? null]);
-  if (other && (next.status ?? v.status) === 'in_custody') throw badRequest(`${other.number} already says the member is in custody. Record that release or move first.`);
+  if (other && (next.status ?? v.status) === 'in_custody') throw badRequest(`The member is already recorded as in custody (${other.number}). Record that release or transfer first.`);
   const at = await rulesCase(ctx.query, ctx.agencyId, v.member_id); const days = async (key: string) => (at ? ruleNumber(await ruleFor(ctx.query, ctx.agencyId, at, key, today)) : null);
   const handoff = await days('reentry_handoff_days'); next.handoff_due = v.expected_release_on && !released && handoff !== null ? addDays(day(v.expected_release_on)!, -handoff) : (existing?.handoff_due ?? null);
   // The meetings belong to people who had pre-release services. "Not known" asks the question; it is never taken for no.
