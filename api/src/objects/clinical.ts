@@ -10,9 +10,11 @@ import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import type { HookContext } from '../platform/types.js';
+import { authorityFor, helperProblem, type HelperFacts, type MemberFacts } from '../modules/documents/who-signs.js';
+import { rules as minorRules } from '../modules/documents/minor-rules.js';
 import { checkDefinition, type FormDefinition } from '../modules/clinical/forms-eval.js';
 import {
-  addDays, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, saysNoNeed, toDay,
+  addDays, ageOn, ascmiForms, ascmiProblems, bmi, consentExpiry, consentStatus, dayIn, isAscmi, isDay, resolveClinicalSettings, revocationEffective, saysNoNeed, toDay,
   type ClinicalSettings, type ConsentFacts,
 } from '../modules/clinical/rules.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -832,6 +834,16 @@ defineObject({
  * scanned copy is kept. Typing a name is not a signature.
  */
 /** The agreement to electronic records is given on the signing page itself, before anything is signed: its event in the signing trail is the proof. */
+/** The representative who signs for an adult: one of the member's own contacts, whose authority was checked and was in force that day. */
+async function signsForAdult(ctx: HookContext, memberId: string, contactId: string | null | undefined, on: string): Promise<{ name: string; relationship: string | null }> {
+  if (!contactId) throw fieldError('signer_contact_id', 'Choose who signed for the member. Their authority must be on file and checked.');
+  const [contact] = await ctx.query<HelperFacts & { name: string; relationship: string | null }>(`select concat_ws(' ', first_name, last_name) as name, relationship, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text, outside_safety_hold from o_member_contact where id = $1 and member_id = $2 and agency_id = $3 and deleted_at is null`, [contactId, memberId, ctx.agencyId]);
+  if (!contact) throw fieldError('signer_contact_id', 'This person is not among the member’s family and helpers.');
+  const [member] = await ctx.query<MemberFacts>(`select date_of_birth::text as date_of_birth, is_minor_consent, safety_hold from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]);
+  const problem = helperProblem(contact, on, authorityFor(member!, on)); if (problem) throw fieldError('signer_contact_id', `${contact.name} cannot sign for the member. ${problem}`);
+  return { name: contact.name, relationship: contact.relationship };
+}
+
 async function signatureProof(ctx: HookContext, method: string, requestId: string | null | undefined, documentId: string | null | undefined, memberId: string | null | undefined): Promise<string[]> {
   if (method === 'electronic') {
     if (!requestId) return ['An electronic signature is collected in the signer’s own session: send the form for signature (Documents › Signature requests), then pick the completed request here.'];
@@ -873,7 +885,7 @@ defineObject({
     bool('child_treatment', 'Child gets substance use treatment', { sensitive: true, help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
     text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Worked out from the records when it was signed. It is never changed.' }),
     pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
-    ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
+    ref('signer_contact_id', 'Signed for the member by', 'member_contact', { help: 'The person whose authority to sign was checked.' }), ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Consent', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'title', 'form_number', 'form_edition', 'language', 'template_id', 'template_version', 'status', 'declined', 'declined_on'] },
@@ -904,12 +916,18 @@ defineObject({
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');
       if (existing?.signed_on && !isSystemWrite(next)) {
         // What the member signed is never edited afterwards. A change of choices is a new form.
-        const frozen = ['type', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
+        const frozen = ['type', 'signer_contact_id', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
         const touched = frozen.filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null) && !(k === 'signed_on' && toDay(next[k]) === toDay(existing[k])));
         if (touched.length) throw badRequest('A signed consent cannot be changed. To change the choices, record a new form; to end it, record a revocation.');
       }
       const members = memberId ? await ctx.query<{ date_of_birth: string | null; is_minor_consent?: boolean | null }>(`select date_of_birth, is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]) : [];
       const dob = toDay(members[0]?.date_of_birth);
+      // Somebody signs for an adult only with an authority on file that was checked. What staff tick proves nothing (CLIN-181).
+      const signs = (value('signers') ?? []) as string[];
+      if (signedOn && !existing?.signed_on && !declined && !isSystemWrite(next) && memberId && dob && ageOn(dob, signedOn) >= minorRules.adultAge && signs.includes('representative') && !signs.includes('member')) {
+        const person = await signsForAdult(ctx, memberId, value<string>('signer_contact_id'), signedOn);
+        next.signer_name = person.name; next.signer_relationship = person.relationship; next.legal_rep_authority = true;
+      }
       if (isAscmi(type)) {
         next.form_number = ascmiForms[type].number;
         if (!value('form_edition')) next.form_edition = ascmiForms[type].edition;
@@ -920,6 +938,7 @@ defineObject({
             sud_treatment: value<boolean | null>('child_treatment') ?? null, minor_consent: members[0]?.is_minor_consent === true,
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
           }, { verbalConsentAccepted: plan.ok || isSystemWrite(next) });
+          if (!isSystemWrite(next)) { const edition = value('form_edition') === ascmiForms[type].edition ? await (await import('../modules/consents/forms.js')).editionProblem(ctx.agencyId, type) : null; if (edition) problems.push(edition); }
           if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
           problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));

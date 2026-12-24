@@ -74,6 +74,10 @@ export interface ClinicalSettings {
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
+  /** What members of one program, health plan or county are asked for besides. */
+  consentRules: Array<{ types: string[]; program_id?: string | null; payer_id?: string | null; county?: string | null }>;
+  /** Counties whose rule for housing information somebody checked, with where they read it. */
+  housingCounties: Array<{ county: string; required: boolean; source: string }>;
 }
 
 export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
@@ -84,7 +88,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [], reviewChecklists: {}, traineesOn: null, traineeDisclosure: '',
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
-  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'],
+  consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'], consentRules: [], housingCounties: [],
 };
 
 /** Where each default comes from. "confirmed: false" means the agency must set it; it is not a rule from a source. */
@@ -128,6 +132,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. Without one, the supervisor is asked.' },
   riskFormula: { label: 'The formula for the risk level', confirmed: false, source: 'The agency’s own. SupportSync ships none and computes nothing until one is written.' },
   consentChecklist: { label: 'Consents and notices collected from every member', confirmed: false, source: 'Agency policy (scope CM-054). A declined optional item is recorded and blocks nothing.' },
+  consentRules: { label: 'Consents asked for by program, health plan or county', confirmed: false, source: 'Agency policy and the plan’s contract. Without a line, every member gets the same list.' },
+  housingCounties: { label: 'Housing information, county by county', confirmed: false, source: 'The local Continuum of Care privacy notice. A county without a line needs the member’s permission, unless the general answer says otherwise.' },
   reassessmentMonths: { label: 'Months until a reassessment reminder (empty for none)', confirmed: false, source: 'No annual reassessment is required for ECM (scope CM-R50). Reminders are the agency’s choice.' },
 };
 
