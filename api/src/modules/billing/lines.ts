@@ -2,6 +2,7 @@
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
 import { hasAgreed } from '../casework/engagement.js';
+import { syncUnitEntries } from '../casework/auth-history.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
@@ -585,6 +586,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   else if (!waitingFlag && !outside) await dropFlag(ctx, line.id, 'An authorization is no longer missing');
   await recomputeAuthorization(ctx, chosen?.id);
   if (previousAuth && previousAuth !== chosen?.id) await recomputeAuthorization(ctx, previousAuth);
+  await syncUnitEntries(ctx, lineId);
   if (rate && contract && !encounterOnly && CASE_RATES.includes(rate.payment_basis) && n(saved.expected) > 0) await linkCaseRate(ctx, saved, contract, rate.payment_basis);
   // With a day's minutes added up, a change of one contact changes the units of the later ones.
   if (contract?.unit_aggregation === 'day_sum' && (String(line.minutes ?? '') !== '' && (units !== n(line.units) || !line.check_status))) for (const o of sameDay.filter(sameCode)) if (OPEN.includes(String(o.status)) && !o.claim_id && String(o.start_time ?? '99:99') > String(line.start_time ?? '99:99')) await recheckLine(ctx, String(o.id));
@@ -1035,6 +1037,7 @@ export async function setNonBillable(ctx: Ctx, lineId: string, reason: string, v
   const saved = await update(ctx, 'service_line', lineId, { status: 'non_billable', non_billable_reason: reason.slice(0, 250), non_billable_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, non_billable_at: now().toISOString(), hold_reason: null, hold_detail: null, hold_reasons: [], held_at: null, approved_at: null, approved_by: null, auth_counted: false, ...(voided ? { voided_at: now().toISOString(), void_reason: reason.slice(0, 250) } : {}) }, reason);
   await syncHoldTasks(ctx, saved, []);
   await recomputeAuthorization(ctx, line.authorization_id as string);
+  await syncUnitEntries(ctx, lineId);
   if (line.charge_batch_id && voided) await recountChargeBatch(ctx, String(line.charge_batch_id));
   return saved;
 }

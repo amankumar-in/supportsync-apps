@@ -368,9 +368,14 @@ describe.skipIf(!url)('billing with a database', () => {
     // Marking a charge not billable gives its units back.
     await lines.setNonBillable(ctx, second.id, 'Entered twice by mistake');
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
+    const ledger = async () => (await (await import('../../src/modules/casework/auth-history.js')).authHistory(ctx, m.authorization!.id));
+    // The units are a ledger: what counted stays, and a reversing line takes it back.
+    await expect.poll(async () => (await ledger()).units.filter((u) => u.line_id === second.id).map((u) => [u.units, u.reason])).toEqual([[-3, 'Charge made non-billable'], [3, 'Counted']]);
     await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { end_date: '2026-10-31' }, { system: true });
     expect(await read('service_line', first.id)).toMatchObject({ status: 'held', hold_reason: 'outside_authorization_dates', auth_counted: false });
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(0);
+    await expect.poll(async () => (await ledger()).units.reduce((sum, u) => sum + u.units, 0)).toBe(0);
+    const versions = (await ledger()).versions; expect(versions.length).toBeGreaterThan(2); expect(versions[0]!.values.end_date).not.toEqual(versions[1]!.values.end_date);
   });
 
   it('holds the second of two identical charges until a person confirms they were separate contacts', async () => {
