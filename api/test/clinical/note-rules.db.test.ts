@@ -37,7 +37,7 @@ describe.skipIf(!url)('note rules', () => {
 
   it('asks for start and end time and an ECM core service, and lists each missing item with its field', async () => {
     const note = await draft();
-    const r = await sign('ana', note.id); expect(r.s).toBe(400); expect(paths(r)).toEqual(['core_services', 'start_time']);
+    const r = await sign('ana', note.id); expect(r.s).toBe(400); expect(paths(r)).toEqual(['contact_method', 'core_services', 'start_time']);
     expect((await rules('ana', note.id)).required).toEqual(expect.arrayContaining([{ key: 'start_end', label: 'Start and end time', missing: true }, { key: 'core_service', label: 'ECM core service', missing: true }]));
     await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: full })); expect((await sign('ana', note.id)).s).toBe(200);
   });
@@ -48,8 +48,8 @@ describe.skipIf(!url)('note rules', () => {
     await make('note_type_rule', { note_type: 'accompaniment', program_id: program.id, payer_id: payer.id, required: ['place', 'participants'] });
     const note = await draft({ type: 'accompaniment', billable: undefined, content: { subjective: 'a', objective: 'b', assessment: 'c', plan: 'd' }, core_services: ['coordination'] });
     expect(note).toMatchObject({ template_form_id: soap.id, service_code: 'G9012', billable: false });
-    const r = await sign('ana', note.id); expect(paths(r)).toEqual(['participants', 'place_of_service']);
-    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member' } })); expect((await sign('ana', note.id)).s).toBe(200);
+    const r = await sign('ana', note.id); expect(paths(r)).toEqual(['contact_method', 'participants', 'place_of_service']);
+    await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member', contact_method: 'in_person' } })); expect((await sign('ana', note.id)).s).toBe(200);
   });
 
   it('refuses a note on no episode while the member has one open', async () => {

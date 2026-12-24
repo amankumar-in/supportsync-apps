@@ -241,7 +241,7 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     const [r] = await query<ExportRow>(`insert into data_export (agency_id, kind, state, parts, reason, options, requested_by, requested_name, requested_at) values ($1,'agency','queued',$2,$3,$4,$5,$6,$7) returning *`, [ctx.agency.id, ['records', 'documents', 'health'], i.reason, optionsOf({ member_id: i.member_id, sent_to: i.sent_to ?? undefined }), ctx.user.id, ctx.user.name, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
+    await audit({ rows: 1, agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
   },
 });
 defineAction({

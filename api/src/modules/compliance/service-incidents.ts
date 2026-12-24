@@ -2,8 +2,8 @@
 // personal information was affected, and by when its notice was due. No other agency is named. Precedent: the Microsoft 365 service health page,
 // where a tenant sees only the incidents that touch it.
 import { z } from 'zod';
-import { across } from '../../db/scope.js';
-import { query } from '../../db/client.js';
+
+import { query, queryAs } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -18,9 +18,9 @@ import { settingsFor } from './settings.js';
 
 interface Row { id: string; number: string; title: string; severity: 1 | 2 | 3; state: State; component: Component; everyone: boolean; started_at: Date; resolved_at: Date | null; cause: string | null; follow_up: string | null; privacy_asked_at: Date | null; privacy_answer: string | null; opened_at: Date | null; updates: Array<{ at: string; state: State; text: string }> }
 const sourceOf = (number: string) => `SupportSync incident ${number}`;
-const touching = (agencyId: string, id: string | null = null) => across('controls', () => query<Row>(`select i.id, i.number, i.title, i.severity, i.state, i.component, i.everyone, i.started_at, i.resolved_at, i.cause, i.follow_up, i.privacy_asked_at, i.privacy_answer, (select min(x.at) from pc_incident_update x where x.incident_id = i.id) as opened_at,
+const touching = (agencyId: string, id: string | null = null) => queryAs<Row>('controls', `select i.id, i.number, i.title, i.severity, i.state, i.component, i.everyone, i.started_at, i.resolved_at, i.cause, i.follow_up, i.privacy_asked_at, i.privacy_answer, (select min(x.at) from pc_incident_update x where x.incident_id = i.id) as opened_at,
     (select coalesce(jsonb_agg(jsonb_build_object('at', x.at, 'state', x.state, 'text', x.text) order by x.at desc), '[]') from pc_incident_update x where x.incident_id = i.id and (x.told > 0 or x.public)) as updates
-  from pc_incident i where ($1 = any(i.agencies) or (i.everyone and i.started_at >= (select created_at from agency where id = $1))) and ($2::uuid is null or i.id = $2) order by i.state = 'resolved', i.started_at desc limit 200`, [agencyId, id]));
+  from pc_incident i where ($1 = any(i.agencies) or (i.everyone and i.started_at >= (select created_at from agency where id = $1))) and ($2::uuid is null or i.id = $2) order by i.state = 'resolved', i.started_at desc limit 200`, [agencyId, id]);
 
 defineAction({
   name: 'list_service_incidents', title: 'SupportSync incidents', effect: 'read', permission: ['compliance.manage'], description: 'Incidents of SupportSync that affected this agency: status, dates, updates, and whether personal information was affected.', input: z.object({}),

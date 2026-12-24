@@ -871,7 +871,7 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
 
 // ---------- Completed appointment to draft note ----------
 
-const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
+export const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
 
 /** One visit as a row of its own, also when it is a day of a repeating appointment. The caller has checked that the person may open it. */
 export const visitRow = (ctx: Ctx, id: string, occurrence?: string | null): Promise<EventRow> => single(ctx, id, occurrence, new UndoLog(ctx));

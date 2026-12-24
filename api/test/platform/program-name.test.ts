@@ -12,6 +12,8 @@ const ALONE: Record<string, [places: number, why: string]> = {
   'modules/programs/case-work.ts': [1, 'the programs a case can move to'], 'modules/programs/rules.ts': [1, 'the rules of a program'], 'modules/casework/supervisor.ts': [1, 'the choices of a filter; the database counts no tagged case for them'],
   'routes/exchange.ts': [1, 'choices in the settings'], 'routes/meds.ts': [2, 'which programs give medication'], 'routes/reports.ts': [1, 'choices of a filter'], 'modules/scheduling/events.ts': [1, 'read with its tag; presentInstance names it with mayNameProgram'],
   'modules/exchange/outbound.ts': [1, 'the file a health plan is owed, which names the program to the plan'],
+  'modules/compliance/auditors.ts': [2, 'which programs an auditor is approved for'], 'modules/compliance/program.ts': [1, 'the programs a staff member works in'], 'modules/export/agency-export.ts': [1, 'the program an export is limited to, neutral when it has a tag'],
+  'modules/intake/web-referral.ts': [1, 'the programs a public referral form offers'], 'modules/platform-console/support-access.ts': [2, 'which program support access is limited to'],
   'modules/security/telling-words.ts': [1, 'compares words with the names and gives back only the tag'],
 };
 const root = new URL('../../src/', import.meta.url);
