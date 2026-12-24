@@ -114,7 +114,7 @@ defineAction({
     if (i.answer === 'accepted') {
       if (!number && !claim.payer_claim_number) throw fieldError('payer_claim_number', 'Payer claim number is required.');
       await update(ctx, 'claim_submission', String(sent.id), { ...answer, status: 'accepted', errors: null });
-      const saved = await update(ctx, 'claim', claim.id, { status: 'accepted', ...(number ? { payer_claim_number: number } : {}), last_status: 'Accepted for processing', last_status_at: at }, `The payer accepted the claim on ${usDay(i.on)}`);
+      const saved = await update(ctx, 'claim', claim.id, { status: 'accepted', ...(number ? { payer_claim_number: number } : {}), last_status: 'Accepted for processing', last_status_at: at, last_status_source: 'Staff' }, `The payer accepted the claim on ${usDay(i.on)}`);
       // The answer ends the follow-up on an earlier rejection and on a claim that had no answer, as an electronic answer does.
       const { settleFollowUp } = await import('./posting.js'); await settleFollowUp(ctx, saved, null, `Accepted by the payer on ${usDay(i.on)}`, ['rejection', 'no_response']);
       return { claim: saved, work_item: null };

@@ -31,6 +31,8 @@ export function objectsRead(def: ReportDefinition, objects: Map<string, Resolved
   for (const m of def.measures ?? []) { follow(def.object, m.field); filters(m.filters); }
   for (const c of def.calcs ?? []) formulaFields(c.formula).forEach((ref) => follow(def.object, ref));
   for (const b of def.buckets ?? []) follow(def.object, b.source);
+  for (const b of def.blocks ?? []) { out.add(b.object); follow(b.object, b.row.field); filters(b.filters, b.object); }
+  for (const p of def.prompts ?? []) follow(def.object, p.field);
   for (const r of def.related ?? []) { out.add(r.object); follow(r.object, r.field); filters(r.filters, r.object); }
   return out;
 }
@@ -44,6 +46,7 @@ export function seesAll(ctx: Ctx, def: ReportDefinition, objects: Map<string, Re
 export function totalsProblem(def: ReportDefinition, objects: Map<string, ResolvedObject>): string | null {
   const mine = (list: ReportFilter[] | undefined) => (list ?? []).some((f) => [f.value].flat().includes('me'));
   if (mine(def.filters) || (def.measures ?? []).some((m) => mine(m.filters)) || (def.related ?? []).some((r) => mine(r.filters))) return 'A report of agency totals cannot be limited to “me”.';
+  if (def.blocks?.length) return 'A report with several kinds of records side by side is only for people who may open the records.';
   if (!(def.rows ?? []).length && !(def.cols ?? []).length) return 'Group the report first, so that it shows totals and not individual records.';
   const closed = [...objectsRead(def, objects)].map((key) => objects.get(key)?.base).find((o) => o?.ownAccessRule);
   return closed ? `${closed.plural} are visible only to people named on them, so agency total reports can’t include them.` : null;

@@ -338,6 +338,9 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const final = await forms.finalize(intake, id, { statement: true });
     await expect(forms.acknowledge(intake, id, { reference: 'X' })).rejects.toThrow(/was sent before/);
     await expect(forms.send(intake, id, { via: 'portal', sentAt: '2027-02-01T00:00:00Z' })).rejects.toThrow(/future/);
+    // What was finalized is looked at once more: a value that changed in the records stops the send until it is corrected (PROG-042).
+    const { member: who } = await forms.load(intake, id).then((l) => l.subject); const phone = who ? { o: 'member', id: String(who.id), k: 'first_name', was: who.first_name } : { o: 'referral', id: referral.id, k: 'person_first_name', was: (await engine.getRecord(intake, 'referral', referral.id, { system: true })).person_first_name };
+    await engine.updateRecord(intake, phone.o, phone.id, { [phone.k]: 'Zzchanged' }, { system: true }); await expect(forms.send(intake, id, { via: 'portal' })).rejects.toThrow(/records changed after this form was finalized/); await engine.updateRecord(intake, phone.o, phone.id, { [phone.k]: phone.was }, { system: true });
     const sent = await forms.send(intake, id, { via: 'portal', reference: 'Upload 4411' });
     expect(sent).toMatchObject({ status: 'sent', sent: { by: 'Ida Intake', via: 'portal', reference: 'Upload 4411', acknowledgeBy: expect.stringMatching(/^2027-01-17/), late: false } });
     await expect(forms.send(intake, id, { via: 'fax' })).rejects.toThrow(/already recorded as sent/);

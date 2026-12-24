@@ -6,6 +6,7 @@ import '../modules/crm/lead-response.js';
 export async function consoleRoutes(app: FastifyInstance) {
   const { askReference, supportRoutes } = await import('../modules/platform-console/support-access.js'); app.addHook('preHandler', askReference); await app.register(supportRoutes);
   await app.register((await import('../modules/platform-console/readiness/http.js')).readinessRoutes);
+  await app.register((await import('../modules/platform-console/registry-added.js')).addedRegistryRoutes);
   await app.register((await import('../modules/platform-console/tenants/http.js')).tenantRoutes);
   await app.register((await import('../modules/platform-console/packs/http.js')).packsRoutes);
   await app.register((await import('../modules/platform-console/imports/http.js')).importsRoutes);
@@ -14,5 +15,6 @@ export async function consoleRoutes(app: FastifyInstance) {
   await app.register((await import('../modules/platform-console/tenants/life-http.js')).lifeRoutes);
   await app.register((await import('../modules/platform-console/operations-http.js')).operationsRoutes);
   await app.register((await import('../modules/guidance/http.js')).guidanceConsoleRoutes);
+  await app.register((await import('../modules/exchange/console.js')).planFileLayoutRoutes);
   await app.register((await import('../modules/planforms/library/http.js')).formLibraryRoutes);
 }

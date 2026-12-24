@@ -15,7 +15,9 @@ import { assertMaySee, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visib
 import { toDay } from './rules.js';
 import { monthsOn, percentile, rangesAt, readingOf, DEFAULT_RANGES, VITALS, type VitalRange } from './vital-ranges.js';
 
-registerDdl(`create table if not exists growth_reference (chart text not null, sex text not null, months numeric not null, l numeric not null, m numeric not null, s numeric not null, source text not null, primary key (chart, sex, months))`);
+registerDdl(`create table if not exists growth_reference (chart text not null, sex text not null, months numeric not null, l numeric not null, m numeric not null, s numeric not null, source text not null, primary key (chart, sex, months))`,
+  // Who asked and was told that there is nothing for an empty part of the record. No line here: nobody asked.
+  `create table if not exists chart_none (agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, section text not null, source text, by_id text, by_name text not null, on_day date not null, primary key (agency_id, member_id, section))`);
 
 const id = (what: string) => z.uuid(`${what} is required.`).describe(`The ${what.toLowerCase()}.`);
 export const SECTIONS = ['problems', 'medications', 'allergies', 'vitals', 'labs', 'immunizations', 'procedure', 'family', 'social', 'stays'] as const;
@@ -59,6 +61,33 @@ export async function noMedications(ctx: Ctx, memberId: string): Promise<{ by: s
   const [r] = await query<{ by: string; on: string; none: boolean }>(`select completed_by_name as by, to_char(performed_on, 'YYYY-MM-DD') as on, coalesce(no_medications, false) as none from o_medication_reconciliation where agency_id = $1 and member_id = $2 and deleted_at is null and completed_at is not null order by completed_at desc limit 1`, [ctx.agency.id, memberId]);
   return r?.none ? { by: r.by, on: r.on } : null;
 }
+
+/** The parts of the record where "none" is an answer somebody gave, with the record that ends it. Medications and allergies keep theirs on their own review. */
+const NONE_OF: Record<string, { object: string; kind?: string }> = { problems: { object: 'diagnosis' }, labs: { object: 'lab_result' }, immunizations: { object: 'immunization' }, procedure: { object: 'health_history', kind: 'procedure' }, family: { object: 'health_history', kind: 'family' }, social: { object: 'health_history', kind: 'social' }, stays: { object: 'transition_event' } };
+export async function noneReported(ctx: Ctx, memberId: string): Promise<Record<string, { by: string; on: string }>> {
+  const rows = await query<{ section: string; by: string; on: string }>(`select section, by_name as by, on_day::text as on from chart_none where agency_id = $1 and member_id = $2`, [ctx.agency.id, memberId]);
+  return Object.fromEntries(rows.filter((r) => ctx.can(`${NONE_OF[r.section]?.object}.view`)).map((r) => [r.section, { by: r.by, on: r.on }]));
+}
+defineAction({
+  name: 'record_none_reported', title: 'Record that there is none', effect: 'change', permission: ['member.view'],
+  description: 'Records that somebody asked about one part of the health record (problems, lab results, immunizations, surgeries, family history, social history, stays) and there is nothing to list, with the name of the person asking and the date.',
+  input: z.object({ member_id: id('Member'), section: z.enum(['problems', 'labs', 'immunizations', 'procedure', 'family', 'social', 'stays']).describe('The part of the record.'), source: z.string().max(60).describe('Who said so, from the list of information sources.') }),
+  run: async (ctx, i) => {
+    const of = NONE_OF[i.section]!; assertCan(ctx, `${of.object}.create`); await getRecord(ctx, 'member', i.member_id);
+    const { records } = await listRecords(ctx, of.object, { filters: [{ field: 'member_id', op: 'eq', value: i.member_id }, ...(of.kind ? [{ field: 'kind', op: 'eq' as const, value: of.kind }] : [])], pageSize: 200 });
+    if (visibleTo(ctx, records).some((r) => of.object !== 'diagnosis' || r.status === 'active')) throw conflict('There are entries in this part of the record.');
+    const s = signerOf(ctx); const name = `${s.name}${s.credentials ? `, ${s.credentials}` : ''}`;
+    await query(`insert into chart_none (agency_id, member_id, section, source, by_id, by_name, on_day) values ($1, $2, $3, $4, $5, $6, $7) on conflict (agency_id, member_id, section) do update set source = excluded.source, by_id = excluded.by_id, by_name = excluded.by_name, on_day = excluded.on_day`, [ctx.agency.id, i.member_id, i.section, i.source, s.id, name, todayOf(ctx)]);
+    await logEvent(ctx, 'member', await getRecord(ctx, 'member', i.member_id), 'update', `None reported: ${{ problems: 'problems', labs: 'lab results', immunizations: 'immunizations', procedure: 'surgeries and procedures', family: 'family history', social: 'social history', stays: 'hospital stays' }[i.section]}`);
+    return { ok: true };
+  },
+});
+// The first entry ends the answer. An entry with restricted information does not: it would tell everybody that there is one.
+onRecordEvent(async (event) => {
+  if (event.type === 'deleted' || !event.record.member_id || event.record.sensitive === true || event.record.sensitive_tags) return;
+  const section = Object.entries(NONE_OF).find(([, o]) => o.object === event.object && (!o.kind || o.kind === event.record.kind))?.[0]; if (!section) return;
+  await query(`delete from chart_none where agency_id = $1 and member_id = $2 and section = $3`, [event.ctx.agency.id, event.record.member_id, section]);
+});
 
 defineAction({
   name: 'record_no_medications', title: 'Record that the member takes no medication', effect: 'change', permission: ['medication_reconciliation.create'],

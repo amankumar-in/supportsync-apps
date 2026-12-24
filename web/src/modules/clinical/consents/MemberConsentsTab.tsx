@@ -1,9 +1,13 @@
 // Consents and disclosures on the member chart: the ASCMI panel, the agency's checklist, the consent ledger,
 // recording, revoking and ending a consent, the "Can we share this?" check and the disclosure log.
-import { Section } from '../../../ui/Page';
+import { Section, Status } from '../../../ui/Page';
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, MinusCircleOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, Input, Modal, Radio, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, Input, Modal, Radio, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { Choose } from '../../../ui/Choose';
+import { act } from '../../cards/data';
+import { Ask } from '../../programs/Ask';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
@@ -126,11 +130,9 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
   const { ascmi } = panel;
   const label = usePickLabel();
   const onFile = Boolean(ascmi.id); const kept = !onFile && ascmi.status === 'active';
-  const live = ascmi.status === 'active' || ascmi.status === 'expiring';
   const record = panel.consents.find((c) => c.id === ascmi.id);
   return (
-    <Card className={`cl-card clc-ascmi clc-ascmi-${live ? 'live' : onFile ? 'ended' : 'none'}`}
-      title={<span className="cl-row">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
+    <Section title={<span className="cl-row">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
       extra={<div className="cl-row">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
       {!onFile ? (
         <Alert type={kept ? 'info' : 'warning'} showIcon title={ascmi.message ?? 'Not on file'} />
@@ -155,7 +157,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
           </div>
         </div>
       )}
-    </Card>
+    </Section>
   );
 }
 
@@ -186,7 +188,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
         typeof consent.child_treatment === 'boolean' ? { label: 'Substance use treatment', value: `${consent.child_treatment ? 'Yes' : 'No'}${consent.determined_by ? `, answered by ${personName(consent.determined_by)}` : ''}` } : null,
         { label: 'Signature method', value: label('consent_method', consent.method) },
         consent.collected_by ? { label: 'Collected by', value: personName(consent.collected_by) } : null,
-        consent.document_ref ? { label: 'Signed copy', value: consent.document_ref } : null, consent.witness ? { label: 'Witness', value: consent.witness } : null,
+        consent.document_id ? { label: 'Signed copy', value: <Link to={`/documents?doc=${consent.document_id}`} target="_blank">Open the signed copy</Link> } : consent.document_ref ? { label: 'Signed copy', value: consent.document_ref } : null, consent.witness ? { label: 'Witness', value: consent.witness } : null,
         consent.recording_ref ? { label: 'Recording', value: consent.recording_ref } : null,
         consent.reminder_on && live ? { label: 'Reminder date', value: formatDate(consent.reminder_on) } : null,
       ]} />
@@ -222,6 +224,47 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
 function SharedUnder({ consent }: { consent: ConsentRow }) {
   const { can } = useMeta(); const query = useDisclosures(can('disclosure.view') ? consent.member_id : undefined); const rows = (query.data?.disclosures ?? []).filter((d) => d.consent_id === consent.id);
   return rows.length ? <Section title="Disclosures under this consent" count={rows.length}><DisclosureTable rows={rows} empty="No disclosures" /></Section> : null;
+}
+
+/** Who authorized a child's psychotropic medication, and until when. The order itself is worked in Medications. */
+function MedicationConsents({ rows }: { rows: NonNullable<ConsentPanel['medications']> }) {
+  const label = usePickLabel();
+  if (!rows.length) return null;
+  return (
+    <Section title="Medication authorizations" count={rows.length}>
+      <DataTable rowKey="id" size="small" pagination={false} dataSource={rows} opens={{ to: (r) => `/medications/orders/${r.id}` }} scroll={{ x: 'max-content' }} cards={['by', 'signed', 'ends', 'state']} columns={[
+        { title: 'Medication', key: 'name', render: (_, r) => <strong>{r.medication}</strong> },
+        { title: 'Authorized by', key: 'by', render: (_, r) => label('med_authorization', r.authorization) },
+        { title: 'Date', key: 'signed', render: (_, r) => formatDate(r.on) },
+        { title: 'Expires', key: 'ends', render: (_, r) => (r.expires ? formatDate(r.expires) : 'No expiration') },
+        { title: 'Status', key: 'state', render: (_, r) => (r.state === 'expired' ? <Status tone="bad">Expired</Status> : r.state === 'stopped' ? <Status tone="none">Order stopped</Status> : <Status tone="good">In effect</Status>) },
+        { title: 'Document', key: 'doc', render: (_, r) => (r.document_id ? <Link to={`/documents?doc=${r.document_id}`} target="_blank">Open</Link> : <span className="cl-muted">Not on file</span>) },
+      ]} />
+    </Section>
+  );
+}
+
+const BASES = [{ value: 'member_consent', label: 'The member’s signed consent' }, { value: 'care', label: 'Treatment and care coordination' }, { value: 'member_request', label: 'The member asked for it' }, { value: 'law', label: 'A law or court order' }, { value: 'other', label: 'Another basis' }];
+/** Two programs of this agency, one member: why may one read what the other wrote? */
+function ProgramSharing({ memberId, pairs, canRecord }: { memberId: string; pairs: NonNullable<ConsentPanel['programs']>; canRecord: boolean }) {
+  const [asking, setAsking] = useState<(typeof pairs)[number] | null>(null);
+  if (!pairs.length) return null;
+  return (
+    <Section title="Sharing between our programs">
+      <DataTable rowKey={(p) => `${p.a.id}${p.b.id}`} size="small" pagination={false} dataSource={pairs} opens={canRecord ? { run: (p) => setAsking(p) } : null} scroll={{ x: 'max-content' }} cards={['basis', 'by']} columns={[
+        { title: 'Programs', key: 'name', render: (_, p) => <strong>{p.a.name} and {p.b.name}</strong> },
+        { title: 'Basis', key: 'basis', render: (_, p) => (p.basis ? <span>{BASES.find((b) => b.value === p.basis)?.label}<div className="cl-muted cl-small">{p.detail}</div></span> : <Status tone="warn">Not recorded</Status>) },
+        { title: 'Recorded', key: 'by', render: (_, p) => (p.by ? `${p.by}, ${formatDate(p.at)}` : '') },
+      ]} />
+      {asking && (
+        <Ask title={`Basis for sharing: ${asking.a.name} and ${asking.b.name}`} ok="Save" done="Basis recorded" onClose={() => setAsking(null)} initial={{ basis: asking.basis ?? undefined, detail: asking.detail ?? undefined }}
+          run={(v) => act('record_program_sharing', { member_id: memberId, program_a: asking.a.id, program_b: asking.b.id, basis: v.basis, detail: v.detail })}>
+          <Form.Item name="basis" label="Basis" rules={[{ required: true, message: 'Basis is required.' }]}><Choose options={BASES} /></Form.Item>
+          <Form.Item name="detail" label="What it rests on" extra="The form and its date, or who decided it. Ask your lawyer which bases your agency may use." rules={[{ required: true, whitespace: true, message: 'Say what it rests on.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
+        </Ask>
+      )}
+    </Section>
+  );
 }
 
 export function MemberConsentsTab({ member }: { member?: RecordRow }) {
@@ -267,7 +310,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
             <ConsentBasisPanel memberId={panel.member.id} />
             <div className="cl-no-print"><AscmiCard panel={panel} today={today} canCreate={canCreate} canSend={canSend} onRecord={() => (canSend ? setSending({ type: 'ascmi_ab133' }) : setWizard({ type: 'ascmi_ab133' }))} onOpen={setOpenId} /></div>
 
-            <Card className="cl-card cl-card-flush cl-no-print" title="Consent checklist">
+            <Section className="cl-no-print" title="Consent checklist">
               {panel.checklist.length === 0 ? <div className="clc-pad"><Blank>No checklist</Blank></div> : (
                 <ul className="clc-checklist">
                   {panel.checklist.map((item) => (
@@ -283,9 +326,9 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                   ))}
                 </ul>
               )}
-            </Card>
+            </Section>
 
-            <Card className="cl-card cl-card-flush cl-no-print" title={`Consent ledger (${panel.consents.length})`}>
+            <Section className="cl-no-print" title="All consents" count={panel.consents.length}>
               <div className="cl-table cl-table-plain">
                 <DataTable<ConsentRow> opens={{ run: (row) => setOpenId(row.id) }}
                   rowKey="id" size="small" dataSource={panel.consents} pagination={panel.consents.length > 15 ? { pageSize: 15 } : false} scroll={{ x: 980 }}
@@ -302,7 +345,9 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                   ]}
                 />
               </div>
-            </Card>
+            </Section>
+            <MedicationConsents rows={panel.medications ?? []} />
+            <ProgramSharing memberId={panel.member.id} pairs={panel.programs ?? []} canRecord={canCreate} />
 
             {(panel.restricted ?? []).length > 0 && (
               <Section title="Restricted consents" count={panel.restricted!.length}>

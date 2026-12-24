@@ -49,7 +49,7 @@ describe.skipIf(!url)('compliance registers', () => {
     const decided = await steps(officer, 'incident_report', r.id, 'outside', { mandated_report: 'no', outside_report: 'yes', outside_agency: 'ZZTEST Plan' });
     expect(decided.outside_report).toBe('yes');
     await expect(steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'x' })).rejects.toThrow(/not open/);
-    await steps(officer, 'incident_report', r.id, 'outside_done', { outside_agency: 'ZZTEST Plan', outside_reported_at: '2026-12-22T17:30:00Z', outside_reference: 'ZZ-1' });
+    await steps(officer, 'incident_report', r.id, 'outside_done', { outside_agency: 'ZZTEST Plan', outside_reported_at: '2026-12-22T17:30:00Z', method: 'phone', outside_reference: 'ZZ-1' });
     expect((await steps(officer, 'incident_report', r.id, 'close', { compliance_note: 'Reviewed.' })).status).toBe('closed');
   });
 

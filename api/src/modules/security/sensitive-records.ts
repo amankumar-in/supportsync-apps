@@ -173,6 +173,7 @@ export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, af
   for (const f of files) await setTags(ctx, 'document', f.id, TAG_KEYS.filter((t) => (f.tags ?? []).includes(t) || after.includes(t)));
   if (object !== 'conversation') await conversationsFollow(ctx, object, r.id, after);
   if (object === 'referral' || object === 'lead') { const { arrived, quietTasks } = await import('../intake/restricted.js'); await quietTasks(ctx, object, r.id); await openTags('arrival', async () => arrived(ctx, object, await getRecord(ctx, object, r.id, { system: true }))); }
+  if (object === 'episode') await (await import('../tasks/sensitive.js')).placeTasks(await systemCtx(ctx.agency.id));
 }
 
 /** A consent that closes takes its signed copy and the request it was signed on with it: they hold the same words. */
@@ -314,7 +315,7 @@ defineAction({
 export async function endApprovals(agencyId: string, today: string): Promise<number> {
   const done = await query<{ tag: SensitiveTag; role_id: string | null; user_id: string | null; ends_on: string; decided_by: string; name: string | null }>(`update tag_approval t set ended_at = $3 where t.agency_id = $1 and t.ended_at is null and t.ends_on < $2::date
     returning t.tag, t.role_id, t.user_id, t.ends_on::text as ends_on, t.decided_by, coalesce((select name from role where id = t.role_id), (select name from "user" where id = t.user_id)) as name`, [agencyId, today, now()]);
-  if (!done.length) return 0; const system = await systemCtx(agencyId); await (await import('../intake/restricted.js')).placeWaiting(system.agency);
+  const system = await systemCtx(agencyId); if (!done.length) { await (await import('../tasks/sensitive.js')).placeTasks(system); return 0; } await (await import('../intake/restricted.js')).placeWaiting(system.agency);
   for (const d of done) await audit({ agencyId, userId: null, userName: null, action: 'security', object: 'agency', recordId: agencyId, summary: `Access to the tag ${SENSITIVE_TAGS[d.tag]} for ${d.name ?? 'a former staff member'} ended on its end date`, changes: { access: { from: `Approved through ${d.ends_on}`, to: 'No decision' } } });
   const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and (user_id = any($2::text[]) or role_id = any($3::uuid[]))`, [agencyId, done.map((d) => d.user_id).filter(Boolean), done.map((d) => d.role_id).filter(Boolean)]);
   // Neutral: which tag it was is read on the page, not in a notice.

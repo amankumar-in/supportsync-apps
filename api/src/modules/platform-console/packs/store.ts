@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound } from '../../../lib/errors.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { allObjects, getObject, slug } from '../../../platform/registry.js';
+import { STARTER_PROGRAMS, starterProgram, starterTaskValues, starterValues } from '../../programs/starter-catalog.js';
 import { starterRules } from '../../workflow/automation.js';
 import { forgetAgencyWorkflows } from '../../workflow/runtime.js';
 import { ensureWorkflowTables } from '../../workflow/store.js';
@@ -381,15 +382,17 @@ function workflowItem(key: string): PackItem | null {
 
 /** Built only from what SupportSync really ships: the workflow template library and the starter automation rules. */
 export function starterPackContents(): Array<{ key: string; name: string; description: string; content: PackContent }> {
-  const make = (key: string, name: string, description: string, workflowKeys: string[]) => {
+  const make = (key: string, name: string, description: string, workflowKeys: string[], type?: string) => {
+    const start = type ? starterProgram(type) : undefined;
     const workflows = workflowKeys.map(workflowItem).filter((w): w is PackItem => Boolean(w));
     const rules = referralRules();
-    const content: PackContent = { format: PACK_FORMAT, formatVersion: 1, name, description, sections: { ...(workflows.length ? { workflows } : {}), ...(rules.length ? { automation_rules: rules } : {}) }, leftOut: [] };
+    const content: PackContent = { format: PACK_FORMAT, formatVersion: 1, name, description, sections: { ...(start ? { programs: [{ key: `${start.type}:${slug(start.code)}`, label: start.name, data: starterValues(start) }], task_templates: start.tasks.map((x) => ({ key: slug(x.name), label: x.name, data: starterTaskValues(x) })) } : {}), ...(workflows.length ? { workflows } : {}), ...(rules.length ? { automation_rules: rules } : {}) }, leftOut: [] };
     return { key, name, description, content };
   };
   return [
-    make('starter_ecm', 'ECM starter', 'The Enhanced Care Management workflow, referral-to-enrollment workflow, and referral follow-up rules from the SupportSync template library. Unconfirmed steps and deadlines are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment']),
-    make('starter_community_supports', 'Community Supports starter', 'A housing transition navigation outline, referral-to-enrollment workflow, and referral follow-up rules. Every step is marked “to verify” until the agency checks it against its contract.', ['cs_housing_navigation', 'referral_to_enrollment']),
+    make('starter_ecm', 'ECM starter', 'The program with its words, closing checklist and task templates, the Enhanced Care Management workflow, referral-to-enrollment workflow, and referral follow-up rules from the SupportSync template library. Unconfirmed steps and deadlines are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
+    make('starter_community_supports', 'Community Supports starter', 'The program with its words, closing checklist and task templates, the housing transition navigation outline, referral-to-enrollment workflow and the referral follow-up rules. Every step is marked “to verify” until the agency checks it against its contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
+    ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, 'The program with its words, closing checklist and task templates, the general referral-to-enrollment workflow and the referral follow-up rules. Every answer that belongs to a health plan is empty.', ['referral_to_enrollment'], s.type)),
   ].filter((p) => Object.keys(p.content.sections).length > 0);
 }
 

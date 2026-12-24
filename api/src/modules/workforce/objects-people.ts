@@ -3,7 +3,8 @@
 // of record and hour logs, time off, onboarding and offboarding checklists, check-in notes and targets.
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
 import type { Ctx } from '../../lib/context.js';
@@ -33,7 +34,7 @@ list('wf_credential_type', 'Credential type', [
   c('professional_license', 'Professional license'), c('certification', 'Certification'), c('board_certification', 'Board certification'), c('dea', 'DEA registration'),
   c('medi_cal_enrollment', 'Medi-Cal provider enrollment'), c('liability_insurance', 'Liability insurance certificate'), c('background_check', 'Background check'),
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
-  c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
+  c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('confidentiality_agreement', 'Signed confidentiality agreement'), c('device_encryption', 'Encrypted computer confirmation'), c('other', 'Other'),
 ]);
 // The license types a decision can ask for, and the standings. Which of them count is said where the decision is made (license.ts).
 list('wf_override_license', 'License type', [c('physician', 'Licensed Physician'), c('np', 'Nurse Practitioner'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('pa', 'Physician Assistant'), c('psych_pa', 'Psychiatric Physician Assistant'), c('rn', 'Registered Nurse'), c('lvn', 'Licensed Vocational Nurse'), c('pharmacist', 'Licensed Pharmacist'), c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('lep', 'Licensed Educational Psychologist'), c('other', 'Other')], true);
@@ -82,7 +83,7 @@ defineObject({
     user('supervisor_id', 'Supervisor'), bool('can_supervise', 'Supervisor of record eligible', { help: 'Required to be a supervisor of record.' }),
     text('supervising_license', 'Supervising license'), text('can_supervise_set_by', 'Supervisor status set by', { readOnly: true }), datetime('can_supervise_set_at', 'Supervisor status date', { readOnly: true }),
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
-    pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
+    pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), bool('own_computer', 'Uses their own computer'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
     json('program_ids', 'Programs', { readOnly: true }),
     phone('work_phone', 'Work phone'), text('work_phone_extension', 'Extension', { maxLength: 10 }), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
@@ -91,7 +92,7 @@ defineObject({
     date('recredential_due', 'Recredentialing due date'),
   ],
   sections: [
-    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization'] },
+    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization', 'own_computer'] },
     { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'can_supervise', 'supervising_license', 'caseload_capacity'] },
     { key: 'skills', label: 'Credentials and languages', columns: 3, fields: ['credential_suffix', 'staff_classification', 'npi', 'taxonomy_code', 'languages', 'specialties', 'populations', 'availability_note'] },
     { key: 'contact', label: 'Work contact', columns: 3, fields: ['work_phone', 'work_phone_extension', 'work_email', 'photo_url', 'about'] },
@@ -137,7 +138,81 @@ defineObject({
   },
 });
 
+// ----- Staff documents (WORK-011): filed under a category with an optional expiry. HR-only ones are read by HR and the person alone. -----
+list('wf_document_category', 'Staff document category', [c('hiring', 'Hiring'), c('agreement', 'Agreement'), c('identification', 'Identification'), c('health', 'Health'), c('performance', 'Performance'), c('policy', 'Policy'), c('other', 'Other')]);
+defineObject({
+  key: 'staff_document', label: 'Staff document', plural: 'Staff documents', group: 'workforce', icon: 'file', hidden: true, everyoneViews: true, writePermission: 'workforce.hr',
+  description: 'Document kept about a staff member',
+  nameField: 'title',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), text('title', 'Title', { required: true, searchable: true }), pick('category', 'Category', 'wf_document_category', { required: true }),
+    date('expires_on', 'Expires on'), bool('hr_only', 'Only HR and the person', { default: true }), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'expires_on', 'hr_only', 'notes'] }],
+  listColumns: ['title', 'category', 'expires_on', 'hr_only'],
+  defaultSort: { field: 'created_at', dir: 'desc' },
+  rowFilter: (ctx, param) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or (t.hr_only is not true and t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)))`),
+});
+
+// ----- The agency's own contracts and the duties they set (WORK-329, WORK-331). Each duty is a task with a due date. -----
+const contractsOnly = (ctx: Ctx) => (ctx.can('workforce.manage') || ctx.can('compliance.manage') ? null : 'false');
+list('wf_contract_duty_type', 'Contract duty type', [c('deliverable', 'Deliverable'), c('report', 'Report')]);
+defineObject({
+  key: 'agency_contract', label: 'Contract', plural: 'Contracts', group: 'workforce', icon: 'file-protect', numberPrefix: 'AC', everyoneViews: true, writePermission: 'workforce.manage', dateField: 'end_date',
+  description: 'A contract of the agency, its end and notice dates and its duties',
+  nameField: 'name', rowFilter: contractsOnly,
+  fields: [
+    text('name', 'Contract', { required: true, searchable: true }), text('counterparty', 'Counterparty', { required: true, searchable: true }), json('program_ids_covered', 'Programs covered', { listOf: 'program' }),
+    date('effective_date', 'Effective date', { required: true }), date('end_date', 'End or renewal date'), num('notice_days', 'Notice period (days)', { min: 0, max: 730 }),
+    user('owner_id', 'Owner', { required: true, default: '$me' }), area('contacts', 'Contacts'), ref('document_id', 'Contract document', 'document'), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Contract', columns: 2, fields: ['name', 'counterparty', 'program_ids_covered', 'effective_date', 'end_date', 'notice_days', 'owner_id', 'contacts', 'document_id', 'notes'] }],
+  listColumns: ['name', 'counterparty', 'effective_date', 'end_date', 'notice_days', 'owner_id'],
+  related: [{ object: 'contract_duty', field: 'contract_id', label: 'Duties' }],
+  defaultSort: { field: 'end_date', dir: 'asc' },
+});
+defineObject({
+  key: 'contract_duty', label: 'Contract duty', plural: 'Contract duties', group: 'workforce', icon: 'check-square', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'due_date', route: '/o/agency_contract',
+  description: 'A deliverable or report a contract asks for',
+  nameField: 'title', rowFilter: contractsOnly,
+  fields: [
+    ref('contract_id', 'Contract', 'agency_contract', { required: true }), pick('type', 'Type', 'wf_contract_duty_type', { required: true, default: 'deliverable' }), text('title', 'Duty', { required: true, searchable: true }),
+    date('due_date', 'Due date', { required: true }), num('repeats_months', 'Repeats every (months)', { min: 0, max: 60 }), user('owner_id', 'Owner', { required: true, default: '$me' }),
+    text('source_clause', 'Contract clause'), date('done_on', 'Done on', { dates: 'not_future' }),
+  ],
+  sections: [{ key: 'main', label: 'Duty', columns: 2, fields: ['contract_id', 'type', 'title', 'due_date', 'repeats_months', 'owner_id', 'source_clause', 'done_on'] }],
+  listColumns: ['title', 'type', 'due_date', 'owner_id', 'done_on'],
+  defaultSort: { field: 'due_date', dir: 'asc' },
+});
+
+// The agency's own cost codes; SupportSync ships none. A retired code is not offered again and stays on old entries (WORK-190).
+list('wf_cost_code', 'Cost code', []);
+
 // ----- Credentials -----
+list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
+// Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
+defineObject({
+  key: 'clearance_override', label: 'Clearance override', plural: 'Clearance overrides', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'CO', addOnly: true, kept: true, writePermission: 'credentialing.manage', route: '/workforce/credentials',
+  description: 'An approval to work with members before a requirement is met',
+  nameTemplate: '{number}',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), pick('item', 'Requirement', 'wf_clearance_item', { required: true }), area('reason', 'Reason', { required: true }), date('ends_on', 'Ends on', { required: true }),
+    user('approved_by', 'Approved by', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Override', columns: 3, fields: ['number', 'user_id', 'item', 'ends_on', 'approved_by', 'reason'] }],
+  listColumns: ['number', 'user_id', 'item', 'ends_on', 'approved_by'],
+  defaultSort: { field: 'ends_on', dir: 'desc' },
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('credentialing.read') ? null : `t.user_id = ${param(ctx.user.id)}`),
+  hooks: {
+    beforeSave: async (ctx, next) => {
+      if (next.user_id === ctx.userId) throw badRequest('Another staff member approves an override for you.');
+      const [agency] = await ctx.query<{ timezone: string }>('select timezone from agency where id = $1', [ctx.agencyId]);
+      if (String(next.ends_on) < dayIn(agency?.timezone ?? 'America/Los_Angeles', now())) throw badRequest('Choose an end date that is not in the past.');
+      next.approved_by = ctx.userId;
+    },
+  },
+});
+
 defineObject({
   key: 'staff_credential', label: 'Credential', plural: 'Credentials', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'CR', dateField: 'expiry_date', route: '/workforce/credentials',
   description: 'Licenses, certifications and other expiring items',
@@ -165,7 +240,7 @@ defineObject({
   defaultSort: { field: 'expiry_date', dir: 'asc' },
   // A person sees their own items and those of the people they supervise. Background and health checks are among
   // them, so the whole list is for the people who manage credentialing or staff records.
-  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('credentialing.read') ? null
     : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null))`),
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -265,7 +340,7 @@ defineObject({
     pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
     num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
-    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { }),
+    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
     pick('status', 'Status', 'wf_course_status', { default: 'active', required: true }), area('description', 'Description'),
     ref('quiz_form_id', 'Quiz', 'form_definition', { }), num('pass_mark', 'Passing score (%)', { min: 0, max: 100 }), num('attempt_limit', 'Attempt limit', { min: 1, max: 20 }),
     text('pack', 'Training pack', { }), text('note', 'Learner note'), json('versions', 'Version history', { readOnly: true }),
@@ -284,7 +359,7 @@ defineObject({
       takeInternal(next);
       if (existing && next.version !== undefined && String(next.version) !== String(existing.version ?? '')) {
         const history = Array.isArray(existing.versions) ? [...(existing.versions as unknown[])] : [];
-        history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName });
+        history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName, material: Boolean(next.material_change ?? existing.material_change) });
         next.versions = history;
       }
     },
@@ -434,6 +509,8 @@ defineObject({
       }
       if (value('is_substitute') && !value('end_date')) throw badRequest('A substitute needs an end date.');
       if (existing && next.supervisee_type !== undefined && next.supervisee_type !== existing.supervisee_type && !value('change_reason')) throw badRequest('Give a reason for changing the supervisee type.');
+      // Extending a placement or ending it early is kept with its reason (WORK-148).
+      if (existing?.end_date && next.end_date !== undefined && String(next.end_date ?? '') !== String(dayText(existing.end_date)) && !next.change_reason) throw fieldError('change_reason', 'Give a reason for changing the end date.');
     },
   },
 });

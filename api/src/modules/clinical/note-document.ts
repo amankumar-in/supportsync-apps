@@ -4,6 +4,7 @@ import { programName } from '../../platform/program-name.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { phoneText } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
@@ -56,7 +57,7 @@ export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: st
 }
 
 // ----- What billing will make of it -----
-const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
+const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'mobile_team', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
 export const changesBilling = (patch: Row): boolean => PRICED.some((k) => patch[k] !== undefined);
 /** The code and units this draft would be billed with, by the same choice as its charge, or what would hold it. No amounts: they stay with billing. */
 export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null> {
@@ -67,15 +68,22 @@ export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code:
 }
 
 // ----- Next steps -----
-export interface NextStep { id: string; text: string; kind: 'staff' | 'member'; assignee_id: string | null; backup_id: string | null; due_date: string | null }
-const Step = z.object({ id: z.uuid(), text: z.string().max(240, 'A next step has at most 240 characters.'), kind: z.enum(['staff', 'member']).default('staff'), assignee_id: z.string().max(80).nullish(), backup_id: z.string().max(80).nullish(), due_date: z.iso.date().nullish() });
-export async function checkSteps(ctx: Ctx, value: unknown, restricted: boolean): Promise<NextStep[] | null> {
+export interface NextStep { id: string; text: string; kind: 'staff' | 'member' | 'contact'; assignee_id: string | null; backup_id: string | null; due_date: string | null; /** The care team member somebody will reach (kind `contact`), with the name as it stood when the note was written. */ contact_id?: string | null; contact_name?: string | null }
+const Step = z.object({ id: z.uuid(), text: z.string().max(240, 'A next step has at most 240 characters.'), kind: z.enum(['staff', 'member', 'contact']).default('staff'), contact_id: z.uuid().nullish(), assignee_id: z.string().max(80).nullish(), backup_id: z.string().max(80).nullish(), due_date: z.iso.date().nullish() });
+export async function checkSteps(ctx: Ctx, value: unknown, restricted: boolean, memberId: unknown): Promise<NextStep[] | null> {
   const parsed = z.array(Step).max(30, 'A note has at most 30 next steps.').safeParse(value ?? []); if (!parsed.success) throw badRequest(parsed.error.issues[0]?.message ?? 'The next steps aren’t formatted correctly.');
-  const steps = parsed.data.map((s): NextStep => ({ id: s.id, text: s.text.trim(), kind: s.kind, assignee_id: s.kind === 'staff' ? s.assignee_id ?? null : null, backup_id: s.kind === 'staff' ? s.backup_id ?? null : null, due_date: s.due_date ?? null }));
+  const steps = parsed.data.map((s): NextStep => ({ id: s.id, text: s.text.trim(), kind: s.kind, assignee_id: s.kind !== 'member' ? s.assignee_id ?? null : null, backup_id: s.kind !== 'member' ? s.backup_id ?? null : null, due_date: s.due_date ?? null, ...(s.kind === 'contact' ? { contact_id: s.contact_id ?? null } : {}) }));
+  const team = [...new Set(steps.map((s) => s.contact_id).filter((x): x is string => Boolean(x)))]; const known = new Map(team.length ? (await query<{ id: string; name: string }>(`select id::text, name from o_care_team_member where agency_id = $1 and member_id = $2 and id = any($3::uuid[])`, [ctx.agency.id, memberId, team])).map((x) => [x.id, x.name]) : []);
+  for (const s of steps) if (s.kind === 'contact') { const name = known.get(s.contact_id ?? ''); if (!name) throw badRequest('Choose somebody on this member’s care team for the next step.'); s.contact_name = name; }
   if (restricted && steps.some((s) => s.kind === 'member')) throw badRequest('A restricted note can’t include a next step for the member, because next steps show on the member website.');
   const people = [...new Set(steps.flatMap((s) => [s.assignee_id, s.backup_id]).filter((x): x is string => Boolean(x)))];
   if (people.length && (await query(`select 1 from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [ctx.agency.id, people])).length < people.length) throw badRequest('One of the people chosen for a next step no longer works here.');
   return steps.length ? steps : null;
+}
+/** Whom to reach and how, for the person who does the step. */
+async function contactWords(ctx: Ctx, s: NextStep): Promise<string> {
+  if (s.kind !== 'contact' || !s.contact_id) return ''; const [c] = await query<{ name: string; organization_name: string | null; phone: string | null }>(`select name, organization_name, phone from o_care_team_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, s.contact_id]);
+  return c ? ` Contact ${[c.name, c.organization_name, phoneText(c.phone)].filter(Boolean).join(', ')}. Check what may be shared before you reach out.` : '';
 }
 const stepKey = (id: string) => `note_step:${id}`;
 /** Signing turns the steps into work: a task for staff, a to-do on the member website for the member. A step has one of them, however often the note is signed or corrected. */
@@ -89,7 +97,7 @@ export async function stepsToWork(ctx: Ctx, note: RecordRow): Promise<number> {
     }
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, key])).length) continue;
     // The words of a restricted note stay in the note: a task is read by more people.
-    const task = await createTask(ctx, { subject: note.sensitive === true ? `Follow up on note ${String(note.number)}` : s.text, description: `Next step from note ${String(note.number)}.`, assignee_id: s.assignee_id ?? String(note.author_id), due_date: s.due_date, member_id: String(note.member_id), episode_id: (note.episode_id as string | null) ?? null, type: 'follow_up', source: 'Note', source_key: key, words: true });
+    const task = await createTask(ctx, { subject: note.sensitive === true ? `Follow up on note ${String(note.number)}` : s.text, description: `Next step from note ${String(note.number)}.${note.sensitive === true ? '' : await contactWords(ctx, s)}`, assignee_id: s.assignee_id ?? String(note.author_id), due_date: s.due_date, member_id: String(note.member_id), episode_id: (note.episode_id as string | null) ?? null, type: 'follow_up', source: 'Note', source_key: key, words: true });
     if (s.backup_id) await updateRecord(ctx, 'task', task.id, { backup_assignee_id: s.backup_id }, { system: true }); made += 1;
   }
   return made;

@@ -15,13 +15,14 @@ import { area, bool, date, datetime, pick, text, user } from '../../objects/help
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js';
 import { notify as notifyFrom, systemCtx } from '../workflow/store.js';
 import { closeTask, createTask, notify, settingsOf, supervisorOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, ageOn, dayIn, toDay } from './rules.js';
 import {
   BIRTH_SUPPORTS, CRITERIA, firstLiveContact, firstVisit, LIVE, LIVE_METHODS, MATERNAL_CRITERIA, movesVisit, PREGNANCY, pregnancyClocks, QUALIFYING, screenPregnancy, screenStay, settled, STAY_SUPPORTS, stayClocks, TCS_SOURCE, thirdTrimester, withinYear,
-  type Clock, type ContactRow, type Path, type Support, type SupportLine, type SupportStatus,
+  type Clock, type ContactRow, type Path, type PregnancyClock, type Support, type SupportLine, type SupportStatus,
 } from './tcs-rules.js';
 
 const STAY = 'transition_event'; const PREG = 'pregnancy';
@@ -85,12 +86,12 @@ export function clocksOf(r: Record<string, unknown>, today: string, agencyDays: 
   const contactOn = toDay(r.follow_up_done_on); const discharge = eventDay(r);
   if (!qualifies(r)) {
     const due = toDay(r.follow_up_due) ?? (discharge ? addDays(discharge, agencyDays) : null);
-    return [{ key: 'contact', label: 'Follow-up contact', from: discharge, days: agencyDays, due, done: contactOn, required: false, note: 'The agency’s own target', state: contactOn ? (due && contactOn > due ? 'met_late' : 'met') : !due ? 'waiting' : today > due ? 'late' : 'due' }];
+    return [{ key: 'contact', label: 'Follow-up contact', from: discharge, days: agencyDays, due, done: contactOn, required: false, note: 'Agency goal', state: contactOn ? (due && contactOn > due ? 'met_late' : 'met') : !due ? 'waiting' : today > due ? 'late' : 'due' }];
   }
   const all = stayClocks({ path: pathOf(r), discharge, contactOn, visitOn: toDay(r.pcp_visit_on), closedOn: toDay(r.closed_on), movedTo, agencyContactDays: agencyDays, today });
   // On the pregnancy pathway the visits are on the pregnancy record, and a moderate one has its contact there too.
   if (pathOf(r) === 'maternal_high') return all.filter((c) => c.key !== 'visit');
-  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'The agency’s own target. The state’s contact clock is on the pregnancy record.' } : c));
+  if (pathOf(r) === 'maternal_moderate') return all.filter((c) => c.key !== 'visit').map((c) => (c.key === 'contact' ? { ...c, days: agencyDays, due: discharge ? addDays(discharge, agencyDays) : null, required: false, note: 'Agency goal. The state’s contact clock is on the pregnancy record.' } : c));
   return all;
 }
 
@@ -220,18 +221,19 @@ defineAction({
   name: 'update_transition_support', title: 'Update a support', effect: 'change', permission: ['transition_event.view'], description: 'Sets where one service or support stands on a transition or pregnancy checklist, with a note on what was done.',
   input: z.object({
     record_type: z.enum([STAY, PREG]).describe('The record the checklist belongs to.'), record_id: z.uuid().describe('The transition or the pregnancy.'), support: z.string().max(40).describe('The key of the support on the checklist.'),
-    status: z.enum(['needed', 'arranged', 'received', 'declined', 'not_needed']).describe('Where it stands.'), detail: z.string().trim().max(500).optional().describe('What was done, who provides it, or why it is not needed.'), referral_id: z.uuid().nullish().describe('The outgoing referral for it, when there is one.'),
+    status: z.enum(['needed', 'offered', 'arranged', 'received', 'declined', 'unavailable', 'alternative', 'not_needed']).describe('Where it stands.'), detail: z.string().trim().max(500).optional().describe('What was done, who provides it, or why it is not needed.'), referral_id: z.uuid().nullish().describe('The outgoing referral for it, when there is one.'),
   }),
   run: async (ctx, i) => {
     assertCan(ctx, `${i.record_type}.edit`); const r = await getRecord(ctx, i.record_type, i.record_id); if (!isOpen(r)) throw badRequest('This record is closed. Reopen it first.');
     const item = supportsFor(i.record_type, r).find((s) => s.key === i.support); if (!item) throw badRequest('This support is not on the checklist.');
     if (i.status === 'received' && !i.detail) throw badRequest('Details is required: say what the member received and when.');
+    if (['unavailable', 'alternative'].includes(i.status) && !i.detail) throw badRequest(i.status === 'unavailable' ? 'Details is required: say who was asked and why it is not available.' : 'Details is required: say what the member uses instead.');
     if (i.referral_id && (await getRecord(ctx, 'referral_out', i.referral_id)).member_id !== r.member_id) throw badRequest('Referral: choose one for this member.');
     const line: SupportLine = { key: i.support, status: i.status, detail: i.detail || null, on: todayOf(ctx), by: ctx.user.name, referral_id: i.referral_id ?? null };
     await sysUpdate(ctx, i.record_type, r.id, { supports: [...lines(r).filter((l) => l.key !== i.support), line] }, `${item.label}: ${WORDS[i.status]}`); return { id: r.id };
   },
 });
-const WORDS: Record<SupportStatus, string> = { needed: 'needed', arranged: 'arranged', received: 'received', declined: 'declined by the member', not_needed: 'not needed' };
+const WORDS: Record<SupportStatus, string> = { needed: 'needed', offered: 'offered', arranged: 'referred', unavailable: 'not available', alternative: 'an alternative is used', received: 'received', declined: 'declined by the member', not_needed: 'not needed' };
 /** Infant topics wait until a person has confirmed they apply, so nobody is asked about a baby after a loss. */
 export const supportsFor = (kind: Kind, r: Record<string, unknown>): Support[] => (kind === PREG ? BIRTH_SUPPORTS.filter((s) => s.group !== 'infant' || r.infant_support === true) : STAY_SUPPORTS.filter((s) => !s.stays || r.type === s.stays || (r.screen_answers as Record<string, unknown> | null)?.snf === 'yes'));
 
@@ -239,12 +241,14 @@ export const supportsFor = (kind: Kind, r: Record<string, unknown>): Support[] =
 function openPoints(kind: Kind, r: Record<string, unknown>): string[] {
   const list = supportsFor(kind, r); const have = lines(r); const out: string[] = [];
   if (kind === STAY) {
-    if (!r.follow_up_done_on && pathOf(r) !== 'lower') out.push('No live contact with the member');
+    // What a facility leaves behind is asked only after a stay in one: a move or a new health plan has no discharge.
+    if (!QUALIFYING.includes(String(r.type))) return r.follow_up_done_on || r.type === 'death' ? [] : ['No contact with the member yet'];
+    if (!r.follow_up_done_on && pathOf(r) !== 'lower') out.push('No contact with the member yet');
     if (['high', 'review', 'lower'].includes(pathOf(r)) && !r.pcp_visit_on && !r.visit_moved_to_id) out.push('No completed provider visit');
     if (!r.screened_on) out.push('Not screened for risk'); if (!r.summary_received_on) out.push('No discharge summary'); if (!r.licensed_med_review_on) out.push('No licensed medication reconciliation after discharge');
-  } else { if (!r.contact_on) out.push('No live contact after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting to be screened again'); }
+  } else { if (r.ended_on && !r.contact_on) out.push('No contact with the member after the pregnancy ended'); if (r.rescreen_due) out.push('Waiting to be screened again'); }
   const unsettled = list.filter((s) => { const l = have.find((x) => x.key === s.key); return kind === PREG ? !settled(l) : l && !settled(l); });
-  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports not settled` : `Not settled: ${unsettled.map((s) => s.label).join('; ')}`);
+  if (unsettled.length) out.push(unsettled.length > 4 ? `${unsettled.length} supports still open` : `Supports still open: ${unsettled.map((s) => s.label).join('; ')}`);
   if (kind === STAY && !have.length) out.push('Services and supports not reviewed');
   return out;
 }
@@ -331,10 +335,22 @@ export async function refreshPregnancy(ctx: Ctx, id: string): Promise<void> {
   const r = await getRecord(ctx, PREG, id, { system: true }); if (!isOpen(r)) return; const today = todayOf(ctx);
   const clocks = pregnancyClocks(factsOf(r, today)); const by = (k: string) => clocks.find((c) => c.key === k)!;
   await sysUpdate(ctx, PREG, id, { care_path: r.care_path ?? 'review', contact_due: by('contact').due, support_until: by('support').due }, 'Deadlines set');
-  if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', `Screen ${String(r.number)} for intensity`, toDay(r.rescreen_due) ?? today, { type: 'to_do' });
-  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start the support on ${String(r.number)}`, by('start').due);
-  if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', `Make the live contact due on ${String(r.number)}`, by('contact').due);
-  if (by('support').due) await ask(ctx, PREG, r, 'close', `Review ${String(r.number)} for closing`, by('support').due, { priority: 'normal', type: 'to_do' });
+  if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', `Screen the support level for ${String(r.number)}`, toDay(r.rescreen_due) ?? today, { type: 'to_do' });
+  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start support for ${String(r.number)}`, by('start').due);
+  if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', `Contact the member about ${String(r.number)}`, by('contact').due);
+  // The plan hears of the pregnancy within its own time. A rule nobody confirmed asks for the work without calling it late (PROG-199).
+  if (r.plan_told_on) await done(ctx, PREG, id, 'plan'); else if (r.first_visit_on) { const n = await planNotice(ctx, r); if (n.applies) await ask(ctx, PREG, r, 'plan', n.days === null ? `Ask the plan for its notice deadline for ${String(r.number)}` : `Notify the plan about ${String(r.number)}`, n.confirmed ? n.due : null, { description: n.days === null ? 'Not yet researched: the plan’s deadline is not on file.' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}.` }); }
+  if (by('support').due) await ask(ctx, PREG, r, 'close', `Review ${String(r.number)} and close it if it is finished`, by('support').due, { priority: 'normal', type: 'to_do' });
+}
+/** The plan's own time to hear of a pregnancy, from the rules of the member's program. */
+async function planNotice(ctx: Ctx, r: Record<string, unknown>): Promise<{ applies: boolean; days: number | null; confirmed: boolean; due: string | null }> {
+  const cases = await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' and program_id is not null order by (id = $3::uuid) desc nulls last, created_at desc`, [ctx.agency.id, r.member_id, r.episode_id ?? null]);
+  for (const c of cases) { const rule = await ruleFor(query, ctx.agency.id, c, 'pregnancy_notice_days', todayOf(ctx)); if (!rule) continue; const days = ruleNumber(rule); return { applies: true, days, confirmed: rule.confirmed, due: days !== null && r.first_visit_on ? addDays(toDay(r.first_visit_on)!, days) : null }; }
+  return { applies: false, days: null, confirmed: false, due: null };
+}
+async function planClock(ctx: Ctx, r: Record<string, unknown>, today: string): Promise<PregnancyClock[]> {
+  const n = await planNotice(ctx, r); if (!n.applies) return []; const told = toDay(r.plan_told_on); const late = Boolean(n.confirmed && n.due && (told ?? today) > n.due);
+  return [{ key: 'plan', label: 'Plan notified of the pregnancy', due: n.due, done: told, state: told ? (late ? 'met_late' : 'met') : !n.due ? 'waiting' : late ? 'late' : 'due', required: n.confirmed, note: n.days === null ? 'Not yet researched: the plan’s deadline is not on file' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}${r.first_visit_on ? '' : '. Add the date of the first prenatal visit'}` }];
 }
 const factsOf = (r: Record<string, unknown>, today: string) => ({ path: pathOf(r), identifiedOn: toDay(r.identified_on)!, dueDate: toDay(r.due_date), endedOn: toDay(r.ended_on), contactOn: toDay(r.contact_on), closedOn: toDay(r.closed_on), laterDischarge: toDay(r.later_discharge_on), startedOn: toDay(r.started_on), today });
 async function askRescreen(ctx: Ctx, memberId: string, why: string): Promise<void> {
@@ -343,15 +359,18 @@ async function askRescreen(ctx: Ctx, memberId: string, why: string): Promise<voi
 }
 onRecordEvent(async (event) => {
   if (event.object === 'diagnosis' && event.type === 'created') await askRescreen(event.ctx, String(event.record.member_id), 'A new diagnosis was added.');
+  if (event.object === 'referral' && event.type === 'created' && event.record.member_id) await askRescreen(event.ctx, String(event.record.member_id), 'A new referral came in.');
+  if (event.object === 'referral_out' && event.type === 'created' && event.record.member_id) await askRescreen(event.ctx, String(event.record.member_id), 'The member was referred to another service.');
+  if (event.object === 'episode' && event.type === 'updated' && 'acuity' in event.changes) await askRescreen(event.ctx, String(event.record.member_id), 'The acuity of the case changed.');
   if (event.object !== PREG || event.type === 'deleted') return;
-  if (event.type === 'created' || ['due_date', 'care_path', 'ended_on', 'later_discharge_on', 'rescreen_due'].some((k) => k in event.changes)) await refreshPregnancy(event.ctx, String(event.record.id));
+  if (event.type === 'created' || ['due_date', 'care_path', 'ended_on', 'later_discharge_on', 'rescreen_due', 'first_visit_on', 'plan_told_on', 'episode_id'].some((k) => k in event.changes)) await refreshPregnancy(event.ctx, String(event.record.id));
   // Open stays of this pregnancy follow its intensity.
   if (event.type === 'updated' && 'care_path' in event.changes) for (const s of await query<{ id: string; care_path: string | null; screen_answers: Record<string, unknown> | null }>(`select id, care_path, screen_answers from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'open') = 'open' and screen_answers is not null`, [event.ctx.agency.id, event.record.member_id]))
     if (s.screen_answers?.pregnancy === 'yes' && s.screen_answers.delivery !== 'no' && s.care_path !== event.record.care_path) await sysUpdate(event.ctx, STAY, s.id, { care_path: event.record.care_path }, 'Follows the pregnancy record');
 });
 const inPregnancy = (r: RecordRow, ctx: Ctx) => isOpen(r) && works(ctx, PREG);
 export const pregnancySteps: Step<S>[] = [
-  { key: 'screen', label: 'Screen for intensity', primary: (r) => !r.screened_on || Boolean(r.rescreen_due), open: inPregnancy, asks: async (r, ctx) => [...answersAsk(MATERNAL_CRITERIA, r, await shownPregnancy(ctx, String(r.member_id))), { ...area('note', 'Note'), rows: 3 }],
+  { key: 'screen', label: 'Screen support level', primary: (r) => !r.screened_on || Boolean(r.rescreen_due), open: inPregnancy, asks: async (r, ctx) => [...answersAsk(MATERNAL_CRITERIA, r, await shownPregnancy(ctx, String(r.member_id))), { ...area('note', 'Note'), rows: 3 }],
     run: async (ctx, r, v) => {
       const { note, ...answers } = v; const verdict = screenPregnancy(answers, await shownPregnancy(ctx, String(r.member_id)));
       if (pathOf(r) === 'maternal_high' && verdict.path !== 'maternal_high' && !note) throw badRequest('Note is required to lower the intensity.');
@@ -364,6 +383,8 @@ export const pregnancySteps: Step<S>[] = [
     run: async (ctx, r, v) => { if (String(v.on) < toDay(r.identified_on)!) throw badRequest('Start date: enter a day on or after the pregnancy was identified.'); await done(ctx, PREG, r.id, 'start'); if (v.lead !== r.owner_user_id) await notify(ctx, String(v.lead), 'You lead a support record', `Open ${String(r.number)} to see what is due.`, carePath(PREG, r.id)); return { patch: { started_on: v.on, owner_user_id: v.lead } }; } },
   { key: 'contact', label: 'Record contact', primary: (r) => Boolean(r.ended_on) && !r.contact_on, open: inPregnancy, asks: (_r, ctx) => contactAsks(todayOf(ctx)),
     run: async (ctx, r, v) => { await saveContact(ctx, PREG, r, 'member', v); return { patch: await readLog(ctx, PREG, r), note: (v.details as string | null) ?? null }; } },
+  { key: 'plan', label: 'Record notice to plan', open: (r, ctx) => inPregnancy(r, ctx) && !r.plan_told_on, asks: (_r, ctx) => [{ ...date('on', 'Date the plan was notified', { required: true, max: 0 }), initial: todayOf(ctx) }, text('how', 'How the plan was notified', { required: true, maxLength: 200 })],
+    run: async (ctx, r, v) => { await done(ctx, PREG, r.id, 'plan'); return { patch: { plan_told_on: v.on, plan_told_how: v.how }, note: String(v.how) }; } },
   { key: 'end', label: 'Record the end of the pregnancy', open: (r, ctx) => inPregnancy(r, ctx) && !r.ended_on, asks: () => [date('ended_on', 'Date the pregnancy ended', { required: true, max: 0 }), pick('outcome', 'Outcome', 'pregnancy_outcome', { required: true }), bool('infant_support', 'Infant support applies', { help: 'Check only after confirming privately that the infant is living and in the member’s care.', visibleWhen: { field: 'outcome', in: ['birth'] } })],
     run: async (ctx, r, v) => ({ patch: { ended_on: v.ended_on, outcome: v.outcome, infant_support: v.outcome === 'birth' && v.infant_support === true, rescreen_due: todayOf(ctx), rescreen_why: 'The pregnancy ended.' } }) },
   { key: 'infant', label: 'Change infant support', open: (r, ctx) => inPregnancy(r, ctx) && r.outcome === 'birth', asks: (r) => [{ ...bool('infant_support', 'Infant support applies', { help: 'Check only after confirming privately that the infant is living and in the member’s care.' }), initial: r.infant_support }], run: async (_ctx, _r, v) => ({ patch: { infant_support: v.infant_support === true } }) },
@@ -387,7 +408,7 @@ export async function careDetail(ctx: Ctx, kind: Kind, id: string) {
   const told = r.manager_told_at ?? r.acknowledged_at; const noticeDue = r.plan_aware_at ? new Date(new Date(String(r.plan_aware_at)).getTime() + 24 * 3_600_000) : null;
   return {
     record: r, steps, can_edit: works(ctx, kind) && isOpen(r), contacts, notes, today, source: TCS_SOURCE, qualifies: !stay || qualifies(r), path: pathOf(r),
-    clocks: stay ? clocksOf(r, today, settingsOf(ctx).transitionFollowUpDays, moved) : pregnancyClocks(factsOf(r, today)),
+    clocks: stay ? clocksOf(r, today, settingsOf(ctx).transitionFollowUpDays, moved) : [...pregnancyClocks(factsOf(r, today)), ...(await planClock(ctx, r, today))],
     notice: stay && qualifies(r) && noticeDue && !r.direct_notice ? { due: noticeDue.toISOString(), done: told ? new Date(String(told)).toISOString() : null, late: told ? new Date(String(told)) > noticeDue : now() > noticeDue } : null,
     supports: supportsFor(kind, r).map((s) => ({ ...s, line: lines(r).find((l) => l.key === s.key) ?? null })), open_points: isOpen(r) ? openPoints(kind, r) : [],
     related, pregnancy: mayPregnancy ? pregnancy : null, third_trimester: !stay && r.due_date ? thirdTrimester(toDay(r.due_date)!) : null,

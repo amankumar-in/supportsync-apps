@@ -146,5 +146,5 @@ export const MERGE_FIELDS: Array<{ key: string; label: string; group: 'person' |
   { key: 'me.first_name', label: 'Sender’s first name', group: 'sender' }, { key: 'me.name', label: 'Sender’s full name', group: 'sender' }, { key: 'me.title', label: 'Sender’s job title', group: 'sender' },
   // Filled in only by the messages about an appointment ("Sent for" on the template).
   { key: 'appointment.date', label: 'Date', group: 'appointment' }, { key: 'appointment.time', label: 'Time', group: 'appointment' }, { key: 'appointment.staff', label: 'Staff member', group: 'appointment' }, { key: 'appointment.location', label: 'Place', group: 'appointment' },
-  { key: 'link.appointment', label: 'Link to the appointment', group: 'appointment' },
+  { key: 'link.appointment', label: 'Link to the appointment', group: 'appointment' }, { key: 'link.video', label: 'Link to the video visit', group: 'appointment' },
 ];

@@ -69,6 +69,11 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const sent = await auth.submitRequest(admin, found.memberId, { route: 'portal', overrideReason: 'The plan’s nurse asked us by phone to send it today.' });
     const saved = await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true });
     expect(String(saved.notes)).toMatch(/Sent without: .*Reason: The plan’s nurse asked us by phone/);
+    // A named person put it into the plan's portal; once the plan's route names its people, only they can be chosen (PROG-095).
+    expect(saved.submitted_by_name).toBe(admin.user.name);
+    await db.query(`insert into o_billing_route (id, agency_id, payer_id, transaction, route_type, status, portal_users) select gen_random_uuid(), agency_id, payer_id, 'authorization', 'portal', 'approved', '["Pat Portal"]' from o_authorization where id = $1`, [sent.authorizationId]);
+    const next = await newCase({}, 'hospital'); await expect(auth.submitRequest(admin, next.memberId, { route: 'portal', overrideReason: 'ZZTEST' })).rejects.toThrow('Submitted by is required.'); await expect(auth.submitRequest(admin, next.memberId, { route: 'portal', portalUser: 'Someone Else', overrideReason: 'ZZTEST' })).rejects.toThrow(/account on the plan’s portal/);
+    const named = await auth.submitRequest(admin, next.memberId, { route: 'portal', portalUser: 'Pat Portal', overrideReason: 'ZZTEST' }); expect((await engine.getRecord(admin, 'authorization', String(named.authorizationId), { system: true })).submitted_by_name).toBe('Pat Portal'); await db.query(`delete from o_billing_route where status = 'approved' and portal_users::text like '%Pat Portal%'`);
     await expect(auth.submitRequest(viewer, assigned.memberId, { route: 'portal' })).rejects.toThrow(/cannot work on authorizations/);
   });
 

@@ -506,6 +506,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
 
   it('saving a booking page with no special hours keeps its open times, and stores languages as codes', async () => {
     const page = await make('booking_page', { active: true, name: 'Zztest hours page', slug: 'zztest-hours', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'instant', assignment: 'one', min_notice_minutes: 0, slot_increment: 60, window_days: 30, languages: ['English', 'Spanish'] });
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [ana.agency.id]);
     setNow(at(1, 7));
     const before = await booking.publicSlots(agencySlug, 'zztest-hours', { type: typeId, from: '2027-03-02', to: '2027-03-02' });
     expect(before.slots.length).toBeGreaterThan(0);

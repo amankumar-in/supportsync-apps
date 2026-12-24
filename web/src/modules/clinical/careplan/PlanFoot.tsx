@@ -6,10 +6,13 @@ import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../l
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
+import { CallCareTeam } from '../CareTeamContact';
+import { SignatureLines, type useMemberSignature } from '../MemberSignature';
 import { usePickLabel } from '../shared';
 import { Funds } from './PlanWork';
 import { saveRow, type PlanView, type TeamRow } from './data';
 
+type Asked = ReturnType<typeof useMemberSignature>;
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const inWords = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const small = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
@@ -40,7 +43,7 @@ function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal
 }
 
 function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: (p: TeamRow) => void; onAdd: () => void }) {
-  const { can, meta } = useMeta(); const { modal } = App.useApp(); const label = usePickLabel(); const edit = can('care_team_member.edit');
+  const { can, meta } = useMeta(); const { modal } = App.useApp(); const label = usePickLabel(); const edit = can('care_team_member.edit'); const [calling, setCalling] = useState<TeamRow | null>(null);
   const remove = (t: TeamRow) => modal.confirm({ title: `Remove ${t.name} from care team?`, content: 'The history is kept.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => saveRow('care_team_member', t.id, { active: false, end_date: agencyToday() }), 'Removed from care team') });
   return (
     <section>
@@ -51,10 +54,11 @@ function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: 
           <div><b>{t.name}</b><span>{[label('care_team_role', t.role), t.is_primary && 'primary', t.kind === 'internal' ? meta.agency.name : t.organization_name || t._labels?.organization_id].filter(Boolean).join(', ')}</span></div>
           <div>{t.phone && <a href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>}{t.fax && <span>Fax {formatPhone(t.fax)}</span>}{t.email && <a href={`mailto:${t.email}`}>{t.email}</a>}</div>
           <div className="pl-share"><span>{label('sharing_basis', t.sharing_basis) || 'No sharing basis'}{t.consent_status && `, consent ${label('consent_status', t.consent_status).toLowerCase()}${t.consent_expires_on ? ` until ${formatDate(t.consent_expires_on)}` : ''}`}</span>{t.sharing_note && <span>{t.sharing_note}</span>}</div>
-          {edit && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown>}
+          {(edit || t.kind === 'outside') && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(t.kind === 'outside' ? [{ key: 'c', label: 'Log call', onClick: () => setCalling(t) }] : []), ...(edit ? [{ key: 'e', label: 'Edit', onClick: () => onEdit(t) }, { key: 'x', label: 'Remove from care team', danger: true, onClick: () => remove(t) }] : [])] }}><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown>}
         </li>
       ))}</ul>
       {can('care_team_member.create') && <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={onAdd}>Care team member</Button></div>}
+      {calling && <CallCareTeam person={calling} memberId={view.plan.member_id} onClose={() => setCalling(null)} />}
     </section>
   );
 }
@@ -80,7 +84,7 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
   );
 }
 
-function Signatures({ view, onSign }: { view: PlanView; onSign: () => void }) {
+function Signatures({ view, onSign, asked, onAsk }: { view: PlanView; onSign: () => void; asked: Asked; onAsk: () => void }) {
   const { plan, head } = view; const { can, personName } = useMeta(); const label = usePickLabel(); const maySign = !['superseded', 'closed'].includes(plan.status) && can('care_plan.edit') && !plan.member_signed_at;
   const box = (name: string | null, role: string, how: string | null, extra?: React.ReactNode) => <div className={how ? 'is-signed' : undefined}><b>{name}</b><span>{role}</span>{how && <span>{how}</span>}{extra}</div>;
   return (
@@ -88,7 +92,8 @@ function Signatures({ view, onSign }: { view: PlanView; onSign: () => void }) {
       <h2>Signatures</h2>
       <div>
         {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${formatDateTime(plan.member_signed_at)}, ${label('consent_method', plan.member_signature_method).toLowerCase()}`, plan.member_signature_note && <span>{plan.member_signature_note}</span>)
-          : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && <Button size="small" onClick={onSign}>Record signature</Button>}</>)}
+          : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && asked.mayAsk && <Button size="small" onClick={onAsk}>Ask for signature</Button>}{maySign && <Button size="small" onClick={onSign}>Record paper or spoken signature</Button>}</>)}
+        {!plan.member_signed_at && asked.waiting && <SignatureLines lines={[asked.waiting]} may={maySign} />}
         {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Signed and submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}
         {plan.approved_at ? box(`${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''}`, 'Approved by', `Signed and approved ${formatDateTime(plan.approved_at)}`) : box(plan.reviewer_id ? personName(plan.reviewer_id) : 'Supervisor', 'Approver', null, <span>Not approved</span>)}
       </div>
@@ -96,6 +101,6 @@ function Signatures({ view, onSign }: { view: PlanView; onSign: () => void }) {
   );
 }
 
-export function PlanFoot(p: { view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; onTeam: (person?: TeamRow) => void }) {
-  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Funds view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} /></div>;
+export function PlanFoot(p: { view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; asked: Asked; onAsk: () => void; onTeam: (person?: TeamRow) => void }) {
+  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Funds view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} asked={p.asked} onAsk={p.onAsk} /></div>;
 }

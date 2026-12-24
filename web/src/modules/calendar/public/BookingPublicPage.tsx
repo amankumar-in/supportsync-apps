@@ -1,6 +1,7 @@
 // A public booking page (no sign-in), in English or Spanish and in the visitor's own time zone: pick
 // the kind of visit, a day with open times, a time, then a few details. A time another visitor just
 // took is refused clearly. The page asks only for what the agency turned on.
+import { cameFrom } from '../../../lib/came-from';
 import { ArrowLeftOutlined, CalendarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, ConfigProvider, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
@@ -68,7 +69,7 @@ function QuestionField({ q, label, needed, words }: { q: Question; label: string
 }
 
 /** Where the visitor came from: the utm_ values in the address the link was opened with. */
-const campaignFrom = (params: URLSearchParams) => Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'].map((k) => [k, params.get(k)] as const).filter((x): x is [string, string] => Boolean(x[1])).map(([k, v]) => [k, v.slice(0, 100)]));
+const campaignFrom = (params: URLSearchParams) => Object.fromEntries([...['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'].map((k) => [k, params.get(k)] as const), ['referrer', cameFrom()] as const].filter((x): x is [string, string] => Boolean(x[1])).map(([k, v]) => [k, v.slice(0, 100)]));
 
 /** The page is opened at its own address, or drawn by the public site with the agency and page given to it. */
 export function BookingPublicPage({ page: fixed }: { page?: { agency: string; slug: string } } = {}) {

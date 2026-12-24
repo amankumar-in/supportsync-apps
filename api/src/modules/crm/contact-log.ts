@@ -15,6 +15,7 @@ import { createRecord, getRecord, picklistOptions, updateRecord } from '../../pl
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { memberDetailsIn } from './partner-notes.js';
 
 registerDdl(
@@ -106,3 +107,19 @@ export async function carryAttempts(ctx: Ctx, leadId: string, memberId: string, 
   }
   return rows.map((r) => r.id);
 }
+
+defineAction({
+  name: 'lead_outreach_progress', title: 'Attempts to reach a lead', effect: 'read', permission: ['lead.view'],
+  description: 'How many tries to reach a lead are logged, how many its program asks for, and the earliest day for the next one.',
+  input: z.object({ lead_id: z.uuid().describe('The lead.') }),
+  run: async (ctx, i) => {
+    const lead = await getRecord(ctx, 'lead', i.lead_id);
+    if (!lead.program_id) return { done: 0, required: null, next_after: null };
+    const today = agencyToday(ctx);
+    const [needed, apart] = await Promise.all([ruleFor(query, ctx.agency.id, lead, 'outreach_attempts', today), ruleFor(query, ctx.agency.id, lead, 'outreach_spacing_days', today)]);
+    const [tries] = await query<{ n: number; last: Date | null }>(`select count(*)::int as n, max(occurred_at) as last from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type = any($3) and meta->>'outcome' is not null and coalesce(meta->>'direction', 'out') = 'out'`, [ctx.agency.id, lead.id, Object.keys(METHOD)]);
+    const required = ruleNumber(needed); const days = ruleNumber(apart);
+    const next = days && tries!.last && required && tries!.n < required ? addDays(dayOfValue(ctx.agency.timezone, tries!.last)!, days) : null;
+    return { done: tries!.n, required, next_after: next && next > today ? next : null };
+  },
+});

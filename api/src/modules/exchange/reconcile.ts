@@ -94,7 +94,7 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
     if (!c.why) m.reported += 1;
     const what = c.kind === 'note' ? `Note ${c.number ?? ''} (${how(c.method)})`.replace(/\s+\(/, ' (') : `Outreach attempt (${how(c.method)})`;
     const line = c.kind === 'note' ? byNote.get(c.id) : byAttempt.get(c.id);
-    const notePath = { path: c.kind === 'note' ? `/notes/${c.id}` : `/o/outreach_attempt/${c.id}`, label: c.kind === 'note' ? `Open note ${c.number ?? ''}`.trim() : 'Open the outreach attempt' };
+    const notePath = { path: c.kind === 'note' ? `/notes/${c.id}` : `/o/outreach_attempt/${c.id}`, label: c.kind === 'note' ? `Note ${c.number ?? ''}`.trim() : 'Outreach attempt' };
     if (line) matched.add(line.id);
     if (!line) {
       // A note that says it is not billable, and an attempt that does not count toward billing, are reported without a charge on purpose.

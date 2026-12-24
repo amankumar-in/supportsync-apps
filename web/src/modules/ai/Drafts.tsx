@@ -91,22 +91,33 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
   );
 }
 
+/** Rejecting a draft asks why, and takes no reason for an answer too (TELE-214). */
+function useReject(id: string | undefined, after: () => Promise<unknown>) {
+  const { modal, message } = App.useApp();
+  return () => {
+    let reason = '';
+    modal.confirm({ title: 'Reject this draft?', icon: null, okText: 'Reject', content: <Input.TextArea aria-label="Reason" placeholder="Reason (optional)" maxLength={300} autoSize={{ minRows: 2 }} onChange={(e) => { reason = e.target.value; }} />,
+      onOk: async () => { try { await act('dismiss_ai_draft', { id: id!, reason: reason.trim() || undefined }); await after(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } } });
+  };
+}
+
 /** A reply the AI prepared for the last message, above the box where the person writes. It is only a start: the person sends their own text. */
 export function ReplyDraft({ threadId, onUse }: { threadId: string; onUse: (text: string) => void }) {
-  const { message } = App.useApp(); const q = useDrafts({ type: 'conversation', id: threadId }); const d = q.data?.drafts.find((x) => x.kind === 'reply') as Draft<{ text: string }> | undefined; const [busy, setBusy] = useState(false); if (!d) return null;
+  const { message } = App.useApp(); const q = useDrafts({ type: 'conversation', id: threadId }); const d = q.data?.drafts.find((x) => x.kind === 'reply') as Draft<{ text: string }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
   const end = async (name: string) => { setBusy(true); try { await act(name, { id: d.id }); if (name === 'use_ai_draft') onUse(d.content.text); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
-  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply</strong></div><p>{d.content.text}</p><NotRead /><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={() => void end('dismiss_ai_draft')}>Dismiss</Button></div></div>;
+  return <div className="ai-reply"><div className="ai-title"><span className="ai-spark"><Spark /></span><strong>AI draft reply, not reviewed</strong></div><p>{d.content.text}</p><NotRead /><p className="ai-note">Starting with it puts the text in your reply. Nothing is sent until you send it.</p><div className="ai-review-act"><Button size="small" type="primary" ghost loading={busy} onClick={() => void end('use_ai_draft')}>Start with this draft</Button><Button size="small" disabled={busy} onClick={reject}>Reject</Button></div></div>;
 }
 
 interface Part { label: string; text?: string; items?: string[] }
 /** A draft made of text and lists beside the work it is for. `onUse` puts its text into the field on the screen. */
 export function TextDraft({ kind, record, useLabel, onUse }: { kind: string; record: { type: string; id: string }; useLabel?: string; onUse?: (text: string) => void }) {
-  const { message } = App.useApp(); const q = useDrafts(record); const d = q.data?.drafts.find((x) => x.kind === kind) as Draft<{ sections: Part[]; use?: string }> | undefined; const [busy, setBusy] = useState(false); if (!d) return null;
+  const { message } = App.useApp(); const q = useDrafts(record); const d = q.data?.drafts.find((x) => x.kind === kind) as Draft<{ sections: Part[]; use?: string }> | undefined; const [busy, setBusy] = useState(false); const reject = useReject(d?.id, () => q.refetch()); if (!d) return null;
   const end = async (name: string) => { setBusy(true); try { await act(name, { id: d.id }); if (name === 'use_ai_draft' && d.content.use) onUse?.(d.content.use); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
     <Card size="small" className="ss-gap-bottom ai-text">
-      <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>AI draft: {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</h3><span className="ai-note">Prepared {formatDateTime(d.made_at)} · {d.made_from}</span></div><div className="ai-review-act"><Button disabled={busy} onClick={() => void end('dismiss_ai_draft')}>{onUse ? 'Dismiss' : 'Remove'}</Button>{onUse && d.content.use && <Button type="primary" loading={busy} onClick={() => void end('use_ai_draft')}>{useLabel ?? 'Use this text'}</Button>}</div></header>
+      <header className="ai-review-head"><div><h3 className="ai-title"><span className="ai-spark"><Spark /></span>AI draft, not reviewed: {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</h3><span className="ai-note">Prepared {formatDateTime(d.made_at)} · {d.made_from}</span></div><div className="ai-review-act"><Button disabled={busy} onClick={reject}>{onUse ? 'Reject' : 'Remove'}</Button>{onUse && d.content.use && <Button type="primary" loading={busy} onClick={() => void end('use_ai_draft')}>{useLabel ?? 'Use this text'}</Button>}</div></header>
       {d.content.sections.map((s) => <section key={s.label}><h4 className="ai-sub">{s.label}</h4>{s.items ? <ul className="ai-points">{s.items.map((x) => <li key={x}>{x}</li>)}</ul> : <p className="ai-body">{s.text}</p>}</section>)}
+      {onUse && d.content.use && <p className="ai-note">Using it puts the text in the field, where you can change it. It is not saved until you save.</p>}
       <NotRead />
     </Card>
   );

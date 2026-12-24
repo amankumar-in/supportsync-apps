@@ -31,14 +31,14 @@ defineObject({
 /** Facts of a listing that a staff member may suggest to change. */
 export const LISTING_FACTS = ['name', 'needs', 'description', 'eligibility', 'groups', 'documents_needed', 'hours', 'hours_note', 'phone', 'email', 'website', 'street', 'unit', 'city', 'state', 'zip', 'county', 'service_area', 'languages', 'cost', 'cost_note', 'accepting', 'how_to_apply'] as const;
 defineObject({
-  key: 'resource', label: 'Directory listing', plural: 'Resource directory', group: 'crm', icon: 'environment', writePermission: 'resources.manage', route: '/directory', dateField: 'verified_on',
+  key: 'resource', label: 'Directory listing', plural: 'Directory listings', group: 'crm', icon: 'environment', writePermission: 'resources.manage', route: '/directory', dateField: 'verified_on',
   description: 'Community programs members can be sent to',
   nameField: 'name',
   fields: [
     text('name', 'Program name', { required: true, searchable: true, maxLength: 200 }), ref('organization_id', 'Organization', 'organization'), json('needs', 'Needs', { listOf: 'need_category', required: true }),
     area('description', 'Services offered', { required: true, searchable: true, maxLength: 4000 }), area('eligibility', 'Who is eligible', { searchable: true, maxLength: 2000 }), multi('groups', 'Intended for', 'resource_group'), area('documents_needed', 'Documents to bring', { maxLength: 2000 }), area('how_to_apply', 'How to apply', { maxLength: 2000 }),
     json('hours', 'Hours'), text('hours_note', 'Notes on hours', { maxLength: 300 }), phone('phone', 'Phone'), email('email', 'Email'), url('website', 'Website'),
-    ...address(), pick('county', 'County', 'county_ca'), text('service_area', 'Area served', { maxLength: 300, searchable: true }), num('latitude', 'Latitude', { decimals: 6, min: -90, max: 90, readOnly: true }), num('longitude', 'Longitude', { decimals: 6, min: -180, max: 180, readOnly: true }), bool('confidential_address', 'Address is confidential', { help: 'The city is shown and the street is left out, for example for a shelter.' }),
+    ...address(), pick('county', 'County', 'county_ca'), text('service_area', 'Area served', { maxLength: 300, searchable: true }), num('latitude', 'Latitude', { decimals: 6, min: -90, max: 90, readOnly: true }), num('longitude', 'Longitude', { decimals: 6, min: -180, max: 180, readOnly: true }), bool('confidential_address', 'Address is confidential', { help: 'Only the city is shown, for example for a shelter.' }), text('private_address', 'Confidential address', { maxLength: 300, seenWith: 'resources.manage' }),
     multi('languages', 'Languages', 'language'), pick('cost', 'Cost', 'resource_cost', { default: 'unknown' }), text('cost_note', 'Notes on cost', { maxLength: 300 }), pick('accepting', 'New clients', 'resource_accepting', { default: 'unknown', required: true }),
     json('translations', 'Translations'), text('source', 'Source', { readOnly: true }), datetime('loaded_at', 'Loaded', { readOnly: true }), text('source_key', 'Source ID', { readOnly: true }),
     date('verified_on', 'Last verified', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), text('verified_how', 'Verified how', { readOnly: true }), bool('flagged', 'Flagged', { readOnly: true }),
@@ -47,7 +47,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Program', columns: 2, fields: ['name', 'organization_id', 'needs', 'accepting', 'description', 'how_to_apply'] },
     { key: 'who', label: 'Eligibility', columns: 2, fields: ['groups', 'eligibility', 'documents_needed', 'languages', 'cost', 'cost_note'] },
-    { key: 'where', label: 'Location and hours', columns: 2, fields: [...addressKeys(), 'county', 'service_area', 'confidential_address', 'hours', 'hours_note'] },
+    { key: 'where', label: 'Location and hours', columns: 2, fields: [...addressKeys(), 'county', 'service_area', 'confidential_address', 'private_address', 'hours', 'hours_note'] },
     { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'email', 'website'] },
     { key: 'state', label: 'Listing', columns: 2, fields: ['status', 'verified_on', 'verified_by', 'verified_how', 'source', 'loaded_at', 'staff_notes', 'tags'] },
   ],
@@ -58,6 +58,11 @@ defineObject({
       const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); delete (next as Record<symbol, unknown>)[SYSTEM_WRITE];
       if (!Array.isArray(value('needs')) || !(value('needs') as unknown[]).length) throw fieldError('needs', 'Needs is required.');
       const { hoursProblem } = await import('../modules/resources/hours.js'); const bad = hoursProblem(value('hours')); if (bad) throw fieldError('hours', bad);
+      // The street and the ZIP code of a confidential place are kept apart, whichever way they arrive: no list, search, file or map has them.
+      if (value('confidential_address') === true) {
+        const said = (k: string) => String(value(k) ?? '').trim(); const street = [said('street'), said('unit')].filter(Boolean).join(' ');
+        if (street || said('zip')) { if (!next.private_address && (street || !existing?.private_address)) next.private_address = [street, said('city'), [said('state'), said('zip')].filter(Boolean).join(' ')].filter(Boolean).join(', '); next.street = null; next.unit = null; next.zip = null; }
+      }
       if (next.zip !== undefined || (!existing && !next.latitude)) { const { placeOf } = await import('../modules/resources/places.js'); const at = placeOf(value('zip') as string | null); next.latitude = at?.lat ?? null; next.longitude = at?.lon ?? null; }
       // A person who enters a listing has just learned its facts: that is its first verification. One from a file is verified by nobody yet.
       if (!existing && !next.source) { next.verified_on = dayIn(await zoneOf(ctx.query, ctx.agencyId), now()); next.verified_by = ctx.userId; next.source = 'Entered by staff'; }
@@ -80,6 +85,8 @@ defineObject({
 defineObject({
   key: 'resource_list', label: 'Resource list', plural: 'Resource lists', group: 'crm', icon: 'unordered-list', writePermission: 'resources.manage', hidden: true,
   description: 'Chosen listings that all staff can open, for example food help in one part of the county',
+  // A list that is not published yet is seen by those who make it.
+  rowFilter: (ctx) => (ctx.can('resources.manage') ? null : '(t.published)'),
   nameField: 'name',
   fields: [text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), area('description', 'Description', { maxLength: 500 }), json('items', 'Directory listings', { listOf: 'resource', required: true }), bool('published', 'Published to all staff', { default: false })],
   sections: [{ key: 'main', label: 'Resource list', columns: 1, fields: ['name', 'description', 'items', 'published'] }],

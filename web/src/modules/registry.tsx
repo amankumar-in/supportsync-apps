@@ -1,5 +1,6 @@
 // Screens with their own design (calendar, billing workbench, setup and so on) register here.
 // Record types without a dedicated screen use the generic list and record pages.
+import type { FormInstance } from 'antd';
 import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
@@ -43,6 +44,12 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+/** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
+export type SectionAction = (form: FormInstance) => ReactNode;
+const sectionActions = new Map<string, SectionAction>();
+export const registerSectionAction = (object: string, section: string, action: SectionAction) => { sectionActions.set(`${object}:${section}`, action); };
+export const sectionActionFor = (object: string, section: string) => sectionActions.get(`${object}:${section}`);
+
 export const layoutFor = (object: string): RecordGroup[] | undefined => recordLayouts.get(object);
 export const extrasFor = (object: string): ExtrasFn[] => [...(recordExtras.get('*') ?? []), ...(recordExtras.get(object) ?? [])];
 
@@ -61,6 +68,6 @@ const AREA: Array<[RegExp, string]> = [
   [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications|admin\/prescribing|prescriptions)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
   [/^\/(inbox|chat|messages)(\/|$)/, 'messaging'], [/^\/(approvals|setup\/(workflows|automation|approvals))(\/|$)/, 'workflow'], [/^\/exchange(\/|$)/, 'exchange'], [/^\/crm\//, 'crm'], [/^\/admin\/assistant/, 'assistant'], [/^\/admin\/member-app/, 'portal'], [/^\/foster(\/|$)/, 'foster'],
 ];
-const areaOf = (path: string): string | undefined => { const m = AREA.find(([p]) => p.test(path))?.[1]; return m ? `module.${m}` : undefined; };
+export const areaOf = (path: string): string | undefined => { const m = AREA.find(([p]) => p.test(path))?.[1]; return m ? `module.${m}` : undefined; };
 export const moduleNav = (): NavItem[] => [...navItems.map((n) => ({ ...n, permission: [areaOf(n.path), n.permission].filter(Boolean).join('&') || undefined })), ...routes.map((r) => (r.path.startsWith('/') ? r.path : `/${r.path}`)).filter((path) => !path.includes(':') && areaOf(path) && !navItems.some((n) => n.path === path)).map((path) => ({ key: path, label: '', path, group: '', permission: areaOf(path) }))];
 export const hasRoute = (path: string) => routes.some((r) => r.path === path || r.path === `${path}/*`);

@@ -47,20 +47,24 @@ defineObject({
     pick('service', 'Service', 'plan_service', { required: true }), ref('payer_id', 'Health plan or payer', 'payer', { required: true }), multi('counties', 'Counties', 'county_ca', { help: 'Leave empty when the contract names no county.' }), ref('site_id', 'Site', 'site'), pick('product', 'Product line', 'payer_type'),
     pick('mode', 'Service delivery method', 'service_mode', { required: true, default: 'referral_only' }), ref('contract_id', 'Contract', 'payer_contract'), text('contract_evidence', 'Contract evidence', { maxLength: 200, help: 'Document, section or amendment that names this service.' }), text('approval_reference', 'Plan approval reference', { maxLength: 120 }), text('subcontractor', 'Subcontractor', { maxLength: 160 }),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'),
-    pick('offer', 'In the plan’s list', 'plan_offer'), text('offer_text', 'As printed', { maxLength: 120 }), text('offer_source', 'List', { maxLength: 240 }), date('offer_date', 'Date of the list'), area('notes', 'Notes'),
+    pick('election', 'Plan offers this service', 'yes_no_unknown', { default: 'unknown', help: 'Whether the plan elected the benefit at all. It is not the agency’s contract.' }), pick('offer', 'In the plan’s list', 'plan_offer'), text('offer_text', 'As printed', { maxLength: 120 }), text('offer_source', 'List', { maxLength: 240 }), date('offer_date', 'Date of the list'), area('notes', 'Notes'),
+    // What the plan's own guide says about limits and attachments. Shown to staff as not confirmed, never enforced (PROG-140).
+    area('guide_limits', 'Limits in the plan’s guide'), area('guide_attachments', 'Attachments in the plan’s guide'), text('guide_source', 'Guide', { maxLength: 240 }), date('guide_date', 'Date of the guide'), ref('guide_document_id', 'Stored guide', 'document'),
   ],
   sections: [
     { key: 'main', label: 'Service', columns: 2, fields: ['service', 'payer_id', 'counties', 'site_id', 'product', 'mode', 'subcontractor'] },
     { key: 'contract', label: 'Contract', columns: 2, fields: ['contract_id', 'contract_evidence', 'approval_reference', 'effective_from', 'effective_to'] },
-    { key: 'offer', label: 'Plan’s published list', columns: 2, fields: ['offer', 'offer_text', 'offer_source', 'offer_date', 'notes'] },
+    { key: 'offer', label: 'Plan’s published list', columns: 2, fields: ['election', 'offer', 'offer_text', 'offer_source', 'offer_date', 'notes'] },
+    { key: 'guide', label: 'Plan’s guide', columns: 2, fields: ['guide_limits', 'guide_attachments', 'guide_source', 'guide_date', 'guide_document_id'] },
   ],
   listColumns: ['service', 'payer_id', 'counties', 'mode', 'contract_id', 'effective_from', 'effective_to', 'offer'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const v = { ...(existing ?? {}), ...next } as Record<string, unknown>;
+      if ((String(v.guide_limits ?? '').trim() || String(v.guide_attachments ?? '').trim()) && (!String(v.guide_source ?? '').trim() || !v.guide_date)) throw badRequest(!String(v.guide_source ?? '').trim() ? 'Guide is required.' : 'Date of the guide is required.');
       if (v.mode === 'direct' || v.mode === 'subcontract') {
         if (!v.contract_id) throw badRequest('Contract is required for a service the agency gives. Without one it is referral only.');
-        if (!String(v.contract_evidence ?? '').trim()) throw badRequest('Contract evidence is required.'); if (!v.effective_from) throw badRequest('Effective from is required.');
+        if (!String(v.contract_evidence ?? '').trim()) throw badRequest('Contract evidence is required.'); if (!String(v.approval_reference ?? '').trim()) throw badRequest('Plan approval reference is required for a service the agency gives.'); if (!v.effective_from) throw badRequest('Effective from is required.');
         if (v.mode === 'subcontract' && !String(v.subcontractor ?? '').trim()) throw badRequest('Subcontractor is required.');
         const [c] = await ctx.query<{ payer_id: string }>(`select payer_id from o_payer_contract where id = $1 and agency_id = $2 and deleted_at is null`, [v.contract_id, ctx.agencyId]);
         if (!c || c.payer_id !== v.payer_id) throw badRequest('The contract belongs to another payer.');

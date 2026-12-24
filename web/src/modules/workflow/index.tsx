@@ -3,12 +3,13 @@ import { lazy } from 'react';
 import '../../styles/workflow.css';
 import { registerModule, registerRecordExtras } from '../registry';
 import { RecordApprovalBanner, SubmitForApprovalButton } from './approvals/RecordApproval';
+import { RuleButtons } from './automation/RuleButtons';
 import { WorkflowTab } from './WorkflowTab';
 
 for (const object of ['episode', 'referral']) {
   registerRecordExtras(object, (record) => ({ tabs: [{ key: 'workflow', label: 'Workflow', children: <WorkflowTab object={object} recordId={record.id} /> }] }));
 }
-registerRecordExtras('*', (record, def) => ({ actions: <SubmitForApprovalButton object={def.key} record={record} />, banner: <RecordApprovalBanner object={def.key} record={record} /> }));
+registerRecordExtras('*', (record, def) => ({ actions: <><SubmitForApprovalButton object={def.key} record={record} /><RuleButtons object={def.key} recordId={record.id} /></>, banner: <RecordApprovalBanner object={def.key} record={record} /> }));
 
 registerModule({
   routes: [
@@ -20,7 +21,7 @@ registerModule({
   nav: [
     { key: 'approvals', label: 'Approvals', path: '/approvals', group: 'work', order: 3 },
     { key: 'setup-workflows', label: 'Workflows', path: '/setup/workflows', group: 'setup', permission: 'setup.customize', order: 6 },
-    { key: 'setup-automation', label: 'Automation rules', path: '/setup/automation', group: 'setup', permission: 'setup.customize', order: 7 },
+    { key: 'setup-automation', label: 'Automation rules', path: '/setup/automation', group: 'setup', permission: 'automation.build', order: 7 },
     { key: 'setup-approvals', label: 'Approval processes', path: '/setup/approvals', group: 'setup', permission: 'setup.customize', order: 8 },
   ],
 });

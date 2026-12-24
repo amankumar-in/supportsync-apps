@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, Lead, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { Checks, openChecks } from './Checks';
-import { Invite } from './Invite';
+import { Invite, SendLinkAgain } from './Invite';
 import { VisitLog } from './Log';
 import { LiveWords, RecordingRows } from './Recordings';
 import { RoomView, type SideTab } from './RoomView';
@@ -61,8 +61,9 @@ export function LiveVisit({ seat, media, now, onDone, onBack, onSpoken, ...tools
   if (room.status === 'waiting') return <Page><Head title={v.member?.name ?? v.appointment.title} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={<Status tone="info">In waiting room</Status>} /><Lead icon="clock" tone="here" title="The host will let you in" actions={<Button onClick={() => { room.actions.leave(); onBack(); }}>Leave waiting room</Button>}>{room.staffMessages.at(-1)?.text ?? 'If you join as an observer, the member is asked first.'}</Lead></Page>;
   if (room.status === 'removed' || room.status === 'invalid') return <Page><Nothing title="You left the visit" action={<Button onClick={onDone}>Back to the visit</Button>} /></Page>;
   return (
-    <RoomView room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
-      dropped={room.dropped && { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }}
+    <RoomView backgrounds={v.settings.backgrounds} room={room} media={media} t={t} lang="en" features={v.settings.features} staff visitId={v.id} member={v.member} ticket={seat.ticket} tabs={tabs} quickReplies={v.settings.quickReplies} unreachable={unreachable} onLeave={onDone}
+      dropped={room.dropped ? { title: `${room.dropped.name} lost the connection`, text: room.dropped.member ? <>Call <CallNumber v={v} /></> : undefined, actions: <>{logCall}<Button size="small" type="text" onClick={() => room.actions.clearDropped()}>Close</Button></> }
+        : v.late && v.can.host && v.member && !waiting ? { title: `${v.member.name} has not arrived`, text: <>Call <CallNumber v={v} /></>, actions: <><SendLinkAgain {...tools} />{logCall}</> } : null}
       recorder={{ level: sound.on ? sound.level : null, quiet: sound.quiet > 15, saving: sound.saving, problem: sound.problem, retry: sound.retry }}
       header={<><b>{v.member?.name ?? v.appointment.title}</b><span>{minutes} min</span>{v.modality === 'audio_only' && <Status tone="info">Audio only</Status>}{endsIn <= v.settings.endWarningMinutes && endsIn > -60 && <Status tone={endsIn <= 0 ? 'bad' : 'warn'}>{endsIn > 0 ? `${endsIn} min left` : 'Past scheduled end'}</Status>}</>} />
   );

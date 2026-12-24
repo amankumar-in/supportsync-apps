@@ -11,7 +11,7 @@ import { useEligibilityOptions } from './data';
 import { errorText } from './shared';
 
 /** Loss of coverage, a change of plan and payers that disagree always need a decision. */
-const QUIET = ['coverage_end_date', 'regained_coverage', 'new_other_coverage', 'medicare_started', 'medicare_ended', 'share_of_cost', 'details', 'not_verified', 'plan_file_ended'];
+const QUIET = ['coverage_end_date', 'regained_coverage', 'new_other_coverage', 'medicare_started', 'medicare_ended', 'share_of_cost', 'details', 'not_verified', 'plan_file_ended', 'plan_file_new'];
 const clock = (h: number) => `${h % 12 || 12} ${h % 24 < 12 ? 'AM' : 'PM'}`; const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: h, label: clock(h) }));
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 

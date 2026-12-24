@@ -13,6 +13,7 @@ import { EmailEditor } from './EmailEditor';
 import { docOf } from './rich';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import '../../styles/messaging.css';
 
 interface Mine { signature: string | null; signatureDoc: JSONContent | null; replySignatureDoc: JSONContent | null; signatures: Array<{ name: string; doc: JSONContent }>; undoSeconds: number; outOfOffice: { autoReply?: string | null; from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
 
@@ -26,12 +27,12 @@ export function MySettings() {
   const { data, refetch, isLoading } = useQuery({ queryKey: ['messaging', 'me'], queryFn: () => api<Mine>('/api/messaging/me') });
   const [form] = Form.useForm();
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (data) form.setFieldsValue({ signatureDoc: data.signatureDoc ?? (data.signature ? docOf(data.signature) : null), replySignatureDoc: data.replySignatureDoc, signatures: data.signatures, autoReply: data.outOfOffice.autoReply ?? '', undoSeconds: data.undoSeconds, range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
+  useEffect(() => { if (data) form.setFieldsValue({ signatureDoc: data.signatureDoc ?? (data.signature ? docOf(data.signature) : null), replySignatureDoc: data.replySignatureDoc, signatures: data.signatures, note: data.outOfOffice?.note ?? undefined, autoReply: data.outOfOffice.autoReply ?? '', undoSeconds: data.undoSeconds, range: data.outOfOffice.from || data.outOfOffice.until ? [data.outOfOffice.from ? toAgencyWall(data.outOfOffice.from, tz) : null, data.outOfOffice.until ? toAgencyWall(data.outOfOffice.until, tz) : null] : null, coverUserId: data.outOfOffice.coverUserId ?? undefined, coverQueueId: data.outOfOffice.coverQueueId ?? undefined }); }, [data, form, tz]);
   const away = Boolean(data && (data.outOfOffice.from || data.outOfOffice.until) && (!data.outOfOffice.from || dayjs(data.outOfOffice.from).isBefore(dayjs())) && (!data.outOfOffice.until || dayjs(data.outOfOffice.until).isAfter(dayjs())));
-  const save = async (v: { signatures?: Array<{ name: string; doc: JSONContent | null }>; signatureDoc?: JSONContent | null; replySignatureDoc?: JSONContent | null; autoReply?: string; undoSeconds?: number; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
+  const save = async (v: { signatures?: Array<{ name: string; doc: JSONContent | null }>; signatureDoc?: JSONContent | null; replySignatureDoc?: JSONContent | null; autoReply?: string; note?: string; undoSeconds?: number; range?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null; coverUserId?: string; coverQueueId?: string }) => {
     setSaving(true);
     try {
-      await api('/api/messaging/me', { method: 'PATCH', json: { signatures: v.signatures ?? [], signatureDoc: v.signatureDoc ?? null, replySignatureDoc: v.replySignatureDoc ?? null, undoSeconds: v.undoSeconds, outOfOffice: { autoReply: v.autoReply?.trim() || null, from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
+      await api('/api/messaging/me', { method: 'PATCH', json: { signatures: v.signatures ?? [], signatureDoc: v.signatureDoc ?? null, replySignatureDoc: v.replySignatureDoc ?? null, undoSeconds: v.undoSeconds, outOfOffice: { autoReply: v.autoReply?.trim() || null, note: v.note?.trim() || null, from: v.range?.[0] ? fromAgencyWall(v.range[0].startOf('day'), tz) : null, until: v.range?.[1] ? fromAgencyWall(v.range[1].endOf('day'), tz) : null, coverUserId: v.coverUserId ?? null, coverQueueId: v.coverQueueId ?? null } } });
       message.success('Saved'); await refetch(); void refresh();
     } catch (e) { message.error(errorText(e, 'Could not save.')); } finally { setSaving(false); }
   };
@@ -57,7 +58,8 @@ export function MySettings() {
         </Card>
         <Card title="Time away" loading={isLoading}>
           {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your cover" />}
-          <Form.Item name="autoReply" label="Automatic reply" extra="Sent once to a person who emails you while you are away. No health details."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="autoReply" label="Automatic reply to people outside" extra="Sent once to a person who emails you while you are away. No health details."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+          <Form.Item name="note" label="Note for colleagues" extra="Shown to whoever writes to you or passes you work while you are away."><Input maxLength={300} /></Form.Item>
           <Form.Item name="range" label="Away dates" extra="With no cover, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={DATE_FORMATS} allowEmpty={[true, true]} /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
             <Form.Item name="coverUserId" label="Backup"><UserInput /></Form.Item>

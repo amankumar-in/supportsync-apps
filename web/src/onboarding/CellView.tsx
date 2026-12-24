@@ -3,10 +3,11 @@
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Modal, Space, Spin, Steps, Typography } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { errorText } from '../console/api';
 import { formatDateTime } from '../lib/format';
 import { DataTable } from '../platform/DataTable';
-import type { Call, Cell, CellDetail, FactKey, Side } from './types';
+import type { Call, Cell, CellDetail, FactKey, PlanRoute, PlanTerm, Side } from './types';
 import { Section, Status as Tag } from '../ui/Page';
 import { Icon } from '../ui/Icon';
 
@@ -19,7 +20,7 @@ export const GoLiveTag = ({ cell }: { cell: Cell }) => (cell.goLive.live ? <Tag 
 
 export function CellDrawer({ id, base, call, side, can, onClose }: { id: string; base: string; call: Call; side: Side; can: (key: string) => boolean; onClose: () => void }) {
   const client = useQueryClient();
-  const { message } = App.useApp();
+  const { message } = App.useApp(); const navigate = useNavigate();
   const query = useQuery({ queryKey: ['cell', base, id], queryFn: () => call<CellDetail>(`${base}/${id}`) });
   const [ask, setAsk] = useState<Ask | null>(null);
   const refresh = async () => { await client.invalidateQueries({ queryKey: ['cell', base, id] }); void client.invalidateQueries({ queryKey: ['console'] }); void client.invalidateQueries({ queryKey: ['readiness'] }); void client.invalidateQueries({ queryKey: ['onboarding'] }); };
@@ -34,17 +35,23 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
       {d && cell && (
         <>
           {!d.intact && <Alert type="error" showIcon className="ss-gap-bottom" title="The approval record was changed outside the product" />}
+          {d.formsReview && <Alert type="warning" showIcon className="ss-gap-bottom" title="Check the plan’s forms again" description={d.formsReview} />}
           {cell.capped && <Alert type="info" showIcon className="ss-gap-bottom" title={cell.capped} />}
           <Steps size="small" className="ss-gap-bottom" current={cell.level} items={[{ title: 'By hand' }, ...cell.steps.map((s) => ({ title: s.name }))]} />
           {cell.steps.filter((s) => !s.met).slice(0, 1).map((s) => <Section key={s.level}  title={`Requirements for ${s.name}`} ><ul className="ob-list">{s.missing.map((m) => <li key={m}>{m}</li>)}</ul></Section>)}
-          <Section title="Confirmations" >
-            <DataTable<{ key: FactKey }> size="small" pagination={false} rowKey="key" opens={frozen ? null : { run: (r) => setAsk({ kind: 'fact', key: r.key }) }} dataSource={(Object.keys(FACTS) as FactKey[]).map((key) => ({ key }))}
+          <Section title="What the plan confirmed">
+            <DataTable<PlanTerm> size="small" pagination={false} rowKey="key" cards={['Answer', 'Locked until confirmed']} opens={{ run: (r) => { if (r.key in FACTS) { if (!frozen) setAsk({ kind: 'fact', key: r.key as FactKey }); } else if (side === 'client' && r.path) navigate(r.path); } }} dataSource={d.terms}
               columns={[
-                { title: 'Item', render: (_, r) => <Space>{cell.facts[r.key].status === 'confirmed' && cell.facts[r.key].documentRef ? <Icon name="ok" on className="ob-auto-done" label="Confirmed" /> : <Icon name="clock" label="Not confirmed" />}{FACTS[r.key]}</Space> },
-                { title: 'Document reference', render: (_, r) => cell.facts[r.key].documentRef ?? '' },
-                { title: 'Confirmed by', responsive: ['md'], render: (_, r) => (cell.facts[r.key].status === 'confirmed' ? cell.facts[r.key].by ?? '' : '') },
+                { title: 'Item', render: (_, r) => <Space>{r.confirmed ? <Icon name="ok" on className="ob-auto-done" label="Confirmed" /> : <Icon name="clock" label="Not confirmed" />}{r.label}</Space> },
+                { title: 'Answer', render: (_, r) => <>{r.value ?? (r.confirmed ? 'Confirmed' : 'Not confirmed')}{r.documentRef && <small className="ob-sub">{r.documentRef}</small>}</> },
+                { title: 'Locked until confirmed', responsive: ['md'], render: (_, r) => (r.confirmed ? '' : r.locks) },
               ]} />
+            {d.openRules > 0 && <p className="ob-note">{d.openRules === 1 ? '1 program rule is' : `${d.openRules} program rules are`} not confirmed by the plan.{side === 'client' && d.rulesPath && <> <Link to={`${d.rulesPath}&show=open`}>Show the rules</Link></>}</p>}
           </Section>
+          {d.routes.length > 0 && <Section title="Routes">
+            <DataTable<PlanRoute> size="small" pagination={false} rowKey="transaction" cards={['Goes by', 'Step']} opens={side === 'client' ? { to: (r) => r.path ?? '/billing/setup/routes' } : null} dataSource={d.routes}
+              columns={[{ title: 'What', dataIndex: 'label' }, { title: 'Goes by', render: (_, r) => r.way ?? 'Not chosen' }, { title: 'Step', render: (_, r) => <Tag tone={r.active ? 'good' : r.stage === 'Suspended' ? 'bad' : 'none'}>{r.stage}</Tag> }]} />
+          </Section>}
           <Section title={`Go-live checklist (${cell.goLive.checked} of ${cell.goLive.total})`} >
             <DataTable<CellDetail['items'][number]> size="small" pagination={false} rowKey="id" dataSource={d.items} opens={frozen ? null : { run: (r) => setAsk({ kind: 'check', id: r.id, title: r.item, hint: r.evidence }) }}
               columns={[

@@ -27,12 +27,6 @@
 
 /* Member tab */
 .clc-pad { padding: 16px; }
-.clc-ascmi.ant-card { border-inline-start-width: 5px; }
-.clc-ascmi-live.ant-card { border-inline-start-color: var(--ant-color-success); }
-.clc-ascmi-ended.ant-card { border-inline-start-color: var(--ant-color-error); }
-.clc-ascmi-none.ant-card { border-inline-start-color: var(--ant-color-warning); }
-.clc-ascmi .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; padding-block: 8px; }
-.clc-ascmi .ant-card-head-title { white-space: normal; }
 .clc-perm-list { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .clc-perm-row { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; padding: 8px 12px; }
 .clc-perm-row + .clc-perm-row { border-top: 1px solid var(--ant-color-border-secondary); }

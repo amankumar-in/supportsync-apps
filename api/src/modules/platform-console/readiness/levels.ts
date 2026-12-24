@@ -105,7 +105,7 @@ export function levelChangeReason(from: number, to: number, result: LevelResult)
 export function cellRefusal(planId: string, program: string, plans: PlanEntry[], programs: ProgramEntry[]): string | null {
   const wild = (v: string) => !v?.trim() || ['ALL', '*', 'ANY'].includes(v.trim().toUpperCase());
   if (wild(planId) || wild(program)) return 'Select one health plan and one program. “All plans” and “all programs” aren’t allowed.';
-  if (!plans.some((p) => p.id === planId)) return `"${planId}" is not a health plan in the plan list (P01 to P24).`;
+  if (!plans.some((p) => p.id === planId)) return `"${planId}" is not a health plan in the plan list.`;
   if (!programs.some((p) => p.key === program)) return `"${program}" is not a program in the program list.`;
   return null;
 }

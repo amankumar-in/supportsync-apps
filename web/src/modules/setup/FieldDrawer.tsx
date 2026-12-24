@@ -39,7 +39,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
     <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
       <Form form={form} layout="vertical" initialValues={answersOf(field)} onValuesChange={(c: Partial<Answers>) => {
-        setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if (c.link) form.setFieldValue('of', undefined);
+        setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
       }}>
         <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={80} autoFocus={!field} /></Form.Item>
         {field ? <Form.Item label="Type" className="fs-fixed"><span className="fs-plain">{TYPE_LABEL[field.type] ?? field.type}{a.how === 'formula' ? ', formula' : a.how === 'total' ? ', total' : ''}</span></Form.Item>
@@ -72,6 +72,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           {LISTS.includes(type) && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
         </>}
         {own && a.how !== 'typed' && NUMBERS.includes(type) && a.how === 'formula' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} /></Form.Item>}
+        {own && <ShownFor others={others} when={a.when} />}
         {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everyone whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
       </Form>
     </Drawer>
@@ -100,6 +101,14 @@ function Dependent({ others, parent, options }: { others: SetupField[]; parent?:
   const answers = !p ? [] : p.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (meta.picklists.find((x) => x.key === p.picklist)?.options ?? []).filter((o) => o.active !== false);
   return <><Form.Item name="parent" label="Depends on"><Select allowClear placeholder="No other field" showSearch={searchBox(parents.length)} options={parents.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
     {p && <div className="fs-map" role="group" aria-label={`Values for each answer of ${p.label}`}><div className="fs-map-head"><span>{p.label}</span><span>Values offered</span></div>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
+}
+/** A field that only some records have: those of one program, or with one answer. */
+function ShownFor({ others, when }: { others: SetupField[]; when?: string }) {
+  const { meta } = useMeta(); const parents = others.filter((f) => !f.settings.formula && !f.settings.rollup && (['picklist', 'boolean'].includes(f.type) || (f.type === 'lookup' && f.ref === 'program'))); const p = parents.find((f) => f.key === when);
+  const programs = useQuery({ queryKey: ['program-names'], enabled: p?.type === 'lookup', queryFn: () => act<{ programs: Array<{ id: string; name: string }> }>('list_program_names') }); if (!parents.length) return null;
+  const answers: Array<{ value: string | boolean; label: string }> = !p ? [] : p.type === 'boolean' ? [{ value: true, label: 'Yes' }, { value: false, label: 'No' }] : p.type === 'lookup' ? (programs.data?.programs ?? []).map((x) => ({ value: x.id, label: x.name })) : (meta.picklists.find((x) => x.key === p.picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  return <div className="fs-two"><Form.Item name="when" label="Show only for"><Select allowClear placeholder="Every record" showSearch={searchBox(parents.length)} options={parents.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
+    {p && <Form.Item name="whenIn" label={p.label} rules={need(p.label)}><Select mode="multiple" loading={programs.isLoading} optionFilterProp="label" options={answers as Array<{ value: string; label: string }>} /></Form.Item>}</div>;
 }
 const ACCESS = [{ value: 'edit', label: 'Can edit' }, { value: 'read', label: 'Can view' }, { value: 'hidden', label: 'Hidden' }];
 /** `worked`: nobody types into the field, so viewing is the most anybody can do. */

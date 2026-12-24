@@ -12,6 +12,7 @@ import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { prerequisites } from './capture.js';
 import * as group from './group.js';
 import * as here from './here.js';
+import * as phone from './phone-line.js';
 import * as rec from './recordings.js';
 import * as visits from './service.js';
 import * as share from './share.js';
@@ -36,6 +37,7 @@ defineAction({
 });
 defineAction({ name: 'start_group_note', title: 'Write group note', effect: 'draft', permission: ['calendar_event.view', 'note.create', 'group_session.create'], description: 'Opens the group notes of a group visit and starts them with the notes staff wrote during it.', input: z.object({ visit_id: visit }), run: (ctx, i) => group.startGroupNote(ctx, i.visit_id) });
 defineAction({ name: 'start_session', title: 'Start session', effect: 'change', permission: ['calendar_event.view'], description: 'Starts a phone or in-person session of an appointment and records who takes part.', input: z.object({ visit_id: visit, people, ask_consent: askConsent }), run: (ctx, i) => visits.startSession(ctx, i.visit_id, i) });
+defineAction({ name: 'place_phone_call', title: 'Call member', effect: 'final', permission: ['calendar_event.view'], description: 'Places the call of a phone visit through the agency’s phone line: the staff member’s phone rings first, and pressing 1 rings the member, who sees the agency’s number.', input: z.object({ visit_id: visit, my_phone: z.string().trim().min(1, 'Your phone number is required.').max(40).describe('The phone the staff member will answer.'), ask_consent: askConsent }), run: (ctx, i) => phone.placeCall(ctx, i.visit_id, i) });
 defineAction({ name: 'set_session_people', title: 'Edit participants', effect: 'change', permission: ['calendar_event.view'], description: 'Changes the list of people in a phone or in-person session. A running recording pauses until a new person has answered.', input: z.object({ visit_id: visit, people }), run: (ctx, i) => visits.setPeople(ctx, i.visit_id, i.people) });
 defineAction({ name: 'end_session', title: 'End session', effect: 'change', permission: ['calendar_event.view'], description: 'Ends a phone or in-person session. The outcome is recorded after it.', input: z.object({ visit_id: visit }), run: (ctx, i) => visits.endSession(ctx, i.visit_id) });
 defineAction({

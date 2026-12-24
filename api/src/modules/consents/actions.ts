@@ -6,6 +6,7 @@ import { recordWithdrawal } from './withdraw.js';
 import { addStarterForms, approveWording, listForms, retireForm, saveForm, saveTranslation, viewForm } from './forms.js';
 import { consentOptions, sendConsents, signInPerson } from './send.js';
 import './hold-task.js';
+import './policy.js';
 
 const member = z.uuid('Select a member.').describe('The member.');
 const formKey = z.string().min(1, 'Consent form is required.').max(60).describe('The consent form’s key from list_consent_forms: a state form (ascmi_ab133, ascmi_non_ab133, ascmi_revocation) or an agency form’s ID.');

@@ -9,6 +9,7 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import { Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
+import { Added } from './AddedRegistry';
 
 interface KnownForm { id: string; title: string; mapped: boolean; confirmedBy: string | null }
 interface Research { key: string; planId: string; program: string; status: 'not_researched' | 'partial' | 'complete'; forms: KnownForm[]; note?: string | null }
@@ -27,7 +28,7 @@ export function ReadinessSetupPage() {
       <QueryState query={query}>
         {(d) => <Tabs items={[
           { key: 'forms', label: 'Health plan forms', children: <Forms d={d} /> }, { key: 'statewide', label: 'Statewide parts', children: <Statewide d={d} /> },
-          { key: 'checklist', label: 'Go-live checklist', children: <Checklist key={JSON.stringify(d.checklist)} initial={d.checklist} /> }, { key: 'questions', label: 'Questionnaire', children: <Questions d={d} /> },
+          { key: 'checklist', label: 'Go-live checklist', children: <Checklist key={JSON.stringify(d.checklist)} initial={d.checklist} /> }, { key: 'questions', label: 'Questionnaire', children: <Questions d={d} /> }, { key: 'added', label: 'Added plans and programs', children: <Added /> },
         ]} />}
       </QueryState>
     </Page>

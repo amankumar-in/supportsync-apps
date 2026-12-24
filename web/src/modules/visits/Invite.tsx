@@ -14,11 +14,21 @@ import { inviteStaff, makeGuestLink, sendInvite, setLock, setPasscode } from './
 import type { Tools } from './tools';
 
 type Which = 'guest' | 'staff' | 'interpreter' | 'passcode';
+/** Sends the member their link, and says what became of it: sent, held until contact hours, or why it may not go. */
+function useSendLink({ v, refresh, run }: Pick<Tools, 'v' | 'refresh' | 'run'>, onMissed?: (list: Array<{ name: string; reasons: string[] }>) => void) {
+  const { message } = App.useApp();
+  return async (channel: 'sms' | 'email') => { const r = await run(() => sendInvite(v.id, channel)); if (!r) return; refresh(); if (r.missed) { onMissed?.(r.missed); void (r.sent ? message.success : message.warning)(`Sent to ${r.reached} of ${r.of} members`); } else if (r.heldUntil) void message.info(`Sends ${formatDateTime(r.heldUntil)}. ${r.reasons.join(' ')}`); else if (r.sent) void message.success(channel === 'sms' ? 'Text sent' : 'Email sent'); else void message.warning(r.reasons.join(' ') || 'The link was not sent.'); };
+}
+/** For the prompt about a member who is late. */
+export function SendLinkAgain(p: Pick<Tools, 'v' | 'refresh' | 'run' | 'busy'>) {
+  const send = useSendLink(p);
+  return <Dropdown trigger={['click']} menu={{ items: [{ key: 'sms', label: 'By text', icon: <Icon name="chat" />, onClick: () => void send('sms') }, { key: 'email', label: 'By email', icon: <Icon name="mail" />, onClick: () => void send('email') }] }}><Button disabled={p.busy}>Send link again</Button></Dropdown>;
+}
 export function Invite({ v, refresh, run, busy, onLocked }: Tools & { onLocked?: (on: boolean) => void }) {
   const { message } = App.useApp(); const { option } = useMeta(); const [ask, setAsk] = useState<Which | null>(null); const [link, setLink] = useState<{ url: string; role: string } | null>(null);
   const [missed, setMissed] = useState<Array<{ name: string; reasons: string[] }>>([]);
   const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => message.success('Link copied'), () => message.error('The browser did not allow copying. Select the link and copy it.'));
-  const send = async (channel: 'sms' | 'email') => { const r = await run(() => sendInvite(v.id, channel)); if (!r) return; refresh(); if (r.missed) { setMissed(r.missed); void (r.sent ? message.success : message.warning)(`Sent to ${r.reached} of ${r.of} members`); } else if (r.heldUntil) void message.info(`Sends ${formatDateTime(r.heldUntil)}. ${r.reasons.join(' ')}`); else if (r.sent) void message.success(channel === 'sms' ? 'Text sent' : 'Email sent'); else void message.warning(r.reasons.join(' ') || 'The link was not sent.'); };
+  const send = useSendLink({ v, refresh, run }, setMissed);
   const f = v.settings.features; const language = v.member?.language ? option('language', v.member.language)?.label ?? '' : '';
   const more = [
     { key: 'staff', label: 'Invite colleague', icon: <Icon name="staff" />, onClick: () => setAsk('staff') }, ...(f.guests ? [{ key: 'guest', label: 'Invite guest', icon: <Icon name="addPerson" />, onClick: () => setAsk('guest') }] : []), { key: 'interpreter', label: 'Request interpreter', icon: <Icon name="translate" />, onClick: () => setAsk('interpreter') },

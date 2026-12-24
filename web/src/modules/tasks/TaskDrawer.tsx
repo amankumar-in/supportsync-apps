@@ -11,20 +11,25 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { findRecords } from '../../lib/lookup';
 import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import { phoneNotes } from '../../lib/phone-note';
-import { recordPath } from '../../platform/FieldValue';
+import { FieldValue, recordPath } from '../../platform/FieldValue';
+import { EditableValue, isFilled } from '../../platform/RecordDetails';
+import type { RecordRow } from '../../lib/types';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
-import { RichTextEditor, RichTextView, textToHtml } from '../../lib/richtext';
+import { htmlToText, RichTextEditor, RichTextView, textToHtml, type Choice } from '../../lib/richtext';
+import { findRecords } from '../../lib/lookup';
+import { uploadFile } from '../documents/api';
+import { WriteWithAi } from '../ai/WriteWithAi';
+import { StartSigningButton } from '../documents/sign/StartSigning';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -57,6 +62,7 @@ function Unavailable({ error, retry }: { error: Error | null; retry: () => void 
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
+  const def = meta.objects.find((o) => o.key === 'task');
   const { message, modal } = App.useApp();
   const phone = useSize() === 'phone';
   const client = useQueryClient();
@@ -95,6 +101,16 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   useEffect(() => { if (t) { setSubject(t.subject ?? ''); setRich(typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? '')); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
   const editable = can('task.edit');
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.title ? `${p.name} · ${p.title}` : p.name) }));
+  // What "@" offers in the description: colleagues at once, members and tasks as the server finds them for this person (TASK-009).
+  const word = (name: string) => name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const mentionable: Choice[] = meta.people.filter((p) => p.status === 'active').map((p) => ({ key: p.id, label: p.name, more: p.title ?? undefined, text: `@${p.name}`, html: `<span data-ref="user:${p.id}">@${word(p.name)}</span>` }));
+  const findMentions = async (q: string): Promise<Choice[]> => (await Promise.all((['member', 'task'] as const).filter((object) => can(`${object}.view`)).map(async (object) =>
+    (await findRecords(object, { q, limit: 4 })).options.map((o) => ({ key: o.id, label: o.name, more: object === 'member' ? 'Member' : 'Task', text: '', html: `<a data-ref="${object}:${o.id}">@${object}</a>` }))))).flat();
+  const addPicture = async (file: File) => {
+    const stored = (await uploadFile('/api/documents/upload', file, { object: 'task', record_id: taskId!, on_duplicate: 'keep_both' }, () => undefined).done).results?.[0];
+    if (!stored?.document) throw new Error(stored?.message ?? 'The file could not be stored. Try again.');
+    return stored.document.id;
+  };
 
   const save = async (values: Record<string, unknown>, done?: string) => {
     if (!t) return;
@@ -103,7 +119,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   };
   // Status: the five fixed ones, with the agency's own statuses (Task settings) listed under the one they belong to.
   const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ statuses: Array<{ key: string; label: string; category: string; active: boolean }> }>('/api/tasks/setup') });
-  const fixed = picklist('task_status')?.options ?? [];
+  // Completing and canceling are offered only to a role that may (TASK-241); what the task already is stays shown.
+  const fixed = (picklist('task_status')?.options ?? []).filter((o) => o.value === t?.status || ((o.value !== 'done' || can('task.complete')) && (o.value !== 'cancelled' || can('task.cancel'))));
   const statusOptions = fixed.map((o) => {
     const own = (setup.data?.statuses ?? []).filter((x) => x.category === o.value && (x.active || x.key === t?.status_detail));
     return own.length ? { label: o.label, options: [{ value: o.value, label: o.label }, ...own.map((x) => ({ value: `detail:${x.key}`, label: x.label }))] } : { value: o.value, label: o.label };
@@ -162,12 +179,13 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
   const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
-  const links = t ? (['referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id'] as const).filter((k) => t[k]).map((k) => ({ key: k, object: k.replace(/_id$/, ''), id: t[k] as string, label: labels[k] ?? k.replace(/_id$/, '') })) : [];
+  const links = t ? (['referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id'] as const).filter((k) => t[k]).map((k) => ({ key: k, object: k.replace(/_id$/, ''), id: t[k] as string, label: labels[k] ?? k.replace(/_id$/, '') })) : [];
 
   const number = t?.number ? String(t.number).replace(/^T-0*/, 'T-') : null;
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
     { key: 'print', icon: <PrinterOutlined />, label: 'Print task' },
+    ...(t.member_id && can('member.edit') ? [{ key: 'ask', icon: <Icon name="inbox" />, label: <Link to={`/o/member/${t.member_id}?tab=member-app&ask=${t.id}`}>Ask the member</Link> }] : []),
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
   ] : [];
@@ -177,10 +195,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
-          {editable && (
+          {editable && (done || fromWorkflow || can('task.complete')) && (
             <Button type={done ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {fromWorkflow ? 'Complete step' : done ? 'Reopen' : 'Mark complete'}
             </Button>
@@ -205,16 +223,19 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           ]} />
           {editable && !done && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
+          {editable && !done && t.status !== 'cancelled' && t.member_id && can('member.view') && <div className="tk-wait"><StartSigningButton memberId={t.member_id} object="task" recordId={t.id} size="small">Request signature</StartSigningButton></div>}
           {(() => {
             // Filled fields stand in the panel; an empty one comes in from "Add field" (design rules: no rows of empty values).
             const fields: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = [
               { label: 'Status', set: Boolean(true), node: <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Canceled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div> },
-              { label: 'Assigned to', set: Boolean(true), node: <div><dt>Assigned to</dt><dd><Select size="small" showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div> },
+              { label: 'Assigned to', set: Boolean(true), node: <div><dt>Assigned to</dt><dd><Select size="small" showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={can('task.assign') ? people : people.filter((p) => p.value === meta.user.id || p.value === t.assignee_id)} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div> },
               { label: 'Due', set: Boolean(true), node: <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" /><TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" />{t.due_date_basis ? <span className="tk-basis">{String(t.due_date_basis)}</span> : null}{t.working_date ? <span className="tk-basis">Extended to {formatDate(String(t.working_date))}{t.extension_reason ? `: ${String(t.extension_reason)}` : ''}</span> : null}</dd></div> },
               { label: 'Snoozed until', set: Boolean(t.snoozed_until), when: Boolean(t.snoozed_until && String(t.snoozed_until).slice(0, 10) > agencyToday()), node: <div><dt>Snoozed until</dt><dd>{formatDate(String(t.snoozed_until))}</dd></div> },
               { label: 'Remind me', set: Boolean(t.remind_at), node: <div><dt>Remind me</dt><dd><DateInput size="small" showTime value={t.remind_at ? String(t.remind_at) : undefined} onChange={(d) => void save({ remind_at: d }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" className="tk-date" /></dd></div> },
               { label: 'Repeats', set: Boolean(t.recurrence), node: <div><dt>Repeats</dt><dd><RepeatPicker value={t.recurrence} disabled={!editable || fromWorkflow} onChange={(v) => void save({ recurrence: v }, v ? 'Repeat set' : 'Repeat removed')} /></dd></div> },
+              // Whose date it is: the plan's or the state's deadline says so, with where it comes from (TASK-161).
+              { label: 'Deadline', set: true, when: Boolean(t.deadline_label), node: <div><dt>Deadline</dt><dd>{t.deadline_label as string}<small className="tk-rests">{t.deadline_source as string}</small></dd></div> },
               { label: 'Priority', set: Boolean(true), node: <div><dt>Priority</dt><dd><Select size="small" value={t.priority ?? 'normal'} onChange={(v) => void save({ priority: v })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Priority" /></dd></div> },
               { label: 'Type', set: Boolean(t.type && t.type !== 'to_do'), node: <div><dt>Type</dt><dd><Select size="small" value={t.type ?? undefined} onChange={(v) => void save({ type: v })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Type" /></dd></div> },
               { label: 'Queue', set: Boolean(t.queue_id), node: <div><dt>Queue</dt><dd><LookupSelect object="task_queue" value={(t.queue_id as string | null) ?? null} label={labels.queue_id} placeholder="No queue" disabled={!editable} onChange={(v) => void save(v ? { queue_id: v } : { queue_id: null }, v ? 'Queue set' : 'Queue cleared')} ariaLabel="Queue" /></dd></div> },
@@ -226,9 +247,12 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Member', set: Boolean(t.member_id), node: <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div> },
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
+              { label: 'Rule version', set: Boolean(t.rule_version), when: Boolean(t.rule_version), node: <div><dt>Rule version</dt><dd>{String(t.rule_version)}</dd></div> },
               { label: 'Blocks', set: false, node: <div><dt>Blocks</dt><dd><LookupSelect object="task" value={null} placeholder="Choose a task that waits on this one" disabled={!editable} onChange={(v) => void blocks(v)} ariaLabel="Blocks" /></dd></div> },
+              // The agency's own fields, those for this type of task among them (TASK-007).
+              ...(def?.fields ?? []).filter((f) => f.custom && (!f.visibleWhen || f.visibleWhen.in.includes((t as unknown as Record<string, unknown>)[f.visibleWhen.field] ?? null))).map((f) => ({ label: f.label, set: Boolean(f.visibleWhen || f.required || isFilled(t as unknown as RecordRow, f)), node: <div><dt>{f.label}</dt><dd>{editable && !f.readOnly ? <EditableValue def={def!} field={f} record={t as unknown as RecordRow} onOwner={() => undefined} /> : <FieldValue field={f} record={t as unknown as RecordRow} />}</dd></div> })),
             ];
-            const here = fields.filter((x) => x.when !== false);
+            const here: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = fields.filter((x) => (x as { when?: boolean }).when !== false);
             const empty = here.filter((x) => !x.set && !added.includes(x.label));
             return (
               <>
@@ -248,7 +272,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Typography.Title level={5}>Description</Typography.Title>
           {editable ? (
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
-              <RichTextEditor value={rich} onChange={setRich} placeholder="Description" ariaLabel="Description" minRows={2} />
+              {/* Help with the words is offered while the description is running text, so that no table or picture is lost. */}
+              <WriteWithAi textOnly place="task" recordId={t.id} memberId={t.member_id} field="description" name="Description" value={htmlToText(rich)} onChange={(v) => setRich(textToHtml(v))} label={<span />} off={/<(table|img|ul|ol|h3|pre)|data-ref/.test(rich)}>
+                <RichTextEditor value={rich} onChange={setRich} placeholder="Description" ariaLabel="Description" minRows={2} suggest={[{ sign: '@', options: mentionable, find: findMentions }]} full={{ upload: can('document.create') ? addPicture : undefined }} />
+              </WriteWithAi>
             </div>
           ) : <RichTextView html={rich} />}
 

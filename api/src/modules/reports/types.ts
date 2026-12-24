@@ -4,7 +4,7 @@ import type { Grain } from './period.js';
 
 export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'date' | 'text';
 export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90' | 'formula';
-export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
+export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap' | 'combo' | 'map';
 
 /**
  * How a field is named inside a report:
@@ -38,7 +38,13 @@ export interface MeasureSpec {
 export interface ColumnSpec { field: FieldRef; label?: string }
 export interface Highlight { target: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'between'; value: number; value2?: number; color: 'green' | 'gold' | 'red' | 'blue' }
 export interface ChartSpec { type: ChartType; measure?: string; measure2?: string; target?: number; /** A target is something to reach, or not to go over. */ goal?: 'at_least' | 'at_most'; showLabels?: boolean }
-export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager';
+export type DashboardDimension = 'date' | 'program' | 'payer' | 'careManager' | 'site';
+/** A question to the reader: a field they may filter by when they open the report. `value` stands until they choose another. */
+export interface PromptSpec { field: FieldRef; label?: string; op?: string; value?: unknown }
+/** Whose records a report reads. It only ever narrows what the reader may open: "mine" is their own and those of their caseload, "team" those of their team. */
+export type Scope = 'all' | 'team' | 'mine';
+/** Further records beside the ones of the report, grouped by the same thing (visits, notes and charges for each care manager). Precedent: Salesforce joined reports. */
+export interface BlockSpec { id: string; label: string; object: string; row: GroupSpec; measures: MeasureSpec[]; filters?: ReportFilter[]; match?: 'and' | 'or' }
 
 export interface ReportDefinition {
   object: string;
@@ -63,6 +69,9 @@ export interface ReportDefinition {
   chart: ChartSpec;
   /** Which field each dashboard filter applies to. Left out, a sensible field is chosen. "none" switches one off. */
   dashboardFields?: Partial<Record<DashboardDimension, FieldRef | 'none'>>;
+  prompts?: PromptSpec[];
+  scope?: Scope;
+  blocks?: BlockSpec[];
 }
 
 export interface DashboardFilters {
@@ -74,11 +83,15 @@ export interface DashboardFilters {
   payerCategory?: string[];
   careManager?: string[];
   team?: string | null;
+  site?: string[];
+  scope?: Scope;
+  /** Answers to the report's own questions (prompts). An answer without a value takes the usual one away. */
+  asks?: ReportFilter[];
 }
 
 export interface GroupMeta { field: FieldRef; label: string; kind: 'date' | 'choice' | 'record' | 'person' | 'text' | 'number' | 'yesno' | 'bucket'; grain?: Grain }
 /** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
-export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string }
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string; /** The records it counts, in a report that puts several side by side. */ block?: string }
 /** `b`: how many records or members each average or rate rests on (inside the agency only). `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. */
 export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
@@ -101,6 +114,10 @@ export interface ReportResult {
   recordCount: number | null;
   details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
   suppressed: boolean;
+  /** Holds rows or groups about single members: a file made of it is protected health information. */
+  phi?: true;
+  /** The period before (or a year ago): the figures of the whole, and of each first group by its id. */
+  previous?: { value: number | null; values: Array<number | null>; from: string; to: string; rows?: Record<string, Array<number | null>> };
   /** How many numbers are not shown, out of how many. */
   hidden?: { cells: number; of: number };
   threshold: number | null;
@@ -117,7 +134,7 @@ export interface ReportResult {
 export interface WidgetSpec {
   id: string;
   title?: string;
-  kind: 'report' | 'metric' | 'text' | 'tasks';
+  kind: 'report' | 'metric' | 'text' | 'tasks' | 'image';
   reportId?: string;
   /** Ready-made report this widget shows; turned into reportId when the library is installed. */
   libraryKey?: string;
@@ -125,6 +142,13 @@ export interface WidgetSpec {
   chart?: ChartType;
   text?: string;
   compare?: boolean;
+  /** A number tile draws how the figure went over the last periods. */
+  trend?: 'week' | 'month' | 'quarter';
+  /** What this widget takes of its report: one figure, another grouping, its own order and length. */
+  measure?: string; group?: GroupSpec; sort?: { by: string; dir: 'asc' | 'desc' }; limit?: number;
+  target?: number; goal?: 'at_least' | 'at_most';
+  /** A picture that was added to the dashboard, and what it shows in words. */
+  image?: string; alt?: string;
   x: number; y: number; w: number; h: number;
 }
 
@@ -132,4 +156,6 @@ export interface DashboardDefinition {
   widgets: WidgetSpec[];
   filters?: DashboardFilters;
   refreshSeconds?: number | null;
+  /** Every figure beside the one of the period before. */
+  compare?: 'previous' | 'year' | null;
 }

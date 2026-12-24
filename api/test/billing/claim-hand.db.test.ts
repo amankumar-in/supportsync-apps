@@ -49,6 +49,9 @@ describe.skipIf(!url)('claims sent by hand', () => {
     // Neither can go a second time in a file, and what was typed in can still be recorded.
     await expect(t.claims.createBatch(t.approver, { claimIds: [typed.claim.id, next.claim.id] })).rejects.toThrow('goes through the payer’s website'); await expect(t.claims.createBatch(t.approver, { claimIds: [sent.claim.id] })).rejects.toThrow('not approved');
     expect((await t.claims.recordManualSubmission(t.approver, typed.claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST778' })).claim.status).toBe('submitted');
+    // A Medi-Cal plan has its own 30 and 90 days to pay, counted from when it has the claim.
+    const timing = (await t.claims.claimDetail(t.ctx, typed.claim.id)).plan_payment!;
+    expect((Date.parse(timing.mostly_by) - Date.parse(timing.received_on)) / 86400000).toBe(30); expect((Date.parse(timing.nearly_all_by) - Date.parse(timing.received_on)) / 86400000).toBe(90);
     await expect(t.claims.recordManualSubmission(t.approver, next.claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('doesn’t cover this submission method');
     // The one already sent is answered by hand, and its correction goes the new way with the payer's number.
     const day = await sentOn(sent.claim.id);

@@ -41,6 +41,19 @@ async function peopleOf(ctx: Ctx, id: string): Promise<Array<PersonRow & { name:
   return rows.filter((r) => names.has(r.record_id)).map((r) => ({ ...r, name: names.get(r.record_id)! })).sort((a, b) => a.name.localeCompare(b.name, 'en-US'));
 }
 
+/** Why bulk email skips a contact or lead: the address bounced, was reported as unwanted, or the person unsubscribed (SCRM-154). */
+const EXCLUDED: Record<string, string> = { bounce: 'The email bounced: the address does not accept mail.', complaint: 'This person marked an email as unwanted.' };
+defineAction({
+  name: 'email_exclusion', title: 'Why email is stopped', effect: 'read', permission: [], description: 'Says why a contact or lead gets no bulk email: a bounce, a complaint or an unsubscribe, and when.',
+  input: z.object({ object: z.enum(OBJECTS).describe('contact or lead'), id: z.uuid().describe('The contact or lead.') }),
+  run: async (ctx, i) => {
+    const record = await getRecord(ctx, i.object, i.id);
+    if (!record.email) return { reason: null, at: null };
+    const [row] = await query<{ source: string; opted_out_at: Date }>(`select source, opted_out_at from msg_optout where agency_id = $1 and channel = 'email' and address = lower($2) limit 1`, [ctx.agency.id, String(record.email)]);
+    return row ? { reason: EXCLUDED[row.source] ?? 'This person unsubscribed.', at: row.opted_out_at } : { reason: null, at: null };
+  },
+});
+
 defineAction({
   name: 'list_campaign_people', title: 'List campaign people', effect: 'read', permission: ['campaign.view'], description: 'The contacts and leads in a campaign with their status, by name, and how many there are in each status.',
   input: z.object({ campaign_id: campaignId, status: z.string().max(60).optional().describe('Only people with this status'), q: z.string().trim().max(100).optional().describe('Part of a name'), page: z.number().int().min(1).default(1).describe('Page, 50 people each') }),

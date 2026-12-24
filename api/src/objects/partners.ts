@@ -2,7 +2,7 @@
 // Agreements used to be two dates on the organization; those stay there as a copy of the agreements on file, for lists and older reports (modules/partners/agreements.ts).
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
-import { area, date, pick, ref, text, user } from './helpers.js';
+import { area, date, datetime, email, phone, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 // Locked: whether member information may be sent electronically depends on them.
@@ -49,6 +49,30 @@ defineObject({
       if (existing && next.value !== undefined && next.value !== existing.value && next.confirmed_on === undefined && next.confirmed_with === undefined) throw fieldError('confirmed_with', 'The address changed. Enter who confirmed the new one, and when.');
       if (!existing || next.value !== undefined || next.confirmed_with !== undefined || next.confirmed_on !== undefined) next.confirmed_by = ctx.userId;
       if (value('contact_id')) { const [p] = await ctx.query<{ organization_id: string | null }>(`select organization_id from o_contact where id = $1 and agency_id = $2`, [value('contact_id'), ctx.agencyId]); if (p && p.organization_id && p.organization_id !== value('organization_id')) throw badRequest('Contact: choose a person of this organization.'); }
+    },
+  },
+});
+
+defineObject({
+  key: 'partner_user', label: 'Partner user', plural: 'Partner users', group: 'crm', icon: 'contacts', writePermission: 'partners.manage',
+  description: 'People at an organization who can sign in to the partner page',
+  nameField: 'name',
+  fields: [
+    ref('organization_id', 'Organization', 'organization', { required: true }), text('name', 'Full name', { required: true, searchable: true, maxLength: 200 }), email('email', 'Email', { required: true, searchable: true }), text('job_title', 'Job title', { maxLength: 200 }), phone('phone', 'Phone'), ref('contact_id', 'Contact', 'contact'),
+    pick('status', 'Status', 'active_status', { default: 'active' }), datetime('invited_at', 'Invitation sent', { readOnly: true }), datetime('last_sign_in_at', 'Last sign-in', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Partner user', columns: 2, fields: ['organization_id', 'name', 'email', 'job_title', 'phone', 'contact_id', 'status', 'invited_at', 'last_sign_in_at'] }],
+  listColumns: ['name', 'organization_id', 'email', 'status', 'last_sign_in_at'],
+  defaultSort: { field: 'name', dir: 'asc' },
+  outOfUse: { field: 'status', values: ['inactive'] },
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]); if (typeof next.email === 'string') next.email = next.email.trim().toLowerCase();
+      if (existing && next.organization_id !== undefined && next.organization_id !== existing.organization_id) throw fieldError('organization_id', 'A partner user belongs to one organization. Make a new one for the other organization.');
+      // One address opens one organization, so that nobody has to choose whose referrals they see.
+      const [other] = await ctx.query<{ name: string }>(`select o.name from o_partner_user u join o_organization o on o.id = u.organization_id where u.agency_id = $1 and lower(u.email) = $2 and u.deleted_at is null and u.status = 'active' and u.id is distinct from $3 limit 1`, [ctx.agencyId, String(value('email') ?? '').toLowerCase(), existing?.id ?? null]);
+      if (other && value('status') !== 'inactive') throw fieldError('email', `This email already belongs to a partner user of ${other.name}.`);
+      if (value('contact_id')) { const [p] = await ctx.query<{ organization_id: string | null }>(`select organization_id from o_contact where id = $1 and agency_id = $2`, [value('contact_id'), ctx.agencyId]); if (p && p.organization_id && p.organization_id !== value('organization_id')) throw fieldError('contact_id', 'Contact: choose a person of this organization.'); }
     },
   },
 });

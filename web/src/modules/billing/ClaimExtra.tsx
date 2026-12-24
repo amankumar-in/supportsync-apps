@@ -19,13 +19,13 @@ export function extraFacts(claim: Claim, pick: (list: string, v: unknown) => str
   return ([['Related to', related], ...DATES.map(([k, l]) => [l, c[k] ? [formatDate(String(c[k])), TIMES[k] && c[TIMES[k][0]] ? formatTime(String(c[TIMES[k][0]])) : ''].filter(Boolean).join(', ') : '']), ['Outside laboratory', c.outside_lab ? `${money(Number(c.outside_lab_amount))}, NPI ${String(c.outside_lab_npi ?? '')}` : ''], ['Referral number', c.referral_number], ['EPSDT', c.epsdt ? pick('claim_epsdt_referral', c.epsdt_referral) || 'Yes' : ''], ['Special program', pick('claim_special_program', c.special_program)], ['Note to the payer', c.claim_note]] as Array<[string, string]>).filter(([, v]) => v);
 }
 
-export function ClaimExtra({ claim, onClose }: { claim: Claim; onClose: () => void }) {
+export function ClaimExtra({ claim, focus, onClose }: { claim: Claim; focus?: string; onClose: () => void }) {
   const { picklist } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const c = claim as unknown as Values; const options = (k: string) => (picklist(k)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   const keys = ['accident_type', 'accident_date', 'accident_state', ...DATES.map(([k]) => k), 'admitted_at', 'discharged_at', 'outside_lab', 'outside_lab_amount', 'outside_lab_npi', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'];
   const initial = Object.fromEntries(keys.map((k) => [k, /_date$|_on$|^unable/.test(k) && c[k] ? String(c[k]).slice(0, 10) : c[k] ?? undefined]));
   const save = async (v: Values) => { await act('save_claim_information', { claim_id: claim.id, ...Object.fromEntries(keys.filter((k) => k !== 'epsdt' && k !== 'outside_lab').map((k) => [k, v[k] === undefined || v[k] === '' ? null : typeof v[k] === 'string' ? String(v[k]).trim() : v[k]])), epsdt: v.epsdt === true, outside_lab: v.outside_lab === true }); message.success('Details saved'); refresh(); };
   return (
-    <FormDialog<Values> wide title="Accident, hospital, laboratory and referral details" ok="Save details" initial={initial} onClose={onClose} onSave={save}>
+    <FormDialog<Values> wide focus={focus} title="Accident, hospital, laboratory and referral details" ok="Save details" initial={initial} onClose={onClose} onSave={save}>
       {(form) => (
         <div className="bl-extra-form">
           <Form.Item name="accident_type" label="Related to"><Select allowClear placeholder="Not an accident" options={options('claim_accident')} /></Form.Item>

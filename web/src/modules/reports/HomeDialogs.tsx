@@ -1,5 +1,5 @@
 // The dialogs of the Reports page: settings, sharing outside, ready-made reports, folders, a new dashboard or pack.
-import { App, Button, Form, Input, InputNumber, Modal, Select } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,7 +11,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Status } from '../../ui/Page';
-import type { ReportSummary, ReportsHome } from './api';
+import { useFilterOptions, type Folder, type FolderLevel, type ReportSummary, type ReportsHome } from './api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -91,24 +91,54 @@ export function LibraryDialog({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export function FoldersDialog({ open, home, onClose }: { open: boolean; home: ReportsHome; onClose: () => void }) {
-  const { message, modal } = App.useApp(); const client = useQueryClient(); const [fresh, setFresh] = useState('');
+  const { message, modal } = App.useApp(); const client = useQueryClient(); const [fresh, setFresh] = useState(''); const [access, setAccess] = useState<Folder | null>(null);
   const run = async (work: () => Promise<unknown>, done: string) => { try { await work(); void message.success(done); await client.invalidateQueries({ queryKey: ['reports'] }); return true; } catch (error) { void message.error((error as Error).message); return false; } };
-  const holds = (id: string) => home.reports.filter((r) => r.folder_id === id).length;
+  const holds = (id: string) => home.reports.filter((r) => r.folder_id === id).length + home.dashboards.filter((d) => d.folder_id === id).length;
   const rename = (id: string, was: string, name: string) => { if (name.trim() && name.trim() !== was) void run(() => api(`/api/reports/folders/${id}`, { method: 'PATCH', json: { name: name.trim() } }), 'Folder renamed'); };
   const add = async () => { if (fresh.trim() && await run(() => api('/api/reports/folders', { json: { name: fresh.trim() } }), 'Folder added')) setFresh(''); };
   return (
-    <Modal open={open} title="Folders" width={480} onCancel={onClose} destroyOnHidden footer={<Button onClick={onClose}>Close</Button>}>
+    <><Modal open={open && !access} title="Folders" width={640} onCancel={onClose} destroyOnHidden footer={<Button onClick={onClose}>Close</Button>}>
       <ul className="rp-folders">
-        {home.folders.map((f) => (
+        {home.folders.filter((f) => !f.private).map((f) => (
           <li key={`${f.id}:${f.name}`}>
-            <Input defaultValue={f.name} maxLength={80} aria-label={`Name of folder ${f.name}`} onBlur={(e) => rename(f.id, f.name, e.target.value)} onPressEnter={(e) => e.currentTarget.blur()} />
+            <Input defaultValue={f.name} maxLength={80} disabled={f.level !== 'manage'} aria-label={`Name of folder ${f.name}`} onBlur={(e) => rename(f.id, f.name, e.target.value)} onPressEnter={(e) => e.currentTarget.blur()} />
             <span>{holds(f.id)}</span>
-            <Button type="text" icon={<Icon name="trash" />} aria-label={`Delete folder ${f.name}`} onClick={() => void modal.confirm({ title: `Delete folder “${f.name}”?`, content: holds(f.id) ? 'Its reports stay, without a folder.' : undefined, okText: 'Delete folder', okButtonProps: { danger: true }, onOk: () => run(() => api(`/api/reports/folders/${f.id}`, { method: 'DELETE' }), 'Folder deleted') })} />
+            <Button disabled={f.level !== 'manage'} aria-label={`Access to ${f.name}`} onClick={() => setAccess(f)}>{f.limited ? 'Limited' : 'Everyone'}</Button>
+            <Button type="text" icon={<Icon name="trash" />} disabled={f.level !== 'manage'} aria-label={`Delete folder ${f.name}`} onClick={() => void modal.confirm({ title: `Delete folder “${f.name}”?`, content: holds(f.id) ? 'What is in it stays, without a folder.' : undefined, okText: 'Delete folder', okButtonProps: { danger: true }, onOk: () => run(() => api(`/api/reports/folders/${f.id}`, { method: 'DELETE' }), 'Folder deleted') })} />
           </li>
         ))}
         <li><Input value={fresh} maxLength={80} placeholder="New folder" aria-label="New folder" onChange={(e) => setFresh(e.target.value)} onPressEnter={() => void add()} /><Button disabled={!fresh.trim()} onClick={() => void add()}>Add</Button></li>
       </ul>
     </Modal>
+    <AccessDrawer key={access?.id ?? 'none'} folder={access} home={home} onClose={() => setAccess(null)} /></>
+  );
+}
+
+const LEVELS: Array<{ value: FolderLevel; label: string }> = [{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }, { value: 'manage', label: 'Manage' }];
+type Who = 'roles' | 'teams' | 'users';
+/** Who gets into a folder. Precedent: Looker's "Manage access" and the sharing dialog of Google Drive. */
+function AccessDrawer({ folder, home, onClose }: { folder: Folder | null; home: ReportsHome; onClose: () => void }) {
+  const { busy, save } = useSave(onClose); const options = useFilterOptions(Boolean(folder)); const [some, setSome] = useState(Boolean(folder?.access));
+  const [rows, setRows] = useState<Array<{ of: Who; id: string; level: FolderLevel }>>(() => (['roles', 'teams', 'users'] as const).flatMap((of) => Object.entries(folder?.access?.[of] ?? {}).map(([id, level]) => ({ of, id, level }))));
+  const lists: Record<Who, Array<{ id: string; name: string }>> = { roles: home.roles.map((r) => ({ id: r.key, name: r.name })), teams: options.data?.teams ?? [], users: options.data?.people ?? [] };
+  const nameOf = (r: { of: Who; id: string }) => lists[r.of].find((x) => x.id === r.id)?.name ?? 'No longer here'; const choices = ([['roles', 'Roles'], ['teams', 'Teams'], ['users', 'People']] as const).map(([of, label]) => ({ label, options: lists[of].filter((x) => !rows.some((r) => r.of === of && r.id === x.id)).map((x) => ({ value: `${of}:${x.id}`, label: x.name })) })).filter((g) => g.options.length);
+  const named = (of: Who) => rows.filter((r) => r.of === of).map(({ id, level }) => ({ id, level }));
+  return (
+    <Drawer open={Boolean(folder)} size={640} className="ss-form-drawer" title={folder ? `Access to ${folder.name}` : ''} onClose={onClose} footer={<div className="rp-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={some && !rows.length} onClick={() => void save(() => act('set_report_folder_access', { id: folder!.id, open: !some, roles: named('roles'), teams: named('teams'), users: named('users') }), 'Access saved')}>Save access</Button></div>}>
+      <Choose label="Who gets in" value={some ? 'some' : 'all'} onChange={(v) => setSome(v === 'some')} options={[{ value: 'all', label: 'Everyone who opens reports' }, { value: 'some', label: 'Only the roles, teams and people below', note: 'People who manage roles always get in.' }]} />
+      {some && (
+        <>
+          <Select className="ss-full ss-gap-top" value={null} placeholder="Add role, team or person" aria-label="Add role, team or person" showSearch={{ optionFilterProp: 'label' }} options={choices} onChange={(v: string | null) => { if (!v) return; const at = v.indexOf(':'); setRows((r) => [...r, { of: v.slice(0, at) as Who, id: v.slice(at + 1), level: 'view' }]); }} />
+          <ul className="rp-folders">
+            {rows.map((r, i) => (
+              <li key={`${r.of}:${r.id}`}><span className="rp-who"><b>{nameOf(r)}</b><small>{r.of === 'roles' ? 'Role' : r.of === 'teams' ? 'Team' : 'Person'}</small></span>
+                <Select className="rp-level" value={r.level} aria-label={`Level for ${nameOf(r)}`} options={LEVELS} onChange={(level) => setRows((all) => all.map((x, k) => (k === i ? { ...x, level } : x)))} />
+                <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${nameOf(r)}`} onClick={() => setRows((all) => all.filter((_, k) => k !== i))} /></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Drawer>
   );
 }
 

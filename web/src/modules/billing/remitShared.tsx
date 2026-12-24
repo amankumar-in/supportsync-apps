@@ -16,7 +16,7 @@ export interface ParsedRemit {
   totals: { claimsPaid: number; providerAdjustments: number; expectedPayment: number }; balanced: boolean; issues: string[];
 }
 
-export const KIND_WORDS: Record<string, string> = { ta1: 'an envelope acknowledgment (TA1)', '999': 'a file acknowledgment (999)', '277ca': 'a claim acknowledgment (277CA)' };
+export const KIND_WORDS: Record<string, string> = { ta1: 'an envelope acknowledgment (TA1)', '999': 'a file acknowledgment (999)', '277ca': 'a claim acknowledgment (277CA)', '277': 'a claim status answer (277)' };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 export const sum = (values: Array<number | null | undefined>) => round2(values.reduce<number>((total, v) => total + Number(v ?? 0), 0));

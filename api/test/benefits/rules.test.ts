@@ -46,7 +46,7 @@ describe('doula services', () => {
   });
   it('asks for the pregnancy, and holds two visits on a day and a second birth', () => {
     expect(codes('doula', at('2026-02-01', 'Z1034', { pregnancy_id: null }))).toEqual(['doula_pregnancy']); expect(codes('doula', at('2026-02-01', 'Z1034'), [at('2026-02-01', 'Z1034')])).toEqual(['doula_two_visits']);
-    expect(codes('doula', at('2026-06-01', '59409'), [at('2026-06-01', '59612')])).toEqual(['doula_once']); expect(codes('doula', at('2026-06-10', 'T1032', { minutes: 179, units: 12 }))).toEqual(['doula_long_minutes']);
+    expect(codes('doula', at('2026-06-01', '59409'), [at('2026-06-01', '59612')])).toEqual(['doula_birth_review', 'doula_once']); expect(codes('doula', at('2026-06-10', 'T1032', { minutes: 179, units: 12 }))).toEqual(['doula_long_minutes']);
   });
 });
 

@@ -113,7 +113,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
         onOk={() => void run(() => api(`${base}/review`, { json: { reviewerId: reviewer } }), 'Sent for review')}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form layout="vertical">
-          <Form.Item label="Reviewer" extra="Blank sends to your supervisor."><UserInput value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item>
+          <Form.Item label="Reviewer" extra="Blank sends to your supervisor."><UserInput reviewers value={reviewer ?? undefined} onChange={(v) => setReviewer(typeof v === 'string' ? v : null)} /></Form.Item>
         </Form>
       </Modal>
 

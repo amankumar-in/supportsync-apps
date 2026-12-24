@@ -63,6 +63,10 @@ export function compareResults(previous: ComparableResult | null, current: Compa
   const removed = previous.otherPayers.filter((p) => !after.has(payerKey(p)));
   if (added.length) changes.push({ type: 'new_other_coverage', importance: 'important', to: added.map((p) => p.name || p.insuranceType).join(', '), message: `New other health coverage: ${added.map((p) => p.name || p.insuranceType).join(', ')}. This may change who is billed first.` });
   if (removed.length) changes.push({ type: 'other_coverage_ended', importance: 'worth_knowing', from: removed.map((p) => p.name || p.insuranceType).join(', '), message: `Other health coverage no longer shown: ${removed.map((p) => p.name || p.insuranceType).join(', ')}.` });
+  // One Medicare part added or ended is a change of its own (ELIG-114).
+  if (previous.medicare && current.medicare) for (const [key, part] of [['partA', 'A'], ['partB', 'B']] as const) {
+    if (previous.medicare[key] !== current.medicare[key]) changes.push({ type: current.medicare[key] ? 'medicare_started' : 'medicare_ended', importance: 'important', message: current.medicare[key] ? `Medicare Part ${part} was added.` : `Medicare Part ${part} is no longer shown.` });
+  }
   if (!previous.medicare && current.medicare) changes.push({ type: 'medicare_started', importance: 'important', message: 'The member now has Medicare. Check which program is responsible for care management.' });
 
   if (previous.medicare && !current.medicare) changes.push({ type: 'medicare_ended', importance: 'important', message: 'The payer no longer shows Medicare for this member. Check which payer is first.' });

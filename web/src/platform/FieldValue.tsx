@@ -11,7 +11,7 @@ import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney,
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
-export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 

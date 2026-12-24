@@ -1,6 +1,7 @@
 // The people around a member, each written once: household, family and helpers with what staff may tell them, supports from
 // outside, and members this person is a helper for (MEMB-049, 050, 066, 025). Precedent: Epic family and support view,
 // drawn here as a tree so that it reads the same on a phone.
+import { CallCareTeam, type TeamContact } from '../clinical/CareTeamContact';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Alert, Button, Checkbox, Dropdown, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -21,7 +22,7 @@ interface Person {
 }
 interface Around {
   people: Person[]; hold: boolean;
-  outside: Array<{ id: string; name: string; role: string | null; organization: string | null; phone: string | null }>;
+  outside: Array<{ id: string; name: string; role: string | null; organization: string | null; organization_id: string | null; phone: string | null }>;
   helperFor: Array<{ id: string; memberId: string; name: string; relationship: string | null }>;
 }
 
@@ -62,7 +63,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
   const navigate = useNavigate();
   const q = useRelationships(member.id);
   const [adding, setAdding] = useState<null | 'person' | 'member' | 'household' | 'self'>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [calling, setCalling] = useState<TeamContact | null>(null);
   const [form] = Form.useForm();
   if (q.isPending) return <Skeleton active />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Family and helpers could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -107,6 +108,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
                   <li key={o.id}>
                     <span className="rm-head"><Link to={`/o/care_team_member/${o.id}`}>{o.name}</Link>{o.role && <span className="rm-rel">{o.role}</span>}</span>
                     {(o.organization || o.phone) && <span className="rm-line">{o.organization && <span>{o.organization}</span>}{o.phone && <a href={`tel:${o.phone}`}>{formatPhone(o.phone)}</a>}</span>}
+                    <Button type="link" size="small" onClick={() => setCalling(o)}>Log call</Button>
                   </li>
                 ))}
               </Branch>
@@ -121,6 +123,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
           </div>
         </div>
       )}
+      {calling && <CallCareTeam person={calling} memberId={member.id} onClose={() => setCalling(null)} />}
       {(adding === 'person' || adding === 'self') && <RecordForm object="member_contact" open defaults={adding === 'self' ? ownDetails(member) : { member_id: member.id }} title={adding === 'self' ? 'Add the member as guarantor' : 'Add family or helper'} onClose={close} onSaved={() => { close(); void client.invalidateQueries({ queryKey: ['relationships', member.id] }); }} />}
       <Modal open={adding === 'member'} title="Add a member as family" okText="Add" confirmLoading={busy} onCancel={close} onOk={() => void run('add_member_as_helper')} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false}>

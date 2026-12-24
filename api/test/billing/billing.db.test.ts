@@ -1593,6 +1593,16 @@ describe.skipIf(!url)('billing with a database', () => {
     // The claim names the supervising provider (NM1*DQ) with the enrolled NPI.
     await useRoute(medicare.id, 'direct_edi');
     const built = await claims.buildClaims(ctx, { lineIds: [line.id] });
+    // The claim goes to the contractor of the place of service, with that contractor's IDs (BILL-293). Without one it stops.
+    expect(((await read('claim', built.claims[0]!.id)) as any).scrub_results.errors.map((e: any) => e.code)).toContain('medicare_mac');
+    const site = await make('site', { name: 'ZZTEST Goleta', state: 'CA', county: 'santa_barbara', status: 'active' }); await db.query('update o_service_line set site_id = $2 where id = $1', [line.id, site.id]);
+    const mac = { payer_id: medicare.id, state: 'CA', source: 'ZZTEST companion guide', source_date: '2026-01-01', effective_from: '2026-01-01' };
+    await make('medicare_mac', { ...mac, name: 'ZZTEST MAC state', payer_identifier: 'ZZ01', receiver_id: 'ZZRSTATE' }); const south = await make('medicare_mac', { ...mac, name: 'ZZTEST MAC south', counties: ['santa_barbara'], payer_identifier: 'ZZ02', receiver_id: 'ZZRSOUTH' });
+    await expect(engine.createRecord(ctx, 'medicare_mac', { ...mac, name: 'ZZTEST again', counties: ['santa_barbara'], payer_identifier: 'ZZ03', receiver_id: 'ZZ3' })).rejects.toThrow('already belongs to ZZTEST MAC south');
+    const routed = await claims.scrub(ctx, built.claims[0]!.id); expect(routed.errors.map((e) => e.code)).not.toContain('medicare_mac'); expect(routed.claim.mac_name).toBe('ZZTEST MAC south');
+    expect((await claims.preview837(ctx, built.claims[0]!.id)).text).toMatch(/ZZRSOUTH[\s\S]*NM1\*40\*2\*ZZTEST MAC SOUTH[\s\S]*NM1\*PR\*2\*ZZTEST MAC SOUTH\*+PI\*ZZ02/i);
+    const store = await import('../../src/modules/billing/store.js'); const { macFor, servicePlace } = await import('../../src/modules/billing/medicare-mac.js'); const all = await store.rows(ctx, 'medicare_mac', 't.payer_id = $2', [medicare.id]);
+    expect(servicePlace({ place_of_service: '12' }, { member: { state: 'CA', county: 'kern' } as never, site, provider: null })).toMatchObject({ from: 'member', county: 'kern' }); expect(macFor(all, { from: 'member', state: 'CA', county: 'kern' }, '2026-11-23')!.name).toBe('ZZTEST MAC state'); expect(macFor(all, { from: 'site', state: 'NV', county: null }, '2026-11-23')).toBeNull(); expect(macFor(all, { from: 'site', state: 'CA', county: 'santa_barbara' }, '2025-12-31')).toBeNull(); expect(south.id).toBeTruthy();
     const doc = await claims.buildClaimDoc(ctx, built.claims[0]!);
     expect(doc.supervising).toMatchObject({ npi: '1234567893', lastName: 'Clinician' });
     expect(doc.subscriber.memberId).toBe('1EG4TE5MK73');

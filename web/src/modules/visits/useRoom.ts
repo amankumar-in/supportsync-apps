@@ -51,7 +51,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [unread, setUnread] = useState(0);
   const [waitingMessage, setWaitingMessage] = useState('');
   const [staffMessages, setStaffMessages] = useState<Array<{ id: number; from: string; text: string }>>([]);
-  const [spotlight, setSpotlight] = useState<string | null>(null);
+  const [spotlight, setSpotlight] = useState<string | null>(null); const [hideList, setHideList] = useState(false);
   const [board, setBoard] = useState<BoardState>({ open: false, everyone: false, strokes: [] });
   const [breakout, setBreakout] = useState<BreakoutState>({ active: false, mine: null });
   const [recording, setRecording] = useState<RecordingState>(() => recordingOf({}));
@@ -102,7 +102,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'welcome': {
           const you = msg.you as { id: string; name: string; role: Role; guestRole: string | null };
           setMe(you); setLocked(msg.locked === true); setCapacity(Number(msg.maxParticipants ?? 6));
-          if (msg.recording) setRecording(recordingOf(msg.recording as Record<string, unknown>)); setPrivate(msg.private === true); setSavesChat(msg.saveChat === true); setDropped(null);
+          if (msg.recording) setRecording(recordingOf(msg.recording as Record<string, unknown>)); setPrivate(msg.private === true); setHideList(msg.hideList === true); setSavesChat(msg.saveChat === true); setDropped(null);
           if (msg.captions) { const c = msg.captions as { on?: boolean; test?: boolean; live?: boolean; mine?: unknown }; setCaptions({ on: c.on === true, test: c.test === true, live: c.live === true, mine: mineOf(c.mine), lines: [] }); }
           const inRoom = msg.state === 'admitted';
           setStatus(inRoom ? 'in' : 'waiting');
@@ -257,6 +257,6 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   }), [send, shareScreen, stopShare]);
 
   const withMedia: RoomPeer[] = peers.map((p) => ({ ...p, media: streams[p.id] ?? null }));
-  return { isPrivate, savesChat, observe, snapshotAsk, snapshot, tasks, dropped, withdrawn, closing, board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
+  return { isPrivate, savesChat, observe, snapshotAsk, snapshot, tasks, dropped, withdrawn, closing, board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, hideList, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
 }
 export type Room = ReturnType<typeof useRoom>;

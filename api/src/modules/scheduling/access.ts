@@ -1,6 +1,7 @@
 // Who can see and change what on a calendar. A person always sees their own calendar. Everyone
 // else goes through the calendar's sharing, and private events show only as "Busy" unless the
 // viewer is part of the event or may make changes on that calendar.
+import { reachOf } from '../../platform/staff-roles.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -37,7 +38,7 @@ export async function loadCalendars(agencyId: string, ids?: string[]): Promise<C
 /** What the signed-in person may do on a calendar. */
 export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
   if (calendar.type === 'personal') { if (calendar.staff_id === ctx.user.id) return 'manage'; }
-  else if (calendar.owner_id === ctx.user.id || (ctx.role.record_access === 'all' && ctx.can('calendar.delete'))) return 'manage';
+  else if (calendar.owner_id === ctx.user.id || (reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete'))) return 'manage';
   let level: Level = 'none';
   for (const share of calendar.shares ?? []) {
     if (share.user_id === ctx.user.id || (share.team_id && share.team_id === ctx.membership.team_id)) level = higher(level, asLevel(share.level));
@@ -54,7 +55,7 @@ export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
  * change calendar entries. They can book and change appointments, time off and blocked time on
  * anyone's calendar. A colleague's private meetings and focus time still show to them only as "Busy".
  */
-export const isScheduler = (ctx: Ctx) => ctx.role.record_access === 'all' && ctx.can('calendar_event.edit');
+export const isScheduler = (ctx: Ctx) => reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar_event.edit');
 const SCHEDULER_KINDS = ['appointment', 'out_of_office', 'blocked'];
 const permissionRegistered = (key: string) => (specialPermissions as ReadonlyArray<{ key: string }>).some((p) => p.key === key);
 /** May manage other people's calendars, working hours and time off ("scheduling.manage_others"). */
@@ -154,7 +155,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const shareIs = (levels: string[] | null) => `exists (select 1 from jsonb_array_elements(case when jsonb_typeof(c.shares) = 'array' then c.shares else '[]'::jsonb end) s where (s->>'user_id' = ${me}${team ? ` or s->>'team_id' = ${team}` : ''})${levels ? ` and s->>'level' in (${levels.map((l) => `'${l}'`).join(', ')})` : ''})`;
   const view = ctx.can('calendar_event.view');
-  const admin = ctx.role.record_access === 'all' && ctx.can('calendar.delete');
+  const admin = reachOf(ctx, 'calendar_event') === 'all' && ctx.can('calendar.delete');
   const scheduler = isScheduler(ctx);
   const edit = [
     `(c.type = 'personal' and c.staff_id = ${me})`,
@@ -172,7 +173,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
 
 /** Calendars this person can see at all, as SQL, for the generic record routes. */
 export function calendarRowFilter(ctx: Ctx, param: (value: unknown) => string): string | null {
-  if (ctx.role.record_access === 'all' && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
+  if (reachOf(ctx, 'calendar_event') === 'all' && (ctx.can('calendar.delete') || ctx.can('calendar_event.edit'))) return null;
   const me = param(ctx.user.id);
   const team = ctx.membership.team_id ? param(ctx.membership.team_id) : null;
   const parts = [`(t.type = 'personal' and t.staff_id = ${me})`, `t.owner_id = ${me}`,
@@ -233,6 +234,8 @@ export interface SchedulingSettings {
   offer_expires_hours: number | null;
   /** Minutes between two readings of a subscribed calendar. Proposed default. */
   feed_refresh_minutes: number;
+  /** How often changes are exchanged with a connected outside calendar. */
+  sync_minutes: number;
   /** Ask members once, after a completed visit, how it went. */
   feedback_after_visit: boolean;
   /** Read contact details and coverage back to the member when the front desk checks them in. */
@@ -266,7 +269,8 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     participation_evidence_required: saved.participation_evidence_required === true,
     agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
-    member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [],
+    member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [{ minutes: 1440, channel: 'sms', audience: 'member' }],
+    sync_minutes: positive(saved.sync_minutes) ?? 2,
     outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
     not_confirmed: ['late_cancel_hours', 'missing_note_days', 'contact_from', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };

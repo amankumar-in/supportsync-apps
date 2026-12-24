@@ -37,6 +37,7 @@ export function NoteEditor({ object, id, start, draft, hint, okText, problem, wo
     { sign: '@', options: people.map((p) => ({ key: p.id, label: p.name, more: p.title ?? undefined, text: `@${p.name}` })) },
     // Without a member, a phrase that asks for a member's details has nothing to fill in.
     { sign: '.', options: (phrases.data?.phrases ?? []).filter((p) => !p.text.includes('{{')).map((p) => ({ key: p.id, label: p.shortcut, more: p.text, text: p.text })) },
+    { sign: '#', options: (phrases.data?.phrases ?? []).filter((p) => !p.text.includes('{{')).map((p) => ({ key: p.id, label: p.shortcut, more: p.text, text: p.text })) },
   ], [people, phrases.data]);
   const send = async (next: string) => {
     if (next === last.current) return; last.current = next; setKept('saving');

@@ -1,4 +1,5 @@
 // The questions behind the buttons of an outgoing referral: its next status, a follow-up, sending it on.
+import { AiText } from '../../ai/AiText';
 import { App, Form, Input, Select } from 'antd';
 import { useNavigate } from 'react-router';
 import { agencyToday, formatDate } from '../../../lib/format';
@@ -43,7 +44,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
   const { message } = App.useApp(); const refresh = useRefreshClinical(); const days = useClinicalSettings().data?.settings.referralFollowUpDays;
   return (
     <FormDialog<{ note: string; nextDate?: string }> title="Record follow-up" ok="Save follow-up" onClose={onClose} onSave={async (v) => { await cPost(`/referrals-out/${referral.id}/follow-up`, { note: v.note.trim(), nextDate: v.nextDate ?? null }); refresh(); message.success('Follow-up saved'); }}>
-      <Form.Item name="note" label="Comments" rules={[required('Comments')]}><Input.TextArea autoFocus autoSize={{ minRows: 3, maxRows: 10 }} maxLength={4000} /></Form.Item>
+      <AiText place="referral" name="note" label="Comments" rules={[required('Comments')]} rows={[3, 10]} max={4000} autoFocus />
       <Form.Item name="nextDate" label="Next follow-up date" extra={days ? `Leave blank for ${days} ${days === 1 ? 'day' : 'days'} from today.` : undefined}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>
     </FormDialog>
   );
@@ -53,7 +54,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
 export function ReferAgainDialog({ referral, onClose }: { referral: RecordRow; onClose: () => void }) {
   const refresh = useRefreshClinical(); const navigate = useNavigate(); const closed = Boolean(referral.closed_on);
   return (
-    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other' }} onClose={onClose}
+    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other', organization_name: (referral.forwarded as { organization?: string } | null)?.organization }} onClose={onClose}
       onSave={async (v) => { const out = await cPost<{ referral: RecordRow }>(`/referrals-out/${referral.id}/re-refer`, v.where === 'same' ? {} : { to: { organization_id: v.organization_id ?? null, organization_name: v.organization_name?.trim() || null } }); refresh(); navigate(`/referrals-out/${out.referral.id}`); }}>
       {closed && <Form.Item name="where" label="Refer to" rules={[required('Organization')]}><Choose options={[{ value: 'same', label: 'Same organization' }, { value: 'other', label: 'Another organization' }]} /></Form.Item>}
       <Form.Item noStyle dependencies={['where', 'organization_id']}>{(f) => (f.getFieldValue('where') === 'same' ? null : <>

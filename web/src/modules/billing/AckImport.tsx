@@ -20,7 +20,7 @@ function linesOf(kind: string, parsed: unknown): Line[] {
   if (kind === '999' && parts.every((p) => !(p.sets as Raw[]).length)) return parts.map((p, i) => ({ key: String(i), what: `Group ${String(p.groupControl)}`, accepted: p.groupAccepted === true, message: String(p.groupStatusText ?? '') }));
   return parts.flatMap((p) => ((p.claims ?? p.sets ?? []) as Raw[])).map((x, i) => ({ key: String(i), what: x.claimNumber ? String(x.claimNumber) : `Transaction ${String(x.control ?? x.setControl ?? i + 1)}`, accepted: x.accepted !== false, message: String(x.summary ?? x.message ?? ''), payerNumber: (x.payerClaimNumber as string) ?? null }));
 }
-const WHAT: Record<string, string> = { ta1: 'Envelope', '999': 'Transaction', '277ca': 'Claim' };
+const WHAT: Record<string, string> = { ta1: 'Envelope', '999': 'Transaction', '277ca': 'Claim', '277': 'Claim' };
 
 export function AckImportDrawer({ open, onClose }: { open: boolean; onClose: () => void }) { return open ? <Import onClose={onClose} /> : null; }
 function Import({ onClose }: { onClose: () => void }) {

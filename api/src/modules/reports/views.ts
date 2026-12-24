@@ -55,6 +55,8 @@ defineAction({
       date: z.union([z.string().max(40), z.tuple([isoDay.nullable(), isoDay.nullable()])]).nullable().optional().describe('A period such as last_month, or a first and a last day.'),
       program: z.array(z.string().uuid()).max(50).optional().describe('Programs.'), payer: z.array(z.string().uuid()).max(50).optional().describe('Payers.'), payerCategory: z.array(z.string().max(60)).max(30).optional().describe('Payer categories, such as Medi-Cal plans or grants. A record of any chosen payer or category counts.'),
       careManager: z.array(z.string().max(80)).max(100).optional().describe('People, or “me”.'), team: z.string().uuid().nullable().optional().describe('Team.'),
+      site: z.array(z.string().uuid()).max(50).optional().describe('Sites.'), scope: z.enum(['all', 'team', 'mine']).optional().describe('Whose records: everything the reader may open, their team’s, or their own.'),
+      asks: z.array(z.object({ field: z.string().max(160).describe('Field the report asks about.'), op: z.string().max(20).describe('Condition.'), value: z.unknown().optional().describe('Value.') })).max(12).optional().describe('Answers to the report’s own questions.'),
     }).describe('The choices of the filter bar.'),
   }),
   run: async (ctx, i) => { const row = await saveView(ctx, i.report_id, { name: i.name, filters: i.filters as DashboardFilters, shared: i.shared, viewId: i.view_id }); return { id: row.id, name: row.name }; },

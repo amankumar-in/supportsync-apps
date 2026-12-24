@@ -10,7 +10,7 @@ type Name = [en: string, es: string];
 const CARE: Name = ['Care management visit', 'Visita de coordinación de su atención']; const CALL: Name = ['Care management by phone or video', 'Coordinación de su atención por teléfono o video'];
 const FIRST: Name = ['Outreach about our services', 'Contacto para informarle de nuestros servicios'];
 const FIND: Name = ['Help finding housing', 'Ayuda para encontrar vivienda']; const KEEP: Name = ['Help keeping your housing', 'Ayuda para conservar su vivienda']; const REST: Name = ['Short-term housing after a hospital stay', 'Vivienda temporal después de una hospitalización'];
-const BREAK: Name = ['Respite care, so your caregiver can rest', 'Cuidado de relevo para que descanse su cuidador']; const DAY: Name = ['Day program: skills and activities', 'Programa diurno: habilidades y actividades']; const HOME: Name = ['Personal care and help at home', 'Cuidado personal y ayuda en el hogar'];
+const BREAK: Name = ['Respite care, so your caregiver can rest', 'Cuidado de relevo para que descanse su atenciónr']; const DAY: Name = ['Day program: skills and activities', 'Programa diurno: habilidades y actividades']; const HOME: Name = ['Personal care and help at home', 'Cuidado personal y ayuda en el hogar'];
 /** By code and first two modifiers, for the codes every agency starts with. */
 const STANDARD: Record<string, Name> = {
   'G9008 U1': CARE, 'G9012 U2': CARE, 'G9008 U1 GQ': CALL, 'G9012 U2 GQ': CALL, 'G9008 U8': FIRST, 'G9012 U8': FIRST, 'G9008 U8 GQ': FIRST, 'G9012 U8 GQ': FIRST, G9007: ['Meeting of your care team', 'Reunión de su equipo de atención'],

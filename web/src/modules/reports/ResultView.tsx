@@ -7,17 +7,20 @@ import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
+import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Status } from '../../ui/Page';
-import { runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
+import { CHART_TYPES, runDefinition, runSaved, type ChartType, type DashboardFilters, type GridCell, type GridRow, type Highlight, type ReportDefinition, type ReportFilter, type ReportResult } from './api';
 import { baseText, formatMeasure, formatValue, highlightClass, isHidden, NOT_SHOWN, NOT_SHOWN_NOTE } from './format';
+import { MapView } from './MapView';
 import { NoData } from './NoData';
+import { arranged, type ColumnView } from './Columns';
 import type { DrillTarget } from './ReportChart';
 
 const ReportChart = lazy(() => import('./ReportChart'));
 export type { DrillTarget };
 
-const CHARTS: ChartType[] = ['bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter'];
+const CHARTS: ChartType[] = ['bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter', 'combo', 'map'];
 export const isChart = (type: ChartType) => CHARTS.includes(type);
 
 /** A record type that the agency has not turned on, said once. */
@@ -49,7 +52,7 @@ export function MetricView({ result, measure, target, goal = 'at_least', onDrill
       {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
       {result.previous && (
         <span className="ss-metric-compare">
-          {change === null ? (before === null || before === 0 ? 'No data for the previous period' : null)
+          {change === null ? (before === null || before === 0 ? `Nothing from ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}` : null)
             : change === 0 ? `Same as ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`
               : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} /> {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% from {formatMeasure(before, meta)}</>}
         </span>
@@ -75,6 +78,12 @@ export function GaugeView({ result, measure, target, size }: { result: ReportRes
 }
 
 // ---------- Grouped table, pivot and heat map ----------
+
+/** The figure of the period before, and how far this one is from it. */
+function Against({ now, was, words }: { now: number | string | null | undefined; was: number | null; words: (v: number) => string }) {
+  if (typeof now !== 'number' || was === null) return null; const change = was === 0 ? null : ((now - was) / Math.abs(was)) * 100;
+  return <small className="ss-rt-base">{change === null || change === 0 ? null : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} />{Math.abs(change).toFixed(0)}%, </>}was {words(was)}</small>;
+}
 
 interface HeaderCell { text: string; span: number; total: boolean }
 
@@ -110,6 +119,9 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
     return max;
   }, [heat, result, heatIndex]);
   const canDrill = Boolean(onDrill) && !result.suppressed;
+  // Several kinds of records side by side: each stands under its name.
+  const blocks = result.measures.reduce<Array<{ name: string; span: number }>>((list, m) => { const last = list.at(-1); if (m.block && last?.name === m.block) last.span += 1; else if (m.block) list.push({ name: m.block, span: 1 }); return list; }, []);
+  const before = result.previous; const was = (row: GridRow, column: string, m: number) => (!before || column !== 'total' ? null : row.total ? before.values?.[m] ?? null : before.rows?.[row.id]?.[m] ?? null);
   const label = (row: GridRow) => (row.total ? row.labels[0] : row.labels[row.labels.length - 1]);
   const groupTitle = result.rowGroups.map((g) => g.label).join(' › ') || result.objectPlural;
 
@@ -123,6 +135,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
               {cells.map((cell, i) => <th key={i} colSpan={cell.span} scope="colgroup" className={cell.total ? 'ss-rt-total-col' : undefined}>{cell.text}</th>)}
             </tr>
           ))}
+          {!head.length && blocks.length > 1 && <tr><th scope="col" className="ss-rt-corner" />{blocks.map((b, i) => <th key={i} colSpan={b.span} scope="colgroup">{b.name}</th>)}</tr>}
           {(result.measures.length > 1 || !head.length) && (
             <tr>
               {!head.length && <th scope="col" className="ss-rt-corner">{groupTitle}</th>}
@@ -152,6 +165,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                         ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${cell.n} records`}>{text}</button>
                         : text}
                       {base && <small className="ss-rt-base">{base}</small>}
+                      {before && <Against now={value} was={was(row, column.id, m)} words={(v) => formatMeasure(v, measure)} />}
                     </td>
                   );
                 }))}
@@ -166,29 +180,32 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
 
 // ---------- Records ----------
 
-export function DetailTable({ result, highlights, onPage, loading, size }: { result: ReportResult; highlights?: Highlight[]; onPage?: (page: number, pageSize: number) => void; loading?: boolean; size?: 'small' | 'middle' }) {
+export function DetailTable({ result, highlights, onPage, loading, size, view, onWidths }: { result: ReportResult; highlights?: Highlight[]; /** The reader's own columns. */ view?: ColumnView; onWidths?: (widths: Record<string, number>) => void; onPage?: (page: number, pageSize: number) => void; loading?: boolean; size?: 'small' | 'middle' }) {
   const details = result.details;
   if (!details) return null;
-  const columns = details.columns.map((column, index) => ({
+  const own = view ? arranged(details.columns, view) : details.columns; const frozen = view?.freeze ?? 0;
+  const columns = own.map((column, place) => { const index = details.columns.indexOf(column); return ({
     key: column.id,
+    fixed: place < frozen ? ('left' as const) : undefined,
     title: column.broken ? `${column.label} (field removed)` : column.label,
     align: column.type === 'number' ? ('right' as const) : undefined,
-    ellipsis: column.type === 'text',
+    ellipsis: column.type === 'text' && !view?.wrap,
     className: column.type === 'number' ? 'ss-num' : undefined,
     render: (_: unknown, row: (typeof details.rows)[number]) => {
       const value = row.values[index];
       const link = row.links[column.id];
-      if (value === null || value === undefined || value === '') return index === 0 ? <Link to={recordPath(result.object, row.id)} className="ss-row-link">No {column.label.toLowerCase()}</Link> : null;
+      if (value === null || value === undefined || value === '') return place === 0 ? <Link to={recordPath(result.object, row.id)} className="ss-row-link">No {column.label.toLowerCase()}</Link> : null;
       const text = column.type === 'date' ? formatDate(value) : column.type === 'datetime' ? formatDateTime(value) : column.type === 'boolean' ? (value ? 'Yes' : 'No') : column.type === 'number' ? formatValue(value as number, column.format, column.decimals ?? (column.format === 'currency' ? 2 : 0)) : String(value);
-      if (link) return <Link to={recordPath(link.object, link.id)} className={index === 0 ? 'ss-row-link' : undefined}>{text}</Link>;
-      if (index === 0) return <Link to={recordPath(result.object, row.id)} className="ss-row-link">{text}</Link>;
+      if (link) return <Link to={recordPath(link.object, link.id)} className={place === 0 ? 'ss-row-link' : undefined}>{text}</Link>;
+      if (place === 0) return <Link to={recordPath(result.object, row.id)} className="ss-row-link">{text}</Link>;
       const mark = highlightClass(highlights, column.field, value);
       return mark ? <span className={mark}>{text}</span> : text;
     },
-  }));
+  }); });
   return (
     <DataTable opens={{ to: (row) => recordPath(result.object, row.id) }}
-      className="ss-report-records"
+      className={`ss-report-records${view?.wrap ? ' is-wrapped' : ''}`}
+      widths={onWidths ? { of: view?.widths ?? {}, onChange: onWidths } : undefined}
       size={size ?? 'small'}
       rowKey={(row) => row.key ?? row.id}
       loading={loading}
@@ -212,8 +229,9 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   if (isChart(kind)) {
     if (!grouped) return <Nothing title="No data to chart">Group rows by a field to draw this chart.</Nothing>;
     if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
+    if (kind === 'map') return <div className="ss-chart" role="group" aria-label={`Map of ${result.measures[0]?.label ?? 'values'} by county`}><MapView result={result} measure={definition.chart.measure} height={height} onDrill={onDrill} /></div>;
     return (
-      <div className="ss-chart" role="img" aria-label={`${kind.replace('_', ' ')} chart of ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label ?? ''}. The same numbers are in the table.`}>
+      <div className="ss-chart" role="group" aria-label={`${CHART_TYPES.find((c) => c.value === kind)?.label ?? 'Chart'}: ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label.toLowerCase() ?? ''}`}>
         <Suspense fallback={<Skeleton active paragraph={{ rows: 4 }} />}>
           <ReportChart result={result} type={kind} measure={definition.chart.measure} measure2={definition.chart.measure2} height={height} showLabels={definition.chart.showLabels} onDrill={onDrill} />
         </Suspense>
@@ -226,11 +244,20 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
 
 // ---------- Drill-down ----------
 
-export interface DrillSource { id?: string; definition?: ReportDefinition; dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[] }
+export interface DrillSource { id?: string; definition?: ReportDefinition; dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; search?: string }
+
+/** Where the work behind a figure is done. The list there shows what this person may open, like everywhere else. */
+const QUEUES: Record<string, { to: string; label: string; permission?: string }> = {
+  authorization: { to: '/authorizations', label: 'Open authorizations' }, claim: { to: '/billing/claims', label: 'Open claims', permission: 'claim.view' }, service_line: { to: '/billing/charges', label: 'Open charges', permission: 'service_line.view' }, claim_payment: { to: '/billing/remittances', label: 'Open remittances', permission: 'claim.view' },
+  task: { to: '/tasks', label: 'Open tasks' }, referral: { to: '/referrals', label: 'Open referrals' }, outbound_referral: { to: '/referrals-out', label: 'Open outgoing referrals' }, note: { to: '/notes', label: 'Open notes' }, calendar_event: { to: '/calendar/day-sheet', label: 'Open day sheet' }, coverage: { to: '/eligibility', label: 'Open eligibility' }, eligibility_check: { to: '/eligibility', label: 'Open eligibility' },
+  transition: { to: '/clinical/hospital-follow-ups', label: 'Open transitions of care' }, assessment: { to: '/forms', label: 'Open assessments' }, staff_credential: { to: '/workforce/credentials', label: 'Open credentials', permission: 'staff_credential.view' }, incident: { to: '/compliance', label: 'Open compliance' }, grievance: { to: '/compliance', label: 'Open compliance' }, disclosure: { to: '/compliance/disclosures', label: 'Open disclosure log' },
+};
+export function useQueue() { const { can, object: getObject } = useMeta(); return (object: string | undefined) => { const q = object && getObject(object) && can(`${object}.view`) ? QUEUES[object] : undefined; return q && (!q.permission || can(q.permission)) ? q : null; }; }
+export const QueueLink = ({ object }: { object: string | undefined }) => { const queue = useQueue()(object); return queue && <Link to={queue.to}>{queue.label}</Link>; };
 
 export function DrillDrawer({ source, target, onClose }: { source: DrillSource; target: DrillTarget | null; onClose: () => void }) {
   const [paging, setPaging] = useState({ page: 1, pageSize: 50 });
-  const body = { dashboard: source.dashboard, extraFilters: source.extraFilters, drill: target ? { rows: target.rows, cols: target.cols, measure: target.measure } : null, page: paging.page, pageSize: paging.pageSize };
+  const body = { dashboard: source.dashboard, extraFilters: source.extraFilters, search: source.search, drill: target ? { rows: target.rows, cols: target.cols, measure: target.measure } : null, page: paging.page, pageSize: paging.pageSize };
   const query = useQuery({
     queryKey: ['reports', 'drill', source.id ?? source.definition, body],
     queryFn: () => (source.id ? runSaved(source.id, body) : runDefinition(source.definition!, body)),
@@ -238,7 +265,7 @@ export function DrillDrawer({ source, target, onClose }: { source: DrillSource; 
     retry: false,
   });
   return (
-    <Drawer open={Boolean(target)} onClose={() => { setPaging({ page: 1, pageSize: 50 }); onClose(); }} size={960} title={target?.label ?? 'Records'} destroyOnHidden>
+    <Drawer open={Boolean(target)} onClose={() => { setPaging({ page: 1, pageSize: 50 }); onClose(); }} size={960} title={target?.label ?? 'Records'} extra={<QueueLink object={query.data?.object ?? source.definition?.object} />} destroyOnHidden>
       {query.isLoading ? <Skeleton active /> : query.error ? <Nothing title="Could not load the records" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing>
         : query.data?.details ? <DetailTable result={query.data} loading={query.isFetching} onPage={(page, pageSize) => setPaging({ page, pageSize })} /> : <Nothing title="No records" />}
     </Drawer>

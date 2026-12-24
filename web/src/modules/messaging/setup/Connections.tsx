@@ -7,7 +7,7 @@ import type { Connection } from '../data';
 import type { SettingsData } from './data';
 import { Mailboxes } from './Mailboxes';
 
-const NEEDED: Record<string, string> = { TWILIO_ACCOUNT_SID: 'Texting provider account', TWILIO_AUTH_TOKEN: 'Texting provider key', TWILIO_FROM: 'The agency’s texting number', RESEND_API_KEY: 'Email provider key', MAIL_FROM: 'The address email is sent from' };
+const NEEDED: Record<string, string> = { TWILIO_ACCOUNT_SID: 'Texting provider account', TWILIO_AUTH_TOKEN: 'Texting provider key', TWILIO_FROM: 'The agency’s texting number', ZEPTOMAIL_TOKEN: 'Email provider key', ZEPTOMAIL_API_URL: 'Email provider address for your region', MAIL_FROM: 'The address email is sent from' };
 
 function Address({ text }: { text: string }) {
   const { message } = App.useApp();
@@ -18,8 +18,8 @@ function One({ c, data }: { c: Connection; data: SettingsData }) {
   return (
     <Section title={sms ? 'Texting' : 'Email'} extra={<Status tone={c.connected ? 'good' : c.mode === 'simulator' ? 'warn' : 'bad'}>{c.connected ? 'Connected' : c.mode === 'simulator' ? 'Practice mode' : 'Not connected'}</Status>}>
       <Facts items={[['Sends from', c.connected ? from : sms ? (data.numbers.length ? data.numbers.map((n) => formatPhone(n.address)).join(', ') : 'Not set') : (s.inboundEmail ?? 'Not set')]]} />
-      <Folds><Fold title="Addresses for the provider" summary={sms ? 'Incoming texts, delivery reports' : 'Incoming email'}>
-        <Facts items={sms ? [['Incoming texts', <Address key="in" text={data.webhooks.smsInbound} />], ['Delivery reports', <Address key="st" text={data.webhooks.smsStatus} />]] : [['Incoming email', <Address key="in" text={data.webhooks.emailInbound} />], ['Signature check', data.webhooks.emailSigned ? 'On' : 'Off: incoming email is refused until RESEND_WEBHOOK_SECRET is set']]} />
+      <Folds><Fold title="Addresses for the provider" summary={sms ? 'Incoming texts, delivery reports' : 'Delivery reports, incoming email'}>
+        <Facts items={sms ? [['Incoming texts', <Address key="in" text={data.webhooks.smsInbound} />], ['Delivery reports', <Address key="st" text={data.webhooks.smsStatus} />]] : [['Delivery, bounce and complaint reports', <Address key="st" text={data.webhooks.emailReports} />], ['Report check', data.webhooks.emailReportsSigned ? 'On' : 'Off: reports are refused until ZEPTOMAIL_WEBHOOK_KEY is set'], ['Incoming email', <Address key="in" text={data.webhooks.emailInbound} />], ['Incoming email check', data.webhooks.emailSigned ? 'On' : 'Off: incoming email is refused until RESEND_WEBHOOK_SECRET is set']]} />
       </Fold></Folds>
     </Section>
   );

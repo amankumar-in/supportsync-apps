@@ -11,6 +11,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
 import { AccessTab } from './access';
+import { ClearanceCard } from './Clearance';
 import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
@@ -137,7 +138,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Payer enrollment">
         <Typography.Title level={5}>Payer enrollment</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: <>No payer enrollments{p.canManage && <> · <Link to="/workforce/credentials?tab=enrollment">Add enrollment</Link></>}</> }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`} className="ss-row-link">{r.payer ?? r.number}</Link> },
             { title: 'Status', key: 's', render: (_, r) => pick('wf_enrollment_status', r.status) },
@@ -188,6 +189,7 @@ export function StaffPage() {
   const hrTab = (
     <div className="wf-stack">
       <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} />
+      <RecordsCard object="staff_document" title="Documents" addText="Add document" empty="No documents" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['title', 'category', 'expires_on', 'hr_only']} />
       <RecordsCard object="staff_checkin" title="Check-ins" addText="Add check-in" empty="No check-ins" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['date', 'type', 'summary', 'author_id']} readOnly={!can('staff_checkin.create')} />
       <RecordsCard object="time_off_request" title="Time off" addText="" empty="No time off requests" readOnly filters={[{ field: 'user_id', op: 'eq', value: userId }]} columns={['type', 'start_date', 'end_date', 'status']} />
     </div>
@@ -203,6 +205,7 @@ export function StaffPage() {
           {!p.gates.training.allowed && <Notice of={[{ tone: 'warn', title: p.gates.training.message }]} />}
         </div>
       )}
+      <ClearanceCard userId={userId} />
       <div className="wf-profile">
         <aside className="wf-profile-side" aria-label="Profile">
           <div className="wf-profile-name">

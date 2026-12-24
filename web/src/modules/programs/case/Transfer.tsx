@@ -1,4 +1,5 @@
 // Moving a member between Enhanced Care Management and Complex Care Management. The first program goes on until the plan's written acceptance is recorded with its date.
+import { AiTextItem } from '../../ai/AiTextItem';
 import { Form, Input } from 'antd';
 import { useState } from 'react';
 import { DateInput, UserInput } from '../../../platform/FieldInput';
@@ -15,7 +16,7 @@ export function RequestTransfer({ d, onClose }: { d: CaseWorkView; onClose: () =
       run={(v) => act('request_program_transfer', { episode_id: d.episode.id, to_program_id: v.to_program_id, reason: v.reason, owner_user_id: v.owner_user_id })}>
       <p className="pr-lead">{d.program!.name} continues until the plan accepts in writing. Send the request to the plan yourself.</p>
       <Form.Item name="to_program_id" label="Transfer to" rules={need('Transfer to')}><Choose options={to.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
-      <Form.Item name="reason" label="Reason" rules={need('Reason')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>
+      <AiTextItem name="reason" label="Reason" memberId={d.episode.member_id} rules={need('Reason')} rows={3} maxRows={8} maxLength={2000} />
       <Form.Item name="owner_user_id" label="Responsible until the plan answers" rules={need('Responsible person')}><UserInput /></Form.Item>
     </Ask>
   );

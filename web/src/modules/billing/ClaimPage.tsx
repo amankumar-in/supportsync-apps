@@ -16,6 +16,7 @@ import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice,
 import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
 import { ProofLink } from '../planforms/ProofFields';
+import { RecordsCard } from './RecordsCard';
 import { Service } from './Service';
 import { CorrectChargeDrawer } from './ChargeForm';
 import { diagnosesOf } from './chargeShared';
@@ -56,7 +57,7 @@ export function ClaimPage() {
 type Ask = 'approve' | 'submission' | 'answer' | 'way' | 'edit' | 'status' | 'negative' | 'move' | 'attach' | 'facility' | 'extra' | null;
 
 function ClaimView({ detail }: { detail: ClaimDetail }) {
-  const { claim, lines, facility, submissions, workItems, remittanceLines, related, difference, way, findings, sources, attachments, route_missing } = detail;
+  const { claim, lines, facility, submissions, workItems, remittanceLines, related, difference, way, findings, sources, attachments, route_missing, plan_payment } = detail;
   const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? 'claim'; const tab: Tab = OLD[asked] ?? (TABS.includes(asked as Tab) ? (asked as Tab) : 'claim');
   const go = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'claim') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
@@ -70,7 +71,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
 
   const check = () => run('check', async () => { const r = await billingPost<{ result: { passed: boolean; errors: unknown[]; warnings: unknown[] } }>(`/claims/${claim.id}/scrub`); return r.result.passed ? (r.result.warnings.length ? `Checked, ${count(r.result.warnings.length, 'warning')}` : 'Checks passed') : `${count(r.result.errors.length, 'error')} found`; });
   const batch = () => run('batch', async () => { const { batch: b } = await billingPost<{ batch: { id: string } }>('/batches', { claimIds: [claim.id] }); navigate(paths.batch(b.id)); });
-  const inquire = () => run('inquire', async () => { await billingPost('/status-inquiry', { claimIds: [claim.id] }); go('sending'); return 'Claim status received'; });
+  const inquire = () => run('inquire', async () => { const r = await billingPost('/status-inquiry', { claimIds: [claim.id] }) as { results: Array<{ inquiry: { answered_at?: string | null } }> }; go('sending'); return r.results.every((x) => x.inquiry.answered_at) ? 'Claim status received' : 'Claim status request sent'; });
   const secondary = () => run('secondary', async () => { const r = await billingPost<{ claim: Claim | null; message: string | null }>(`/claims/${claim.id}/secondary`); if (!r.claim) throw new Error(r.message ?? 'No other coverage to bill.'); navigate(paths.claim(r.claim.id)); return 'Secondary claim created as a draft'; });
   const toDraft = () => setReason({ title: 'Return to draft', okText: 'Return to draft', onSubmit: async (why) => { await billingPost(`/claims/${claim.id}/return-to-draft`, { reason: why }); refresh(); message.success('Claim returned to draft'); } });
   const undo = () => setReason({ title: 'Undo submission', okText: 'Undo submission', label: 'What was recorded in error', about: 'The claim returns to approved, not sent. Use this only if it never reached the payer.', onSubmit: async (why) => { await act('undo_hand_submission', { claim_id: claim.id, reason: why }); refresh(); message.success('Submission taken back'); } });
@@ -119,9 +120,9 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   ] as Array<NonNullable<MenuProps['items']>[number] | false>).filter(Boolean) as NonNullable<MenuProps['items']>;
 
   // ----- What is in the way, once -----
-  const goes = { claimId: claim.id, onCharge: canCorrect ? (id: string, field: string | null) => { const charge = lines.find((l) => l.id === id); if (charge) setCorrecting({ charge, field }); } : undefined, onClaim: canEdit ? (field: string | null) => (field === 'facility' ? setAsk('facility') : field === 'delay_reason' ? setAsk('edit') : canCorrect && lines[0] ? setCorrecting({ charge: lines[0], field: field === 'diagnosis_codes' ? 'diagnosis_1' : field === 'authorization_number' ? 'authorization_id' : field }) : setAsk('edit')) : undefined };
+  const goes = { claimId: claim.id, onCharge: canCorrect ? (id: string, field: string | null) => { const charge = lines.find((l) => l.id === id); if (charge) setCorrecting({ charge, field }); } : undefined, onClaim: canEdit ? (field: string | null, at?: string) => (field === 'facility' ? (setFocus(at), setAsk('facility')) : field === 'delay_reason' ? (setFocus(field), setAsk('edit')) : field?.startsWith('outside_lab') ? (setFocus(field), setAsk('extra')) : canCorrect && lines[0] ? setCorrecting({ charge: lines[0], field: field === 'diagnosis_codes' ? 'diagnosis_1' : field === 'authorization_number' ? 'authorization_id' : field }) : setAsk('edit')) : undefined };
   // A follow-up item sends the person here to correct one field: `?correct=<charge or claim>.<field>`.
-  const correct = params.get('correct'); const [met, setMet] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string>(); const correct = params.get('correct'); const [met, setMet] = useState<string | null>(null);
   if (correct && correct !== met && draft) { setMet(correct); const [where, field] = correct.split('.'); if (where === 'claim') goes.onClaim?.(field ?? null); else if (where) goes.onCharge?.(where, field ?? null); }
   const turnedBack = detail.rejection ?? []; const returned = submissions.find((s) => s.status === 'rejected'); const open = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status))); const late = filing.data?.status && filing.data.status.state !== 'on_time' ? filing.data.status : null; const changed = approved ? sources.filter((s) => s.changed) : [];
   const small = 'ant-btn ant-btn-default ant-btn-sm'; const again = waiting && open.length === 1 && open[0]!.type === 'rejection' ? open[0]! : null; const newer = related.find((r) => ['replacement', 'new_claim'].includes(r.relation) && r.status !== 'voided');
@@ -160,8 +161,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
             Number(claim.total_adjusted) !== 0 && ['Adjusted', <Money key="a" value={claim.total_adjusted} />], Number(claim.patient_responsibility) !== 0 && ['Member owes', <Money key="m" value={claim.patient_responsibility} />], Number(claim.written_off) !== 0 && ['Written off', <Money key="w" value={claim.written_off} />], ['Balance', <Money key="b" value={claim.balance} strong />],
           ]} /></Side>
           <Side title="Details"><Facts items={[
-            ['Goes', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
-            ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
+            ['Submission method', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
+            ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], plan_payment && ['Plan’s deadline to pay', <span key="pp">{formatDate(plan_payment.mostly_by)} for 9 of 10 clean claims, {formatDate(plan_payment.nearly_all_by)} for 99 of 100</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
             ['Prepared by', label(claim, 'prepared_by', '')], claim.approved_at && ['Approved by', label(claim, 'approved_by', '')], ...(claim.form === '837i' ? [] : extraFacts(claim, pick)), claim.notes && ['Notes', claim.notes], ['Tags', <ClaimTagPicker key="t" claim={claim} />],
           ]} /></Side>
           {others.length > 0 && <Side title="Related claims"><Facts items={others.map((r) => [RELATION[r.relation] ?? kindOf({ frequency: r.frequency, payer_rank: 1 }), <span key={r.id} className="bl-row"><Link to={paths.claim(r.id)}>{r.number}</Link><PickTag list="claim_status" value={r.status} /></span>])} /></Side>}
@@ -171,6 +172,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
             { title: 'What', key: 'f', render: (_, r) => <b>{r.label}{r.line === null ? '' : `, line ${r.line}`}</b> }, { title: 'Before', key: 'b', render: (_, r) => r.before ?? 'Nothing' }, { title: 'After', key: 'a', render: (_, r) => r.after ?? 'Nothing' },
           ]} /></Section>}
           {facility && <FacilitySection claim={claim} form={facility} document={detail.document} onEdit={canEdit && !isVoid ? () => setAsk('facility') : undefined} />}
+          <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'claim_id', op: 'eq', value: claim.id }]} defaults={{ claim_id: claim.id }} columns={['subject', 'assignee_id', 'due_date', 'status']} />
         </Columns>
       )}
       {tab === 'forms' && <ClaimForms claim={claim} way={way.way} />}
@@ -195,11 +197,11 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       {ask === 'submission' && <RecordSubmissionDialog claim={claim} way={way.way} onClose={() => setAsk(null)} />}
       {ask === 'answer' && <PayerAnswerDialog claim={claim} onClose={() => setAsk(null)} />}
       {ask === 'way' && <ChooseWayDialog claim={claim} way={way} onClose={() => setAsk(null)} />}
-      {ask === 'edit' && <EditClaimDialog claim={claim} onClose={() => setAsk(null)} />}
-      {ask === 'extra' && <ClaimExtra claim={claim} onClose={() => setAsk(null)} />}
+      {ask === 'edit' && <EditClaimDialog claim={claim} focus={focus} onClose={() => { setFocus(undefined); setAsk(null); }} />}
+      {ask === 'extra' && <ClaimExtra claim={claim} focus={focus} onClose={() => { setFocus(undefined); setAsk(null); }} />}
       {ask === 'status' && <StatusCheckDialog claim={claim} onClose={() => setAsk(null)} />}
       {ask === 'attach' && <AttachDialog claim={claim} onClose={() => setAsk(null)} />}
-      {ask === 'facility' && facility && <FacilityDrawer claim={claim} form={facility} diagnoses={detail.document.diagnoses} onClose={() => setAsk(null)} />}
+      {ask === 'facility' && facility && <FacilityDrawer claim={claim} form={facility} diagnoses={detail.document.diagnoses} focus={focus} onClose={() => { setFocus(undefined); setAsk(null); }} />}
       {attach && <AttachmentSentDialog claim={claim} attachment={attach} onClose={() => setSending(null)} />}
       {ask === 'negative' && <NegativePayment claim={claim} lines={lines} onClose={() => setAsk(null)} />}
       {ask === 'move' && <MoveBalance charges={lines} onClose={() => setAsk(null)} />}

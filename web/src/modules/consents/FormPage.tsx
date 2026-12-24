@@ -44,12 +44,13 @@ function StatusLine({ view, language, onApprove }: { view: FormView; language: F
   return (
     <>
       <div className="cn-status">
-        {state ? <Tag color="blue" variant="outlined">State wording</Tag> : <Tag color={STATUS_TAG[w.status].color} variant="outlined">{STATUS_TAG[w.status].label}</Tag>}
+        {state && w.status === 'approved' ? <Tag color="blue" variant="outlined">State wording</Tag> : state ? <Tag color="gold" variant="outlined">New edition</Tag> : <Tag color={STATUS_TAG[w.status].color} variant="outlined">{STATUS_TAG[w.status].label}</Tag>}
         {w.status === 'approved' && w.approved_by && <span>{w.approved_by}, {formatDate(w.approved_on)}</span>}
         {w.publication && <Typography.Text type="secondary">Source: {w.publication}</Typography.Text>}
         {w.translator_name && <Typography.Text type="secondary">Translator: {[w.translator_name, w.translator_qualification].filter(Boolean).join(', ')}</Typography.Text>}
-        {onApprove && !state && w.status !== 'missing' && w.status !== 'approved' && <Button size="small" disabled={blanks.length > 0} onClick={onApprove}>Record approval</Button>}
+        {onApprove && w.status !== 'missing' && w.status !== 'approved' && <Button size="small" disabled={blanks.length > 0} onClick={onApprove}>Record approval</Button>}
       </div>
+      {state && w.status !== 'approved' && <Alert type="warning" showIcon className="ss-gap-bottom" title="The state published a new edition" description="Nobody can sign it until you record who approved it. Consents already signed keep the edition they were signed on." />}
       {w.status !== 'missing' && blanks.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="Fill in the blanks before this wording can be approved" description={blanks.join(', ')} />}
     </>
   );

@@ -12,7 +12,7 @@ const shot = async (name) => { await page.waitForTimeout(400); await page.screen
 const toast = async () => (await page.locator('.ant-message-notice').allInnerTexts()).join(' | ');
 
 await page.goto(base + '/sign-in');
-await page.getByLabel('Work email').fill(process.env.AS ? `${process.env.AS}@demo.supportsync.test` : process.env.SEED_ADMIN_EMAIL);
+await page.getByLabel('Email', { exact: true }).fill(process.env.AS ? `${process.env.AS}@demo.supportsync.test` : process.env.SEED_ADMIN_EMAIL);
 await page.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
 await page.getByRole('button', { name: 'Sign in' }).click();
 await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 15000 });

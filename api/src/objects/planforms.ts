@@ -29,7 +29,7 @@ defineObject({
   description: 'Plan form',
   nameTemplate: '{number} {form_title}',
   fields: [
-    text('form_set', 'Form set', { readOnly: true }), text('form_id', 'Form', { readOnly: true }), text('form_title', 'Form title', { readOnly: true, searchable: true }), text('form_number', 'Form number', { readOnly: true }), text('form_kind', 'Form kind', { readOnly: true }),
+    text('form_set', 'Form set', { readOnly: true }), text('form_id', 'Form', { readOnly: true }), text('form_title', 'Form title', { readOnly: true, searchable: true }), text('form_number', 'Form number', { readOnly: true }), text('form_kind', 'Form kind', { readOnly: true }), text('choice_reason', 'Why this form', { readOnly: true, maxLength: 500 }),
     ref('member_id', 'Member', 'member', { readOnly: true }), ref('referral_id', 'Referral', 'referral', { readOnly: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }),
     ref('payer_id', 'Payer', 'payer', { readOnly: true }), ref('authorization_id', 'Authorization', 'authorization', { readOnly: true }),
     num('version', 'Version', { readOnly: true, default: 1 }), pick('status', 'Status', 'plan_form_status', { default: 'draft', required: true, readOnly: true }),

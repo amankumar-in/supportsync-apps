@@ -115,6 +115,7 @@ export async function placeWaiting(agency: Ctx['agency']): Promise<void> {
       await arrived(system, kind, await getRecord(system, kind, r.id, { system: true }));
     }
   } });
+  await (await import('../tasks/sensitive.js')).placeTasks(system);
 }
 onRecordEvent(async ({ type, ctx, object, record }) => { if ((object === 'referral' || object === 'lead') && type === 'created') await arrived(ctx, object, record); });
 

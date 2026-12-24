@@ -22,9 +22,24 @@ export function ControlsPage() {
   return (
     <Page><PageHead title="Controls" />
       <QueryState query={query}>{(c) => <Tabs activeKey={params.get('tab') ?? 'switches'} onChange={(tab) => setParams(tab === 'switches' ? {} : { tab }, { replace: true })} destroyOnHidden items={[
-        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Requested, not in package', children: <Denied c={c} /> }, ...(asks.data ? [{ key: 'requests', label: open ? `Package requests (${open})` : 'Package requests', children: <Requests rows={asks.data.requests} /> }] : []),
+        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, { key: 'packages', label: 'Packages', children: <Holdings kind="packages" /> }, { key: 'gates', label: 'Sending gates', children: <Holdings kind="gates" /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Requested, not in package', children: <Denied c={c} /> }, ...(asks.data ? [{ key: 'requests', label: open ? `Package requests (${open})` : 'Package requests', children: <Requests rows={asks.data.requests} /> }] : []),
       ]} />}</QueryState>
     </Page>
+  );
+}
+interface Held { key: string; agency: string; agencyId: string; name: string; on: boolean; from: string | null; to: string | null; order: string | null }
+interface GateRow { key: string; agency: string; agencyId: string; name: string; open: boolean; evidence: string | null; needs: string | null }
+function Holdings({ kind }: { kind: 'packages' | 'gates' }) {
+  const query = useConsole<{ packages: Held[]; gates: GateRow[] }>(['controls', 'holdings'], '/api/console/controls/holdings');
+  const page = { pageSize: 50, hideOnSinglePage: true };
+  return (
+    <QueryState query={query}>{(d) => (kind === 'packages'
+      ? <DataTable<Held> cards={['Module', 'Agency']} rowKey="key" pagination={page} opens={{ to: (r) => `/console/agencies/${r.agencyId}?tab=package` }} dataSource={d.packages} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No packages' }} columns={[
+          { title: 'Agency', render: (_, r) => <strong>{r.agency}</strong> }, { title: 'Module', dataIndex: 'name' }, { title: 'State', render: (_, r) => <Tag tone={r.on ? 'good' : 'none'}>{r.on ? 'Held' : 'Off'}</Tag> },
+          { title: 'From', render: (_, r) => (r.from ? formatDate(r.from) : '') }, { title: 'To', render: (_, r) => (r.to ? formatDate(r.to) : '') }, { title: 'Order reference', render: (_, r) => r.order ?? '' }]} />
+      : <DataTable<GateRow> cards={['Gate', 'Agency']} rowKey="key" pagination={page} opens={{ to: (r) => `/console/agencies/${r.agencyId}?tab=sending` }} dataSource={d.gates} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No gates' }} columns={[
+          { title: 'Agency', render: (_, r) => <strong>{r.agency}</strong> }, { title: 'Gate', dataIndex: 'name' }, { title: 'State', render: (_, r) => <Tag tone={r.open ? 'good' : 'warn'}>{r.open ? 'Open' : 'Closed'}</Tag> },
+          { title: 'On record', render: (_, r) => r.evidence ?? '' }, { title: 'Still needed', render: (_, r) => r.needs ?? '' }]} />)}</QueryState>
   );
 }
 function Switches({ c, may }: { c: Controls; may: boolean }) {

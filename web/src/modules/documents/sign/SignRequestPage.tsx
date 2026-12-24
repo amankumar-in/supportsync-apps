@@ -1,7 +1,7 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, Upload, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -12,7 +12,7 @@ import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Facts, Fold, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../../ui/Page';
 import { ChoiceAnswers, PaperSignature } from '../../consents/PaperSignature';
-import { contentPath, errorText, fetchBytes, printDocument } from '../api';
+import { contentPath, errorText, fetchBytes, printDocument, uploadFile } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
 import { LinkList } from './links';
 import { RequestStatus } from './parts';
@@ -61,7 +61,7 @@ function CorrectDrawer({ requestId, signer, onClose, onDone }: { requestId: stri
   );
 }
 
-type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'explain' | 'verbal' | 'paper' | 'correct'; signer: Signer } | null;
+type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'replace' } | { kind: 'explain' | 'verbal' | 'paper' | 'correct'; signer: Signer } | null;
 
 function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail; onChanged: () => void; onCorrectFields: () => void }) {
   const { request, signers } = detail;
@@ -118,7 +118,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const menu: NonNullable<MenuProps['items']> = [
     ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : []),
     { key: 'verify', label: 'Check for changes', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
-    ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Transfer to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
+    ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, ...(!request.template_id && !signers.some((s) => s.status === 'signed') ? [{ key: 'replace', label: 'Replace the file', onClick: () => ask({ kind: 'replace' }) }] : []), { key: 'transfer', label: 'Transfer to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
     ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),
   ];
   const signer = asking && 'signer' in asking ? asking.signer : null;
@@ -221,6 +221,16 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         <p>Signing links stop working.</p>
         <Form layout="vertical" component={false}><Form.Item label="Reason" required {...red(!text.trim(), 'Reason is required.')}><Input.TextArea value={text} maxLength={500} autoSize={{ minRows: 2 }} aria-label="Reason" onChange={(e) => setText(e.target.value)} /></Form.Item></Form>
       </Modal>
+      <Modal open={asking?.kind === 'replace'} title="Replace the file" footer={<Button onClick={() => setAsking(null)}>Cancel</Button>} onCancel={() => setAsking(null)} destroyOnHidden>
+        <p>The people and their links stay. Everyone reads the new file before signing.</p>
+        <Upload accept=".pdf,.png,.jpg,.jpeg" showUploadList={false} beforeUpload={(file) => { void run('replace', async () => {
+          const up = await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', ...(request.member_id ? { object: 'member', record_id: String(request.member_id) } : {}) }, () => undefined).done;
+          const added = up.results?.[0];
+          if (!added?.document) throw new Error(added?.message ?? 'The file was not uploaded.');
+          const out = await post<{ moved: number }>('/document', { document_id: added.document.id });
+          done(out.moved ? 'File replaced. Some boxes moved to the last page; check them under Correct fields.' : 'File replaced');
+        }); return false; }}><Button type="primary" loading={busy === 'replace'}>Choose the new file</Button></Upload>
+      </Modal>
       <Modal open={asking?.kind === 'transfer'} title="Transfer to another sender" okText="Hand over" confirmLoading={busy === 'transfer'} onCancel={() => setAsking(null)} destroyOnHidden
         onOk={() => (!to ? setTried(true) : void run('transfer', async () => { await post('/transfer', { user_id: to }); done('Handed over'); }))}>
         <Form layout="vertical" component={false}><Form.Item label="Staff member" required {...red(!to, 'Staff member is required.')}><UserInput value={to ?? undefined} onChange={(v) => setTo((v as string) ?? null)} /></Form.Item></Form>
@@ -239,6 +249,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
           <Form.Item name="script_read" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the signer heard the script and agreed.'))) }]}><Checkbox>Script read; signer agreed</Checkbox></Form.Item>
           <Form.Item name="witness_id" label="Staff witness" dependencies={['recording_reference']} rules={[({ getFieldValue }) => ({ validator: (_, v) => (v || String(getFieldValue('recording_reference') ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Name a staff witness or give the recording reference.'))) })]}><UserInput /></Form.Item>
           <Form.Item name="recording_reference" label="Recording reference"><Input maxLength={200} /></Form.Item>
+          <Form.Item noStyle dependencies={['recording_reference']}>{({ getFieldValue }) => (String(getFieldValue('recording_reference') ?? '').trim() ? <Form.Item name="recording_agreed" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm that everyone on the call agreed to the recording.'))) }]}><Checkbox>Everyone on the call agreed to the recording</Checkbox></Form.Item> : null)}</Form.Item>
           <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>
       </Modal>

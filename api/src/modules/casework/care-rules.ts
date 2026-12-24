@@ -12,7 +12,7 @@ import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { codeFor } from './closing-reasons.js';
-import { asksCoverage, ECM_TYPES, isEcmType, rulesFor } from './program-rules.js';
+import { asksCoverage, ECM_TYPES, isEcmType, rulesFor, type ProgramRules } from './program-rules.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -29,12 +29,45 @@ export async function refuseSecondCareManagement(q: Q, agencyId: string, episode
   throw badRequest(`The member has an open ${isEcmType(other.type) ? 'Enhanced Care Management' : 'Complex Care Management'} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
 }
 
+/** Programs whose cases are led by a care manager, with a second one who stands in. */
+export const careManaged = (rules: ProgramRules): boolean => rules.ecm || rules.type === 'ccm';
+/** Who stands in when nobody was named: the lead's own supervisor. A person can name somebody else at any time (PROG-052). */
+export async function standInFor(q: Q, agencyId: string, leadId: string): Promise<string | null> {
+  const [s] = await q<{ id: string }>(`select s.supervisor_user_id as id from staff_account s join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisor_user_id and m.status = 'active' where s.agency_id = $1 and s.user_id = $2 and s.supervisor_user_id is not null and s.supervisor_user_id <> $2`, [agencyId, leadId]); return s?.id ?? null;
+}
+/** Why ECM may not apply: the coverage says the member may be in a plan for people with both Medicare and Medi-Cal (PROG-247). */
+export async function dualPlan(q: Q, agencyId: string, memberId: string | null, programId: unknown): Promise<string | null> {
+  if (!memberId || !isEcmType((await rulesFor(q, agencyId, programId)).type)) return null;
+  const found = await q(`select 1 from o_coverage_change where agency_id = $1 and member_id = $2 and deleted_at is null and 'dsnp' = any(kinds) limit 1`, [agencyId, memberId]);
+  return found.length ? 'The member may be in a Dual Eligible Special Needs Plan (D-SNP), which usually provides care management itself.' : null;
+}
+/** Facts a plan's program rests on that nobody recorded yet: which health plan, and the member's age. */
+export async function unknownFacts(q: Q, agencyId: string, episode: Record<string, unknown>): Promise<Array<{ key: 'plan' | 'age'; kind: string; reason: string; ask: string }>> {
+  const rules = await rulesFor(q, agencyId, episode.program_id); if (rules.coverage !== 'always') return []; const out: Array<{ key: 'plan' | 'age'; kind: string; reason: string; ask: string }> = [];
+  if (!episode.payer_id) out.push({ key: 'plan', kind: 'Health plan', reason: 'The case has no health plan.', ask: 'health plan' });
+  const [m] = await q<{ born: string | null }>(`select date_of_birth::text as born from o_member where id = $1 and agency_id = $2`, [episode.member_id, agencyId]); if (m && !m.born) out.push({ key: 'age', kind: 'Age', reason: 'The date of birth is not recorded, so forms and rules by age cannot be chosen.', ask: 'date of birth' });
+  return out;
+}
+
 /** What an episode still needs before it leaves Referral: who leads it, and any answer about coverage. Care itself never waits for this. */
 export async function outreachGaps(q: Q, agencyId: string, episode: Record<string, unknown>): Promise<string[]> {
   const gaps: string[] = []; if (!episode.care_manager_id) gaps.push('assign a lead care manager');
-  if (!(await asksCoverage(q, agencyId, await rulesFor(q, agencyId, episode.program_id), episode.payer_id))) return gaps;
+  const rules = await rulesFor(q, agencyId, episode.program_id);
+  // One lead and one backup. Where nobody else could stand in, the case shows that instead of stopping.
+  if (episode.care_manager_id && !episode.backup_care_manager_id && careManaged(rules) && !(await standInFor(q, agencyId, String(episode.care_manager_id)))) {
+    const others = await q(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and r.key in ('care_manager', 'supervisor') limit 1`, [agencyId, episode.care_manager_id]); if (others.length) gaps.push('name a backup care manager');
+  }
+  if (!episode.dual_confirmation && (await dualPlan(q, agencyId, String(episode.member_id), episode.program_id))) gaps.push('record who at the plan confirmed ECM');
+  if (!(await asksCoverage(q, agencyId, rules, episode.payer_id))) return gaps;
   const [seen] = await q(`select 1 from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and active is not null limit 1`, [agencyId, episode.member_id]); if (!seen) gaps.push('check the member’s coverage'); return gaps;
 }
+/** What is not verified on a new case, as one task with an owner. It ends when the facts are there (PROG-050). */
+export async function askForFacts(ctx: Ctx, episode: RecordRow): Promise<void> {
+  const key = `episode:${episode.id}:facts`; const open = await unknownFacts(query, ctx.agency.id, episode); if (!open.length) return closeTask(ctx, key);
+  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]); const ask = open.map((f) => f.ask).join(' and ');
+  await createTask(ctx, { subject: `Add the ${ask} for case ${String(episode.number)}`, assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: key });
+}
+
 /** The coverage answer is missing: one task for the person who does intake. The case shows the hold; notes, tasks and outreach go on. */
 export async function askForCoverage(ctx: Ctx, episode: RecordRow): Promise<void> {
   const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]);

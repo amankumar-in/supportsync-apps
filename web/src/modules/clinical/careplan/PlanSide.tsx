@@ -50,7 +50,7 @@ export function PlanRest({ view, run, onOpenPlan, onCompare, onRecord, onSend }:
   return (
     <>
       {view.goals.some((g) => plan.status !== 'draft' || Number(g.progress_pct ?? 0) > 0 || g.status === 'met') && <Side title="Progress"><ul className="pl-progress">{view.goals.map((g, i) => { const pct = Math.round(Number(g.progress_pct ?? 0)); const words = <><span>Goal {i + 1}</span><span>{g.status === 'met' ? 'Met' : `${pct}%`}</span><Progress percent={pct} size="small" showInfo={false} aria-label={`Goal ${i + 1}: ${pct} percent`} /></>; return <li key={g.id}>{plan.status === 'active' && can('care_plan_goal.edit') ? <button type="button" title={`Record progress: ${g.goal}`} onClick={() => onRecord(g)}>{words}</button> : <div title={g.goal}>{words}</div>}</li>; })}</ul></Side>}
-      <Side title="Member copy" extra={<Link to={`/care-plans/${plan.id}/print`}>Print</Link>}>
+      <Side title="Member copy" extra={can('feature.print') && <Link to={`/care-plans/${plan.id}/print`}>Print</Link>}>
         {plan.summary_shared_at ? step(String(plan.summary_shared_how), formatDateTime(plan.summary_shared_at)) : step('Not given yet')}
         {plan.status === 'active' && can('care_plan.edit') && <Button size="small" onClick={onSend}>Send summary</Button>}
         {current && can('care_plan.edit') && <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}><Button size="small">Record delivery<Icon name="down" size={12} /></Button></Dropdown>}

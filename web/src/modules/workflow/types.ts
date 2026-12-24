@@ -60,11 +60,11 @@ export interface DefinitionDetail {
 export interface TemplateSummary { key: string; name: string; description: string; subject: string; programType: string | null; payerName: string | null; version: string; status: 'full' | 'skeleton'; phases: number; steps: number; clocks: number; unconfirmedSteps: number; unconfirmedClocks: number; installed: Array<{ definitionId: string; name: string; publishedVersion: number | null }> }
 
 export type StepStatus = 'not_started' | 'available' | 'in_progress' | 'done' | 'skipped' | 'blocked';
-export interface DeadlineView { state?: 'running' | 'at_risk' | 'met' | 'missed' | 'stopped' | null; sourceWords?: string; edition?: string | null; clock: string | null; name: string | null; date: string | null; confirmed: boolean; label: SourceLabel; text: string; party?: string | null; weekendsOnly?: boolean; overridden?: boolean; display: 'due' | 'not_confirmed' }
+export interface DeadlineView { planHolidays?: boolean | null; state?: 'running' | 'at_risk' | 'met' | 'missed' | 'stopped' | null; sourceWords?: string; edition?: string | null; version?: string | null; anchor?: { what: string; on: string | null } | null; was?: Array<{ date: string; replaced: string; passed: boolean; from: string | null }>; clock: string | null; name: string | null; date: string | null; confirmed: boolean; label: SourceLabel; text: string; party?: string | null; weekendsOnly?: boolean; overridden?: boolean; display: 'due' | 'not_confirmed' }
 export interface StepView {
   id: string; key: string; phase: string; title: string; kind: StepDef['kind']; lane: string; laneName: string; laneType: Lane['type']; role: string | null; roleLabel: string | null; status: StepStatus; iteration: number;
   outcome: string | null; outcomes: string[]; owner: { id: string; name: string } | null; ownerNote: string | null; dueDate: string | null; target?: { date: string; basis: string | null; daysLeft: number; overdue: boolean } | null; dueAt: string | null; overdue: boolean; daysLeft: number | null; deadline: DeadlineView | null;
-  taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
+  ruleVersion?: string | null; taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
   allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: { id: string; name: string } | null; completedVia: string | null;
   skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; title: string | null; label?: string | null; kind: Branch['kind'] }>; phaseTitle: string | null; memberId: string | null; layout?: { col: number; row: number };
 }
@@ -82,29 +82,34 @@ export interface WorkItem { stepId: string; instanceId: string; stepKey: string;
 export type Trigger =
   | { type: 'record_created' } | { type: 'record_updated' } | { type: 'field_changed'; field: string; to?: unknown; from?: unknown } | { type: 'stage_changed'; to?: string; from?: string }
   | { type: 'date_reached'; field: string; offset?: { amount: number; unit: 'calendar_days' | 'business_days' | 'hours'; direction: 'before' | 'after' } }
-  | { type: 'schedule'; frequency: 'daily' | 'weekly'; time: string; weekday?: number } | { type: 'inactivity'; days: number };
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[] }
-export interface Rule { id: string; name: string; description: string | null; object: string; category: 'automation' | 'assignment' | 'escalation'; enabled: boolean; version: number; body: RuleBody; run_count: number; last_run_at: string | null; last_status: string | null; triggerSummary: string; objectLabel: string; seed_key?: string | null; updated_at?: string }
-export interface ActionResult { index: number; type: string; status: 'would_do' | 'done' | 'skipped' | 'failed' | string; detail: string; data?: unknown }
+  | { type: 'schedule'; frequency: 'daily' | 'weekly'; time: string; weekday?: number } | { type: 'inactivity'; days: number }
+  | { type: 'record_deleted' } | { type: 'conditions_met' } | { type: 'platform_event'; event: string; form?: string } | { type: 'comment_added' } | { type: 'button'; label: string } | { type: 'incoming_call' };
+export interface RuleSettings { entry?: 'every' | 'once' | 'not_waiting'; runAs?: { type: 'person' } | { type: 'access'; id: string }; tries?: number; runsPerHour?: number; messagesPerDay?: number; alertUserId?: string }
+export interface OnFail { do: 'continue' | 'stop' | 'actions'; actions?: Action[] }
+export interface RuleBody { trigger: Trigger; more?: Trigger[]; conditions?: ConditionGroup; actions: Action[]; otherwise?: Action[]; settings?: RuleSettings }
+export interface Rule { id: string; name: string; description: string | null; object: string; category: 'automation' | 'assignment' | 'escalation'; enabled: boolean; version: number; body: RuleBody; run_count: number; last_run_at: string | null; last_status: string | null; triggerSummary: string; objectLabel: string; seed_key?: string | null; updated_at?: string; /** Runs that wait. */ waiting: number; next_version: number | null; activate_at: string | null; hasCallKey: boolean; callAddress: string | null }
+export interface ActionResult { index: number; type: string; status: 'would_do' | 'done' | 'skipped' | 'failed' | string; detail: string; data?: unknown; /** Ran after a failure. */ after?: boolean }
 export interface TestResult { status: 'dry_run' | 'conditions_not_met'; conditionsMet: boolean; conditions: Array<{ field: string; op: string; expected: unknown; actual: unknown; passed: boolean }>; results: ActionResult[]; triggerNote: string | null }
-export interface RuleRun { id: string; rule_id: string; rule_name: string; rule_version: number; object: string; record_id: string | null; trigger_type: string; status: string; dry_run: boolean; started_at: string; finished_at: string | null; steps: ActionResult[]; error: string | null; resume_at: string | null }
+export interface RuleRun { id: string; rule_id: string; rule_name: string; rule_version: number; object: string; record_id: string | null; trigger_type: string; status: string; dry_run: boolean; started_at: string; finished_at: string | null; steps: ActionResult[]; error: string | null; resume_at: string | null; record_name: string | null; triggered_by_name: string | null; rerun_of: string | null; ran_again: boolean }
 export interface MessageTemplate { id: string; name: string; channel: 'email' | 'sms' | 'any'; subject?: string | null; body: string; approved: boolean | null }
 
 export type Approver = { type: 'agency_role'; roleKey: string } | { type: 'user'; userId: string } | { type: 'supervisor_of_submitter' } | { type: 'supervisor_of_owner' } | { type: 'record_field'; field: string } | { type: 'team_lead' };
 export interface ProcessBody { entry?: ConditionGroup; steps: Array<{ label: string; approver: Approver; require?: 'any' | 'all' }>; lockFields: string[]; onSubmit?: Action[]; onApprove?: Action[]; onReject?: Action[]; gate?: { field: string; values: string[] } }
-export interface ApprovalProcess { id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body?: ProcessBody; updated_at?: string }
+export interface ApprovalProcess { id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body?: ProcessBody; updated_at?: string; /** The fields a request locks, for everybody who may ask. */ locks?: string[]; /** Who decides is a fixed rule of the product. */ fixed?: boolean }
 export interface ApprovalRequest {
   id: string; process_id: string; object: string; record_id: string; record_label: string; status: 'pending' | 'approved' | 'rejected' | 'recalled'; current_step: number;
   steps: Array<{ index: number; label: string; approverIds: string[]; require: 'any' | 'all'; status: string; decisions: Array<{ by: string; byName: string; at: string; decision: string; comment: string | null }> }>;
   lock_fields: string[]; submitted_by: string; submitted_by_name: string; submitted_at: string; comment: string | null; completed_at: string | null; process_name?: string;
 }
 
-export interface BuilderObject { key: string; label: string; plural: string; stageField: string | null; fields: Array<{ key: string; label: string; type: string; picklist: string | null; ref: string | null }> }
+export interface BuilderObject { key: string; label: string; plural: string; stageField: string | null; /** Why a rule may not delete its records. */ noDelete?: string | null; fields: Array<{ key: string; label: string; type: string; picklist: string | null; ref: string | null; ruleRefuses?: boolean; refusedValues?: string[]; notInNotice?: boolean }> }
 export interface BuilderOptions {
   stepKinds: string[]; stepStatuses: string[]; sourceLabels: Array<{ key: SourceLabel; description: string; label?: string }>; clockUnits: ClockUnit[]; conditionOps: string[];
   completionModes: Array<{ key: string; label: string }>; anchors: Array<Record<string, string>>; actionTypes: Array<{ key: string; label: string; [key: string]: unknown }>; triggerTypes: Array<{ key: string; label: string; [key: string]: unknown }>;
   assigneeRules: Array<{ key: string; label: string; [key: string]: unknown }>; objects: BuilderObject[]; picklists: Array<{ key: string; label: string; options: Array<{ value: string; label: string }> }>;
   people: Array<{ id: string; name: string; roleKey: string; teamId: string | null }>; teams: Array<{ id: string; name: string }>; roles: Array<{ key: string; name: string }>; messageTemplates: MessageTemplate[]; documentTemplates: Array<{ id: string; name: string }>; workflows: Array<{ key: string; name: string; object: string }>; forms: Array<{ key: string; name: string; group: string }>; queues: Array<{ id: string; name: string }>;
+  approvals: Array<{ key: string; name: string; object: string }>; signTemplates: Array<{ id: string; name: string }>; rules: Array<{ id: string; name: string; object: string; enabled: boolean }>; destinations: Array<{ id: string; name: string; active: boolean }>;
+  events: Array<{ key: string; label: string; object: string; form: boolean }>;
 }
 
 /** Plain words for the source labels. The server sends longer descriptions in `labelDefinitions`. */

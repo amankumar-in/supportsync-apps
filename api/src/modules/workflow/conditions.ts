@@ -254,6 +254,9 @@ export interface TriggerEvent {
 export function matchesTrigger(trigger: Trigger, event: TriggerEvent, stageField?: string): boolean {
   switch (trigger.type) {
     case 'record_created': return event.type === 'created';
+    case 'record_deleted': return event.type === 'deleted';
+    // Whether they were met before is asked in automation.ts, which can read linked records.
+    case 'conditions_met': return event.type === 'created' || (event.type === 'updated' && Object.keys(event.changes).length > 0);
     case 'record_updated': return event.type === 'updated' && Object.keys(event.changes).length > 0;
     case 'field_changed': {
       // On create, a field "changes" from empty to its first value.

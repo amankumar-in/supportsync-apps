@@ -1,7 +1,7 @@
 // The plan's own forms for a referral, a member or a case: which apply, which exist and where each stands. One list, whether a form is completed on the screen or by hand. Shown on the
 // referral page, the member's case and the page that workflow steps open.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Modal, Skeleton, Tooltip, Upload } from 'antd';
+import { Alert, App, Button, Dropdown, Form, Input, Modal, Select, Skeleton, Tooltip, Upload } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -10,6 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Fold, Folds, Nothing, Notice, Section, Status, type Tone } from '../../ui/Page';
+import { FormDialog } from '../billing/shared';
 import { errorText, uploadFile } from '../documents/api';
 import { getOptions, KIND, startForm, STATUS, type FormOption, type Subject } from './api';
 import { handStatus, startByHand } from './hand';
@@ -20,12 +21,17 @@ const family = (f: FormOption) => `${f.set}/${f.id.replace(/-(EN|ES|ENES)$/, '')
 interface Row { key: string; title: string; about: string; to: string | null; status: { label: string; tone: Tone } | null; when: string | null; form?: FormOption; langs?: FormOption[]; need?: string | null; why?: string | null }
 export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subject: Subject; kinds?: string[]; title?: string }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const q = useQuery({ queryKey: ['plan-form-options', subject.memberId ?? null, subject.referralId ?? null, subject.episodeId ?? null], queryFn: () => getOptions(subject) });
-  const [busy, setBusy] = useState<string | null>(null); const [need, setNeed] = useState<FormOption | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null); const [need, setNeed] = useState<FormOption | null>(null); const [pick, setPick] = useState<FormOption | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const [stage, setStage] = useState('all');
   if (q.isLoading) return <Section title={title || 'Forms'}><Skeleton active paragraph={{ rows: 3 }} title={false} /></Section>;
   if (!q.data) return <Section title={title || 'Forms'}><Nothing title="Plan forms did not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing></Section>;
-  const d = q.data; const fits = (kind: string) => !kinds || kinds.includes(kind);
-  const start = async (form: FormOption) => {
-    setBusy(form.id); try { navigate(`/plan-forms/${(await startForm(subject, form.id)).id}`); }
+  const d = q.data;
+  // On a case the forms of one stage can be shown alone.
+  const stages = subject.episodeId && !kinds ? [...new Set([...d.forms, ...(d.hand?.forms ?? [])].map((f) => f.kind))] : [];
+  const fits = (kind: string) => (!kinds || kinds.includes(kind)) && (stage === 'all' || !stages.includes(stage) || kind === stage);
+  const start = async (form: FormOption, reason?: string) => {
+    if (!reason && d.choices.some((c) => c.state === 'several' && c.forms.includes(form.id))) { setPick(form); return; }
+    setBusy(form.id); try { navigate(`/plan-forms/${(await startForm(subject, form.id, reason)).id}`); }
     // The publisher does not serve this blank to software: a person adds it once.
     catch (e) { if (e instanceof ApiError && e.code === 'blank_needed') { setProblem(null); setNeed(form); } else void message.error(errorText(e)); } finally { setBusy(null); }
   };
@@ -35,7 +41,7 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
   const shown = mine.filter((f) => { const k = family(f); if (f.versions.length) return true; if (begun.has(k) || first.has(k)) return false; first.add(k); return true; });
   const screen = shown.map((form): Row & { other: boolean } => {
     const now = form.versions.find((x) => !['superseded', 'cancelled'].includes(x.status)) ?? null; const s = now ? STATUS[now.status] ?? null : null;
-    return { key: form.id, title: form.title, about: [KIND[form.kind] ?? form.kind, form.language.replace('; ', ' and '), form.number, form.statewide && form.plan].filter(Boolean).join(' · '), to: now ? `/plan-forms/${now.id}` : null, status: s, when: now ? dated(now) : null, form, langs: now ? undefined : mine.filter((f) => family(f) === family(form) && !f.refusal), need: form.requirement ? NEED[form.requirement] : null, why: form.refusal, other: Boolean(form.refusal) && !form.versions.length };
+    return { key: form.id, title: form.title, about: [KIND[form.kind] ?? form.kind, form.language.replace('; ', ' and '), form.number, `edition ${form.hash}`, form.statewide && form.plan].filter(Boolean).join(' · '), to: now ? `/plan-forms/${now.id}` : null, status: s, when: now ? dated(now) : null, form, langs: now ? undefined : mine.filter((f) => family(f) === family(form) && !f.refusal), need: form.requirement ? NEED[form.requirement] : null, why: form.refusal, other: Boolean(form.refusal) && !form.versions.length };
   });
   // Worked by hand: the newest version speaks for a form.
   const hand = (d.hand?.forms ?? []).filter((f) => fits(f.kind) && f.status !== 'superseded').map((f): Row => ({ key: f.id, title: f.title, about: `${KIND[f.kind] ?? f.kind} · Manual`, to: `/plan-forms/${f.id}`, status: handStatus(f), when: dated(f, f.answer ? null : f.answerBy) })); const blanks = (d.hand?.blanks ?? []).filter((b) => fits(b.kind));
@@ -43,13 +49,15 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
   const add = d.canEdit && blanks.length > 0 && <Dropdown trigger={['click']} menu={{ items: blanks.map((b) => ({ key: b.id, label: `${b.title}, ${b.edition}`, onClick: () => void begin(b.id) })) }}><Button size="small" loading={blanks.some((b) => b.id === busy)}>Start form manually</Button></Dropdown>;
   return (
     <Section title={title || (d.plan ?? 'Forms')} extra={add || undefined}>
-      <Notice of={[!d.identity.ok && !none && { tone: 'warn', title: 'Identity is not verified, so forms are not filled from the records', why: d.identity.why, action: d.identity.fix && !(subject.referralId && d.identity.fix.path.startsWith(`/referrals/${subject.referralId}`)) && <Link to={d.identity.fix.path}><Button size="small">{d.identity.fix.label}</Button></Link> }]} />
+      <Notice of={[...d.choices.filter((c) => fits(c.kind)).map((c) => ({ tone: 'warn' as const, title: c.title, why: c.why, action: c.state === 'none' && d.referralId && subject.referralId !== d.referralId && <Link to={`/referrals/${d.referralId}`}><Button size="small">Open referral</Button></Link> })), !d.identity.ok && !none && { tone: 'warn', title: 'Identity is not verified, so forms are not filled from the records', why: d.identity.why, action: d.identity.fix && !(subject.referralId && d.identity.fix.path.startsWith(`/referrals/${subject.referralId}`)) && <Link to={d.identity.fix.path}><Button size="small">{d.identity.fix.label}</Button></Link> }]} />
+      {stages.length > 1 && <Select className="ss-gap-bottom" popupMatchSelectWidth={false} aria-label="Stage" value={stage} onChange={setStage} options={[{ value: 'all', label: 'All stages' }, ...stages.map((k) => ({ value: k, label: KIND[k] ?? k }))]} />}
       {none ? <Nothing title={d.payer ? `No form of ${d.payer.name} is on file` : 'No payer on this case'} action={d.payer && can('payer.edit') ? <Link to={`/o/payer/${d.payer.id}?tab=methods`}><Button>Add the plan’s blank form</Button></Link> : undefined}>{d.payer ? 'This doesn’t mean the plan requires no forms.' : null}</Nothing>
         : <DataTable<Row> rowKey="key" size="middle" pagination={false} dataSource={rows} locale={{ emptyText: 'No form applies yet' }} opens={{ to: (r) => r.to }} cards={['Status']} columns={[
           { title: 'Form', render: (_, r) => <><strong>{r.title}</strong><div><small>{r.about}</small></div></> }, { title: 'Needed', render: (_, r) => r.need && <Tooltip title={r.form?.requirementSource}><span>{r.need}</span></Tooltip> }, { title: 'Status', render: (_, r) => (r.status ? <><Status tone={r.status.tone}>{r.status.label}</Status>{r.when && <div><small>{r.when}</small></div>}</> : r.form?.edition === 'changed' ? <Status tone="warn">New edition, not ready</Status> : <Status tone="none">Not started</Status>) },
           { title: '', key: 'do', align: 'right', width: 90, render: (_, r) => (!r.to && r.form && d.canEdit && r.form.edition !== 'changed' ? (r.langs?.length ?? 0) > 1 ? <Dropdown trigger={['click']} menu={{ items: r.langs!.map((f) => ({ key: f.id, label: f.language.replace('; ', ' and '), onClick: () => void start(f) })) }}><Button size="small" loading={r.langs!.some((f) => f.id === busy)}>Start <Icon name="down" size={12} /></Button></Dropdown> : <Button size="small" loading={busy === r.key} onClick={() => void start(r.form!)}>Start</Button> : null) },
         ]} />}
       {others.length > 0 && <Folds><Fold title="Do not apply" summary={others.map((o) => o.title).join(', ')}><DataTable<Row> rowKey="key" size="middle" pagination={false} dataSource={others} opens={null} cards={['Reason']} columns={[{ title: 'Form', render: (_, r) => <><strong>{r.title}</strong><div><small>{r.about}</small></div></> }, { title: 'Reason', dataIndex: 'why' }]} /></Fold></Folds>}
+      {pick && <FormDialog<{ reason: string }> title="Start form" ok="Start form" onClose={() => setPick(null)} onSave={async (v) => { const form = pick; setPick(null); await start(form, v.reason); }}><p><strong>{pick.title}</strong></p><Form.Item name="reason" label="Why this form" rules={[{ required: true, whitespace: true, message: 'Why this form is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item></FormDialog>}
       <Modal open={Boolean(need)} title="Add blank form" footer={null} onCancel={() => setNeed(null)} destroyOnHidden>
         {need && <>
           <p>{need.plan} does not let software fetch this form. <a href={need.url} target="_blank" rel="noreferrer">Download “{need.title}”</a>{need.number ? ` (${need.number})` : ''} and add it here once.</p>{problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}

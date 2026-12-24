@@ -106,6 +106,7 @@ export function DisclosureTable({ rows, loading, empty }: { rows: DisclosureRow[
         { title: 'Recipient', key: 'recipient', dataIndex: 'recipient_name' },
         { title: 'Purpose', key: 'purpose', dataIndex: 'purpose', render: (v: string) => label('disclosure_purpose', v) },
         { title: 'Information categories', key: 'kinds', className: 'cp-wrap', render: (_, row) => (row.categories ?? []).map((c) => label('disclosure_category', c)).join(', ') },
+        ...(rows.some((r) => r.delivery) ? [{ title: 'Delivery', key: 'delivery', render: (_: unknown, r: DisclosureRow) => r.delivery && <Status tone={r.delivery === 'received' ? 'good' : r.delivery === 'failed' ? 'bad' : 'warn'}>{label('disclosure_delivery', r.delivery)}{r.delivery_on ? ` ${formatDate(r.delivery_on)}` : ''}</Status> }] : []),
         { title: 'Legal basis', dataIndex: 'legal_basis', render: (v: string) => label('disclosure_basis', v) },
         { title: 'Disclosed by', dataIndex: 'disclosed_by_name', render: (v: string | null) => v ?? 'SupportSync' },
       ]} />

@@ -59,10 +59,10 @@ export function ChooseWayDialog({ claim, way, onClose }: P & { way: ClaimDetail[
 
 const DELAY: Array<[string, string]> = [['1', 'Proof of eligibility unknown or unavailable'], ['3', 'Authorization delays'], ['4', 'Delay in certifying provider'], ['7', 'Third-party processing delay'], ['8', 'Delay in eligibility determination'], ['9', 'Original claim rejected or denied for a reason unrelated to the billing limitation rules'], ['10', 'Administration delay in the prior approval process'], ['11', 'Other'], ['15', 'Natural disaster']];
 export const delayWords = (code: string | null) => (code ? DELAY.find(([v]) => v === code)?.[1] ?? code : null);
-export function EditClaimDialog({ claim, onClose }: P) {
+export function EditClaimDialog({ claim, focus, onClose }: P & { focus?: string }) {
   const { picklist } = useMeta(); const save = useSaveRecord('claim'); const done = useDone(); const canSwitch = claim.form !== 'invoice' && claim.frequency !== '7';
   return (
-    <FormDialog<{ form: '837p' | '837i'; delay_reason?: string | null; notes?: string | null }> title="Edit claim" ok="Save claim" initial={{ form: (claim.form ?? '837p') as '837p' | '837i', delay_reason: claim.delay_reason, notes: claim.notes }} onClose={onClose}
+    <FormDialog<{ form: '837p' | '837i'; delay_reason?: string | null; notes?: string | null }> focus={focus} title="Edit claim" ok="Save claim" initial={{ form: (claim.form ?? '837p') as '837p' | '837i', delay_reason: claim.delay_reason, notes: claim.notes }} onClose={onClose}
       onSave={async (v) => { await save.mutateAsync({ id: claim.id, values: { delay_reason: v.delay_reason || null, notes: v.notes?.trim() || null } }); if (canSwitch && v.form !== claim.form) await billingPatch(`/claims/${claim.id}/facility`, { form: v.form }); done('Claim saved'); }}>
       {canSwitch && <Form.Item name="form" label="Billing type" required><Choose options={(picklist('claim_form')?.options ?? []).filter((o) => o.value !== 'invoice').map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
       <Form.Item name="delay_reason" label="Reason for late filing"><Select allowClear showSearch={searchBox(DELAY.length)} placeholder="Not late" options={DELAY.map(([value, label]) => ({ value, label }))} /></Form.Item>

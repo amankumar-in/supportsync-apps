@@ -7,14 +7,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 describe('the doors to the outside', () => {
   // A new file that opens a connection fails here until it asks, or is listed with the reason why it does not have to.
-  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts'];
+  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts', 'modules/visits/phone-line.ts'];
   const REASON: Record<string, string> = {
+    'modules/exchange/ftps.ts': 'only exchange/sftp.ts calls it, which asks',
     'modules/messaging/adapters.ts': 'only messaging/sender.ts calls it, which asks', 'modules/billing/transports.ts': 'only billing/claims.ts calls it, which asks', 'modules/eligibility/transports.ts': 'only eligibility/service.ts calls it, which asks',
     'modules/assistant/provider.ts': 'the AI provider: no person or plan is reached; fictional records only without an agreement', 'modules/visits/speech.ts': 'our own speech server', 'modules/planforms/library/watch.ts': 'looks whether a plan’s public form changed, sends nothing about anybody', 'modules/planforms/blanks.ts': 'fetches a plan’s public blank form, sends nothing',
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
   };
   it('are all known, and each asks right before it opens', () => {
-    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
+    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
     expect(open.filter((f) => !ASKS.includes(f) && !REASON[f])).toEqual([]); for (const f of ASKS) expect(readFileSync(join('src', f), 'utf8'), f).toMatch(/beforeLeaving\(|reachesOutside\(/);
   });
 });
@@ -23,20 +24,28 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('a connected service', () => {
   let db: typeof import('../../src/db/client.js'); let sender: typeof import('../../src/modules/messaging/sender.js'); const slug = `zztest-out-${Date.now()}`; const agency: Record<'none' | 'demo' | 'practice' | 'real', string> = { none: '', demo: '', practice: '', real: '' }; const ctx: Record<string, any> = {};
-  const net = vi.fn(async (_url: any, _init?: any) => new Response(JSON.stringify({ sid: 'SM1', id: 'RE1' }), { status: 200 })); const HELD = ['none', 'demo', 'practice'] as const;
+  const net = vi.fn(async (_url: any, _init?: any) => new Response(JSON.stringify({ sid: 'SM1', request_id: 'RE1' }), { status: 200 })); const HELD = ['none', 'demo', 'practice'] as const;
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', TWILIO_ACCOUNT_SID: 'AC-test', TWILIO_AUTH_TOKEN: 'test', TWILIO_FROM: '+15555550111', RESEND_API_KEY: 'test', MAIL_FROM: 'test@example.test' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', TWILIO_ACCOUNT_SID: 'AC-test', TWILIO_AUTH_TOKEN: 'test', TWILIO_FROM: '+15555550111', ZEPTOMAIL_API_URL: 'https://api.zeptomail.example.test', ZEPTOMAIL_TOKEN: 'test', MAIL_FROM: 'test@example.test' });
     db = await import('../../src/db/client.js'); await import('../../src/app.js'); sender = await import('../../src/modules/messaging/sender.js'); const { createAgency } = await import('../../src/lib/agencies.js'); const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     for (const k of ['none', 'demo', 'practice', 'real'] as const) { agency[k] = (await createAgency({ name: `ZZTEST ${k}`, slug: `${slug}-${k}` })).id; if (k !== 'none') await patchPlatformInfo(agency[k], k === 'real' ? { kind: 'production', baaReference: 'ZZTEST BAA' } : { kind: k, baaReference: 'ZZTEST BAA' }); ctx[k] = await systemCtx(agency[k]); }
   }, 120_000);
-  beforeEach(() => { net.mockClear(); vi.stubGlobal('fetch', net); }); afterAll(async () => { vi.unstubAllGlobals(); for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM', 'RESEND_API_KEY', 'MAIL_FROM']) delete process.env[k]; await db?.pool.end().catch(() => undefined); });
+  beforeEach(() => { net.mockClear(); vi.stubGlobal('fetch', net); }); afterAll(async () => { vi.unstubAllGlobals(); for (const k of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM', 'ZEPTOMAIL_TOKEN', 'ZEPTOMAIL_API_URL', 'MAIL_FROM']) delete process.env[k]; await db?.pool.end().catch(() => undefined); });
   const queue = async (id: string, channel: 'sms' | 'email', kind: string, meta: object = {}, user: string | null = null) => (await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, kind, meta, user_id, created_at) values ($1, $2, $3, $3, 'ZZTEST', 'ZZTEST body', 'queued', $4, $5, $6, now() - interval '1 minute') returning id`, [id, channel, channel === 'sms' ? '+15555550123' : 'zz@example.test', kind, JSON.stringify(meta), user]))[0]!.id;
   const send = async (id: string) => { for (let i = 0; i < 40; i++) { const [m] = await db.query<{ status: string; simulated: boolean | null; error: string | null }>(`select status, (meta->>'simulated')::boolean as simulated, error from outbox_message where id = $1`, [id]); if (m!.status !== 'queued') return m!; await sender.deliverDue(50, net as any); } throw new Error('never delivered'); };
+
+  it('emails a demo agency’s listed test address for real, and nobody beside it', async () => {
+    const { env } = await import('../../src/env.js'); env.MAIL_TEST_RECIPIENTS = ' Tester@Example.test ';
+    const id = await queue(agency.demo, 'email', 'message'); await db.query(`update outbox_message set "to" = 'tester@example.test', to_address = 'tester@example.test', cc = '[{"name":"Other","address":"other@example.test"}]' where id = $1`, [id]);
+    const m = await send(id); env.MAIL_TEST_RECIPIENTS = undefined; expect(m.simulated, String(m.error)).not.toBe(true);
+    const call = net.mock.calls.find(([, i]) => String(i?.body).includes('tester@example.test'))!; expect(call).toBeTruthy(); expect(String(call[1]?.body)).not.toContain('other@example.test');
+    const other = await send(await queue(agency.demo, 'email', 'message')); expect(other.simulated).toBe(true);
+  });
 
   for (const channel of ['sms', 'email'] as const) it(`${channel}: simulated for a demo, whatever kind of message it is, and sent for a real agency`, async () => {
     // Invitations of members carry the staff mark; a demo agency must not send those either.
     for (const k of HELD) for (const [kind, meta] of [['message', {}], ['portal_invite', { staff: true }], ['visit_invite', { staff: true }], ['booking_confirmation', {}], ['help_reply', {}], ['password_reset', {}]] as const) { const m = await send(await queue(agency[k], channel, kind, meta)); expect([m.status, m.simulated], `${k} ${kind}: ${m.error}`).toEqual(['delivered', true]); }
-    const mine = () => net.mock.calls.filter(([u, i]) => String(u).includes(channel === 'sms' ? 'twilio' : 'resend') && /15555550123|zz@example\.test/.test(String(i?.body))).length; expect(mine()).toBe(0); // Rows that other test files left in the queue go out in the same round.
+    const mine = () => net.mock.calls.filter(([u, i]) => String(u).includes(channel === 'sms' ? 'twilio' : 'zeptomail') && /15555550123|zz@example\.test/.test(String(i?.body))).length; expect(mine()).toBe(0); // Rows that other test files left in the queue go out in the same round.
     // Texts leave only in production; elsewhere they stay in the simulator, whatever keys are there.
     const { env } = await import('../../src/env.js'); const was = env.NODE_ENV; if (channel === 'sms') { expect((await send(await queue(agency.real, channel, 'message'))).simulated).toBe(true); expect(mine()).toBe(0); env.NODE_ENV = 'production'; }
     try {
@@ -45,12 +54,21 @@ describe.skipIf(!url)('a connected service', () => {
       const { patchPlatformInfo, NO_AGREEMENTS } = await import('../../src/modules/platform-console/tenant-info.js');
       await patchPlatformInfo(agency.real, { agreements: { ...NO_AGREEMENTS, textVendorSignedOn: '2026-01-02', textRegisteredOn: '2026-01-02', textReviewedOn: '2026-01-02', emailVendorSignedOn: '2026-01-02' } });
       // Nor before the service itself is approved in the register (PLAT-192).
-      const service = channel === 'sms' ? 'texting' : 'email'; const provider = channel === 'sms' ? 'twilio' : 'resend'; await db.query(`delete from pc_processor where service = $1`, [service]); const unlisted = await send(await queue(agency.real, channel, 'message')); expect([unlisted.status, mine()]).toEqual(['blocked', 0]); expect(unlisted.error).toContain('not in the register'); await (await import('../approve-service.js')).approveService(service, provider);
+      const service = channel === 'sms' ? 'texting' : 'email'; const provider = channel === 'sms' ? 'twilio' : 'zeptomail'; await db.query(`delete from pc_processor where service = $1`, [service]); const unlisted = await send(await queue(agency.real, channel, 'message')); expect([unlisted.status, mine()]).toEqual(['blocked', 0]); expect(unlisted.error).toContain('not in the register'); await (await import('../approve-service.js')).approveService(service, provider);
       expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1);
     } finally { env.NODE_ENV = was; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agency.real, { agreements: undefined as never }); }
   });
-  it('email: only its own staff’s way in really leaves a demo agency', async () => {
-    const m = await send(await queue(agency.demo, 'email', 'staff_invitation', { staff: true })); expect([m.status, Boolean(m.simulated)]).toEqual(['sent', false]);
+  it('email: while it is held, no way to sign in and no setup step leaves for an address that is not listed', async () => {
+    for (const k of ['demo', 'practice'] as const) for (const kind of ['staff_invitation', 'invitation', 'password_reset', 'onboarding']) expect((await send(await queue(agency[k], 'email', kind, { staff: true }))).simulated, `${k} ${kind}`).toBe(true);
+    expect(net).not.toHaveBeenCalled();
+  });
+  it('a held password link is handed over only for somebody who signs in nowhere that sends real email', async () => {
+    const { handOverLink } = await import('../../src/auth/held-link.js');
+    const person = async (name: string, at: string[]) => { const id = `zz-${slug}-${name}`; await db.query(`insert into "user" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${name}`, `${id}@example.test`]);
+      for (const k of at) await db.query(`insert into membership (id, agency_id, user_id, role_id, status, created_at) select gen_random_uuid(), $1, $2, id, 'active', now() from role where agency_id = $1 limit 1`, [agency[k as 'demo'], id]); return id; };
+    const made = await handOverLink(await person('held', ['demo'])); const token = new URL(made).searchParams.get('token')!;
+    expect((await db.query(`select 1 from verification where identifier = $1`, [`reset-password:${token}`])).length).toBe(1);
+    await expect(handOverLink(await person('both', ['demo', 'real']))).rejects.toThrow('cannot be shown');
   });
   it('fax, plan files, claims, eligibility, registry, calls: refused at the door', async () => {
     const { beforeLeaving } = await import('../../src/modules/platform-console/outside.js'); for (const door of ['call', 'fax', 'plan_files', 'claims', 'eligibility', 'registry', 'webhook', 'text', 'email'] as const) { for (const k of HELD) await expect(beforeLeaving(agency[k], door), `${k} ${door}`).rejects.toThrow('nothing was sent'); await expect(beforeLeaving(agency.real, door)).resolves.toBeUndefined(); }
@@ -71,7 +89,8 @@ describe.skipIf(!url)('a connected service', () => {
   });
   it('webhooks: not called', async () => {
 const { executeActions } = await import('../../src/modules/workflow/actions.js'); const { agencySetup } = await import('../../src/modules/workflow/store.js');
-    const run = async (k: 'none' | 'demo' | 'practice' | 'real') => (await executeActions([{ type: 'webhook', url: 'https://hooks.example.test/zz' }], { ctx: ctx[k], object: 'task', record: { id: '00000000-0000-4000-8000-000000000002' }, scope: {} as any, options: {} as any, calendar: (await agencySetup(agency[k])).calendar, timezone: 'America/Los_Angeles', source: { kind: 'automation', key: 'zz', label: 'ZZTEST' } })).results[0]!;
+    const { query } = await import('../../src/db/client.js'); for (const k of [...HELD, 'real' as const]) await query(`insert into auto_destination (agency_id, name, url) values ($1, 'ZZTEST', 'https://hooks.example.test/zz')`, [agency[k]]);
+    const run = async (k: 'none' | 'demo' | 'practice' | 'real') => (await executeActions([{ type: 'webhook', url: 'https://hooks.example.test/zz' }], { ctx: ctx[k], object: 'organization', record: { id: '00000000-0000-4000-8000-000000000002' }, scope: {} as any, options: {} as any, calendar: (await agencySetup(agency[k])).calendar, timezone: 'America/Los_Angeles', source: { kind: 'automation', key: 'zz', label: 'ZZTEST' } })).results[0]!;
     for (const k of HELD) { const r = await run(k); expect([r.status, r.detail], k).toEqual(['skipped', 'This agency holds fictional records only, so hooks.example.test was not called.']); } expect(net).not.toHaveBeenCalled(); expect((await run('real')).status).toBe('done'); expect(net).toHaveBeenCalledTimes(1);
   });
 });

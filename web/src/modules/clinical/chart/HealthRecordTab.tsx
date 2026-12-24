@@ -19,7 +19,7 @@ import { MemberRx } from '../../rx/MemberRx';
 import { cPost, errorText, useChart, useRefreshClinical, type ChartView } from '../api';
 import { LoadError, PickTag } from '../shared';
 import { AddProblem } from './AddProblem';
-import { HealthEntry, NoneDialog, StopMedication, type EntryKind } from './HealthEntry';
+import { EmptyPart, HealthEntry, NoneDialog, StopMedication, type EntryKind } from './HealthEntry';
 import { HistoryTab } from './HistoryTab';
 import { ImmunizationsTab } from './ImmunizationsTab';
 import { ReconcileModal } from './Reconcile';
@@ -42,10 +42,10 @@ export function HealthRecordTab({ member }: { member: RecordRow }) {
     { key: 'medications', label: 'Medications', count: c.medications.active.length, filled: c.medications.active.length + c.medications.stopped.length > 0, body: <Medications chart={c} member={member} onAdd={() => add('medication', { status: 'active' })} onOpen={entry('medication')} onStop={setStopping} onChanged={refresh} /> },
     { key: 'allergies', label: 'Allergies', count: c.allergies.list.length, filled: true, body: <Allergies chart={c} memberId={memberId} onAdd={() => add('allergy', { status: 'active' })} onOpen={entry('allergy')} onChanged={refresh} /> },
     { key: 'vitals', label: 'Vital signs', filled: c.vitals.recent.length > 0, body: <Vitals chart={c} onAdd={() => add('vital_sign', { taken_at: new Date().toISOString() })} onEdit={(r) => setForm({ object: 'vital_sign', record: r })} /> },
-    { key: 'labs', label: 'Lab results', count: c.labs.length, filled: c.labs.length > 0, body: <Labs rows={c.labs} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => setForm({ object: 'lab_result', record: r })} /> },
-    { key: 'immunizations', label: 'Immunizations', count: c.immunizations.length, filled: c.immunizations.length > 0, body: <ImmunizationsTab rows={c.immunizations} member={member} onChanged={refresh} /> },
-    ...([['procedure', 'Surgeries'], ['family', 'Family history'], ['social', 'Social history']] as const).map(([k, label]): Part => ({ key: k, label, count: histories(k).length, filled: histories(k).length > 0, body: <HistoryTab kind={k} rows={histories(k)} memberId={memberId} onChanged={refresh} /> })),
-    { key: 'stays', label: 'Hospital stays', count: c.transitions.length, filled: c.transitions.length > 0, body: <Stays chart={c} onAdd={() => add('transition_event', { learned_on: agencyToday() })} /> },
+    { key: 'labs', label: 'Lab results', count: c.labs.length, filled: c.labs.length > 0, body: <Labs rows={c.labs} chart={c} onChanged={refresh} member={member} onAdd={() => add('lab_result', { collected_on: agencyToday() })} onEdit={(r) => setForm({ object: 'lab_result', record: r })} /> },
+    { key: 'immunizations', label: 'Immunizations', count: c.immunizations.length, filled: c.immunizations.length > 0, body: <ImmunizationsTab none={c.none} rows={c.immunizations} member={member} onChanged={refresh} /> },
+    ...([['procedure', 'Surgeries'], ['family', 'Family history'], ['social', 'Social history']] as const).map(([k, label]): Part => ({ key: k, label, count: histories(k).length, filled: histories(k).length > 0, body: <HistoryTab none={c.none} kind={k} rows={histories(k)} memberId={memberId} onChanged={refresh} /> })),
+    { key: 'stays', label: 'Hospital stays', count: c.transitions.length, filled: c.transitions.length > 0, body: <Stays chart={c} memberId={memberId} onChanged={refresh} onAdd={() => add('transition_event', { learned_on: agencyToday() })} /> },
   ];
   // The program decides which parts it uses; what has something in it is never left out.
   const shown = parts.filter((p) => !c.sections || c.sections.includes(p.key) || p.filled);
@@ -67,7 +67,7 @@ function Problems({ chart, memberId, onOpen, onChanged }: { chart: ChartView; me
   const set = async (r: RecordRow, patch: Record<string, unknown>, done: string) => { try { await api(`/api/o/diagnosis/${r.id}`, { method: 'PATCH', json: patch }); void message.success(done); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <Section title="Problems" extra={<span className="hr-acts">{resolved.length > 0 && <Segmented value={show} onChange={(v) => setShow(v as 'active' | 'resolved')} options={[{ value: 'active', label: `Active (${active.length})` }, { value: 'resolved', label: `Resolved (${resolved.length})` }]} />}{can('diagnosis.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add problem</Button>}</span>}>
-      {!rows.length ? <p className="hr-none">{show === 'active' ? 'No active problems' : 'No resolved problems'}</p> : <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={rows} pagination={false} cards={['Code', 'Onset']}
+      {!rows.length ? show === 'active' && !resolved.length ? <EmptyPart part="problems" none={chart.none} memberId={memberId} may={can('diagnosis.create')} onChanged={onChanged} /> : <p className="hr-none">{show === 'active' ? 'No active problems' : 'No resolved problems'}</p> : <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={rows} pagination={false} cards={['Code', 'Onset']}
         columns={[
           { title: 'Problem', key: 'd', render: (_, r) => <><b>{String(r.description ?? '')}</b>{Boolean(r.is_primary) && <Status tone="info">Primary</Status>}{Boolean(r.sensitive) && <Status tone="none">Restricted</Status>}</> },
           { title: 'Code', key: 'c', render: (_, r) => String(r.code ?? '') }, { title: 'Type', key: 'k', render: (_, r) => <PickTag list="diagnosis_kind" value={r.kind} /> },
@@ -127,11 +127,11 @@ function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: Chart
 }
 
 // ----- Lab results: one that answers an order opens the order, where it is reviewed and corrected -----
-function Labs({ rows, member, onAdd, onEdit }: { rows: RecordRow[]; member: RecordRow; onAdd: () => void; onEdit: (r: RecordRow) => void }) {
+function Labs({ rows, chart, member, onAdd, onEdit, onChanged }: { rows: RecordRow[]; chart: ChartView; onChanged: () => void; member: RecordRow; onAdd: () => void; onEdit: (r: RecordRow) => void }) {
   const { can } = useMeta(); const navigate = useNavigate(); const [trend, setTrend] = useState<string | null>(null); const [ordering, setOrdering] = useState(false);
   return (
     <Section title="Lab results" extra={<span className="hr-acts"><MoreActions items={can('lab_result.create') ? [{ key: 'out', label: 'Add outside result', onClick: onAdd }] : []} />{can('clinical_order.create') && <Button icon={<Icon name="plus" />} onClick={() => setOrdering(true)}>New order</Button>}</span>}>
-      {!rows.length ? <p className="hr-none">No lab results</p> : <DataTable<RecordRow> opens={{ run: (r) => (r.order_id ? navigate(`/orders/${String(r.order_id)}`) : onEdit(r)) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Result', 'Flag']} columns={[
+      {!rows.length ? <EmptyPart part="labs" none={chart.none} memberId={String(member.id)} may={can('lab_result.create')} onChanged={onChanged} /> : <DataTable<RecordRow> opens={{ run: (r) => (r.order_id ? navigate(`/orders/${String(r.order_id)}`) : onEdit(r)) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Result', 'Flag']} columns={[
         { title: 'Test', key: 't', render: (_, r) => <b>{String(r.test_name ?? '')}</b> }, { title: 'Result', key: 'v', render: (_, r) => [r.value, r.unit].filter(Boolean).map(String).join(' ') }, { title: 'Flag', key: 'f', render: (_, r) => <PickTag list="lab_flag" value={r.flag} /> },
         { title: 'Reference range', key: 'rr', render: (_, r) => String(r.reference_range ?? '') }, { title: 'Collected', key: 'c', render: (_, r) => formatDate(r.collected_on) }, { title: 'Review', key: 'r', render: (_, r) => <PickTag list="result_review" value={r.review} /> },
         { title: '', key: 'a', align: 'right', render: (_, r) => <MoreActions label={`Actions for ${String(r.test_name)}`} items={[{ key: 'trend', label: 'Show over time', onClick: () => setTrend(String(r.test_name)) }]} /> },
@@ -143,11 +143,11 @@ function Labs({ rows, member, onAdd, onEdit }: { rows: RecordRow[]; member: Reco
 }
 
 // ----- Hospital, emergency and facility stays -----
-function Stays({ chart, onAdd }: { chart: ChartView; onAdd: () => void }) {
+function Stays({ chart, memberId, onAdd, onChanged }: { chart: ChartView; memberId: string; onChanged: () => void; onAdd: () => void }) {
   const { can } = useMeta(); const navigate = useNavigate(); const today = agencyToday();
   return (
     <Section title="Hospital, ED and facility stays" extra={<span className="hr-acts"><MoreActions items={[{ key: 'all', label: 'All follow-ups', onClick: () => navigate('/clinical/hospital-follow-ups') }]} />{can('transition_event.create') && <Button icon={<Icon name="plus" />} onClick={onAdd}>Add stay</Button>}</span>}>
-      {!chart.transitions.length ? <p className="hr-none">No stays</p> : <DataTable<RecordRow> opens={{ to: (r) => `/clinical/hospital-follow-ups/${r.id}` }} rowKey="id" dataSource={chart.transitions} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Facility', 'Follow-up']} columns={[
+      {!chart.transitions.length ? <EmptyPart part="stays" none={chart.none} memberId={memberId} may={can('transition_event.create')} onChanged={onChanged} /> : <DataTable<RecordRow> opens={{ to: (r) => `/clinical/hospital-follow-ups/${r.id}` }} rowKey="id" dataSource={chart.transitions} pagination={{ pageSize: 10, hideOnSinglePage: true }} cards={['Facility', 'Follow-up']} columns={[
         { title: 'Stay', key: 't', render: (_, r) => <><b><StayType value={r.type} /></b>{Boolean(r.readmission) && <Status tone="bad">Readmission</Status>}</> }, { title: 'Facility', key: 'f', render: (_, r) => String(r.facility ?? '') },
         { title: 'Admitted', key: 'a', render: (_, r) => formatDate(r.admit_date) }, { title: 'Discharged', key: 'd', render: (_, r) => formatDate(r.discharge_date) },
         { title: 'Follow-up', key: 'u', render: (_, r) => (r.follow_up_done_on ? <Status tone="good">Done {formatDate(r.follow_up_done_on)}</Status> : r.follow_up_due ? <Status tone={String(r.follow_up_due) < today ? 'bad' : 'warn'}>Due {formatDate(r.follow_up_due)}</Status> : null) },

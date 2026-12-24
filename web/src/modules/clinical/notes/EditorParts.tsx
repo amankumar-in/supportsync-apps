@@ -3,8 +3,8 @@
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { RollbackOutlined } from '@ant-design/icons';
 import type { JSONContent } from '@tiptap/core';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Checkbox, Collapse, Drawer, Empty, Form, Input, InputNumber, List, Modal, Progress, Radio, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, AutoComplete, type AutoCompleteProps, Button, Checkbox, Collapse, Drawer, Empty, Form, Input, InputNumber, List, Modal, Progress, Radio, Skeleton, Switch, Tabs, Tag, Typography } from 'antd';
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
@@ -15,7 +15,10 @@ import { LookupInput, UserInput } from '../../../platform/FieldInput';
 import { cGet, cPost, errorText, useChart, useClinical } from '../api';
 import type { FormDefinition } from '../forms-eval';
 import { Icon } from '../../../ui/Icon';
-import { Blank, Loadable, PickTag } from '../shared';
+import { act } from '../../cards/data';
+import { useRecords } from '../../../lib/records';
+import { Status } from '../../../ui/Page';
+import { Blank, Loadable, PickTag, usePickLabel } from '../shared';
 import { HEADER_LABELS, useMemberGoals, type NoteRow, type NoteRules, type NoteVersion, type NoteView } from './data';
 import { NoteDocument, timeRange } from './NoteParts';
 
@@ -32,16 +35,28 @@ export function Field({ label, id, children, mark, hint, wide, required, ai }: {
 }
 
 // ----- Billing -----
-export function DiagnosisInput({ value, onChange, id, disabled }: { value: string | null; onChange: (code: string | null) => void; id: string; disabled?: boolean }) {
-  const [search, setSearch] = useState('');
+interface FavoriteCode { code: string; description: string | null; billable: boolean; problem: string | null; mine: boolean; agency: boolean }
+/** The member's own problems first, with their status and onset, then favorites, then the whole code list. Precedent: Epic's visit diagnosis picker. */
+export function DiagnosisInput({ value, onChange, id, disabled, memberId }: { memberId: string; value: string | null; onChange: (code: string | null) => void; id: string; disabled?: boolean }) {
+  const { can } = useMeta(); const [search, setSearch] = useState('');
+  const label = usePickLabel(); const { message } = App.useApp(); const client = useQueryClient(); const key = ['clinical', 'favorite-diagnoses'];
+  const favorites = useQuery({ queryKey: key, enabled: !disabled, staleTime: 5 * 60_000, queryFn: () => act<{ codes: FavoriteCode[] }>('list_favorite_diagnoses', {}) }).data?.codes ?? [];
+  const problems = useRecords('diagnosis', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'eq', value: 'active' }], pageSize: 50 }, !disabled && can('diagnosis.view')).data?.records ?? [];
+  const mine = favorites.some((f) => f.code === value && f.mine);
+  const star = async () => { try { client.setQueryData(key, await act('set_favorite_diagnosis', { code: value, favorite: !mine })); } catch (e) { void message.error(errorText(e)); } };
+  const own = [...problems].filter((p) => p.code).sort((a, b) => Number(b.is_primary === true) - Number(a.is_primary === true) || Number(a.rank ?? 99) - Number(b.rank ?? 99));
   const query = useQuery({ queryKey: ['clinical', 'icd10', search], enabled: search.trim().length >= 2, staleTime: 60_000, retry: false, queryFn: () => cGet<{ results: Array<{ code: string; description: string; billable: boolean }>; source: string }>(`/icd10?q=${encodeURIComponent(search.trim())}&limit=20`) });
+  const line = (code: string, words: ReactNode, tags?: ReactNode) => ({ value: code, label: <span className="cln-icd"><strong>{code}</strong> {words} {tags}</span> }); const typed = search.trim().length >= 2;
+  const options: AutoCompleteProps['options'] = typed ? (query.data?.results ?? []).map((r) => line(r.code, r.description, !r.billable && <Status tone="warn">Not billable</Status>)) : [
+    ...(own.length ? [{ label: 'Problem list', options: own.map((p) => line(String(p.code), String(p.description ?? ''), <span className="cln-icd-facts">{[p.is_primary ? 'Primary' : null, label('diagnosis_status', p.status), p.onset_date ? `since ${formatDate(p.onset_date)}` : null].filter(Boolean).join(', ')}</span>)) }] : []),
+    ...(favorites.length ? [{ label: 'Favorites', options: favorites.filter((f) => !own.some((p) => p.code === f.code)).map((f) => line(f.code, f.description, f.problem && <Status tone="warn">Not billable</Status>)) }] : []),
+  ];
   return (
-    <AutoComplete
-      id={id} disabled={disabled} className="ss-full" allowClear value={value ?? ''} placeholder="Search diagnosis code"
-      options={(query.data?.results ?? []).map((r) => ({ value: r.code, label: <span className="cln-icd"><strong>{r.code}</strong> {r.description}{!r.billable && <Tag variant="outlined">Not billable</Tag>}</span> }))}
-      onSearch={setSearch} onChange={(v) => onChange(v ? String(v).toUpperCase() : null)}
-      notFoundContent={search.trim().length >= 2 && !query.isFetching ? 'No matching codes' : null}
-    />
+    <div className="cln-dx">
+      <AutoComplete id={id} disabled={disabled} className="ss-full" allowClear value={value ?? ''} placeholder="Search diagnosis code" options={options} popupMatchSelectWidth={false}
+        onSearch={setSearch} onChange={(v) => onChange(v ? String(v).toUpperCase() : null)} onSelect={() => setSearch('')} notFoundContent={typed && !query.isFetching ? 'No matching codes' : null} />
+      {value && !disabled && /^[A-Z]\d/.test(value) && <Button type="text" aria-label={mine ? `Take ${value} off your favorites` : `Add ${value} to your favorites`} aria-pressed={mine} icon={<Icon name="star" />} className={mine ? 'cln-star is-on' : 'cln-star'} onClick={() => void star()} />}
+    </div>
   );
 }
 
@@ -74,7 +89,7 @@ export function BillingSection({ note, set, disabled, marks, codes: offered, uni
           </Field>
           <Field label="Modifiers" id="cln-mod" mark={marks.modifiers}><Input id="cln-mod" disabled={disabled} maxLength={20} value={note.modifiers ?? ''} onChange={(e) => set({ modifiers: e.target.value.toUpperCase() || null })} /></Field>
           <Field label="Units" id="cln-units" hint={counted?.label}><InputNumber id="cln-units" className="ss-full" disabled={disabled} min={0} max={999} value={note.units} onChange={(v) => set({ units: v })} /></Field>
-          <Field label="Diagnosis code (ICD-10)" id="cln-dx" mark={marks.diagnosis_code}><DiagnosisInput id="cln-dx" disabled={disabled} value={note.diagnosis_code} onChange={(v) => set({ diagnosis_code: v })} /></Field>
+          <Field label="Diagnosis code (ICD-10)" id="cln-dx" mark={marks.diagnosis_code}><DiagnosisInput id="cln-dx" memberId={note.member_id} disabled={disabled} value={note.diagnosis_code} onChange={(v) => set({ diagnosis_code: v })} /></Field>
           <Field label="Authorization" id="cln-auth" wide>
             <LookupInput key={note.authorization_id ?? 'none'} id="cln-auth" disabled={disabled} object="authorization" filters={[{ field: 'member_id', op: 'eq', value: note.member_id }]} initialLabel={note._labels?.authorization_id} value={note.authorization_id ?? undefined} onChange={(v) => set({ authorization_id: v ?? null })} placeholder="Search authorizations" />
           </Field>
@@ -108,7 +123,7 @@ export function SignDialog({ open, onClose, view, template, cosign, flush, onSig
       <div className="nt-preview" tabIndex={0} aria-label="Note to sign"><NoteDocument note={note} template={template} goals={view.goals} words={view.words.parts} signatures={false} idPrefix="sign" /></div>
       {cosign.required ? <div className="nt-why"><Icon name="info" /><div><b>Co-signature required</b><span>{cosign.reason}</span></div></div> : <Checkbox checked={askCosign} onChange={(e) => setAskCosign(e.target.checked)}>Request a co-signature</Checkbox>}
       <Form layout="vertical" className="nt-sign-form">
-        {willCosign && <Form.Item label="Co-signer" htmlFor="cln-cosigner" required><UserInput id="cln-cosigner" value={chosen ?? undefined} onChange={(v) => setCosignerId((v as string) ?? null)} placeholder="Anyone who may co-sign" /></Form.Item>}
+        {willCosign && <Form.Item label="Co-signer" htmlFor="cln-cosigner" required><UserInput reviewers id="cln-cosigner" value={chosen ?? undefined} onChange={(v) => setCosignerId((v as string) ?? null)} placeholder="Anyone who may co-sign" /></Form.Item>}
         {note.late_entry && <Form.Item label="Why this note is late" htmlFor="cln-late-reason" required><Input id="cln-late-reason" maxLength={250} value={lateReason} onChange={(e) => setLateReason(e.target.value)} /></Form.Item>}
       </Form>
       {mayNotSign && <p className="nt-need"><Icon name="warning" />Your role signs notes only with a co-signature.</p>}

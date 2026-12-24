@@ -16,6 +16,7 @@ import { SnoozeDialog } from './Dialogs';
 import { EmailEditor } from './EmailEditor';
 import { docOf, wordsOf } from './rich';
 import { AttachButton, CopyField, SecureFields, type SecureChoice, type Draft, DraftState, FileChips, forgotFile, useAfterSend, useDraft, useFiles, type Words } from './writing';
+import '../../styles/messaging.css';
 
 interface Rendered { templateId: string; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[]; language: string | null }
 interface Options { options: ChannelOption[]; care_warning?: string | null; person: { name: string; language: string | null; safetyHold: boolean } | null }

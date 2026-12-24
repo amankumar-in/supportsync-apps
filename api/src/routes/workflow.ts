@@ -3,17 +3,22 @@
 import '../modules/workflow/seed.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
+import { enterAgency } from '../db/scope.js';
+import { moduleOn } from '../modules/platform-console/holdings.js';
+import { callAddress, callAllowed, callRule } from '../modules/workflow/rule-actions.js';
+import { RULE_EVENTS } from '../modules/workflow/rule-events.js';
+import { forbiddenValue, keepsRecords, noticeFields } from '../modules/workflow/rule-safety.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { agencyObjects, agencyPicklists, getRecord, visibleNames } from '../platform/engine.js';
+import { agencyObjects, agencyPicklists, getRecord, listRecords, visibleNames } from '../platform/engine.js';
 import { getObject } from '../platform/registry.js';
-import { decide, getProcess, getRequest, installStarterApprovals, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
-import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule } from '../modules/workflow/automation.js';
+import { decide, getProcess, getRequest, installStarterApprovals, isFixed, mayReassign, recall, saveProcess, submitForApproval } from '../modules/workflow/approvals.js';
+import { deleteRule, describeTrigger, getRule, installStarterRules, saveRule, switchRule, testRule, waitingRuns } from '../modules/workflow/automation.js';
 import { addCalendarDays, dateInZone } from '../modules/workflow/calendar.js';
-import { applyVersion, checkBody, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
+import { applyVersion, checkBody, copyFor, createDefinition, diffBodies, discardDraft, ensureDraft, getDefinition, getVersion, listDefinitions, listVersions, lockedClocks, patchDraft, problemsOf, saveDraft, startForExisting, updateDefinition } from '../modules/workflow/definitions.js';
 import { publishAlone, withdrawFor } from '../modules/workflow/draft-check.js';
 import { compareInWords } from '../modules/workflow/describe.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
@@ -158,8 +163,8 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/workflow/definitions/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = z.object({ body: z.unknown(), notes: z.string().max(1000).nullable().optional() }).parse(request.body);
-    const saved = await saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.body, body.notes);
+    const body = z.object({ body: z.unknown(), notes: z.string().max(1000).nullable().optional(), copiedFrom: z.uuid().nullable().optional() }).parse(request.body);
+    const saved = await saveDraft(ctx.agency.id, request.params.id, actorOf(ctx), body.copiedFrom ? await copyFor(ctx.agency.id, body.copiedFrom, request.params.id, body.body) : body.body, body.notes);
     await withdrawFor(ctx, request.params.id, true);
     return saved;
   });
@@ -226,10 +231,12 @@ export async function workflowRoutes(app: FastifyInstance) {
     return publishAlone(ctx, request.params.id, body.notes);
   });
 
-  app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/apply', async (request) => {
+  app.post<{ Params: { id: string } }>('/api/workflow/definitions/:id/apply', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({ toVersion: z.number().int().positive().optional(), instanceIds: z.array(id).max(5000).optional(), dryRun: z.boolean().optional() }).parse(request.body ?? {});
+    // A dry run only says what would move: the open screen must not reload for it.
+    if (body.dryRun) reply.header('x-unchanged', '1');
     return applyVersion(ctx.agency.id, request.params.id, actorOf(ctx), body);
   });
 
@@ -258,14 +265,18 @@ export async function workflowRoutes(app: FastifyInstance) {
 
   app.get('/api/workflow/builder/options', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const [objects, picklists, people, teams, roles, messageTemplates, queues, documentTemplates, workflows, forms] = await Promise.all([
+    if (!ctx.can('setup.customize')) assertCan(ctx, 'automation.build');
+    const [objects, picklists, people, teams, roles, messageTemplates, queues, documentTemplates, workflows, forms, approvals, signTemplates, rules, destinations] = await Promise.all([
       agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), agencyPeople(ctx.agency.id),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
       query(`select id, name from o_task_queue where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]),
       query(`select id, name from o_document_template where agency_id = $1 and deleted_at is null and coalesce(kind, '') <> 'pdf_form' and coalesce(status, '') <> 'retired' order by name`, [ctx.agency.id]),
       query(`select key, name, subject_object as object from wf_definition where agency_id = $1 and status = 'active' order by name`, [ctx.agency.id]), signableForms(ctx.agency.id),
+      query(`select key, name, object from approval_process where agency_id = $1 and enabled order by name`, [ctx.agency.id]),
+      query(`select id, name from o_document_template where agency_id = $1 and deleted_at is null and kind = 'signable' and coalesce(status, '') <> 'retired' order by name`, [ctx.agency.id]),
+      query(`select id, name, object, enabled from auto_rule where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]),
+      query(`select id, name, active from auto_destination where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]),
     ]);
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
@@ -281,20 +292,24 @@ export async function workflowRoutes(app: FastifyInstance) {
       actionTypes: [
         { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' }, { key: 'assign_queue', label: 'Put in a queue' },
         { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Send an email or text' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
-        { key: 'generate_document', label: 'Make a document' }, { key: 'webhook', label: 'Send to a web address (webhook)' }, { key: 'wait', label: 'Wait' },
+        { key: 'generate_document', label: 'Make a document' }, { key: 'start_approval', label: 'Start an approval' }, { key: 'request_signature', label: 'Request a signature' }, { key: 'run_rule', label: 'Run another rule' },
+        { key: 'add_subtasks', label: 'Add subtasks' }, { key: 'add_comment', label: 'Add a comment' }, { key: 'add_follower', label: 'Add a follower' }, { key: 'set_due_date', label: 'Set the due date' }, { key: 'move_section', label: 'Move to a section' },
+        { key: 'delete_record', label: 'Delete the record' }, { key: 'webhook', label: 'Call another system' }, { key: 'wait', label: 'Wait' },
       ],
       triggerTypes: [
-        { key: 'record_created', label: 'A record is created' }, { key: 'record_updated', label: 'A record is changed' }, { key: 'field_changed', label: 'A field changes' }, { key: 'stage_changed', label: 'The stage changes' },
+        { key: 'record_created', label: 'A record is created' }, { key: 'record_updated', label: 'A record is changed' }, { key: 'record_deleted', label: 'A record is deleted' }, { key: 'conditions_met', label: 'Conditions become true' }, { key: 'field_changed', label: 'A field changes' }, { key: 'stage_changed', label: 'The stage changes' },
         { key: 'date_reached', label: 'A date arrives (or a set time before or after it)' }, { key: 'schedule', label: 'On a schedule (daily or weekly)' }, { key: 'inactivity', label: 'Nothing has changed for a number of days' },
+        { key: 'platform_event', label: 'Something happens in SupportSync' }, { key: 'comment_added', label: 'Somebody comments' }, { key: 'button', label: 'Somebody presses a button' }, { key: 'incoming_call', label: 'Another system calls' },
       ],
       assigneeRules: [
         { key: 'record_owner', label: 'The record’s owner' }, { key: 'record_field', label: 'A person named on the record' }, { key: 'user', label: 'A chosen person' }, { key: 'triggering_user', label: 'The person who made the change' },
         { key: 'round_robin', label: 'Next in turn in a group' }, { key: 'least_loaded', label: 'Whoever in a group has the fewest open tasks' }, { key: 'match', label: 'Match by language, county or territory' },
         { key: 'supervisor_of', label: 'The supervisor of…' }, { key: 'responsibility', label: 'A responsibility in the workflow' },
       ],
-      objects: objects.map((o) => ({ key: o.key, label: o.label, plural: o.plural, stageField: o.stageField ?? null, fields: [...o.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, picklist: f.picklist ?? null, ref: f.ref ?? null })), { key: 'owner_id', label: 'Owner', type: 'user', picklist: null, ref: null }, { key: 'created_at', label: 'Created', type: 'datetime', picklist: null, ref: null }, { key: 'updated_at', label: 'Last changed', type: 'datetime', picklist: null, ref: null }] })),
+      objects: objects.map((o) => ({ key: o.key, label: o.label, plural: o.plural, stageField: o.stageField ?? null, noDelete: keepsRecords(o.key), fields: [...o.fields.map((f) => ({ key: f.key, label: f.label, ruleRefuses: Boolean(forbiddenValue(o.key, f.key, null)), refusedValues: (picklists.find((p) => p.key === f.picklist)?.options ?? []).filter((v) => forbiddenValue(o.key, f.key, v.value)).map((v) => v.value), notInNotice: noticeFields([`{{record.${f.key}}}`], o.key).length > 0, type: f.type, picklist: f.picklist ?? null, ref: f.ref ?? null })), { key: 'owner_id', label: 'Owner', type: 'user', picklist: null, ref: null }, { key: 'created_at', label: 'Created', type: 'datetime', picklist: null, ref: null }, { key: 'updated_at', label: 'Last changed', type: 'datetime', picklist: null, ref: null }] })),
       picklists: picklists.map((p) => ({ key: p.key, label: p.label, options: p.options.map((o) => ({ value: o.value, label: o.label })) })),
-      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates, queues, documentTemplates, workflows, forms,
+      people: people.map((p) => ({ id: p.user_id, name: p.name, roleKey: p.role_key, teamId: p.team_id, languages: p.languages })), teams, roles, messageTemplates, queues, documentTemplates, workflows, forms, approvals, signTemplates, rules, destinations,
+      events: RULE_EVENTS.map((e) => ({ key: e.key, label: e.label, object: e.object, form: Boolean(e.form) })),
     };
   });
 
@@ -503,19 +518,20 @@ export async function workflowRoutes(app: FastifyInstance) {
 
   // ---------- Automation rules ----------
 
-  const ruleInput = z.object({ name: z.string().min(2).max(160), description: z.string().max(1000).nullable().optional(), object: z.string().min(1).max(60), category: z.enum(['automation', 'assignment', 'escalation']).optional(), enabled: z.boolean().optional(), body: z.unknown() });
-  const ruleView = async (rule: Awaited<ReturnType<typeof getRule>>) => ({ ...rule, triggerSummary: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), objectLabel: await typeName(rule.agency_id, rule.object) });
+  const ruleInput = z.object({ name: z.string().min(2).max(160), description: z.string().max(1000).nullable().optional(), object: z.string().min(1).max(60), category: z.enum(['automation', 'assignment', 'escalation']).optional(), enabled: z.boolean().optional(), body: z.unknown(), note: z.string().max(500).nullable().optional(), activateAt: z.coerce.date().nullable().optional() });
+  const hideKey = ({ call_key_hash, ...rule }: Awaited<ReturnType<typeof getRule>>) => ({ ...rule, hasCallKey: Boolean(call_key_hash), callAddress: rule.body.trigger.type === 'incoming_call' ? callAddress(rule.id) : null });
+  const ruleView = async (rule: Awaited<ReturnType<typeof getRule>>) => ({ ...hideKey(rule), waiting: await waitingRuns(rule.id), triggerSummary: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), objectLabel: await typeName(rule.agency_id, rule.object) });
 
   app.get<{ Querystring: { object?: string; category?: string } }>('/api/automation/rules', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const rules = await query<Awaited<ReturnType<typeof getRule>>>(`select * from auto_rule where agency_id = $1 and deleted_at is null and ($2::text is null or object = $2) and ($3::text is null or category = $3) order by position, created_at`, [ctx.agency.id, request.query.object ?? null, request.query.category ?? null]);
     return { rules: await Promise.all(rules.map(ruleView)) };
   });
 
   app.post('/api/automation/rules', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const rule = await saveRule(ctx, null, ruleInput.parse(request.body));
     reply.code(201);
     return { rule: await ruleView(rule) };
@@ -523,46 +539,46 @@ export async function workflowRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/automation/rules/:id', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const rule = await getRule(ctx.agency.id, request.params.id);
-    const versions = await query(`select version, name, body, created_at, created_by from auto_rule_version where rule_id = $1 order by version desc`, [rule.id]);
+    const versions = await query(`select v.version, v.name, v.body, v.note, v.created_at, u.name as created_by from auto_rule_version v left join "user" u on u.id = v.created_by where v.rule_id = $1 order by v.version desc`, [rule.id]);
     return { rule: await ruleView(rule), versions };
   });
 
   app.put<{ Params: { id: string } }>('/api/automation/rules/:id', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     return { rule: await ruleView(await saveRule(ctx, request.params.id, ruleInput.parse(request.body))) };
   });
 
   app.post<{ Params: { id: string } }>('/api/automation/rules/:id/enable', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const body = z.object({ enabled: z.boolean() }).parse(request.body);
-    await switchRule(ctx, request.params.id, body.enabled);
+    assertCan(ctx, 'automation.build');
+    const body = z.object({ enabled: z.boolean(), waiting: z.enum(['finish', 'cancel', 'pause']).optional() }).parse(request.body);
+    await switchRule(ctx, request.params.id, body.enabled, body.waiting);
     return { ok: true, enabled: body.enabled };
   });
 
   app.post<{ Params: { id: string } }>('/api/automation/rules/:id/restore', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const body = z.object({ version: z.number().int().positive() }).parse(request.body);
     const rule = await getRule(ctx.agency.id, request.params.id);
     const [version] = await query<{ name: string; body: RuleBody }>(`select name, body from auto_rule_version where rule_id = $1 and version = $2`, [rule.id, body.version]);
     if (!version) throw notFound('Version');
-    return { rule: await ruleView(await saveRule(ctx, rule.id, { name: version.name, description: rule.description, object: rule.object, body: version.body }, 'restore')) };
+    return { rule: await ruleView(await saveRule(ctx, rule.id, { name: version.name, description: rule.description, object: rule.object, body: version.body, note: `Version ${body.version} again` }, 'restore')) };
   });
 
   app.delete<{ Params: { id: string } }>('/api/automation/rules/:id', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     await deleteRule(ctx, request.params.id);
     return reply.code(204).send();
   });
 
   app.post<{ Params: { id: string } }>('/api/automation/rules/:id/test', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const body = z.object({ recordId: id }).parse(request.body);
     const rule = await getRule(ctx.agency.id, request.params.id);
     return testRule(ctx, rule.object, rule.body, body.recordId, rule);
@@ -570,36 +586,56 @@ export async function workflowRoutes(app: FastifyInstance) {
 
   app.post('/api/automation/test', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const body = z.object({ object: z.string().min(1), body: ruleBodySchema, recordId: id }).parse(request.body);
     return testRule(ctx, body.object, body.body as RuleBody, body.recordId);
   });
 
-  app.get<{ Querystring: { ruleId?: string; recordId?: string; status?: string; page?: string; pageSize?: string } }>('/api/automation/runs', async (request) => {
+  const day = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  /** Records that rules ran on whose name or number holds the words, of those this person may open. */
+  async function recordsNamed(ctx: Ctx, words?: string): Promise<string[] | null> {
+    const text = words?.trim(); if (!text) return null; const out: string[] = [];
+    const types = await query<{ object: string }>(`select distinct object from auto_run where agency_id = $1`, [ctx.agency.id]);
+    for (const { object } of types) if (getObject(object) && ctx.can(`${object}.view`)) out.push(...(await listRecords(ctx, object, { q: text, memberToo: true, pageSize: 200 })).records.map((r) => String(r.id)));
+    return out;
+  }
+  app.get<{ Querystring: { ruleId?: string; recordId?: string; status?: string; q?: string; from?: string; to?: string; page?: string; pageSize?: string } }>('/api/automation/runs', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     const q = request.query;
     const pageSize = Math.min(Math.max(Number(q.pageSize) || 50, 1), 200);
     const page = Math.max(Number(q.page) || 1, 1);
-    const where = `r.agency_id = $1 and ($2::uuid is null or r.rule_id = $2::uuid) and ($3::uuid is null or r.record_id = $3::uuid) and ($4::text is null or r.status = $4) and r.status <> 'skipped'`;
-    const params = [ctx.agency.id, isUuid(q.ruleId) ? q.ruleId : null, isUuid(q.recordId) ? q.recordId : null, q.status ?? null];
+    const where = `r.agency_id = $1 and ($2::uuid is null or r.rule_id = $2::uuid) and ($3::uuid is null or r.record_id = $3::uuid) and ($4::text is null or r.status = $4) and r.status <> 'skipped' and ($5::date is null or agency_day(r.agency_id, r.started_at) >= $5::date) and ($6::date is null or agency_day(r.agency_id, r.started_at) <= $6::date) and ($7::uuid[] is null or r.record_id = any($7::uuid[]))`;
+    const params = [ctx.agency.id, isUuid(q.ruleId) ? q.ruleId : null, isUuid(q.recordId) ? q.recordId : null, q.status ?? null, day(q.from), day(q.to), await recordsNamed(ctx, q.q)];
     const [runs, count] = await Promise.all([
-      query(`select r.id, r.rule_id, a.name as rule_name, r.rule_version, r.object, r.record_id, r.trigger_type, r.status, r.dry_run, r.started_at, r.finished_at, r.steps, r.error, r.resume_at, r.triggered_by from auto_run r join auto_rule a on a.id = r.rule_id where ${where} order by r.started_at desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
+      query<{ object: string; record_id: string | null }>(`select r.id, r.rule_id, a.name as rule_name, r.rule_version, r.object, r.record_id, r.trigger_type, r.status, r.dry_run, r.started_at, r.finished_at, r.steps, r.error, r.resume_at, r.triggered_by, u.name as triggered_by_name, r.rerun_of, exists (select 1 from auto_run n where n.rerun_of = r.id) as ran_again from auto_run r join auto_rule a on a.id = r.rule_id left join "user" u on u.id = r.triggered_by where ${where} order by r.started_at desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
       query<{ count: number }>(`select count(*)::int as count from auto_run r where ${where}`, params),
     ]);
-    return { runs, total: count[0]?.count ?? 0, page, pageSize };
+    const names = new Map<string, string>(); for (const object of new Set(runs.map((r) => r.object))) if (getObject(object)) for (const [k, v] of await visibleNames(ctx, object, [...new Set(runs.filter((r) => r.object === object && r.record_id).map((r) => r.record_id!))])) names.set(k, v);
+    return { runs: runs.map((r) => ({ ...r, record_name: r.record_id ? names.get(r.record_id) ?? null : null })), total: count[0]?.count ?? 0, page, pageSize };
+  });
+
+  // Another system starts a rule. It always hears the same, so that an address or a record cannot be guessed; what went wrong is in the run history.
+  const callHits = new Map<string, number[]>();
+  app.post<{ Params: { id: string } }>('/api/public/hooks/:id', { bodyLimit: 4096 }, async (request) => {
+    const at = Date.now(); const recent = (callHits.get(request.ip) ?? []).filter((t) => at - t < 60_000); if (recent.length >= 120) throw new HttpError(429, 'too_many_requests', 'Too many requests. Wait a minute and try again.');
+    recent.push(at); callHits.set(request.ip, recent); if (callHits.size > 10_000) callHits.clear();
+    const key = /^Bearer (.{20,200})$/.exec(request.headers.authorization ?? '')?.[1] ?? ''; const named = z.object({ record: z.string().trim().min(1).max(80) }).safeParse(request.body);
+    const [rule] = isUuid(request.params.id) ? await queryAs<Awaited<ReturnType<typeof getRule>>>('public', `select * from auto_rule where id = $1 and deleted_at is null and ${moduleOn('agency_id', 'workflow')}`, [request.params.id]) : [];
+    if (!callAllowed(rule, key)) throw new HttpError(401, 'not_accepted', 'This call was not accepted.');
+    enterAgency(rule!.agency_id); await callRule(rule!, named.success ? named.data.record : ''); return { ok: true };
   });
 
   app.post('/api/automation/starter', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     return installStarterRules(ctx.agency.id);
   });
 
   // The templates themselves are the one list of the messaging module (/messages/templates).
   app.get<{ Querystring: { status?: string } }>('/api/automation/messages', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
+    assertCan(ctx, 'automation.build');
     return { messages: await workflowMessages(ctx.agency.id, request.query.status ?? null) };
   });
 
@@ -608,7 +644,8 @@ export async function workflowRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { object?: string } }>('/api/approvals/processes', async (request) => {
     const ctx = await requireMember(request);
     const rows = await query(`select id, key, name, description, object, enabled, body, updated_at from approval_process where agency_id = $1 and ($2::text is null or object = $2) order by name`, [ctx.agency.id, request.query.object ?? null]);
-    return { processes: ctx.can('setup.customize') ? rows : rows.filter((r) => r.enabled).map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, object: r.object })) };
+    const locks = (r: Record<string, unknown>) => (r.body as { lockFields?: string[] } | null)?.lockFields ?? [];
+    return { processes: ctx.can('setup.customize') ? rows.map((r) => ({ ...r, locks: locks(r), fixed: isFixed(String(r.key)) })) : rows.filter((r) => r.enabled).map((r) => ({ id: r.id, key: r.key, name: r.name, description: r.description, object: r.object, locks: locks(r) })) };
   });
 
   const processInput = z.object({ key: z.string().max(60).optional(), name: z.string().min(2).max(160), description: z.string().max(1000).nullable().optional(), object: z.string().min(1).max(60), enabled: z.boolean().optional(), body: z.unknown(), gate: z.object({ field: z.string(), values: z.array(z.string()).min(1) }).nullable().optional() });
@@ -652,7 +689,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     } else if (q.scope === 'mine') add('r.submitted_by = ?', ctx.user.id);
     else if (q.scope === 'all' && ctx.can('setup.customize')) { /* everything */ }
     // Default: what is waiting for this person to decide.
-    else { params.push(ctx.user.id); where.push(`r.status = 'pending' and jsonb_exists(r.steps -> r.current_step -> 'approverIds', $${params.length})`); }
+    else { params.push(ctx.user.id); where.push(`r.status = 'pending' and jsonb_exists(r.steps -> r.current_step -> 'approverIds', $${params.length}) and not (r.steps -> r.current_step -> 'decisions') @> jsonb_build_array(jsonb_build_object('by', $${params.length}::text))`); }
     if (q.status) add('r.status = ?', q.status);
     const rows = await query(`select r.*, p.name as process_name, p.key as process_key from approval_request r join approval_process p on p.id = r.process_id where ${where.join(' and ')} order by r.submitted_at desc limit 500`, params);
     return { requests: rows };
@@ -664,7 +701,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const involved = row.submitted_by === ctx.user.id || row.steps.some((s) => s.approverIds.includes(ctx.user.id));
     if (!involved) await getRecord(ctx, row.object, row.record_id);
     const process = await getProcess(ctx.agency.id, row.process_id);
-    return { request: row, process: { id: process.id, key: process.key, name: process.name }, canDecide: row.status === 'pending' && Boolean(row.steps[row.current_step]?.approverIds.includes(ctx.user.id)) };
+    return { request: row, process: { id: process.id, key: process.key, name: process.name }, canDecide: row.status === 'pending' && Boolean(row.steps[row.current_step]?.approverIds.includes(ctx.user.id)) && !row.steps[row.current_step]?.decisions.some((d) => d.by === ctx.user.id), canReassign: mayReassign(ctx, row) };
   });
 
   for (const decision of ['approve', 'reject'] as const) {

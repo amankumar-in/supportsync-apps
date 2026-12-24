@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { TimeInput, UserInput } from '../../platform/FieldInput';
+import { zoneName } from '../calendar/time';
 
 type Range = { from: string; to: string } | null;
 export interface AccessHours { mode: 'reason' | 'block'; days: Range[]; exemptRoles: string[]; exemptUsers: string[] }
@@ -80,7 +81,7 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
                 {d ? <span className="sec-hours-times"><TimeInput value={d.from} onChange={(v) => set(i, { ...d, from: v ?? '' })} /><span>to</span><TimeInput value={d.to} onChange={(v) => set(i, { ...d, to: v ?? '' })} /></span> : <Typography.Text type="secondary">No access</Typography.Text>}
               </div>); })}
           </div>
-          <p className="sec-note">Times are in {meta.agency.timezone.split('/').pop()!.replace(/_/g, ' ')} time. If the end is earlier than the start, the hours run past midnight.</p>
+          <p className="sec-note">Times are in {zoneName(meta.agency.timezone)}. If the end is earlier than the start, the hours run past midnight.</p>
           {wrong && <Typography.Paragraph type="danger">Enter a start and an end for each day.</Typography.Paragraph>}
           <Form.Item label="Roles with no limit" extra="Administrators never have a limit."><Select mode="multiple" value={exemptRoles} onChange={setRoles} showSearch={{ optionFilterProp: 'label' }} options={roles.filter((r) => !r.admin).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item label="Users with no limit"><UserInput multiple value={exemptUsers} onChange={(v) => setUsers((v as string[] | null) ?? [])} /></Form.Item>

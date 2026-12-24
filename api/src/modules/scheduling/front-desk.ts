@@ -1,3 +1,8 @@
+import { agencyToday } from '../../lib/agency-date.js';
+import { audit } from '../../platform/audit.js';
+import { invalidateAgencySetup } from '../../platform/engine.js';
+import { HOLIDAY_LISTS } from '../../lib/us-holiday-dates.js';
+import { useHolidayList } from '../../lib/us-holidays.js';
 // Front desk work as named actions: calling people on the waitlist and the recall list, an agency's own appointment
 // statuses, notes still missing, and the fee for a missed visit.
 import { z } from 'zod';
@@ -119,4 +124,10 @@ defineAction({
   name: 'charge_missed_visit_fee', title: 'Charge missed appointment fee', effect: 'final', permission: ['billing.post'],
   description: 'Bills a member the agency’s fee for a no-show or late cancellation. Refused for a Medi-Cal member and where the agency set no fee.',
   input: z.object({ event_id: z.uuid('Appointment is required.').describe('The missed appointment.') }), run: async (ctx, i) => (await import('../billing/visit-link.js')).chargeMissedVisit(ctx, i.event_id),
+});
+defineAction({
+  name: 'use_holiday_list', title: 'Use a public holiday list', effect: 'change', permission: ['agency_holiday.create', 'agency_holiday.delete'],
+  description: 'Replaces the public holidays on the agency’s holiday list with those of the chosen list, for this year and the next four. Holidays that staff added stay.',
+  input: z.object({ list: z.enum(HOLIDAY_LISTS).describe('us_federal or california_state.') }),
+  run: async (ctx, i) => { const added = await useHolidayList(ctx.agency.id, i.list, Number(agencyToday(ctx).slice(0, 4))); invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency_holiday', recordId: null, summary: `Holiday list: ${i.list === 'us_federal' ? 'United States federal' : 'California state'}`, ip: ctx.ip, userAgent: ctx.userAgent }); return { added }; },
 });

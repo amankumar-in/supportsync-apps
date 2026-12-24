@@ -141,6 +141,15 @@ describe.skipIf(!url)('a member’s money', () => {
     const care = await ecm({ service_date: '2026-11-19', service_code: 'H0004', modifiers: null }); await t.sql(`update o_note set program_id = $2 where id = $1`, [care.note_id, t.program.id]); await no(() => mb.markSelfPay(t.ctx, care.id, { financialClass: 'self_pay', amount: 20, reason: 'ZZTEST' }));
   });
 
+  it('never bills Medicare cost sharing to a Qualified Medicare Beneficiary (ELIG-144)', async () => {
+    const { m } = await person(); const medicare = await t.make('payer', { name: 'ZZTEST Medicare B', type: 'medicare_b', status: 'active' });
+    const ask = (date: string, payerId: string) => mb.whyNotMemberBillable(t.ctx, { memberId: m.id, date, payerId });
+    await t.make('coverage', { member_id: m.id, payer_id: medicare.id, member_number_text: 'ZQMB1', effective_date: '2026-01-01', qmb_from: '2026-10-01', qmb_to: '2026-10-31', rank: 2, status: 'active' });
+    expect((await ask('2026-10-15', medicare.id))?.message).toContain('Qualified Medicare Beneficiary');
+    expect((await ask('2026-11-15', medicare.id))?.message ?? '').not.toContain('Qualified');
+    expect((await ask('2026-10-15', t.payer2.id))?.message ?? '').not.toContain('Qualified');
+  });
+
   it('closes a payment link once its balance is gone', async () => {
     const { m, line } = await owing(70); const token = String((await pay.startPayment(t.ctx, { memberId: m.id, amount: 70, source: 'text_link' })).transaction.link_token); const { key } = await pay.provePayer(token, '1970-05-02') as { key: string };
     expect((await pay.publicPayment(token, key)).status).toBe('pending'); await t.sql(`update o_service_line set program_id = $2 where id = $1`, [line.id, t.program.id]); expect((await pay.publicPayment(token, key)).status).toBe('expired');

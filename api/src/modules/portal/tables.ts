@@ -50,6 +50,8 @@ registerDdl(
   `alter table portal_todo add column if not exists spanish jsonb`,
   // Whether the member was told by text or email, and why not when they were not.
   `alter table portal_todo add column if not exists notice jsonb`,
+  // The staff task a to-do was made from (TASK-205): what the member sends goes back to it.
+  `alter table portal_todo add column if not exists source_task_id uuid`,
   // The Episode the to-do belongs to, and the fact a confirm to-do asks about.
   `alter table portal_todo add column if not exists episode_id uuid`,
   `alter table portal_todo add column if not exists fact text`,

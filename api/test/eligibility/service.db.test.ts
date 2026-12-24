@@ -61,7 +61,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     const m = await member('05');
     const result = await service.runCheck(ctx, { memberId: m.member.id, serviceDate: '2026-12-20' }, noSleep);
     expect(result.duplicate).toBe(false);
-    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CENCAL HEALTH MEDI-CAL', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
+    expect(result.check).toMatchObject({ status: 'active', active: true, method: 'simulator', plan_name: 'CenCal Health Medi-Cal', aid_code: 'M1', county_code: '42', pcp: 'PAT ZZTESTPCP', run_by: ctx.user.id, attempts: 1, subscriber_id_sent: m.cin, has_changes: false });
     expect(String(result.check.number)).toMatch(/^ELG-\d{6}$/);
     expect(String(result.check.request_x12)).toMatch(/^ISA\*/);
     expect(String(result.check.request_x12)).toContain(`NM1*IL*1*${String(m.member.last_name).toUpperCase()}*ALEX****MI*${m.cin}~`);
@@ -69,7 +69,7 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(String(result.check.request_x12)).toContain('DTP*291*D8*20261220~');
     expect(String(result.check.response_x12)).toContain('ST*271*');
     expect(String(result.check.trace_number)).toBe(String(result.check.number));
-    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CENCAL HEALTH' });
+    expect(result.summary).toMatchObject({ status: 'active', managedCarePlan: 'CenCal Health' });
     expect((result.check.parsed as { kind: string }).kind).toBe('271');
     expect(result.taskId).toBeNull();
     const coverage = await coverageNow(m.coverage.id);

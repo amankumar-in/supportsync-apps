@@ -29,14 +29,14 @@ describe('simulator', () => {
     expect(checkStructure(parseX12(x12).segments)).toEqual([]);
     expect(parsed.envelope).toMatchObject({ senderId: '953865941', receiverId: 'ZZTESTAGENCY', controlNumber: '000000042', functionalId: 'HB' });
     expect(parsed.transaction.referenceId).toBe('ELG-000042');
-    expect(summary).toMatchObject({ status: 'active', planName: 'CENCAL HEALTH MEDI-CAL', aidCode: 'M1', countyCode: '42', shareOfCost: 0, managedCarePlan: 'CENCAL HEALTH', primaryCareProvider: 'PAT ZZTESTPCP', traceNumber: 'ELG-000042', coverageStart: '2026-01-01' });
+    expect(summary).toMatchObject({ status: 'active', planName: 'CenCal Health Medi-Cal', aidCode: 'M1', countyCode: '42', shareOfCost: 0, managedCarePlan: 'CenCal Health', primaryCareProvider: 'PAT ZZTESTPCP', traceNumber: 'ELG-000042', coverageStart: '2026-01-01' });
     expect(summary.messages.join(' ')).toContain('SIMULATED ANSWER FOR TESTING');
   });
 
   it('gives each documented member ID ending its result', () => {
     expect(answer('90000010A').summary).toMatchObject({ status: 'inactive', coverageEnd: '2026-11-30' });
     expect(answer('90000021A').summary).toMatchObject({ status: 'active', shareOfCost: 250, shareOfCostRemaining: 250, aidCode: '17' });
-    expect(answer('90000032A').summary.otherPayers).toEqual([expect.objectContaining({ name: 'ZZTEST COMMERCIAL HEALTH', rank: 'primary', policyNumber: 'ZZTEST12345' })]);
+    expect(answer('90000032A').summary.otherPayers).toEqual([expect.objectContaining({ name: 'Zztest Commercial Health', rank: 'primary', policyNumber: 'ZZTEST12345' })]);
     expect(answer('90000043A').summary.medicare).toMatchObject({ partA: true, partB: true });
     expect(answer('90000054A').summary).toMatchObject({ status: 'not_found' });
     expect(answer('90000095A').summary).toMatchObject({ status: 'payer_unavailable', retryable: true });
@@ -235,7 +235,7 @@ describe('spotting changes between checks', () => {
     expect(compareResults(active, { ...active, planName: 'ZZTEST OTHER PLAN' }).map((c) => c.type)).toEqual(['plan_changed']);
     const other = compareResults(active, result(samples.otherInsurance));
     expect(other.map((c) => c.type)).toEqual(['new_other_coverage', 'medicare_started', 'aid_code_changed']);
-    expect(other[0]!.message).toContain('ZZTEST COMMERCIAL HEALTH');
+    expect(other[0]!.message).toContain('Zztest Commercial Health');
     expect(compareResults(active, { ...active, shareOfCost: 250 })[0]).toMatchObject({ type: 'share_of_cost', importance: 'important', from: '$0.00', to: '$250.00' });
     expect(compareResults(active, { ...active, coverageEnd: '2026-12-31' })[0]).toMatchObject({ type: 'coverage_end_date' });
   });

@@ -14,6 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { Columns, Lead, MoreActions, Nothing, Section, Side, Stages, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Ask, errorText, needed, neededText } from './Ask';
+import { count } from '../../lib/format';
 import { clock, type DraftContent, type DraftPassage, type DraftSection, type HeardDetail, type HeardStep, type Look, type NoteDraft as Draft, type Stop, type Wishes } from './api';
 import { Evidence, usePlayback, type Playback } from './playback';
 
@@ -148,6 +149,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
       <Columns side={<><Beside {...shared} goals={goals} setGoals={setGoals} />{side}</>}>
         {c.risks.length > 0 && <section className="vv-risk" aria-label="Risk statements"><h3><Icon name="warning" />Risk statements (verbatim)</h3><Evidence passages={c.passages} from={c.risks} p={p} pathOf={pathOf} /><p>{draft.safety}</p></section>}
         {draft.notice && <p className="vv-late">{draft.notice}</p>}
+        {draft.billing && <p className="vv-quiet">{draft.billing.code ? `Service code ${[draft.billing.code, ...draft.billing.modifiers].join(' ')}${draft.billing.units !== null ? `, ${count(draft.billing.units, 'unit')}` : ''}, from the billing rules` : `No service code: ${draft.billing.missing}`}</p>}
         {draft.check.length > 0 && <section className="vv-first" aria-label="Needs review"><h3>Needs review</h3><ul>{draft.check.map((x, i) => <li key={i}><button type="button" onClick={() => jump(x.section, x.text)}>{x.text}</button><small>{x.label}: {x.why}</small></li>)}</ul></section>}
         {p.problem && <p className="vv-late" role="alert">{p.problem}</p>}
         <article className="vv-draft">{parts.map((g) => <Fragment key={g.key}>{g.title && <h2>{g.title}</h2>}{g.sections.map((s) => { const mine = `${g.key}|${s.key}|`; return <DraftPart key={mine} {...shared} s={s} member={g.member} open={open?.startsWith(mine) ? Number(open.slice(mine.length)) : null} onOpen={(n) => setOpen(n === null ? null : `${mine}${n}`)} />; })}</Fragment>)}</article>

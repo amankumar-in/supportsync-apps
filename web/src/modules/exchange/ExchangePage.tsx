@@ -1,86 +1,119 @@
-// Health plan data files: member files from the plan (for example CenCal's monthly member file), return files
-// to the plan, uncertain matches to decide, the full log and each plan's file setup.
-import { Alert, Input, Result, Select, Skeleton, Tabs, Typography } from 'antd';
-import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { formatDateTime } from '../../lib/format';
-import { useLog, useOptions } from './data';
-import { OverviewTab } from './OverviewTab';
-import { ReceiveTab } from './ReceiveTab';
-import { ReviewTab } from './ReviewTab';
-import { SendTab } from './SendTab';
-import { SetupTab } from './SetupTab';
-import { DIRECTION, errorText, period, StatusTag, statusOptions } from './shared';
+// Health plan files: what is due, the rows that wait for a person, deliveries that need work, and every file. Precedent: the file and batch
+// status lists of the leading clearinghouses (docs/requirements/screen-precedents.md): overdue is a status of its row, never a banner or a tile.
+import { Button, Input, Select, Tabs, type TableProps } from 'antd';
+import dayjs from 'dayjs';
+import { useEffect, useState } from 'react';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { DATE_FORMATS } from '../../lib/dates-input';
+import { formatDate, formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { DatePicker } from '../../platform/pickers';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Count, Head, MoreActions, Notice, Nothing, Page, Status, type Tone } from '../../ui/Page';
+import { count, FilterFold, Loaded, LoadError, NoAccess } from '../billing/shared';
 import '../../styles/exchange.css';
+import { useLog, useOptions, useOverview } from './data';
+import { DeliveryList } from './Deliveries';
+import { ReviewList } from './Review';
+import { FileStatus, nameOf, paths, period } from './shared';
+import { PrepareFile, ReceiveFile, RecordByHand, type Start } from './start';
+import type { CalendarItem, FileRow, Options, Overview } from './types';
 
-type Tab = 'overview' | 'receive' | 'review' | 'send' | 'log' | 'setup';
+const TABS = ['due', 'rows', 'deliveries', 'files'] as const;
+type Tab = (typeof TABS)[number];
+const OLD: Record<string, Tab> = { overview: 'due', review: 'rows', log: 'files' };
 
 export function ExchangePage() {
-  const [params, setParams] = useSearchParams();
-  const options = useOptions();
-  const tab = (params.get('tab') as Tab | null) ?? 'overview';
-  const go = (next: Record<string, string | null>) => { const p = new URLSearchParams(params); for (const [k, v] of Object.entries(next)) { if (v === null) p.delete(k); else p.set(k, v); } setParams(p); };
-  if (options.isPending) return <div className="ss-page"><Skeleton active /></div>;
-  if (options.error || !options.data) return <div className="ss-page"><Result status="warning" title="Could not load health plan data files" subTitle={errorText(options.error)} /></div>;
-  const o = options.data;
-  const items = [
-    { key: 'overview', label: 'Overview' },
-    ...(o.can.receive ? [{ key: 'receive', label: 'Receive file' }] : []),
-    ...(o.can.work ? [{ key: 'review', label: 'Match review' }, { key: 'send', label: 'Send file' }] : []),
-    { key: 'log', label: 'File log' },
-    ...(o.can.setup || o.can.createSetup ? [{ key: 'setup', label: 'File setup' }] : []),
-  ];
+  const { can } = useMeta(); const [params] = useSearchParams(); const old = params.get('tab'); const file = params.get('file');
+  if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
+  // Links in tasks and messages written before the pages had addresses of their own.
+  if (file) return <Navigate replace to={paths.file(file)} />;
+  if (old === 'setup') return <Navigate replace to={params.get('profile') ? paths.plan(params.get('profile')!) : `${paths.setup}${params.get('newFor') ? `?newFor=${params.get('newFor')}` : ''}`} />;
+  if (old === 'settings' || old === 'connections') return <Navigate replace to={paths.setupTab(old === 'settings' ? 'rules' : 'connections')} />;
+  return <Files />;
+}
+
+function Files() {
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const options = useOptions(); const overview = useOverview(); const o = options.data; const c = overview.data?.counts;
+  const asked = params.get('tab') ?? ''; const start: Start = { kind: params.get('kind'), payer: params.get('payer'), from: params.get('from'), to: params.get('to') };
+  const [open, setOpen] = useState<{ what: 'receive' | 'prepare' | 'hand'; start: Start } | null>(asked === 'receive' || asked === 'send' ? { what: asked === 'send' ? 'prepare' : 'receive', start } : null);
+  const rows = can('exchange_file.edit') || can('exchange_file.create'); const tab: Tab = TABS.includes(asked as Tab) && (asked !== 'rows' || rows) ? (asked as Tab) : OLD[asked] && (OLD[asked] !== 'rows' || rows) ? OLD[asked]! : 'due';
+  const go = (key: string) => setParams(key === 'due' ? {} : { tab: key }); const close = () => { setOpen(null); if (asked === 'receive' || asked === 'send') setParams({}, { replace: true }); };
+  const tabOf = (key: Tab, words: string, n?: number, late?: boolean) => ({ key, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
+  const items = [...(o?.can.send ? [{ key: 'hand', label: 'Record a manual file', onClick: () => setOpen({ what: 'hand', start: {} }) }] : []), { key: 'setup', label: 'File setup', onClick: () => void navigate(paths.setup) }];
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Health plan data files</Typography.Title>
-        </div>
-      </header>
-      <Tabs activeKey={tab} onChange={(k) => go({ tab: k === 'overview' ? null : k, file: null })} items={items.map((i) => ({ key: i.key, label: i.label }))} />
-      {tab === 'overview' && <OverviewTab go={go} />}
-      {tab === 'receive' && <ReceiveTab options={o} fileId={params.get('file')} go={go} initialKind={params.get('kind')} initialPayer={params.get('payer')} />}
-      {tab === 'review' && <ReviewTab />}
-      {tab === 'send' && <SendTab options={o} fileId={params.get('file')} go={go} initial={{ kind: params.get('kind'), payer: params.get('payer'), from: params.get('from'), to: params.get('to') }} />}
-      {tab === 'log' && <LogTab go={go} payers={o.payers.map((p) => ({ value: p.id, label: p.name }))} initialStatus={params.get('status')} />}
-      {tab === 'setup' && <SetupTab options={o} profileId={params.get('profile')} newFor={params.get('newFor')} go={go} />}
-    </div>
+    <Page className="ss-list">
+      <Head title="Health plan files" actions={<><MoreActions items={items}>{o?.can.receive && <Button onClick={() => setOpen({ what: 'receive', start: {} })}>Receive file</Button>}</MoreActions>{o?.can.send && o.can.receive && <Button type="primary" onClick={() => setOpen({ what: 'prepare', start: {} })}>Prepare file</Button>}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('due', 'Due', c?.overdue, true), ...(rows ? [tabOf('rows', 'Rows to review', c?.review)] : []), tabOf('deliveries', 'Deliveries', c?.deliveries, true), tabOf('files', 'All files')]} />
+      <Loaded query={options} title="Could not load health plan files">{(opts) => <>
+        {tab === 'due' && <Loaded query={overview} rows={8} title="Could not load the calendar">{(d) => <Due data={d} options={opts} open={(what, s) => setOpen({ what, start: s })} />}</Loaded>}
+        {tab === 'rows' && <ReviewList options={opts} />}
+        {tab === 'deliveries' && <DeliveryList options={opts} />}
+        {tab === 'files' && <Log options={opts} />}
+      </>}</Loaded>
+      {o && open?.what === 'receive' && <ReceiveFile options={o} start={open.start} onClose={close} />}
+      {o && open?.what === 'prepare' && <PrepareFile options={o} start={open.start} onClose={close} />}
+      {o && open?.what === 'hand' && <RecordByHand options={o} onClose={close} />}
+    </Page>
   );
 }
 
-/** Every file received or sent, newest first, with filters. */
-function LogTab({ go, payers, initialStatus }: { go: (p: Record<string, string | null>) => void; payers: Array<{ value: string; label: string }>; initialStatus: string | null }) {
-  const [direction, setDirection] = useState<string | undefined>();
-  const [payerId, setPayerId] = useState<string | undefined>();
-  const [status, setStatus] = useState<string | undefined>(initialStatus ?? undefined);
-  const [q, setQ] = useState('');
-  const [page, setPage] = useState(1);
-  const log = useLog({ direction, payerId, status, q: q || undefined, page, pageSize: 25 });
-  return (
-    <div className="cl-stack">
-      <div className="exch-row-tight">
-        <Input.Search allowClear placeholder="File number or name" onSearch={(v) => { setQ(v); setPage(1); }} aria-label="Search files" className="exch-search" />
-        <Select allowClear placeholder="Direction" value={direction} onChange={(v) => { setDirection(v); setPage(1); }} options={Object.entries(DIRECTION).map(([value, label]) => ({ value, label }))} aria-label="Direction" className="exch-filter" />
-        <Select allowClear placeholder="Health plan" value={payerId} onChange={(v) => { setPayerId(v); setPage(1); }} options={payers} aria-label="Health plan" className="exch-filter" />
-        <Select allowClear placeholder="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} aria-label="Status" className="exch-filter" />
-      </div>
-      {log.error ? <Alert type="error" showIcon title={errorText(log.error)} /> : (
-        <div className="ss-list ss-list-embedded">
-          <DataTable opens={{ run: (r) => go({ tab: r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send', file: r.id }), to: (r) => `/exchange?tab=${r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send'}&file=${r.id}` }} rowKey="id" loading={log.isFetching} dataSource={log.data?.files ?? []} pagination={{ current: page, pageSize: 25, total: log.data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
-            columns={[
-              { title: 'File', dataIndex: 'number', onCell: () => ({ className: 'ss-cell-primary' }), render: (v: string, r) => { const tab = r.kind === 'CUSTOM' ? 'log' : r.direction === 'inbound' ? 'receive' : 'send'; return <Link className="ss-row-link" to={`/exchange?tab=${tab}&file=${r.id}`} onClick={(e) => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); go({ tab, file: r.id }); } }}>{v}</Link>; } },
-              { title: 'Direction', dataIndex: 'direction', render: (v: string) => DIRECTION[v] ?? v, onCell: () => ({ 'data-label': 'Direction' }) as never },
-              { title: 'Plan', dataIndex: 'payer_name', onCell: () => ({ 'data-label': 'Plan' }) as never },
-              { title: 'File type', dataIndex: 'kind', onCell: () => ({ 'data-label': 'File type' }) as never },
-              { title: 'Period', key: 'period', render: (_, r) => period(r.period_start, r.period_end), onCell: () => ({ 'data-label': 'Period' }) as never },
-              { title: 'Rows', dataIndex: 'row_count', onCell: () => ({ 'data-label': 'Rows' }) as never },
-              { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag status={v} />, onCell: () => ({ 'data-label': 'Status' }) as never },
-              { title: 'Created', dataIndex: 'created_at', render: (v: string) => formatDateTime(v), onCell: () => ({ 'data-label': 'Created' }) as never },
-            ]} />
-          {log.data?.note && <Typography.Paragraph type="secondary">{log.data.note}</Typography.Paragraph>}
-        </div>
-      )}
+const STAGE: Record<string, [Tone, string]> = { building: ['info', 'Being prepared'], errors: ['warn', 'Errors to fix'], ready: ['info', 'Ready to send'], sent: ['info', 'Sent'], received: ['good', 'Received'], reported: ['good', 'Confirmed by plan'], rejected: ['bad', 'Rejected by plan'], overdue: ['bad', 'Overdue'] };
+const stageTag = (i: CalendarItem) => { const [tone, words] = STAGE[i.stage] ?? (['none', i.direction === 'inbound' ? 'Expected' : 'Not started'] as [Tone, string]); return <Status tone={tone}>{words}</Status>; };
+
+function Due({ data, options, open }: { data: Overview; options: Options; open: (what: 'receive' | 'prepare', start: Start) => void }) {
+  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const show = params.get('show') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const kind = params.get('kind');
+  const set = (k: string, v?: string | null) => setParams((now) => { const next = new URLSearchParams(now); if (v) next.set(k, v); else next.delete(k); return next; });
+  const rows = data.calendar.filter((i) => (show === 'all' || i.state !== 'done') && (!payer || i.payerId === payer) && (!kind || i.kind === kind)); const start = (i: CalendarItem): Start => ({ kind: i.kind, payer: i.payerId, from: i.periodStart, to: i.periodEnd });
+  const may = (i: CalendarItem) => Boolean(i.file) || (options.can.receive && (i.direction === 'inbound' || options.can.send)); const plans = [...new Map(data.calendar.map((i) => [i.payerId, i.payerName])).entries()];
+  return <>
+    <Notice of={[!data.calendar.length && !options.profiles.some((p) => p.payer_id) && { tone: 'info', title: 'No health plan has a file setup', action: options.can.createSetup && <Button size="small" onClick={() => void navigate(paths.setup)}>Set up files</Button> }]} />
+    <div className="ss-list-toolbar">
+      <Select aria-label="Status" value={show} onChange={(v) => set('show', v === 'all' ? v : null)} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} />
+      <FilterFold active={[payer, kind].filter(Boolean).length}>
+        {plans.length > 1 && <Select allowClear aria-label="Health plan" placeholder="Health plan" value={payer ?? undefined} onChange={(v) => set('payer', v)} showSearch={searchBox(plans.length)} options={plans.map(([value, label]) => ({ value, label }))} />}
+        <Select allowClear aria-label="File type" placeholder="File type" value={kind ?? undefined} onChange={(v) => set('kind', v)} options={options.files.map((f) => ({ value: f.id, label: f.name }))} />
+      </FilterFold>
     </div>
-  );
+    <DataTable<CalendarItem> rowKey="key" dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Status', 'Health plan', 'Due', 'Period']} locale={{ emptyText: <Nothing title="No files due" /> }}
+      opens={{ when: may, run: (i) => (i.file ? void navigate(paths.file(i.file.id)) : open(i.direction === 'inbound' ? 'receive' : 'prepare', start(i))) }}
+      columns={[
+        { title: 'File', key: 'f', render: (_, i) => <><b>{i.kindName}</b><span className="bl-under">{i.direction === 'inbound' ? 'From the plan' : 'To the plan'}{i.file ? `, ${i.file.number}` : ''}</span></> },
+        { title: 'Health plan', key: 'p', render: (_, i) => i.payerName },
+        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap">{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && <span className="bl-under">Not confirmed with the plan</span>}</> },
+        { title: 'Period', key: 'r', render: (_, i) => <span className="bl-nowrap">{period(i.periodStart, i.periodEnd)}</span> },
+        { title: 'Status', key: 's', render: (_, i) => stageTag(i) },
+      ]} />
+  </>;
+}
+
+function Log({ options }: { options: Options }) {
+  const { option, picklist } = useMeta(); const [params, setParams] = useSearchParams(); const get = (k: string) => params.get(k) ?? undefined; const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1);
+  useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
+  const set = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k); return next; }); setPage(1); };
+  const [from, to] = [get('from'), get('to')]; const list = useLog({ direction: get('direction'), kind: get('kind'), payerId: get('payer'), status: get('status'), from, to, q, page, pageSize: 25 }); const active = ['direction', 'kind', 'payer', 'status', 'from'].filter(get).length; const statuses = picklist('exchange_file_status')?.options ?? [];
+  const columns: NonNullable<TableProps<FileRow>['columns']> = [
+    { title: 'File', key: 'n', render: (_, f) => <><b>{nameOf(options, f.kind)}{(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}</b><span className="bl-under">{f.number}{f.file_name ? `, ${f.file_name}` : ''}</span></> },
+    { title: 'Health plan', key: 'p', render: (_, f) => f.payer_name }, { title: 'Period', key: 'r', render: (_, f) => <span className="bl-nowrap">{period(f.period_start, f.period_end)}</span> },
+    { title: 'Status', key: 's', render: (_, f) => (f.deleted_at ? <Status tone="none">Removed</Status> : <FileStatus file={f} />) },
+    { title: 'Direction', key: 'd', render: (_, f) => option('exchange_direction', f.direction)?.label ?? f.direction }, { title: 'Date', key: 'c', render: (_, f) => <span className="bl-nowrap">{formatDateTime(f.delivered_at ?? f.created_at)}</span> },
+    { title: 'Rows', key: 'w', align: 'right', render: (_, f) => f.row_count }, { title: 'Errors', key: 'e', align: 'right', render: (_, f) => f.error_count || null },
+  ];
+  return <>
+    <div className="ss-list-toolbar">
+      <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="File name, number or fingerprint" aria-label="Search files" value={text} onChange={(e) => setText(e.target.value)} />
+      <FilterFold active={active}>
+        <Select allowClear aria-label="Direction" placeholder="Direction" value={get('direction')} onChange={(v: string) => set({ direction: v })} options={(picklist('exchange_direction')?.options ?? []).map((x) => ({ value: x.value, label: x.label }))} />
+        <Select allowClear aria-label="File type" placeholder="File type" value={get('kind')} onChange={(v: string) => set({ kind: v })} options={options.files.map((f) => ({ value: f.id as string, label: f.name }))} />
+        <Select allowClear aria-label="Health plan" placeholder="Health plan" value={get('payer')} onChange={(v: string) => set({ payer: v })} showSearch={searchBox(options.payers.length)} options={options.payers.map((p) => ({ value: p.id, label: p.name }))} />
+        <Select allowClear aria-label="Status" placeholder="Status" value={get('status')} onChange={(v: string) => set({ status: v })} showSearch={searchBox(statuses.length)} options={statuses.map((x) => ({ value: x.value, label: x.label }))} />
+        <DatePicker.RangePicker aria-label="Period" format={DATE_FORMATS} placeholder={['Period from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => set({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
+      </FilterFold>
+      {(active > 0 || q) && <Button type="text" onClick={() => { setText(''); set({ direction: null, kind: null, payer: null, status: null, from: null, to: null }); }}>Clear</Button>}
+    </div>
+    {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load files" /> : <DataTable<FileRow> rowKey="id" loading={list.isLoading} dataSource={list.data?.files ?? []} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (f) => paths.file(f.id) }} cards={['Health plan', 'Period', 'Status', 'Date']} locale={{ emptyText: <Nothing title={active || q ? 'No files found' : 'No files'} /> }}
+      pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'file') }} />}
+  </>;
 }

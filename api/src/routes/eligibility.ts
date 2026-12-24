@@ -149,7 +149,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const coverage = await query<Record<string, unknown>>(
       `select c.id, c.payer_id, p.name as payer_name, c.plan_name, c.member_number_text, c.group_number, c.rank, c.effective_date, c.end_date, c.status, c.last_verified_on, c.last_verified_result, c.last_check_id,
               p.type as payer_type, c.aid_code, c.county, c.managed_care_plan, c.share_of_cost::float as share_of_cost, c.no_copay, c.copay::float as copay, c.deductible::float as deductible, c.coinsurance_pct::float as coinsurance_pct, c.state_verified_on, c.plan_verified_on, c.imported_unverified,
-              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts, c.ohc_code, c.card_issue_date, c.msp_answers, c.msp_answered_on, c.subscriber_name, c.subscriber_relationship
+              c.part_a_start, c.part_a_end, c.part_b_start, c.part_b_end, c.advantage_plan, c.advantage_contract, c.advantage_start, c.advantage_end, c.part_d_plan, c.medicare_secondary, c.qmb_from, c.qmb_to, c.payer_facts, c.ohc_code, c.card_issue_date, c.msp_answers, c.msp_answered_on, c.subscriber_name, c.subscriber_relationship
          from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.rank asc nulls last, c.effective_date desc`,
       [ctx.agency.id, member.id],
     );
