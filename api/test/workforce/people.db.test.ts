@@ -333,7 +333,7 @@ describe.skipIf(!url)('workforce: people', () => {
     await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [admin.agency.id, added.user_id, await roleOf('intake_coordinator')]);
     expect((await access.readInvitation(renewed.token)).role).toBe('Intake Coordinator');
     expect((await error(() => access.acceptInvitation(renewed.token, {}))).message).toMatch(/Password is required/);
-    await access.acceptInvitation(renewed.token, { name: 'ZZTEST Nadia Newer', password: 'violet-Harbor-lamp-1!' });
+    await access.acceptInvitation(renewed.token, { name: 'ZZTEST Nadia Newer', password: 'violet-Harbor-lamp-1!', code: renewed.code! });
     expect((await people.directory(admin)).people.find((p) => p.user_id === added.user_id)).toMatchObject({ name: 'ZZTEST Nadia Newer', account_status: 'active', role_key: 'intake_coordinator' });
     const signedIn = await auth.api.signInEmail({ body: { email: right, password: 'violet-Harbor-lamp-1!' } });
     expect(signedIn.user.id).toBe(added.user_id);

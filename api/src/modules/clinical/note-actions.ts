@@ -162,7 +162,7 @@ defineAction({
   name: 'set_staff_cosign', title: 'Set co-signature for a staff member', effect: 'change', permission: ['setup.users'], description: 'Whether this person’s notes always need a co-signature, and who co-signs them.',
   input: z.object({ user_id: z.string().min(1, 'Staff member is required.').max(80).describe('The staff member.'), required: z.boolean().describe('True: every note waits for a co-signature.'), cosigner_id: z.string().max(80).nullable().default(null).describe('Who co-signs for them. Null: their supervisor.') }),
   run: async (ctx, i) => {
-    const active = async (id: string) => (await query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, id]))[0];
+    const active = async (id: string) => (await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, id]))[0];
     if (!(await active(i.user_id))) throw notFound('Staff member');
     if (i.cosigner_id) {
       if (i.cosigner_id === i.user_id) throw fieldError('cosigner_id', 'A person can’t co-sign their own notes.');
@@ -249,7 +249,7 @@ onRecordEvent(async ({ ctx, object, record, changes }) => {
   if (object !== 'staff_profile' || !changes.supervisor_id) return;
   const person = String(record.user_id ?? ''); const next = (record.supervisor_id as string | null) ?? null;
   if (!person || !next || next === person) return;
-  const [may] = await query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, next]);
+  const [may] = await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, next]);
   if (!may?.permissions.includes('notes.cosign')) return;
   const items = await query<{ id: string; record_id: string; object: string; history: unknown[] | null }>(`select id, record_id, object, history from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and type = 'cosign' and requested_by = $2 and reviewer_id is distinct from $3`, [ctx.agency.id, person, next]);
   for (const item of items) {

@@ -31,6 +31,13 @@ describe.skipIf(!url)('the record behind a claim', () => {
     expect(boxes.find((b) => b.box === '5')!.messages[0]!.message).toContain('address'); expect(boxes.find((b) => b.box === '24')!.messages.some((x) => x.message.includes('units'))).toBe(true);
   });
 
+  it('fills in a price that was missing when the check runs, and leaves a typed one alone', async () => {
+    const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!; const price = Number((await t.read('service_line', line!.id)).charge); expect(price).toBeGreaterThan(0);
+    await t.sql('update o_service_line set charge = null, balance = null where id = $1', [line!.id]); const r = await t.claims.scrub(t.ctx, claim.id);
+    expect(Number((await t.read('service_line', line!.id)).charge)).toBe(price); expect(Number(r.claim.total_charge)).toBe(price); expect(r.errors.map((e) => e.code)).not.toContain('line_charge');
+    await t.sql(`update o_service_line set charge = 12, overrides = '[{"code":"manual_price"}]' where id = $1`, [line!.id]); await t.claims.scrub(t.ctx, claim.id); expect(Number((await t.read('service_line', line!.id)).charge)).toBe(12);
+  });
+
   it('tells what changed on a claim and its charges, with the old and the new value', async () => {
     const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!; const of = async () => (await t.act(t.ctx, 'get_claim_history', { claim_id: claim.id })).items.filter((x: any) => x.kind === 'changed');
     expect(await of()).toEqual([]);

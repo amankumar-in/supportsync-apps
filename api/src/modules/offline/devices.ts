@@ -3,6 +3,7 @@
 // Precedent: Salesforce Briefcase and Notion offline pages (chosen by the person, erased when the device is removed).
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { factOf } from '../../auth/devices.js';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -14,6 +15,7 @@ import { registerDdl } from '../../platform/ddl.js';
 registerDdl(`create table if not exists offline_device (
     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, user_id text not null, name text not null, token_hash text not null unique,
     secret bytea, created_at timestamptz not null, last_seen_at timestamptz not null, removed_at timestamptz, removed_by text, removed_why text)`,
+  `alter table offline_device add column if not exists staff_device_id uuid`,
   `create index if not exists offline_device_user on offline_device (agency_id, user_id)`,
   `create table if not exists offline_pack (
     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, device_id uuid not null references offline_device(id) on delete cascade, user_id text not null,
@@ -40,7 +42,7 @@ defineAction({
   input: z.object({ name: z.string().trim().min(1).max(120).describe('What the device is called in the list, for example Chrome on Android.') }),
   run: async (ctx, i) => {
     assertMayKeep(ctx); const token = randomBytes(32).toString('base64url'); const secret = randomBytes(32); const at = now();
-    const [d] = await query<{ id: string }>(`insert into offline_device (agency_id, user_id, name, token_hash, secret, created_at, last_seen_at) values ($1,$2,$3,$4,$5,$6,$6) returning id`, [ctx.agency.id, ctx.user.id, i.name, hashOf(token), secret, at]);
+    const [d] = await query<{ id: string }>(`insert into offline_device (agency_id, user_id, name, token_hash, secret, created_at, last_seen_at, staff_device_id) values ($1,$2,$3,$4,$5,$6,$6,$7) returning id`, [ctx.agency.id, ctx.user.id, i.name, hashOf(token), secret, at, ctx.sessionId ? (await factOf(ctx.sessionId)).device_id : null]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'offline_device', recordId: d!.id, recordLabel: i.name, summary: `Allowed offline work on a device: ${i.name}`, ip: ctx.ip });
     return { device_id: d!.id, device_token: token, server_half: secret.toString('base64') };
   },

@@ -8,6 +8,10 @@ interface Family { /** The report that is listed. */ of: string; /** What its ow
 export const FAMILIES: Family[] = [
   { of: 'outreach_summary', first: 'By staff member', name: 'Outreach summary', views: [['outreach_attempts_success', 'By method'], ['outreach_by_outcome', 'By outcome']] },
   { of: 'referrals_by_organization', first: 'All figures', views: [['partner_leaderboard', 'Leaderboard']] },
+  { of: 'referrals_by_source', first: 'By source', name: 'Referrals received', views: [['referrals_by_program', 'By program']] },
+  { of: 'leads_and_referrals_sent', first: 'By service', name: 'Referrals sent', description: 'Outgoing referrals: accepted, days to acceptance, service received and still open.', views: [['referrals_sent_by_need', 'By need'], ['referrals_sent_by_organization', 'By organization']] },
+  { of: 'referral_loops_open', first: 'Received', views: [['sent_loops_open', 'Sent']] },
+  { of: 'referral_loop_results', first: 'Received', views: [['sent_loops_closed', 'Sent']] },
   { of: 'service_intensity', first: 'All enrolled members', views: [['members_without_contact', 'Without a contact']] },
   { of: 'plan_forms_by_status', first: 'All forms', views: [['plan_forms_waiting', 'Waiting for the plan']] },
   { of: 'outcomes_by_program', first: 'By program', views: [['closure_reasons', 'By reason']] },

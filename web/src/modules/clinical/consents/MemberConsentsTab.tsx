@@ -125,7 +125,7 @@ function EndDialog({ consent, onClose }: { consent: ConsentRow | null; onClose: 
 function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { canSend: boolean; panel: ConsentPanel; today: string; onRecord: () => void; onOpen: (id: string) => void; canCreate: boolean }) {
   const { ascmi } = panel;
   const label = usePickLabel();
-  const onFile = Boolean(ascmi.id);
+  const onFile = Boolean(ascmi.id); const kept = !onFile && ascmi.status === 'active';
   const live = ascmi.status === 'active' || ascmi.status === 'expiring';
   const record = panel.consents.find((c) => c.id === ascmi.id);
   return (
@@ -133,7 +133,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
       title={<span className="cl-row">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
       extra={<div className="cl-row">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
       {!onFile ? (
-        <Alert type="warning" showIcon title={ascmi.message ?? 'Not on file'} />
+        <Alert type={kept ? 'info' : 'warning'} showIcon title={ascmi.message ?? 'Not on file'} />
       ) : (
         <div className="cl-stack">
           {ascmi.status === 'expiring' && <Alert type="warning" showIcon title={`Expires ${formatDate(ascmi.expiresOn)}`} />}
@@ -303,6 +303,19 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                 />
               </div>
             </Card>
+
+            {(panel.restricted ?? []).length > 0 && (
+              <Section title="Restricted consents" count={panel.restricted!.length}>
+                <p className="ss-quiet">Ask someone who can open them before you share information or offer a new form.</p>
+                <DataTable opens={null} rowKey="key" size="small" pagination={false} scroll={{ x: 560 }} cards={['name', 'status', 'signed', 'ends']} dataSource={panel.restricted!.map((c, key) => ({ ...c, key }))}
+                  columns={[
+                    { title: 'Consent', key: 'name', render: () => <strong>Restricted consent</strong> },
+                    { title: 'Date signed', key: 'signed', width: 160, render: (_, c) => (c.signed_on ? <span className="ss-num">{formatDate(c.signed_on)}</span> : c.declined_on ? <span className="cl-muted">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
+                    { title: 'Expires', key: 'ends', width: 160, render: (_, c) => (c.ended_on ? <span className="cl-muted">Ended {formatDate(c.ended_on)}</span> : c.expires_on ? <span className="ss-num">{formatDate(c.expires_on)}</span> : <span className="ss-empty">No expiration</span>) },
+                    { title: 'Status', key: 'status', width: 130, render: (_, c) => <PickTag list="consent_status" value={c.status} /> },
+                  ]} />
+              </Section>
+            )}
 
             <div className="cl-no-print"><ShareCheckTool memberId={panel.member.id} onLog={(q) => setDisclosure(q)} /></div>
             <DisclosureLog memberId={panel.member.id} memberName={panel.member.name} onNew={() => setDisclosure(null)} />

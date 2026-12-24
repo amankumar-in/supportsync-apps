@@ -1,6 +1,7 @@
 // A new password from an emailed link needs a second proof (PORT-035, 039): a code texted to the number on file, or a one-time code a staff
 // member gives after checking who the person is. The link alone changes nothing. Precedent: account recovery in MyChart, which asks
-// for a code besides the link. Without either, the person goes to the agency. Staff accounts keep their own reset.
+// for a code besides the link. Without either, the person goes to the agency. A staff member proves it with their
+// authenticator app or a code of their administrator, who checked who they are (PLAT-066, 090, 091, 093); the same kind of code lets a new person join.
 import { createHash, randomInt } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -8,10 +9,11 @@ import { now } from '../../lib/clock.js';
 import { badRequest, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import type { Ctx } from '../../lib/context.js';
+import { queueOutbox } from '../scheduling/tables.js';
 import { sendToPerson } from '../messaging/send.js';
 import { IDENTITY_METHODS, logEvent } from './service.js';
 
-const TEXT_MINUTES = 10; const STAFF_MINUTES = 60; const TRIES = 5; const TEXTS_AN_HOUR = 3;
+const TEXT_MINUTES = 10; const STAFF_MINUTES = 60; /** A code an administrator gives to staff, in person or by phone. */ export const JOIN_HOURS = 72; const TRIES = 5; const TEXTS_AN_HOUR = 3;
 const hash = (code: string) => createHash('sha256').update(code).digest('hex');
 
 interface Account { id: string; agency_id: string; kind: string; member_id: string | null; contact_id: string | null }
@@ -30,12 +32,12 @@ export async function needsProof(userId: string): Promise<boolean> {
 /** Who an unexpired reset link belongs to. */
 export const userOfToken = async (token: string) => (await queryAs<{ value: string }>('member-website', `select value from verification where identifier = $1 and expires_at > now()`, [`reset-password:${token}`]))[0]?.value ?? null;
 
-export async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff' | 'step', by: string | null, method: string | null): Promise<string> {
+export async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff' | 'step' | 'join' | 'admin', by: string | null, method: string | null): Promise<string> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'); const at = now();
   // Only the newest code of its kind works: one for a new password, or one for asking again.
-  await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and used_at is null and channel = any($3::text[])`, [userId, at, channel === 'step' ? ['step'] : ['text', 'staff']]);
+  await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and used_at is null and channel = any($3::text[])`, [userId, at, channel === 'text' || channel === 'staff' ? ['text', 'staff'] : [channel]]);
   await queryAs('member-website', `insert into portal_recovery (user_id, agency_id, code_hash, channel, created_by, identity_method, created_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [userId, agencyId, hash(code), channel, by, method, at, new Date(at.getTime() + (channel === 'staff' ? STAFF_MINUTES : TEXT_MINUTES) * 60_000)]);
+    [userId, agencyId, hash(code), channel, by, method, at, new Date(at.getTime() + (channel === 'join' || channel === 'admin' ? JOIN_HOURS * 60 : channel === 'staff' ? STAFF_MINUTES : TEXT_MINUTES) * 60_000)]);
   return code;
 }
 
@@ -52,9 +54,22 @@ export async function textNow(userId: string, code: string): Promise<boolean> {
   return account ? askText(account, code, false) : false;
 }
 
+/** Whether this is somebody who works at an agency or for SupportSync. */
+export const isStaff = async (userId: string): Promise<boolean> => (await queryAs('sign-in', `select 1 from membership where user_id = $1 and status = 'active' union all select 1 from pc_operator where user_id = $1`, [userId])).length > 0;
+const usesApp = async (userId: string): Promise<boolean> => (await queryAs('sign-in', `select 1 from two_factor t join "user" u on u.id = t.user_id where t.user_id = $1 and u.two_factor_enabled`, [userId])).length > 0;
+/** A staff member's proof for a new password: the code of the administrator, or one of the authenticator app. Tries on a link are counted; after five it is dead. */
+const linkTries = new Map<string, number>();
+export async function staffProof(userId: string, token: string, code: unknown, app: (code: string) => Promise<boolean>): Promise<{ id: string; channel: string } | null> {
+  if (typeof code !== 'string' || !code.trim()) return null; const tries = (linkTries.get(token) ?? 0) + 1; if (linkTries.size > 5000) linkTries.clear(); linkTries.set(token, tries);
+  if (tries > TRIES) { await queryAs('sign-in', `delete from verification where identifier = $1`, [`reset-password:${token}`]); return null; }
+  const digits = code.replace(/\D/g, ''); if (digits.length === 6 && (await usesApp(userId)) && (await app(digits))) return { id: '', channel: 'app' };
+  return checkCode(userId, digits, ['admin']);
+}
+
 /** What the new-password page must ask for. A dead link asks for nothing: saving then says the link is dead. */
 export async function recoveryStart(token: string) {
   const userId = await userOfToken(token);
+  if (userId && (await isStaff(userId))) return { code_needed: true, can_text: false, app: await usesApp(userId) };
   if (!userId || !(await needsProof(userId))) return { code_needed: false, can_text: false };
   return { code_needed: true, can_text: await textCodeFor(userId, { dry: true }) };
 }
@@ -100,6 +115,7 @@ export async function checkCode(userId: string, code: unknown, channels: string[
 /** After the password is changed: the codes are spent, the recovery is recorded, and the person is told. */
 export async function recovered(userId: string, proof: { id: string; channel: string }): Promise<void> {
   await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and used_at is null`, [userId, now()]);
+  if (proof.channel === 'app' || proof.channel === 'admin') return staffRecovered(userId, proof.channel);
   // Whoever had the account may have added their own way in: every passkey ends with the old password.
   const ended = await queryAs('member-website', `delete from passkey where user_id = $1 returning id`, [userId]);
   const accounts = await accountsOf(userId);
@@ -108,6 +124,18 @@ export async function recovered(userId: string, proof: { id: string; channel: st
     { en: 'Your password was changed, and face or fingerprint sign-in was turned off. Set it up again after you sign in. If this was not you, call us.', es: 'Se cambió su contraseña y se desactivó el inicio con rostro o huella. Actívelo otra vez después de iniciar sesión. Si no fue usted, llámenos.' });
   else await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' }, { en: 'Your password was changed. If this was not you, call us.', es: 'Se cambió su contraseña. Si no fue usted, llámenos.' });
 }
+
+async function staffRecovered(userId: string, channel: 'app' | 'admin'): Promise<void> {
+  // Whoever needed an administrator lost what they signed in with: it stops working, and they set up a new one at the next sign-in.
+  if (channel === 'admin') await (await import('../../auth/sessions.js')).resetTwoStep(userId);
+  const [user] = await queryAs<{ email: string; name: string }>('sign-in', `select email, name from "user" where id = $1`, [userId]); let told = false;
+  for (const m of await queryAs<{ agency_id: string }>('sign-in', `select agency_id from membership where user_id = $1 and status = 'active' order by created_at`, [userId])) await inAgency(m.agency_id, async () => {
+    await audit({ agencyId: m.agency_id, userId, userName: user!.name, action: 'identity_check', object: 'user', recordId: userId, summary: channel === 'admin' ? 'New password set with a code from an administrator. Two-step verification was reset.' : 'New password set with the authenticator app' });
+    if (!told) await staffNotice(m.agency_id, user!, 'Your password was changed'); told = true;
+  });
+}
+/** Told to the person by email: something about how they sign in changed. It never says what or by whom. */
+export const staffNotice = (agencyId: string, user: { email: string; name: string }, subject: string) => queueOutbox({ agencyId, channel: 'email', to: user.email, kind: 'staff_security', meta: { staff: true }, at: now(), subject, body: [`Hello ${user.name},`, '', `${subject}. If this was you, there is nothing to do.`, '', 'If it was not you, tell your administrator now.'].join('\n') });
 
 /** A security notice to the person behind an account, by the messaging rules (safe contact, discreet notifications). */
 export async function tell(account: Account | undefined, subject: { en: string; es: string }, words: { en: string; es: string }): Promise<void> {

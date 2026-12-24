@@ -95,7 +95,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
                   and (${whole} or exists (select 1 from o_episode ce where i.subject_object = 'episode' and ce.id::text = i.subject_id::text and ${mine('ce')}))) s
         group by 1, 2) x where due + overdue + met + missed > 0 order by confirmed desc, label`, monthStart, addDays(today, DUE_DAYS)),
     query<{ status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null }>(
-      `select status, number, error_count, warning_count, to_char(period_start, 'YYYY-MM-DD') as period_start from o_exchange_file
+      `select id, status, number, error_count, warning_count, to_char(period_start, 'YYYY-MM-DD') as period_start from o_exchange_file
         where agency_id = $1 and deleted_at is null and kind = 'ECM_RTF' and direction = 'outbound' order by created_at desc limit 1`, [A]),
     query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null and exists (select 1 from o_episode e where e.agency_id = $1 and e.program_id = o_program.id and ${OPEN_CASE}) order by name`, [A]),
     caseCounts(A),

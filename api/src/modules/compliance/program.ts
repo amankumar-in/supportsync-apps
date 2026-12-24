@@ -1,7 +1,7 @@
 // The compliance program: corrective actions, recurring duties, policies and their acknowledgments, legal holds, the
 // retention schedule and access reviews.
 import { randomUUID } from 'node:crypto';
-import { agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, forbidden } from '../../lib/errors.js';
@@ -11,6 +11,9 @@ import { aboutRow, covers } from '../../platform/holds.js';
 import { allObjects } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, num, pick, text } from '../../objects/helpers.js';
+import { SENSITIVE_TAGS, type SensitiveTag } from '../../platform/sensitive.js';
+import { count, usDay } from '../../lib/words.js';
+import { addMonths } from '../workflow/calendar.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { manages, tell, type Ask, type Step } from './flow.js';
 import { classOf, periodText, type Term, type Unit } from './keeping.js';
@@ -59,7 +62,7 @@ export async function publishPolicy(ctx: Ctx, id: string, input: { effective_on:
   officer(ctx);
   const r = await getRecord(ctx, 'policy', id);
   if (!r.document_id) throw badRequest('Attach the policy document first.');
-  if (r.assignee_id === ctx.user.id && (await query(`select 1 from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'compliance.manage' = any(x.permissions) limit 1`, [ctx.agency.id, ctx.user.id])).length) throw badRequest('Another person must approve a policy you own.');
+  if (r.assignee_id === ctx.user.id && (await query(`select 1 from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'compliance.manage' = any(held_permissions(m.agency_id, m.user_id)) limit 1`, [ctx.agency.id, ctx.user.id])).length) throw badRequest('Another person must approve a policy you own.');
   const version = r.status === 'draft' && !r.effective_on ? 1 : input.reack ? Number(r.version ?? 1) + 1 : Number(r.version ?? 1);
   const saved = await sysUpdate(ctx, 'policy', id, { status: 'active', version, effective_on: input.effective_on, approved_by: ctx.user.id }, 'Policy approved');
   if (r.needs_ack && input.reack) for (const p of await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ($2::text[] is null or x.key = any($2::text[]))`, [ctx.agency.id, ackRoles(saved)])) {
@@ -151,23 +154,60 @@ export async function retentionExtras(ctx: Ctx, r: RecordRow) {
 }
 
 // ---------- Access reviews ----------
-export interface ReviewedPerson { user_id: string; name: string; role: string; special: string[]; last_seen: string | null; decision: 'keep' | 'change' | null; note: string | null }
-export async function startAccessReview(ctx: Ctx): Promise<RecordRow> {
-  must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
-  if ((await query(`select 1 from o_access_review where agency_id = $1 and deleted_at is null and signed_at is null`, [ctx.agency.id])).length) throw conflict('An access review is already open.');
-  const rows = await queryAs<{ user_id: string; name: string; role: string; permissions: string[]; last_seen: Date | null }>('sign-in', 
-    `select m.user_id, u.name, r.name as role, r.permissions, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
-  const watched = ['phi.sensitive', 'phi.break_glass', 'data.export', 'compliance.manage', 'audit.view'];
-  const people: ReviewedPerson[] = rows.map((p) => ({ user_id: p.user_id, name: p.name, role: p.role, special: watched.filter((w) => p.permissions.includes(w)), last_seen: p.last_seen?.toISOString() ?? null, decision: null, note: null }));
-  return sysCreate(ctx, 'access_review', { started_on: agencyToday(ctx), reviewer_id: ctx.user.id, people, people_count: people.length, change_count: 0 });
+/** What stands beside a person that needs a second look: `idle` (no sign-in for 60 days), `past` (a grant whose last day has passed), `unused` (approved for restricted records, none opened in 90 days). */
+export type ReviewFlag = 'idle' | 'past' | 'unused';
+export interface ReviewedPerson {
+  user_id: string; name: string; role: string; more_roles?: string[]; programs?: string[]; tags?: string[]; special: string[]; two_step?: boolean; passkeys?: number; grants?: string[]; access_ends_on?: string | null; flags?: ReviewFlag[];
+  last_seen: string | null; decision: 'keep' | 'change' | 'remove' | null; note: string | null;
 }
-export async function decideAccess(ctx: Ctx, id: string, userId: string, decision: 'keep' | 'change', note: string | null): Promise<RecordRow> {
+const IDLE_DAYS = 60; const UNUSED_DAYS = 90;
+/** Everybody who can sign in, with everything that lets them see more than their role. */
+async function whoHasAccess(ctx: Ctx): Promise<ReviewedPerson[]> {
+  const at = now(); const today = agencyToday(ctx); const day = (d: Date | null) => (d ? new Date(d).toISOString() : null);
+  const people = await queryAs<{ user_id: string; name: string; role_id: string; role: string; added: Date; permissions: string[]; last_seen: Date | null; two_step: boolean; passkeys: number; ends: string | null }>('sign-in',
+    `select m.user_id, u.name, m.role_id, r.name as role, m.created_at as added, held_permissions(m.agency_id, m.user_id) as permissions, (select max(s.updated_at) from session s where s.user_id = m.user_id) as last_seen,
+            coalesce(u.two_factor_enabled, false) as two_step, (select count(*)::int from passkey k where k.user_id = m.user_id) as passkeys, m.access_ends_on::text as ends
+       from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
+  // A session is gone after sign-out; what somebody did stays in the audit log.
+  const did = new Map((await query<{ user_id: string; at: Date }>(`select user_id, max(at) as at from audit_log where agency_id = $1 and user_id is not null and at > $2 group by user_id`, [ctx.agency.id, new Date(at.getTime() - 400 * 86_400_000)])).map((r) => [r.user_id, r.at]));
+  for (const p of people) { const d = did.get(p.user_id); if (d && (!p.last_seen || d > p.last_seen)) p.last_seen = d; }
+  const roles = await query<{ user_id: string; role_id: string; name: string; ends_on: string | null }>(`select s.user_id, s.role_id, r.name, s.ends_on::text as ends_on from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 order by r.name`, [ctx.agency.id]);
+  const programs = await query<{ user_id: string; names: string[] }>(`select p.user_id, array_agg(g.name order by g.name) as names from o_staff_profile p join o_program g on g.agency_id = p.agency_id and g.deleted_at is null and p.program_ids::jsonb ? g.id::text where p.agency_id = $1 and p.deleted_at is null group by p.user_id`, [ctx.agency.id]);
+  const tags = await query<{ tag: SensitiveTag; role_id: string | null; user_id: string | null; approved: boolean; ends_on: string | null }>(`select tag, role_id, user_id, approved, ends_on::text as ends_on from tag_approval where agency_id = $1 and ended_at is null`, [ctx.agency.id]);
+  const emergency = await query<{ user_id: string; n: number }>(`select user_id, count(*)::int as n from emergency_access where agency_id = $1 and ended_at is null and expires_at > $2 group by user_id`, [ctx.agency.id, at]);
+  const opened = new Set((await query<{ user_id: string }>(`select distinct user_id from audit_log where agency_id = $1 and restricted and at > $2`, [ctx.agency.id, new Date(at.getTime() - UNUSED_DAYS * 86_400_000)])).map((r) => r.user_id));
+  const watched = ['phi.sensitive', 'phi.break_glass', 'data.export', 'compliance.manage', 'audit.view', 'setup.users', 'setup.roles', 'privacy.grant_sensitive', 'safety.lift_hold', 'dv.roster', 'offline.use', 'compliance.review_withheld'];
+  return people.map((p) => {
+    const more = roles.filter((r) => r.user_id === p.user_id); const held = [p.role_id, ...more.map((r) => r.role_id)]; const own = tags.filter((t) => t.user_id === p.user_id);
+    const may = [...new Set([...own.filter((t) => t.approved), ...tags.filter((t) => t.approved && t.role_id && held.includes(t.role_id) && !own.some((o) => o.tag === t.tag))].map((t) => t.tag))];
+    const open = emergency.find((e) => e.user_id === p.user_id)?.n ?? 0; const flags: ReviewFlag[] = [];
+    if (at.getTime() - new Date(p.last_seen ?? p.added).getTime() > IDLE_DAYS * 86_400_000) flags.push('idle');
+    if ([p.ends, ...more.map((r) => r.ends_on), ...own.map((t) => t.ends_on)].some((d) => d && d < today)) flags.push('past');
+    if (may.length && !opened.has(p.user_id)) flags.push('unused');
+    return { user_id: p.user_id, name: p.name, role: p.role, more_roles: more.map((r) => (r.ends_on ? `${r.name} through ${usDay(r.ends_on)}` : r.name)), programs: programs.find((g) => g.user_id === p.user_id)?.names ?? [], tags: may.map((t) => SENSITIVE_TAGS[t]), special: watched.filter((w) => p.permissions.includes(w)),
+      two_step: p.two_step, passkeys: p.passkeys, grants: open ? [`Emergency access to ${count(open, 'member')}`] : [], access_ends_on: p.ends, flags, last_seen: day(p.last_seen), decision: null, note: null };
+  });
+}
+export async function startAccessReview(ctx: Ctx): Promise<RecordRow> {
+  must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.'); return openAccessReview(ctx, ctx.user.id);
+}
+async function openAccessReview(ctx: Ctx, reviewer: string): Promise<RecordRow> {
+  if ((await query(`select 1 from o_access_review where agency_id = $1 and deleted_at is null and signed_at is null`, [ctx.agency.id])).length) throw conflict('An access review is already open.');
+  const people = await whoHasAccess(ctx); return sysCreate(ctx, 'access_review', { started_on: agencyToday(ctx), reviewer_id: reviewer, people, people_count: people.length, change_count: 0 });
+}
+/** Opens the next review when the last one was started long enough ago (Compliance settings), and asks the privacy officer for it. */
+export async function accessReviewDue(ctx: Ctx, months: number): Promise<boolean> {
+  const today = agencyToday(ctx); const [last] = await query<{ on: string; open: boolean }>(`select coalesce(max(started_on), min(agency_day($1, a.created_at)))::text as on, coalesce(bool_or(r.id is not null and r.signed_at is null), false) as open from agency a left join o_access_review r on r.agency_id = a.id and r.deleted_at is null where a.id = $1`, [ctx.agency.id]);
+  if (!last || last.open || addMonths(last.on, months) > today) return false; const officer = await officerFor(ctx.agency.id); if (!officer) return false;
+  const r = await openAccessReview(ctx, officer); await createTask(ctx, { subject: `Review who has access: ${String(r.number)}`, assignee_id: officer, due_date: addDays(today, 14), source: 'Compliance', source_key: `access_review:${r.id}:do` }); return true;
+}
+export async function decideAccess(ctx: Ctx, id: string, userId: string, decision: 'keep' | 'change' | 'remove', note: string | null): Promise<RecordRow> {
   const r = await getRecord(ctx, 'access_review', id);
   if (r.signed_at) throw conflict('This access review is signed.');
   if (userId === ctx.user.id) throw badRequest('Another person must review your own access.');
-  if (decision === 'change' && !note?.trim()) throw badRequest('Say what must change.');
+  if (decision !== 'keep' && !note?.trim()) throw badRequest(decision === 'change' ? 'Say what must change.' : 'Say why the access must end.');
   const people = (r.people as ReviewedPerson[]).map((p) => (p.user_id === userId ? { ...p, decision, note: note?.trim() || null } : p));
-  return sysUpdate(ctx, 'access_review', id, { people, change_count: people.filter((p) => p.decision === 'change').length }, 'Access reviewed');
+  return sysUpdate(ctx, 'access_review', id, { people, change_count: people.filter((p) => p.decision && p.decision !== 'keep').length }, 'Access reviewed');
 }
 export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot sign an access review.');
@@ -175,7 +215,8 @@ export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow>
   if (r.signed_at) throw conflict('This access review is signed.');
   const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on everyone first (${left} left).`);
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and x.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
-  for (const p of people.filter((x) => x.decision === 'change')) await createTask(ctx, { subject: `Change access for ${p.name}`, assignee_id: admin?.user_id ?? ctx.user.id, due_date: null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: 'high' });
+  await closeTask(ctx, `access_review:${id}:do`);
+  for (const p of people.filter((x) => x.decision && x.decision !== 'keep')) await createTask(ctx, { subject: `${p.decision === 'remove' ? 'Remove the' : 'Change'} access ${p.decision === 'remove' ? 'of' : 'for'} ${p.name}${p.note ? `: ${p.note}` : ''}`.slice(0, 240), assignee_id: admin?.user_id ?? ctx.user.id, due_date: null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: 'high' });
   return sysUpdate(ctx, 'access_review', id, { signed_at: now().toISOString(), signer_name: ctx.user.name }, 'Access review signed');
 }
 void tell;

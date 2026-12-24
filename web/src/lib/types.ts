@@ -45,6 +45,7 @@ export interface Meta {
   people: Person[];
   teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
   platformOperator?: boolean;
+  /** SupportSync staff who look into a ticket with this agency's approval: they only read. */ support?: { id: string; name: string; ends: string };
   serverTime: string;
 }
 export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }

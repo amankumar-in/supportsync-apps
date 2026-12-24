@@ -1,5 +1,5 @@
 // Assistant catalog: Time clock, time cards, staff time, expenses and payroll files (/api/time).
-import { route, skip } from '../catalog.js';
+import { FILE, YES, card, route, takes } from '../catalog.js';
 
 route('GET /api/time/clock', 'get_time_clock', 'Get my time clock', 'read', 'Returns whether I am clocked in and today\'s punches.');
 route('POST /api/time/clock', 'punch_time_clock', 'Clock in or out', 'change', 'Clocks me in or out at the current time.');
@@ -35,6 +35,7 @@ route('POST /api/time/expenses/:id/decide', 'decide_expense', 'Approve or refuse
 route('GET /api/time/settings', 'get_time_settings', 'Get time clock settings', 'read', 'Returns time clock and expense settings; empty without time management rights.');
 route('PATCH /api/time/settings', 'update_time_settings', 'Change time clock settings', 'change', 'Changes pay period, overtime, meal, holiday and expense settings.', { fields: { confirm: 'rule and the source confirming it' } });
 route('PUT /api/time/people', 'set_time_clock_people', 'Set who uses the clock', 'change', 'Turns the clock on for people and sets exempt status, payroll id and meal waivers.', { fields: { user_ids: 'staff user ids' } });
-skip('file upload', 'POST /api/time/expenses/:id/receipt');
-skip('file download', 'GET /api/time/files/:id', 'GET /api/time/expenses/:id/receipt');
-skip('the person signs on the screen', 'POST /api/time/card/submit');
+card('POST /api/time/expenses/:id/receipt', 'attach_expense_receipt', 'Attach a receipt to an expense', 'The person chooses the receipt. id: the expense.', { does: 'upload', button: 'Attach receipt', asks: [FILE('Receipt', 'image/*,.pdf')] }, { input: takes({}) });
+card('GET /api/time/files/:id', 'download_time_file', 'Download a payroll or expense file', 'id: the file, from the action that made it.', { does: 'file', button: 'Download' });
+card('GET /api/time/expenses/:id/receipt', 'download_expense_receipt', 'Download a receipt of an expense', 'id: the expense.', { does: 'file', button: 'Download' });
+card('POST /api/time/card/submit', 'submit_my_time_card', 'Submit my time card', 'The person submits their own time card for a pay period. Read it first and name missing entries. period: the first day of the period.', { does: 'sign', button: 'Submit', asks: [YES('confirmed', 'My time is complete and correct')] });

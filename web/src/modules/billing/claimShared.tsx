@@ -31,17 +31,18 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
 }
 
 // ----- Findings and their places -----
-const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', claim: 'Claim' };
+const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', site: 'Site', claim: 'Claim' };
 export const placeName = (object: string) => PLACE[object] ?? 'Record';
 /** The page of a record that a claim takes values from. */
 export const placeOf = (object: string, id: string, field?: string | null) => (object === 'payer_contract' ? paths.setupAt('contracts', id) : object === 'note' ? `/notes/${id}` : object === 'service_line' ? `${paths.charges}?tab=all&charge=${id}` : `${paths.record(object, id)}${field ? `?edit=1&field=${field}` : ''}`);
 
 /** One finding as a line of the notice, with the button that goes to the field. `onCharge` and `onClaim` open what can be changed on the claim page itself. */
-export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharge?: (id: string, field: string | null) => void; onClaim?: (field: string | null) => void; claimId: string }): Situation {
+export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharge?: (id: string, field: string | null) => void; onClaim?: (field: string | null, at?: string) => void; claimId: string }): Situation {
   const fix = f.fix; let action: Situation['action'];
   if (f.staff_user_id) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/workforce/staff/${f.staff_user_id}?tab=credentials`}>Staff member</Link>;
   else if (fix?.object === 'service_line' && o.onCharge) action = <Button size="small" onClick={() => o.onCharge!(fix.id, fix.field)}>Correct charge</Button>;
-  else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field)}>Correct claim</Button> : undefined;
+  else if (fix?.object === 'claim' && fix.id === o.claimId) action = o.onClaim ? <Button size="small" onClick={() => o.onClaim!(fix.field, fix.at)}>Correct claim</Button> : undefined;
+  else if (fix?.field === 'medicare_mac') action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('medicare')}>Medicare setup</Link>;
   else if (fix) action = <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf(fix.object, fix.id, fix.field)}>{placeName(fix.object)}</Link>;
   return { tone, title: f.message, why: f.line && !f.message.startsWith(`Line ${f.line}`) ? `Service line ${f.line}` : undefined, action };
 }
@@ -91,13 +92,13 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
   );
 }
 
-// ----- Where the claim stands -----
+// ----- Claim status -----
 /** The way of a claim from draft to the payer's decision. A rejected claim stands at Sent; a replaced or voided one has no way to go. */
 export function ClaimStages({ claim, submission }: { claim: Claim; submission: Submission | null }) {
   if (['voided', 'superseded'].includes(claim.status)) return null;
   const at = { draft: 0, approved: 1, submitted: 2, rejected: 2, accepted: 3, adjudicated: 4, closed: 5 }[claim.status] ?? 0; const day = (v: string | null | undefined) => (v ? formatDate(v) : undefined); const answered = submission?.answered_on ?? submission?.ack_277_at;
-  return <Stages label="Where the claim stands" at={at} items={[
-    { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Sent', note: at >= 2 ? day(claim.submitted_at) : undefined },
+  return <Stages label="Claim status" at={at} items={[
+    { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Submitted', note: at >= 2 ? day(claim.submitted_at) : undefined },
     { key: 'accepted', label: 'With the payer', note: at >= 3 ? day(answered) : undefined }, { key: 'decided', label: 'Decided', note: day(claim.adjudicated_at) },
   ]} />;
 }

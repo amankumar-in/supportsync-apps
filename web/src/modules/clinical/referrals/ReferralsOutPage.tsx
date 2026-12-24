@@ -28,11 +28,11 @@ export function ReferralsOutPage() {
   return (
     <Page>
       <Head title="Outgoing referrals" actions={can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>} />
-      <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No news', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
+      <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select className="cr-filter" allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
-        {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Time since sent" aria-label="Time since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
+        {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Days since sent" aria-label="Days since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
         {view === 'board' && <Select<Path> className="cr-filter" aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
         <Select className="cr-filter" aria-label="Owner" value={mine ? 'mine' : 'all'} onChange={(v) => set('mine', v === 'mine' ? '1' : null)} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My referrals' }]} />
       </div>

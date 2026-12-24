@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { openSuggestions } from '../documents/words.js';
@@ -256,7 +257,7 @@ export async function copyForwardNote(ctx: Ctx, input: { memberId: string; fromN
 // ----- Signing -----
 async function cosignPerson(ctx: Ctx, userId: string | null | undefined): Promise<{ id: string; name: string } | null> {
   if (!userId) return null;
-  const rows = await query<{ user_id: string; name: string; permissions: string[] }>(`select m.user_id, u.name, r.permissions from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
+  const rows = await query<{ user_id: string; name: string; permissions: string[] }>(`select m.user_id, u.name, held_permissions(m.agency_id, m.user_id) as permissions from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, userId]);
   if (!rows[0] || !rows[0].permissions.includes('notes.cosign')) return null;
   return { id: rows[0].user_id, name: rows[0].name };
 }
@@ -400,7 +401,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   else if (options.userId) who = `and n.author_id = $${params.push(options.userId)}`;
   else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
   // Notes of the team or the whole agency: those this person co-signs, those of the people they supervise, and those of members they may open.
-  const open = scope === 'mine' || ctx.role.record_access === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
+  const open = scope === 'mine' || reachOf(ctx, 'note') === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
   const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)}${orOpened('n')})`;
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,

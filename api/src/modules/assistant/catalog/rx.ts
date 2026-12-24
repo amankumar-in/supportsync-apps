@@ -1,5 +1,4 @@
 // Assistant catalog: prescribing (/api/rx). Reading and preparing are named actions; these two stay with the person.
-import { skip } from '../catalog.js';
-
-skip('the prescriber approves and signs on the screen', 'POST /api/rx/prescriptions/:id/approve');
-skip('file download', 'GET /api/rx/prescriptions/:id/pdf');
+import { card } from '../catalog.js';
+card('POST /api/rx/prescriptions/:id/approve', 'approve_prescription', 'Approve a prescription', 'The prescriber approves and sends a prescription. Read it first and say every warning in words. id: the prescription.', { does: 'sign', button: 'Approve', asks: [{ key: 'route', label: 'Send by', kind: 'choice', options: [['electronic', 'Electronic'], ['print', 'Print'], ['fax', 'Fax'], ['chart', 'Add to chart without sending']] }, { key: 'override_reason', label: 'Why you approve despite the warnings', kind: 'text', optional: true }, { key: 'code', label: 'One-time code, for a controlled medication', kind: 'secret', optional: true }] });
+card('GET /api/rx/prescriptions/:id/pdf', 'download_prescription', 'Download a prescription', 'id: the prescription.', { does: 'file', button: 'Download' });

@@ -16,6 +16,7 @@ import { ReportSettings } from './build/Settings';
 import { count } from './format';
 import { useMetrics } from './MetricsPage';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
+import { needsReason, ReasonToOpen } from '../setup/AuditTrail';
 
 export function ReportBuilderPage() {
   const { id } = useParams(); const [params] = useSearchParams(); const navigate = useNavigate(); const { message, modal } = App.useApp(); const client = useQueryClient(); const { can } = useMeta(); const objects = useReportObjects(); const saved = useSavedReport(id);
@@ -75,7 +76,7 @@ export function ReportBuilderPage() {
       <div className={`rb-layout is-${side}`}>
         <aside className="rb-side"><ReportSettings definition={definition} objects={objects} onChange={change} onObject={changeObject} lockObject={Boolean(id)} tab={tab} onTab={setTab} /></aside>
         <div className="rb-main">
-          {run.error ? <Nothing title="Could not run the report" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : !result ? (complete ? <Skeleton active paragraph={{ rows: 8 }} /> : <Nothing title="A figure still needs its field or formula" />) : result.missing ? <MissingModule result={result} /> : (
+          {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title="Could not run the report" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : !result ? (complete ? <Skeleton active paragraph={{ rows: 8 }} /> : <Nothing title="A figure still needs its field or formula" />) : result.missing ? <MissingModule result={result} /> : (
             <div className={run.isFetching ? 'ss-widget-loading' : undefined}>
               <p className="rp-asof"><b>{things(result.recordCount ?? 0)}, </b>{formatDateTime(result.asOf)}</p>
               {first && <ReportVisual result={result} definition={definition} height={320} onDrill={result.suppressed ? undefined : setDrill} />}

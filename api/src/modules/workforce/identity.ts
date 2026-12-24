@@ -54,5 +54,5 @@ end $$`);
 registerDdl(`create or replace view staff_account with (security_invoker = true) as
   select m.id, m.agency_id, m.user_id, m.role_id, m.team_id, m.status, m.preferences, m.created_at, m.updated_at,
          p.id as profile_id, p.supervisor_id as supervisor_user_id, p.job_title as title, p.credential_suffix as credentials, p.npi, p.work_phone as phone,
-         coalesce(p.languages, '{}'::text[]) as languages, p.staff_classification, p.taxonomy_code as taxonomy, coalesce(p.is_external, false) as is_external
+         coalesce(p.languages, '{}'::text[]) as languages, p.staff_classification, p.taxonomy_code as taxonomy, coalesce(p.is_external, false) as is_external, m.access_ends_on
     from membership m left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null`);

@@ -1,7 +1,6 @@
 // Assistant catalog: video visit routes (/api/visits).
-import { route, skip } from '../catalog.js';
+import { FILE, card, route, skip } from '../catalog.js';
 
-skip('a live connection', 'GET /api/visits/live');
 
 route('GET /api/visits/queue', 'list_video_visit_queue', 'List the video visit queue', 'read', 'Lists video visits coming up and people waiting.');
 route('GET /api/visits/history', 'list_video_visit_history', 'List past video visits', 'read', 'Lists past visit sessions.', { fields: { member: 'member id', staff: 'user id', outcome: 'visit outcome', note: 'note status' } });
@@ -27,9 +26,13 @@ route('POST /api/visits/:id/live-transcript/delete', 'delete_live_transcript', '
 route('GET /api/visits/settings', 'get_video_visit_settings', 'Get video visit settings', 'read', 'Returns video visit settings, wording and the media service in use.');
 route('PATCH /api/visits/settings', 'update_video_visit_settings', 'Change video visit settings', 'final', 'Changes visit timing, features and the wording members see, including consent wording and its approval. Needs the permission to customize setup.', { fields: { consentText: 'English and Spanish wording', consentApprovedBy: 'who approved the wording' } });
 route('GET /api/visits/speech-health', 'get_speech_service_health', 'Check the speech service', 'read', 'Says whether the transcription service is working.');
-
-skip('file upload', 'POST /api/visits/:id/recordings');
-skip('file download', 'GET /api/visits/dictations/:id/audio', 'GET /api/visits/:id/recordings/:rid/audio', 'GET /api/visits/:id/recordings/:rid/transcript');
-skip('joins the live room or makes its link or passcode', 'POST /api/visits/:id/seat', 'POST /api/visits/:id/passcode', 'POST /api/visits/:id/guest-links');
-skip('opened by the people in the live room', 'POST /api/visits/seat/files', 'GET /api/visits/seat/files/:id', 'GET /api/visits/media/:id');
-skip('file upload', 'POST /api/visits/dictations', 'POST /api/visits/settings/media', 'POST /api/visits/:id/snapshot', 'POST /api/visits/:id/whiteboard');
+// What happens inside a live room: its connection, its files and pictures, and the recording while it runs. The room itself opens from the chat.
+skip('live', 'GET /api/visits/live', 'POST /api/visits/:id/recordings', 'POST /api/visits/:id/snapshot', 'POST /api/visits/:id/whiteboard', 'POST /api/visits/seat/files', 'GET /api/visits/seat/files/:id', 'GET /api/visits/media/:id');
+card('GET /api/visits/dictations/:id/audio', 'download_dictation', 'Download a dictation', 'The sound of a dictation. id: the dictation.', { does: 'file', button: 'Download' });
+card('GET /api/visits/:id/recordings/:rid/audio', 'download_session_recording', 'Download a session recording', 'The sound of a recorded visit. id: the visit; rid: the recording.', { does: 'file', button: 'Download' });
+card('GET /api/visits/:id/recordings/:rid/transcript', 'download_transcript', 'Download a transcript', 'id: the visit; rid: the recording; format: txt, docx or pdf.', { does: 'file', button: 'Download' });
+card('POST /api/visits/:id/seat', 'join_video_visit', 'Join a video visit', 'Opens the room of a video visit. id: the visit.', { does: 'go', button: 'the video visit', page: '/visits/:id' });
+card('POST /api/visits/:id/passcode', 'set_visit_passcode', 'Set the passcode of a video visit', 'The person types a passcode for the room, or leaves it empty for none. id: the visit.', { does: 'secret', button: 'Save passcode', asks: [{ key: 'code', label: 'Passcode (empty for none)', kind: 'secret', optional: true, clears: true }] });
+card('POST /api/visits/:id/guest-links', 'make_visit_guest_link', 'Make a guest link for a video visit', 'A link for a guest, such as an interpreter or a family member. id: the visit; role: who they are.', { does: 'link', button: 'Make link', show: [{ key: 'url', label: 'Guest link', kind: 'link' }] });
+card('POST /api/visits/dictations', 'add_dictation', 'Add a dictation', 'The person chooses a sound file, and it is written out. member, visit and template when known.', { does: 'upload', button: 'Add dictation', send: 'raw', asks: [FILE('Sound file', 'audio/*')], tell: ['id'] });
+card('POST /api/visits/settings/media', 'upload_waiting_room_media', 'Upload a picture or video for the waiting room', 'The person chooses it. Then set it in the video visit settings with its id.', { does: 'upload', button: 'Upload', send: 'raw', asks: [FILE('Picture or video', 'image/*,video/*')], tell: ['id'] });

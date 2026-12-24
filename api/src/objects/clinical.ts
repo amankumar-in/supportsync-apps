@@ -2,6 +2,7 @@
 // the health record (problems, medications, allergies, vitals, immunizations, hospital stays, labs),
 // consents and the disclosure log, referrals out, group sessions and supervision.
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
+import { MEMBER_WIDE } from './consent-types.js';
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
 import { openTags } from '../db/scope.js';
@@ -122,8 +123,6 @@ list('consent_type', 'Consent type', [
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
   c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('part2_own', 'Member’s own permission for substance use information'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
-/** Consents that hold for the member in every program, so that nobody asks for them twice because they were signed in a restricted case. */
-const MEMBER_WIDE = new Set(['ascmi_ab133', 'ascmi_non_ab133', 'privacy_notice', 'telehealth_video', 'telehealth_audio', 'ai_assistance', 'text_messaging', 'medication_history', 'electronic_records']);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
 list('consent_signer', 'Signers', [c('member', 'Member'), c('representative', 'Parent, guardian or legal representative')], true);
@@ -135,7 +134,7 @@ list('disclosure_category', 'Information category', [
 ], true);
 list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('mistake', 'Sent by mistake'), c('other', 'Other')]);
 list('disclosure_basis', 'Legal basis', [c('ascmi_permission', 'ASCMI permission'), c('ab133', 'AB 133 (no extra consent needed)'), c('treatment_payment_operations', 'Treatment, payment, operations'), c('release_of_information', 'Signed release'), c('required_by_law', 'Required by law'), c('member_request', 'Member’s own request'), c('none', 'None')], true);
-list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
+list('share_route', 'Submission method', ['Secure link', 'Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
 
 list('referral_out_service', 'Service', ['Housing navigation', 'Housing deposits', 'Tenancy services', 'Recuperative care', 'Medically tailored meals', 'Food assistance', 'Transportation', 'Primary care', 'Mental health services', 'Substance use treatment', 'Dental', 'Vision', 'Benefits enrollment', 'Legal aid', 'In-home supportive services', 'Personal care', 'Respite', 'Employment', 'Education', 'Child care', 'Domestic violence services', 'Sobering center', 'Other']);
 list('referral_loop_status', 'Referral status', [c('pending', 'Pending', 'default'), c('accepted', 'Accepted', 'blue'), c('declined', 'Declined', 'orange'), c('outreach_initiated', 'Outreach Initiated', 'cyan'), c('loop_closed', 'Referral Loop Closed', 'green', true)], true);
@@ -852,8 +851,8 @@ async function signatureProof(ctx: HookContext, method: string, requestId: strin
 }
 
 defineObject({
-  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not (platform/types.ts).
-  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
+  // Who receives what, and what a member permits inside a restricted case, is closed with the case. A form that counts for the member everywhere is not, unless its words give the case away (platform/types.ts).
+  key: 'consent', taggable: true, aboutMemberOnly: (row) => MEMBER_WIDE.has(String(row.type)), tellsRestricted: async (agencyId, row) => (await import('../modules/security/telling-words.js')).tellingWords(agencyId, row), label: 'Consent', plural: 'Consents', group: 'clinical', icon: 'safety-certificate', numberPrefix: 'CON', phi: true, stageField: 'status', dateField: 'expires_on',
   description: 'Consents, authorizations and notices',
   nameTemplate: '{number} {type}',
   fields: [
@@ -980,12 +979,13 @@ defineObject({
       }
       // A new ASCMI form takes effect the day it is signed; the earlier one is marked as replaced that day.
       if (isAscmi(saved.type) && saved.signed_on && !existing?.signed_on && !saved.declined) {
-        await ctx.query(
+        const today = dayIn((await agencyFacts(ctx)).timezone, now());
+        await openTags('consent check', () => ctx.query(
           `update o_consent set superseded_on = $4::date, superseded_by_id = $3, status = case when $4::date <= $5::date then 'superseded' else status end, updated_at = $6
             where agency_id = $1 and member_id = $2 and id <> $3 and deleted_at is null and type in ('ascmi_ab133','ascmi_non_ab133') and signed_on is not null and signed_on <= $4::date
               and superseded_on is null and coalesce(declined, false) = false`,
-          [ctx.agencyId, saved.member_id, saved.id, toDay(saved.signed_on), dayIn((await agencyFacts(ctx)).timezone, now()), now()],
-        );
+          [ctx.agencyId, saved.member_id, saved.id, toDay(saved.signed_on), today, now()],
+        ));
       }
     },
   },
@@ -1036,7 +1036,8 @@ defineObject({
     pick('consent_basis', 'Sharing basis', 'sharing_basis', { required: true, default: 'none' }), ref('consent_id', 'Consent', 'consent'), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     bool('plan_tracked', 'Tracked by the health plan'), ref('payer_id', 'Health plan', 'payer', { requiredWhen: [{ field: 'plan_tracked', in: [true] }] }), pick('referral_type', 'Referral type', 'referral_type', { visibleWhen: { field: 'plan_tracked', in: [true] } }), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind', { visibleWhen: { field: 'plan_tracked', in: [true] } }),
     pick('authorization_status', 'Authorization status', 'plan_auth_status', { readOnly: true }), date('authorization_decision_on', 'Authorization decision date', { readOnly: true }), bool('plan_denied', 'Authorization denied', { readOnly: true }),
-    pick('status', 'Status', 'referral_out_status', { readOnly: true }), text('decline_reason', 'Reason declined', { maxLength: 500, readOnly: true }), pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
+    pick('status', 'Status', 'referral_out_status', { readOnly: true }), text('decline_reason', 'Reason declined', { maxLength: 500, readOnly: true }), pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), date('accepted_on', 'Acceptance date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
+    /** The receiver sent it back and named somebody else. Nothing goes there before staff check the consent for that organization (EXCH-198). */ json('forwarded', 'Suggested organization', { readOnly: true }),
     pick('closure_reason', 'Loop closure reason', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), pick('outcome_source', 'Outcome recorded by', 'answer_source', { readOnly: true }), text('outcome_by', 'Outcome recorded by (name)', { readOnly: true }), date('first_service_on', 'First service date'),
     ref('screening_response_id', 'Screening', 'form_response', { readOnly: true }), area('screening_summary', 'Screening result', { readOnly: true }),
@@ -1046,7 +1047,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'need_id', 'resource_id', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'referral_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
     { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'shared_kinds', 'route', 'route_id', 'external_network', 'external_reference', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
-    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
+    { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['status', 'decline_reason', 'plan_tracked', 'payer_id', 'referral_type', 'referrer_kind', 'authorization_status', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'accepted_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'outcome_source', 'outcome_by', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },
   ],
   listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'follow_up_date', 'follow_up_owner_id'],

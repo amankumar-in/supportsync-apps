@@ -22,7 +22,7 @@ async function candidates(ctx: Ctx, programId: string | null) {
   // A program that names nobody, in an agency that gives nobody programs, is open to all staff.
   const limited = named.length > 0 || staff.some((s) => programId && s.program_ids.includes(programId));
   // Only somebody whose role works on cases can lead or back up one.
-  const works = new Set((await query<{ id: string }>(`select m.user_id as id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and 'episode.edit' = any(r.permissions)`, [ctx.agency.id])).map((r) => r.id));
+  const works = new Set((await query<{ id: string }>(`select m.user_id as id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and 'episode.edit' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id])).map((r) => r.id));
   const clearance = await clearanceFor(ctx.agency.id, staff.map((s) => s.user_id));
   return staff.filter((s) => isActive(s) && works.has(s.user_id)).map((s) => ({
     not_cleared: notClearedWords(clearance.get(s.user_id), ctx.can('workforce.hr')),

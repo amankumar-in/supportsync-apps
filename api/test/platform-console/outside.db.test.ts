@@ -7,14 +7,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 describe('the doors to the outside', () => {
   // A new file that opens a connection fails here until it asks, or is listed with the reason why it does not have to.
-  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts'];
+  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts'];
   const REASON: Record<string, string> = {
+    'modules/exchange/ftps.ts': 'only exchange/sftp.ts calls it, which asks',
     'modules/messaging/adapters.ts': 'only messaging/sender.ts calls it, which asks', 'modules/billing/transports.ts': 'only billing/claims.ts calls it, which asks', 'modules/eligibility/transports.ts': 'only eligibility/service.ts calls it, which asks',
     'modules/assistant/provider.ts': 'the AI provider: no person or plan is reached; fictional records only without an agreement', 'modules/visits/speech.ts': 'our own speech server', 'modules/planforms/library/watch.ts': 'looks whether a plan’s public form changed, sends nothing about anybody', 'modules/planforms/blanks.ts': 'fetches a plan’s public blank form, sends nothing',
     'modules/scheduling/sync/google.ts': 'a staff member’s own calendar, connected by themselves', 'modules/scheduling/sync/microsoft.ts': 'as above', 'modules/scheduling/sync/caldav.ts': 'as above', 'modules/scheduling/sync/adapter.ts': 'as above',
   };
   it('are all known, and each asks right before it opens', () => {
-    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
+    const open = files('src').filter((f) => !f.includes('/scripts/')).filter((f) => /\bfetch\(|fetchImpl[^:\w]*= fetch|SftpClient\(|new Client\(|https?\.request\(|createTransport\(|new WebSocket\(/.test(readFileSync(f, 'utf8'))).map((f) => relative('src', f).replaceAll('\\', '/'));
     expect(open.filter((f) => !ASKS.includes(f) && !REASON[f])).toEqual([]); for (const f of ASKS) expect(readFileSync(join('src', f), 'utf8'), f).toMatch(/beforeLeaving\(|reachesOutside\(/);
   });
 });
@@ -44,6 +45,8 @@ describe.skipIf(!url)('a connected service', () => {
       const without = await send(await queue(agency.real, channel, 'message')); expect([without.status, mine()], String(without.error)).toEqual(['blocked', 0]); expect(without.error).toContain('not turned on');
       const { patchPlatformInfo, NO_AGREEMENTS } = await import('../../src/modules/platform-console/tenant-info.js');
       await patchPlatformInfo(agency.real, { agreements: { ...NO_AGREEMENTS, textVendorSignedOn: '2026-01-02', textRegisteredOn: '2026-01-02', textReviewedOn: '2026-01-02', emailVendorSignedOn: '2026-01-02' } });
+      // Nor before the service itself is approved in the register (PLAT-192).
+      const service = channel === 'sms' ? 'texting' : 'email'; const provider = channel === 'sms' ? 'twilio' : 'resend'; await db.query(`delete from pc_processor where service = $1`, [service]); const unlisted = await send(await queue(agency.real, channel, 'message')); expect([unlisted.status, mine()]).toEqual(['blocked', 0]); expect(unlisted.error).toContain('not in the register'); await (await import('../approve-service.js')).approveService(service, provider);
       expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1);
     } finally { env.NODE_ENV = was; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agency.real, { agreements: undefined as never }); }
   });
@@ -56,7 +59,7 @@ describe.skipIf(!url)('a connected service', () => {
   });
   it('fax: the connected service is not called', async () => {
     const fax = await import('../../src/modules/documents/fax.js'); const out = vi.fn(async () => ({ reference: 'FX1' })); fax.setFaxAdapter({ name: 'zz', connected: true, status: () => ({ connected: true, label: 'zz', detail: '' }), send: out }); const page = (id: string) => fax.faxAdapter().send({ agencyId: id, to: '8055550100', fileName: 'zz.pdf', data: Buffer.from('zz') });
-    for (const k of HELD) await expect(page(agency[k])).rejects.toThrow('nothing was sent'); expect(out).not.toHaveBeenCalled(); expect((await page(agency.real)).reference).toBe('FX1'); fax.setFaxAdapter(fax.notConnectedFax);
+    for (const k of HELD) await expect(page(agency[k])).rejects.toThrow('nothing was sent'); expect(out).not.toHaveBeenCalled(); await db.query(`delete from pc_processor where service = 'fax'`); await expect(page(agency.real)).rejects.toThrow('not in the register'); expect(out).not.toHaveBeenCalled(); await (await import('../approve-service.js')).approveService('fax', 'zz'); expect((await page(agency.real)).reference).toBe('FX1'); fax.setFaxAdapter(fax.notConnectedFax);
   });
   it('plan files: no connection to the plan’s server is opened, not even to look', async () => {
     const sftp = await import('../../src/modules/exchange/sftp.js'); const put = vi.fn(async () => undefined); const opened = vi.fn(async () => ({ list: async () => [], get: async () => Buffer.from(''), put, exists: async () => false, close: async () => undefined })); sftp.setSftpConnector(opened as any); process.env.EXCHANGE_SFTP_ZZ = 'zz';

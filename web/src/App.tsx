@@ -19,7 +19,7 @@ import './modules/assistant';
 import './modules/guidance';
 
 import { NOTICES } from './ui/Notices';
-import { IdleGuard } from './lib/IdleGuard';
+import { ScreenLock } from './shell/ScreenLock';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -41,6 +41,8 @@ const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPu
 const FeedbackPublicPage = lazy(() => import('./modules/calendar/public/FeedbackPublicPage').then((m) => ({ default: m.FeedbackPublicPage })));
 const ConnectPage = lazy(() => import('./pages/ConnectPage').then((m) => ({ default: m.ConnectPage })));
 const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage').then((m) => ({ default: m.SharedRecordPage })));
+const ReferralLinkPage = lazy(() => import('./modules/partners/public/PartnerPages').then((m) => ({ default: m.ReferralLinkPage })));
+const PartnerSitePage = lazy(() => import('./modules/partners/public/PartnerPages').then((m) => ({ default: m.PartnerSitePage })));
 const SecureEmailPage = lazy(() => import('./modules/messaging/public/SecureEmailPage').then((m) => ({ default: m.SecureEmailPage })));
 const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) => ({ default: m.PayPage })));
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
@@ -96,7 +98,6 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   }
   return (
     <MetaProvider meta={data}>
-      <IdleGuard />
       <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
     </MetaProvider>
   );
@@ -144,6 +145,8 @@ export function App() {
             <Route path="/feedback/:token" element={<FeedbackPublicPage />} />
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/class/:token" element={<ClassInvitePublicPage />} />
+            <Route path="/referral/:token" element={<ReferralLinkPage />} />
+            <Route path="/partner/:slug" element={<PartnerSitePage />} />
             <Route path="/pay/:token" element={<PayPage />} />
             <Route path="/secure/:token" element={<SecureEmailPage />} />
             <Route path="/onboarding/:token" element={<OnboardingPublicPage />} />
@@ -156,9 +159,9 @@ export function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
-            <Route path="/console/*" element={<ConsoleApp />} />
+            <Route path="/console/*" element={<><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
-            <Route path="/*" element={<SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} />} />
+            <Route path="/*" element={<><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
           </Routes>
         </Suspense>
         </RouteBoundary>

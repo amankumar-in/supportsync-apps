@@ -70,7 +70,7 @@ export async function reassignReview(ctx: Ctx, itemId: string, reviewerId: strin
   const item = await getRecord(ctx, 'review_item', itemId, { system: true });
   if (item.status !== 'pending') throw badRequest('This item was already decided.');
   if (reviewerId === item.requested_by) throw badRequest('The person who sent it cannot review it.');
-  const person = await query<{ permissions: string[] }>(`select r.permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
+  const person = await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
   if (!person[0]?.permissions.includes('notes.cosign')) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
   await assertSupervises(ctx, item.requested_by as string | null, reviewerId);
   const history = [...((item.history ?? []) as unknown[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, action: 'reassigned', to: reviewerId }];
@@ -184,7 +184,7 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   const today = todayOf(ctx);
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
-  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx);
+  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
   const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
   return { ran: true, today, consents, referrals, cosigns, planReviews };
 }

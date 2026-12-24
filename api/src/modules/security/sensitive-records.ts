@@ -2,6 +2,7 @@
 // approvals. The rules are in platform/sensitive.ts, and the database enforces them (db/tags.ts).
 // Precedents: Epic break-the-glass (reason, time, every view logged), Box Shield labels (who may use a label is decided per role).
 // For counsel: the reasons in the list, how long an opening lasts, and whether approving a role is enough for Part 2 records.
+import { heldIds } from '../../platform/staff-roles.js';
 import { sealBlobs } from '../documents/storage.js';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
@@ -14,8 +15,9 @@ import { badRequest, conflict, forbidden, ifMissing, notFound } from '../../lib/
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, sealedColumns, tableOf } from '../../platform/ddl.js';
-import { closedRecords, getRecord, listRecords, picklistOptions } from '../../platform/engine.js';
+import { closedRecords, getRecord, listRecords, onRecordEvent, picklistOptions } from '../../platform/engine.js';
 import { allObjects, getObject } from '../../platform/registry.js';
+import type { ObjectDef } from '../../platform/types.js';
 import { part2Mode } from './part2-mode.js';
 import { approvedTags, endsAt, IDLE_MINUTES, MOST_HOURS, SENSITIVE_TAGS, TAG_KEYS, tagsOfMember, type SensitiveTag, type TagOpening } from '../../platform/sensitive.js';
 import { assistantScope } from '../assistant/scope.js';
@@ -150,6 +152,13 @@ async function conversationsFollow(ctx: Ctx, object: string, id: string, after: 
   }
 }
 
+/** What is about the whole member and says nothing of the case stays open. It only loses its link to the case: the request it was signed on and its signed copy are closed by themselves. */
+const staysOpen = async (agencyId: string, child: ObjectDef, row: Record<string, unknown>): Promise<boolean> => Boolean(child.aboutMemberOnly?.(row)) && !(await child.tellsRestricted?.(agencyId, row))?.tells;
+async function leaveCase(agencyId: string, child: ObjectDef, link: { key: string; ref?: string }, id: string): Promise<boolean> {
+  if (!['episode', 'referral', 'lead'].includes(String(link.ref))) return false;
+  await query(`update ${tableOf(child)} set "${link.key}" = null where agency_id = $1 and id = $2`, [agencyId, id]); return true;
+}
+
 /** Closes a record with these tags, and everything that belongs to it. Also for a record that got its tag as it was saved, such as a referral moved to a program with one. */
 export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, after: readonly string[]): Promise<void> {
   await setTags(ctx, object, r.id, [...after]);
@@ -157,7 +166,7 @@ export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, af
   // Only what is newly made from a conversation takes its tag; a case that exists already is not closed because somebody tagged a conversation.
   if (object !== 'conversation') for (const child of taggable()) for (const f of child.fields) if (f.type === 'lookup' && f.ref === object && !f.custom && !child.noTagsFrom?.includes(f.key)) {
     const inside = await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select *, sensitive_tags as tags from ${tableOf(child)} where agency_id = $1 and "${f.key}" = $2 and deleted_at is null and not coalesce(sensitive_tags, '{}') @> $3`, [ctx.agency.id, r.id, after]));
-    for (const x of inside) if (child.aboutMemberOnly?.(x) && !x.tags) await query(`update ${tableOf(child)} set "${f.key}" = null where agency_id = $1 and id = $2`, [ctx.agency.id, x.id]); else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => (x.tags ?? []).includes(t) || after.includes(t)));
+    for (const x of inside) if (!x.tags && await staysOpen(ctx.agency.id, child, x)) await leaveCase(ctx.agency.id, child, f, x.id); else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => (x.tags ?? []).includes(t) || after.includes(t)));
   }
   // So do the files that hang on it, and the tasks about it lose their words.
   const files = object === 'document' ? [] : await openTags('tagging', () => query<{ id: string; tags: string[] | null }>(`select d.id, d.sensitive_tags as tags from o_document d where d.agency_id = $1 and not coalesce(d.sensitive_tags, '{}') @> $4 and exists (select 1 from doc_link l where l.document_id = d.id and l.object = $2 and l.record_id = $3)`, [ctx.agency.id, object, r.id, after]));
@@ -165,6 +174,15 @@ export async function tagsFollow(ctx: Ctx, object: string, r: { id: string }, af
   if (object !== 'conversation') await conversationsFollow(ctx, object, r.id, after);
   if (object === 'referral' || object === 'lead') { const { arrived, quietTasks } = await import('../intake/restricted.js'); await quietTasks(ctx, object, r.id); await openTags('arrival', async () => arrived(ctx, object, await getRecord(ctx, object, r.id, { system: true }))); }
 }
+
+/** A consent that closes takes its signed copy and the request it was signed on with it: they hold the same words. */
+onRecordEvent(async ({ ctx, object, record }) => {
+  const tags = (record.sensitive_tags as string[] | null | undefined) ?? []; if (object !== 'consent' || !tags.length) return;
+  for (const [child, id] of [['document', record.document_id], ['signature_request', record.signature_request_id]] as const) if (typeof id === 'string') {
+    const [r] = await query<{ tags: string[] | null }>(`select sensitive_tags as tags from ${tableOf(getObject(child)!)} where agency_id = $1 and id = $2`, [ctx.agency.id, id]); const all = TAG_KEYS.filter((t) => r?.tags?.includes(t) || tags.includes(t));
+    if (r && all.length > (r.tags ?? []).length) await tagsFollow(ctx, child, { id }, all);
+  }
+});
 
 /** Records that belong to a tagged one and do not have its tags yet: written before their type could carry any. They get them at start-up, and find nothing to do from then on. */
 export async function tagsCatchUp(): Promise<number> {
@@ -177,9 +195,13 @@ export async function tagsCatchUp(): Promise<number> {
       for (const child of taggable()) {
         const parents = child.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && f.ref !== 'conversation' && !child.noTagsFrom?.includes(f.key) && taggable().some((p) => p.key === f.ref)); const program = child.fields.some((f) => f.key === 'program_id' && !f.custom);
         for (const f of parents) for (const x of await query<Record<string, unknown> & { id: string; sensitive_tags: string[] | null; wanted: string[] }>(`select t.*, p.sensitive_tags as wanted from ${tableOf(child)} t join ${tableOf(f.ref!)} p on p.id = t."${f.key}" where t.agency_id = $1 and t.deleted_at is null and p.sensitive_tags is not null and not coalesce(t.sensitive_tags, '{}') @> p.sensitive_tags`, [a.id])) {
-          if (child.aboutMemberOnly?.(x) && !x.sensitive_tags) await query(`update ${tableOf(child)} set "${f.key}" = null where id = $1`, [x.id]); else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.sensitive_tags?.includes(t) || x.wanted.includes(t))); found += 1;
+          if (!x.sensitive_tags && await staysOpen(a.id, child, x)) { if (!await leaveCase(a.id, child, f, x.id)) continue; } else await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.sensitive_tags?.includes(t) || x.wanted.includes(t))); found += 1;
         }
         if (program) for (const x of await query<{ id: string; tags: string[] | null; tag: string }>(`select t.id, t.sensitive_tags as tags, p.record_tag as tag from ${tableOf(child)} t join o_program p on p.id = t.program_id where t.agency_id = $1 and t.deleted_at is null and p.record_tag is not null and not coalesce(t.sensitive_tags, '{}') @> array[p.record_tag]`, [a.id])) { await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.tags?.includes(t) || x.tag === t)); found += 1; }
+      }
+      // A consent on file that names a program with a tag closes with that tag, whichever case it was made in.
+      for (const child of taggable()) if (child.tellsRestricted) for (const x of await query<Record<string, unknown> & { id: string; sensitive_tags: string[] | null }>(`select t.* from ${tableOf(child)} t where t.agency_id = $1 and t.deleted_at is null and exists (select 1 from o_program p where p.agency_id = $1 and p.record_tag is not null and p.deleted_at is null and not coalesce(t.sensitive_tags, '{}') @> array[p.record_tag])`, [a.id])) {
+        const more = (await child.tellsRestricted(a.id, x)).tags.filter((t) => !x.sensitive_tags?.includes(t)); if (more.length) { await setTags(ctx, child.key, x.id, TAG_KEYS.filter((t) => x.sensitive_tags?.includes(t) || more.includes(t))); found += 1; }
       }
       done += found; if (!found) break;
     }
@@ -242,7 +264,7 @@ defineAction({
   input: z.object({}),
   run: async (ctx) => {
     const shown = await inUse(ctx); const [roles, rows, people] = await Promise.all([
-      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+      query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]),
       query<{ tag: string; role_id: string | null; user_id: string | null; approved: boolean; note: string | null; decided_by_name: string; decided_at: Date; ends_on: string | null }>(`select tag, role_id, user_id, approved, note, decided_by_name, decided_at, ends_on::text as ends_on from tag_approval where agency_id = $1 and ended_at is null`, [ctx.agency.id]),
       query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and (m.status = 'active' or exists (select 1 from tag_approval t where t.agency_id = $1 and t.user_id = u.id and t.ended_at is null)) order by u.name`, [ctx.agency.id])]);
     const line = (of: { role_id?: string; user_id?: string }, proposed?: (typeof PROPOSED)[number]) => Object.fromEntries(shown.map((t) => { const r = rows.find((x) => x.tag === t && (of.role_id ? x.role_id === of.role_id : x.user_id === of.user_id)); return [t, r ? { state: r.approved ? 'approved' : 'refused', by: r.decided_by_name, at: r.decided_at, note: r.note, ends_on: r.ends_on } : { state: proposed?.tags.includes(t) ? 'proposed' : 'none' }]; }));
@@ -263,8 +285,8 @@ defineAction({
     byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only an approval has an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
     if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Another person decides about your own access.');
     // Their own role is their own access too. Only where nobody else can decide does one person do both, and the audit trail says so.
-    const alone = i.role_id === ctx.role.id && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(r.permissions) or '*' = any(r.permissions)) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
-    if (i.role_id === ctx.role.id && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
+    const alone = heldIds(ctx).includes(i.role_id ?? '') && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(held_permissions(m.agency_id, m.user_id)) or '*' = any(held_permissions(m.agency_id, m.user_id))) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
+    if (heldIds(ctx).includes(i.role_id ?? '') && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');
     const [who] = i.role_id ? await query<{ name: string }>(`select name from role where id = $1 and agency_id = $2`, [i.role_id, ctx.agency.id]) : await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.user_id = $1 and m.agency_id = $2`, [i.user_id, ctx.agency.id]);
     if (!who) throw notFound(i.role_id ? 'Role' : 'Staff member'); const at = now();
     const [had] = await query<{ approved: boolean; ends_on: string | null }>(`update tag_approval set ended_at = $4 where agency_id = $1 and tag = $2 and coalesce(role_id::text, user_id) = $3 and ended_at is null returning approved, ends_on::text as ends_on`, [ctx.agency.id, i.tag, i.role_id ?? i.user_id, at]);

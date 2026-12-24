@@ -1,7 +1,12 @@
+import type { SensitiveTag } from '../platform/sensitive.js';
+import { dayIn } from './agency-date.js';
+import { MORE_ROLES, type Reach, type RolePart, together } from '../platform/staff-roles.js';
+import { createHash } from 'node:crypto';
 import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
 import { passwordExpires } from '../auth/passwords.js';
 import { policyOf } from '../auth/policy.js';
+import { factOf, signInLacks } from '../auth/devices.js';
 import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
@@ -15,7 +20,7 @@ import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
-declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string } }
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 export interface AgencyRow {
@@ -28,7 +33,7 @@ export interface Ctx {
   user: SessionUser;
   agency: AgencyRow;
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
-  role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all' };
+  role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string }> };
   permissions: Set<string>;
   /** Why member records are closed to this person: they are not cleared to work with members. */ notCleared?: string | null;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
@@ -36,6 +41,10 @@ export interface Ctx {
   can: (permission: string) => boolean;
   ip: string;
   userAgent: string;
+  /** SupportSync staff who look into a ticket with the agency's approval (platform-console/support-access.ts): they only read. `members`: only these, or null for all. */
+  support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
+  /** The sign-in this request belongs to, when it came from a signed-in person. */
+  sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
   window?: string;
 }
@@ -50,20 +59,25 @@ export const isUuid = (value: unknown): value is string => typeof value === 'str
 
 /** Who is signed in. The sessions and the limits of all the person's agencies are looked at, and nothing else is opened by it. */
 export const requireUser = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request));
-async function signedIn(request: FastifyRequest): Promise<SessionUser> {
+/** The same behind a locked screen: only for unlocking it. */
+export const requireUserLocked = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request, true));
+async function signedIn(request: FastifyRequest, locked = false): Promise<SessionUser> {
   if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
   const verdict = await checkSession(result.session, request.headers['x-activity-at']);
-  if (!verdict.ok) throw new HttpError(401, verdict.code, verdict.message);
+  if (!verdict.ok && !(locked && verdict.code === 'session_locked')) throw new HttpError(verdict.code === 'session_locked' ? 423 : 401, verdict.code, verdict.message);
+  request.staff = { userId: result.user.id, userName: result.user.name, agencyId: null, role: null, session: sessionMark(result.session.id), sessionId: result.session.id };
   return result.user;
 }
+/** Names a sign-in in the audit trail without being of any use to sign in with. */
+export const sessionMark = (id: string): string => createHash('sha256').update(id).digest('hex').slice(0, 16);
 
 /** The signed-in person's access inside one agency. The web app names the agency in the x-agency-id header. */
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   const ctx = await across('sign-in', () => memberOf(request));
   // From here on the database shows this request nothing but this agency.
-  enterAgency(ctx.agency.id, ctx.user.id);
+  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;
@@ -76,7 +90,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 
   const rows = await query<Record<string, unknown>>(
     `select m.id as m_id, m.role_id, m.team_id, m.title, m.credentials, m.preferences,
-            r.key as r_key, r.name as r_name, r.record_access, r.permissions, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
+            r.key as r_key, r.name as r_name, r.record_access, r.permissions, r.based_on, m.access_ends_on, ${MORE_ROLES}, row_to_json(a) as agency, ${SEAT_OUT} as seat_out
        from staff_account m join role r on r.id = m.role_id join agency a on a.id = m.agency_id
       where m.user_id = $1 and m.status = 'active' ${agencyId ? 'and m.agency_id = $2' : ''}
       order by m.created_at asc limit 1`,
@@ -84,23 +98,28 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   );
   const row = rows[0];
   if (!row) {
+    const s = agencyId ? await (await import('../modules/platform-console/support-access.js')).supportCtx(request, user, agencyId) : null;
+    if (s) { request.ownAgency = s.agency.id; const { permissions, withheld } = heldPermissions(s.agency, s.permissions, (await switchedOff('read_only', s.agency.id))?.message); return { ...s.ctx, agency: s.agency, permissions, withheld, can: (p) => permissions.has(p), ip: request.ip, sessionId: request.staff!.sessionId, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }; }
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
-  const agency = row.agency as AgencyRow; request.ownAgency = agency.id;
+  const agency = row.agency as AgencyRow; request.ownAgency = agency.id; if (request.staff) Object.assign(request.staff, { agencyId: agency.id, role: row.r_name });
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
+  const all = rolesOfRow(row, agency.timezone); if (request.staff) request.staff.role = all.roles.map((r) => r.name).join(', ');
+  if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
-  const held = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  const held = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
   // A person not yet cleared to work with members keeps their own pages and loses member records (workforce/clearance.ts).
   const { permissions, notCleared } = await (await import('../modules/workforce/clearance.js')).accessAfterClearance(agency, user.id, held.permissions); const withheld = held.withheld;
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
-  // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
+  // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
-  const needsTwoStep = policy.requireTwoStep === 'everyone' || (policy.requireTwoStep === 'admins' && ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p)));
-  if (needsTwoStep && !(user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled && !settingUp) {
-    throw new HttpError(403, 'two_step_required', 'Your agency requires two-step verification. Set it up in Settings › Password and security to continue.');
+  const admin = ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p));
+  if (!settingUp && request.staff && policy.requireTwoStep !== 'off') {
+    const lacks = await signInLacks(policy, admin, user.id, await factOf(request.staff.sessionId), (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true);
+    if (lacks) throw new HttpError(403, lacks.code, lacks.message);
   }
   if (policy.passwordExpiryDays !== null && !settingUp) {
     const due = await passwordExpires(user.id);
@@ -108,23 +127,28 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   }
   // Administrators are never held, so an agency cannot lock itself out.
   const hours = policy.accessHours;
-  if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !hours.exemptRoles.includes(row.role_id as string) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
+  if (hours && !permissions.has('setup.users') && !hours.exemptUsers.includes(user.id) && !all.roles.some((r) => hours.exemptRoles.includes(r.id)) && !insideHours(hours, agency.timezone, now()) && !HOURS_OPEN.some((path) => request.url.startsWith(path)) && !(await openGrant(agency.id, user.id))) {
     throw new HttpError(403, 'outside_hours', 'Your agency does not allow access at this time.');
   }
   return {
     user,
     agency,
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
-    role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
+    role: roleOfRow(row, all),
     permissions,
     withheld,
     notCleared,
     can: (permission) => permissions.has(permission),
-    ip: request.ip,
+    ip: request.ip, sessionId: request.staff?.sessionId,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
     ...(typeof request.headers['x-window'] === 'string' ? { window: request.headers['x-window'].slice(0, 64) } : {}),
   };
 }
+
+/** All roles of a person put together, from a row with the columns of `role` and `MORE_ROLES`. */
+export const rolesOfRow = (row: Record<string, unknown>, timezone: string) => together({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, based_on: (row.based_on as string | null) ?? null, permissions: row.permissions as string[], record_access: row.record_access as Reach }, row.more_roles as RolePart[], timezone);
+/** The main role names the person's work; the others only add to what they may do. */
+export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: all.record_access, held: all.roles.map(({ id, key, name }) => ({ id, key, name })), ...(all.roles.length > 1 ? { reach: all.reach } : {}) });
 
 /** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
 export function refusal(ctx: Ctx, permission: string, message?: string): HttpError {

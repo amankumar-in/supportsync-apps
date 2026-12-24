@@ -7,6 +7,6 @@ route('POST /api/onboarding/notes', 'add_onboarding_note', 'Send an onboarding c
 route('PUT /api/onboarding/questionnaire/:question', 'answer_onboarding_question', 'Answer an onboarding question', 'change', 'Saves the answer to one onboarding question. question: the question key.');
 route('PUT /api/onboarding/questionnaire/plans', 'set_onboarding_health_plans', 'Choose onboarding health plans', 'change', 'Sets which health plans the agency works with in the questionnaire.');
 route('GET /api/package', 'get_package', 'Get the agency’s package', 'read', 'Modules the agency holds, what ended, what is scheduled, and the status of the agency.');
-skip('A public page.', 'GET /api/status');
-skip('Marks the notes as read when the person opens the page.', 'POST /api/release-notes/seen');
 route('POST /api/package/ask', 'ask_about_package', 'Ask SupportSync about the package', 'final', 'Sends a request for a module or a change to SupportSync. Nothing changes until SupportSync acts on it.', { fields: { text: 'what the agency needs' } });
+route('GET /api/status', 'get_service_status', 'Check whether SupportSync works', 'read', 'The public status of the service: which parts work, and open incidents.');
+skip('by_itself', 'POST /api/release-notes/seen');

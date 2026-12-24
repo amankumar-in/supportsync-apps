@@ -18,26 +18,26 @@ import { SIGNATURE_NOTE } from './common';
 import { DataTable } from '../../../platform/DataTable';
 
 type StepDraft = ProcessBody['steps'][number];
-interface Draft { id?: string; name: string; description: string; object: string; enabled: boolean; entry?: ConditionGroup; steps: StepDraft[]; lockAll: boolean; lockFields: string[]; gateField?: string; gateValues: string[]; noSelfApproval: boolean; onSubmit: Action[]; onApprove: Action[]; onReject: Action[] }
+interface Draft { id?: string; name: string; description: string; object: string; enabled: boolean; entry?: ConditionGroup; steps: StepDraft[]; lockAll: boolean; lockFields: string[]; gateField?: string; gateValues: string[]; onSubmit: Action[]; onApprove: Action[]; onReject: Action[] }
 
 const APPROVER_TYPES: Array<{ value: Approver['type']; label: string }> = [
   { value: 'supervisor_of_submitter', label: 'Submitter’s supervisor' }, { value: 'supervisor_of_owner', label: 'Record owner’s supervisor' }, { value: 'agency_role', label: 'Role' },
   { value: 'user', label: 'User' }, { value: 'record_field', label: 'User field on record' }, { value: 'team_lead', label: 'Team lead' },
 ];
 
-const blank = (object: string): Draft => ({ name: '', description: '', object, enabled: true, steps: [{ label: 'Supervisor approval', approver: { type: 'supervisor_of_submitter' }, require: 'any' }], lockAll: false, lockFields: [], gateValues: [], noSelfApproval: true, onSubmit: [], onApprove: [], onReject: [] });
+const blank = (object: string): Draft => ({ name: '', description: '', object, enabled: true, steps: [{ label: 'Supervisor approval', approver: { type: 'supervisor_of_submitter' }, require: 'any' }], lockAll: false, lockFields: [], gateValues: [], onSubmit: [], onApprove: [], onReject: [] });
 const toDraft = (p: ApprovalProcess): Draft => {
   const body = (p.body ?? { steps: [], lockFields: [] }) as ProcessBody;
   return {
     id: p.id, name: p.name, description: p.description ?? '', object: p.object, enabled: p.enabled, entry: body.entry, steps: body.steps?.length ? body.steps : blank(p.object).steps, lockAll: (body.lockFields ?? []).includes('*'), lockFields: (body.lockFields ?? []).filter((f) => f !== '*'),
-    gateField: body.gate?.field, gateValues: body.gate?.values ?? [], noSelfApproval: body.noSelfApproval ?? false, onSubmit: body.onSubmit ?? [], onApprove: body.onApprove ?? [], onReject: body.onReject ?? [],
+    gateField: body.gate?.field, gateValues: body.gate?.values ?? [], onSubmit: body.onSubmit ?? [], onApprove: body.onApprove ?? [], onReject: body.onReject ?? [],
   };
 };
 const toPayload = (d: Draft) => {
   const gate = d.gateField && d.gateValues.length ? { field: d.gateField, values: d.gateValues } : null;
   const body: ProcessBody = {
     ...(d.entry?.conditions.length ? { entry: d.entry } : {}), steps: d.steps.map((s) => ({ label: s.label.trim() || 'Approval', approver: s.approver, require: s.require ?? 'any' })), lockFields: d.lockAll ? ['*'] : d.lockFields,
-    ...(d.onSubmit.length ? { onSubmit: d.onSubmit } : {}), ...(d.onApprove.length ? { onApprove: d.onApprove } : {}), ...(d.onReject.length ? { onReject: d.onReject } : {}), noSelfApproval: d.noSelfApproval, ...(gate ? { gate } : {}),
+    ...(d.onSubmit.length ? { onSubmit: d.onSubmit } : {}), ...(d.onApprove.length ? { onApprove: d.onApprove } : {}), ...(d.onReject.length ? { onReject: d.onReject } : {}), ...(gate ? { gate } : {}),
   };
   return { name: d.name.trim(), description: d.description.trim() || null, object: d.object, enabled: d.enabled, body, gate };
 };
@@ -127,9 +127,7 @@ function ProcessEditor({ draft, onChange, onClose, onSaved }: { draft: Draft; on
           </div>
         ))}
         <Button icon={<PlusOutlined />} onClick={() => set({ steps: [...draft.steps, { label: `Approval ${draft.steps.length + 1}`, approver: { type: 'agency_role', roleKey: 'agency_admin' }, require: 'any' }] })}>Add step</Button>
-        <Form.Item className="ss-gap-top" label="Prevent self-approval" extra="If no approver is found, supervisors are asked, then agency administrators.">
-          <Switch checked={draft.noSelfApproval} onChange={(noSelfApproval) => set({ noSelfApproval })} checkedChildren="Yes" unCheckedChildren="No" />
-        </Form.Item>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">Nobody approves their own request. If no approver is found, supervisors are asked, then agency administrators.</Typography.Paragraph>
 
         <Typography.Title level={5}>Record locking</Typography.Title>
         <Form.Item label="Lock entire record"><Switch checked={draft.lockAll} onChange={(lockAll) => set({ lockAll })} checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>

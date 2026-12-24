@@ -125,7 +125,7 @@ defineAction({
   run: async (ctx, i) => {
     const org = await getRecord(ctx, 'organization', i.organization_id); if (i.contact_id) await getRecord(ctx, 'contact', i.contact_id);
     // Whoever can open a referral and works intake; nobody there, then the supervisors.
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('intake_coordinator', 'supervisor', 'agency_admin') and 'referral.view' = any(r.permissions)
+    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('intake_coordinator', 'supervisor', 'agency_admin') and 'referral.view' = any(held_permissions(m.agency_id, m.user_id))
       order by array_position(array['intake_coordinator', 'supervisor', 'agency_admin'], r.key), (select count(*) from o_task t where t.agency_id = m.agency_id and t.assignee_id = m.user_id and t.status not in ('done', 'cancelled') and t.deleted_at is null), m.created_at limit 1`, [ctx.agency.id]);
     const number = i.referral_number?.trim() || null;
     const request = await createRecord(ctx, 'crm_request', { subject: number ? `Question about referral ${number}` : 'Question about a referral', type: 'referral_status', organization_id: org.id, contact_id: i.contact_id ?? null, description: i.question, due_on: addDays(agencyToday(ctx), 2), owner_id: who?.user_id ?? ctx.user.id });
