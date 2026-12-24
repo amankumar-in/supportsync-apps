@@ -100,7 +100,9 @@ export function permissionsFor(template: RoleTemplate): string[] {
 }
 
 const NEW_CRM = ['crm_request', 'crm_gift'];
-/** Access added to standard roles after agencies were created. Each grant is applied once to every agency's
+/** Closed list: what a new version adds to a standard role now reaches every agency by itself (modules/setup/standard-roles.ts). Nothing here may ask for permissionsFor: this list
+ *  is made while the files load, before the record types are known, and once came out empty that way.
+ *  Access added to standard roles after agencies were created. Each grant is applied once to every agency's
  *  standard role of that key (custom roles and anything an agency removed later are left alone). */
 export const roleGrants: Array<{ version: number; role: string; permissions: string[]; why: string }> = [
   { version: 1, role: 'intake_coordinator', permissions: ['exchange_file.view', 'exchange_file.create', 'exchange_file.edit', 'exchange_profile.view', 'exchange_connection.view', 'exchange_mapping.view'], why: 'Intake staff receive and apply the plan’s member files.' },
@@ -115,6 +117,5 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   ...['clinician', 'agency_admin'].map((role) => ({ version: 7, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
   { version: 8, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer approves aggregate data before it leaves the agency.' },
   { version: 9, role: 'auditor', permissions: ['credentialing.read'], why: 'An auditor reads the credentialing register and changes nothing.' },
-  ...roleTemplates.filter((t) => permissionsFor(t).includes('task.edit')).map((t) => ({ version: 10, role: t.key, permissions: TASK_ACTIONS, why: 'Assigning, completing and canceling a task became their own permissions; who could before still can.' })),
   ...STAFF_ROLES.map((role) => ({ version: 10, role, permissions: ['view', 'create', 'edit'].map((a) => `staff_personal_contact.${a}`), why: 'Every staff member keeps their own home address, phone and email.' })),
 ];
