@@ -1,0 +1,118 @@
+---
+/** A piece of the app, drawn as a page part so that it is sharp and readable at every size. It shows only what the app shows. */
+import Icon from '../Icon.astro';
+interface Props { piece: 'member' | 'visit' | 'note' | 'claim' | 'units' | 'day' | 'summary' | 'queue'; /** The summary is about a man. */ he?: boolean; /** The member's next appointment, when it is not the usual one. */ next?: string; /** The note is signed already. */ signed?: boolean }
+const { piece, he = false, next = 'Tuesday, January 5, 9:30 AM', signed = false } = Astro.props;
+const steps = piece === 'claim'
+  ? [['Draft', 'Nov 2'], ['Approved', 'Nov 3'], ['Sent', 'Nov 3'], ['With the payer', 'Nov 4'], ['Decided', 'Nov 18']]
+  : [['Referral'], ['Outreach'], ['Enrolled'], ['Closing'], ['Closed']];
+const at = piece === 'claim' ? 5 : 2;
+---
+<div class={`ui ${piece}`} role="img" aria-label={{
+  member: 'Member record of Gloria Mendez: enrolled in Enhanced Care Management, with the case stages and the next appointment.',
+  visit: 'Home visit on Tuesday, October 6, 10 to 11 AM, with Riley Park. Completed.',
+  note: signed ? 'Signed progress note of the home visit.' : 'Progress note with a narrative and a Write with AI button.',
+  claim: 'Claim with two services, a total of $162.50 and its steps from draft to paid.',
+  units: 'Authorization with 10 of 120 units used, active until March 14, 2027.',
+  day: 'Calendar with visits for two days and three staff members.',
+  queue: 'Billing work queues with the number of items and the amount in each.',
+  summary: 'AI summary for a visit: recent care, questions to ask today and links to the notes.',
+}[piece]}>
+  <div aria-hidden="true">
+  {piece === 'member' && <>
+    <div class="who"><span class="face"><Icon name="user" size="1.6em" /></span><div><p class="name">Mendez, Gloria <span class="tag good">Active</span></p><p class="dim">Enhanced Care Management, Enrolled</p><p class="dim">Care manager Casey Morales</p></div></div>
+    {next && <p class="next"><Icon name="calendar-blank" size="1.3em" /><span>Next appointment: <b>{next}</b></span></p>}
+  </>}
+  {(piece === 'member' || piece === 'claim') && <>
+    {piece === 'claim' && <><p class="name">Claim CLM-001284 <span class="tag good">Paid</span></p><p class="dim"><span class="to">Mendez, Gloria,</span> Community Health Plan</p></>}
+    <ol class="track">{steps.map(([s, d], i) => <li class:list={{ done: i < at, on: i === at }}><i>{i < at && <Icon name="check" size=".8em" />}</i><b>{s}</b>{d && <span>{d}</span>}</li>)}</ol>
+  </>}
+  {piece === 'claim' && <div class="lines">
+    <p><span><code>G9008 U1</code><small>ECM in person, clinical staff</small></span><span>Oct 6</span><span>$112.50</span></p>
+    <p><span><code>G9012 U2 GQ</code><small>ECM phone or telehealth, non&#8209;clinical staff</small></span><span>Oct 20</span><span>$50.00</span></p>
+    <p class="sum"><span>Total</span><span></span><b>$162.50</b></p>
+  </div>}
+  {piece === 'visit' && <>
+    <div class="slot"><p class="date"><span>Oct</span><b>6</b></p><div class="event"><p><Icon name="house" size="1.15em" /><b>Home visit, Gloria M.</b></p><p>Tuesday, 10 – 11 AM</p></div></div>
+    <p class="row"><span class="dim">Staff</span><span>Riley Park</span></p><p class="row"><span class="dim">Status</span><span class="tag good">Completed</span></p>
+  </>}
+  {piece === 'note' && <>
+    <p class="bar"><b class="name">Home visit</b>{signed ? <span class="tag good">Signed</span> : <span class="btn"><Icon name="sparkle" size="1.15em" />Write with AI</span>}</p>
+    <p class="cap">Narrative</p>
+    <p class="say">Visited Gloria at home. She has her new blood pressure cuff and showed me two readings. We set up a ride for her clinic visit on {signed ? 'October 20' : 'January 11'} and reviewed the papers for her housing application.</p>
+    <p class="bar end"><span class="dim">{signed ? 'Oct 6' : 'Dec 22'}, 10:00 to 11:00 AM</span>{signed ? <span>Riley Park</span> : <span class="btn solid"><Icon name="signature" size="1.15em" />Sign note</span>}</p>
+  </>}
+  {piece === 'units' && <>
+    <p class="bar"><b class="name">Authorization</b><span class="tag good">Active</span></p>
+    <p class="to">Mendez, Gloria</p><p class="dim">Enhanced Care Management</p><p class="row"><span>Units used</span><b>10 of 120</b></p><p class="meter"><i style="width:8.3%"></i></p>
+    <p class="row"><span class="dim">End date</span><span>Mar 14, 2027</span></p>
+  </>}
+  {piece === 'queue' && <>
+    <p class="name">Work queues</p>
+    <div class="lines queue"><p class="dim"><span>Work queue</span><span>Items</span><span>At stake</span></p>{[['Charges on hold', '10', '$1,103.45'], ['Ready to bill', '3', '$225.00'], ['Draft claims to approve', '2', '$150.00'], ['No answer after 30 days', '3', '$487.50'], ['Remittances to post', '1', '$280.00']].map(([a, n, m]) => <p><b>{a}</b><span>{n}</span><span>{m}</span></p>)}</div>
+  </>}
+  {piece === 'day' && <div class="cal">
+    <div class="hours">{[9, 10, 11, 12, 1, 2, 3].map((h, i) => <span style={`top:${(i + .25) / 6.5 * 100}%`}>{h}{i < 3 ? 'am' : 'pm'}</span>)}</div>
+    {[['Mon', '4', [[9, 1, 'g', 'house', 'Home visit, Alma R.', '9 – 10 AM'], [11, .55, 'p', 'phone', 'Phone check-in, Ben O.', ''], [14, 1, 'b', '', 'Assessment, Ines D.', '2 – 3 PM']]], ['Tue', '5', [[9.5, .8, 'g', '', 'Office visit, Gloria M.', '9:30 – 10:15 AM'], [11, .55, 'p', 'video-camera', 'Video visit, Hiro T.', ''], [13.5, .8, 'b', '', 'Community visit, Ines D.', '1:30 – 2:15 PM']]]].map(([d, n, ev]: any) => <div><p class="date"><span>{d}</span><b>{n}</b></p><div class="col">{ev.map(([at, len, c, icon, t, h]: any) => <p class:list={['ev', c]} style={`top:${(at - 8.75) / 6.5 * 100}%;height:${len / 6.5 * 100}%`}><span>{icon && <Icon name={icon} size="1em" />}<em>{t}</em></span>{h && <small>{h}</small>}</p>)}</div></div>)}
+  </div>}
+  {piece === 'summary' && <>
+    <p class="name">Summary for the {he ? '3:30 PM' : '9:00 AM'} visit</p><p class="to">{he ? 'Osei, Samuel' : 'Rivera, Alma'}</p>
+    <ul>{(he ? ['Samuel is taking his blood pressure pills with breakfast and uses a weekly pill box.', 'He needs a ride to his eye exam on January 14.'] : ['Alma is checking her blood sugar most mornings with her new meter.', 'She missed her last clinic visit because she had no ride. A ride is booked for January 11.']).map((x) => <li>{x}</li>)}</ul>
+    <p class="cap">Ask today</p><ul>{(he ? ['Has he had any dizziness since the dose changed?', 'Who can go with him to the eye exam?'] : ['How have her morning readings been this week?', 'Does the January 11 clinic visit still work for her?']).map((x) => <li>{x}</li>)}</ul>
+    <p class="dim">Written with AI from <span class="to">note&nbsp;Dec&nbsp;22</span>, <span class="to">note&nbsp;Dec&nbsp;15</span></p>
+  </>}
+  </div>
+</div>
+<style>
+  .ui { container-type: inline-size; font-size: .9375rem; line-height: 1.45; color: #16243a; background: #fff; border-radius: .875rem; padding: 1.35em 1.45em; }
+  :where(.ui) :where(p, ul, ol) { margin: 0; }
+  .name { font-size: 1.27em; line-height: 1.25; font-weight: 680; letter-spacing: -.012em; color: var(--navy); }
+  .dim { color: #55647c; }
+  .to { color: #1f51bb; }
+  .cap { margin-top: .9em; font-weight: 660; color: var(--navy); }
+  .tag { display: inline-block; margin-left: .3em; padding: .12em .55em; border-radius: .35em; font-size: .8125rem; font-weight: 580; letter-spacing: 0; vertical-align: .14em; }
+  .row .tag, .bar .tag { margin: 0; vertical-align: 0; }
+  .good { color: #14713e; background: #e2f4e8; } .info { color: #1f51bb; background: #e6eefd; }
+  .who { display: flex; gap: .9em; }
+  .face { flex: none; display: grid; place-items: center; width: 3.1em; height: 3.1em; border-radius: 50%; background: #dfe7f3; color: var(--navy); }
+  .next { display: flex; align-items: center; gap: .65em; margin-top: 1em; padding: .7em .85em; border-radius: .5em; background: #edf3fe; box-shadow: inset 0 0 0 1px #c5d6f7; }
+  .next :global(svg) { flex: none; color: var(--blue); }
+  .track { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-top: 1.5em; font-size: .8667em; line-height: 1.3; }
+  .track li { position: relative; padding-right: .4em; color: #55647c; }
+  .track li::before { content: ''; position: absolute; top: .52em; left: 0; right: 0; height: 2px; background: #dbe3ee; }
+  .track li:last-child::before { display: none; }
+  .track .done::before { background: var(--navy); }
+  .track i { position: relative; display: grid; place-items: center; width: 1.2em; height: 1.2em; margin-bottom: .5em; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 2px #cdd7e5; }
+  .track .done i { background: var(--navy); color: #fff; box-shadow: none; }
+  .track .on i { box-shadow: inset 0 0 0 .34em var(--coral); }
+  .track b { display: block; font-weight: 520; } .track .done b, .track .on b { color: var(--navy); } .track .on b { font-weight: 680; }
+  .track span { display: block; font-size: .92em; }
+  .lines { margin-top: 1.1em; }
+  .lines p { display: grid; grid-template-columns: 1fr 3.8em 4.6em; gap: .5em; padding: .6em 0; border-top: 1px solid #e3e9f2; }
+  .lines p > :last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .lines code { font: 600 .92em ui-monospace, 'SFMono-Regular', Menlo, monospace; color: var(--navy); } .lines small { display: block; font-size: .8667em; color: #55647c; }
+  .lines .sum { font-weight: 660; color: var(--navy); padding-bottom: 0; }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+  .bar.end { margin-top: 1.1em; }
+  .btn { display: inline-flex; align-items: center; gap: .45em; flex: none; padding: .42em .8em; border-radius: .5em; font-size: .9333em; font-weight: 560; color: var(--navy); box-shadow: inset 0 0 0 1px #ccd6e4; }
+  .btn :global(svg) { color: var(--coral); }
+  .btn.solid { color: #fff; background: var(--blue); box-shadow: none; } .btn.solid :global(svg) { color: #fff; }
+  .say { margin-top: .35em; font-size: 1.0333em; line-height: 1.55; }
+  .row { display: flex; justify-content: space-between; margin-top: .75em; }
+  .meter { height: .4em; margin-top: .5em; border-radius: 1em; background: #e3e9f2; overflow: hidden; } .meter i { display: block; height: 100%; background: var(--blue); }
+  .slot { display: flex; gap: .95em; }
+  .date { flex: none; text-align: center; line-height: 1.1; color: #55647c; } .date span { display: block; font-size: .8em; text-transform: uppercase; } .date b { font-size: 1.65em; font-weight: 560; color: var(--navy); }
+  .event { flex: 1; padding: .6em .8em; border-radius: .45em; background: #6b4a9c; color: #fff; } .event p { display: flex; white-space: nowrap; align-items: center; gap: .45em; }
+  .cal { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) minmax(0, 1fr); }
+  .hours { position: relative; height: 21em; margin-top: 3.6em; } .hours span { position: absolute; right: .7em; transform: translateY(-50%); font-size: .76em; color: #55647c; }
+  .cal > div + div + div { border-left: 1px solid #e3e9f2; }
+  .col { position: relative; height: 21em; margin-top: .8em; background: repeating-linear-gradient(transparent 0 calc(100% / 6.5 - 1px), #e8edf5 calc(100% / 6.5 - 1px) calc(100% / 6.5)) 0 calc(21em / 6.5 * .25); }
+  .ev { position: absolute; left: .3em; right: .5em; overflow: hidden; padding: .22em .55em; border-radius: .35em; font-size: .8667em; line-height: 1.35; color: #fff; }
+  .ev span { display: flex; align-items: center; gap: .35em; font-weight: 580; white-space: nowrap; } .ev small { display: block; font-size: .94em; opacity: .95; }
+  .ev em { overflow: hidden; text-overflow: ellipsis; font-style: normal; } .ev :global(svg) { flex: none; }
+  .queue p { grid-template-columns: 1fr 3em 5.5em; } .queue b { font-weight: 640; color: var(--navy); } .queue p > :nth-child(2) { text-align: right; } .queue p:first-child { border-top: 0; }
+  .g { background: #2f7a4b; } .p { background: #6b4a9c; } .b { background: #2a5b9c; }
+  .summary ul { display: grid; gap: .35em; margin-top: .55em; padding-left: 1.1em; list-style: disc; } .summary .cap + ul { margin-top: .3em; } .summary p.dim { margin-top: 1em; }
+  .bar.end .dim, .to { white-space: nowrap; }
+  @container (max-width: 21rem) { .track { font-size: .76em; } .track li { padding-right: .35em; } .bar.end { font-size: .9em; } .cal { grid-template-columns: 2.6em minmax(0, 1fr); } .cal > div:nth-child(2) { display: none; } }
+</style>

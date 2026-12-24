@@ -1,15 +1,16 @@
 ---
 import logo from '../assets/logo.svg?url';
+import reversed from '../assets/logo-reversed.svg?url';
 import Icon from './Icon.astro';
 import { APP_URL } from '../settings';
 import { DEMO, PLAIN, PRODUCT, PROGRAMS } from '../content/navigation';
 
-const { sky } = Astro.props;
+const { sky, night } = Astro.props;
 const here = Astro.url.pathname;
 ---
-<header class:list={['head', { sky }]}>
+<header class:list={['head', { sky, night }]}>
   <div class="wrap bar">
-    <a class="home" href="/"><img src={logo} alt="SupportSync home" width="327" height="48" /></a>
+    <a class="home" href="/"><img src={night ? reversed : logo} alt="SupportSync home" width="327" height="48" /></a>
     <nav class="menu" aria-label="Main">
       {[PRODUCT, PROGRAMS].map((group) => (
         <div class="group" data-menu>
@@ -47,6 +48,9 @@ const here = Astro.url.pathname;
 <style>
   .head { position: sticky; top: 0; z-index: 20; background: var(--white); }
   .head.sky { background: var(--sky); }
+  .head.night { background: var(--navy); }
+  .night .menu > a, .night .group > button, .night .sign, .night .open { color: #fff; }
+  .night .menu > a:hover, .night .group > button:hover, .night .group > button[aria-expanded='true'] { background: rgb(255 255 255 / .12); }
   .bar { display: flex; align-items: center; gap: 2.25rem; min-height: 5rem; }
   .home { flex: none; }
   .home img { width: 11.25rem; }

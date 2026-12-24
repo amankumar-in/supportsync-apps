@@ -1,0 +1,55 @@
+---
+/* Direction C: the people who use it, with the product in the same picture. */
+import { Picture } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import Ui from '../../components/ui/Ui.astro';
+import { DEMO } from '../../content/navigation';
+import { HERO, PLATFORM } from '../../content/home';
+import office from '../../assets/photos/office.jpg'; import kitchen from '../../assets/photos/kitchen.jpg';
+const [care, notes, schedule, billing] = PLATFORM.parts;
+---
+<Base title="Direction C" description="Draft" draft>
+  <section class="hero">
+    <div class="words"><h1>{HERO.title}</h1><p class="lead">{HERO.text}</p><p class="act"><a class="button" href={DEMO}>{HERO.demo}</a><a class="button plain" href="#product">{HERO.see}</a></p></div>
+    <div class="scene">
+      <Picture src={office} alt="A care supervisor and a billing specialist work together in an agency office." formats={['avif', 'webp']} widths={[700, 1100, 1600, 2000]} sizes="(max-width: 60rem) 100vw, 58vw" quality={74} loading="eager" />
+      <div class="u1"><Ui piece="member" /></div><div class="u2"><Ui piece="units" /></div>
+    </div>
+  </section>
+  <section class="parts" id="product">
+    <div class="wrap">
+      <div class="top"><h2>{PLATFORM.title}</h2><p class="lead">{PLATFORM.text}</p></div>
+      <div class="bento">
+        <article class="care"><Picture src={kitchen} alt="A care manager visits a member at his kitchen table." formats={['avif', 'webp']} widths={[700, 1100, 1500, 2000]} sizes="(max-width: 60rem) 92vw, 48rem" quality={74} /><div class="over"><Ui piece="summary" he /></div><div class="say"><h3>{care.title}</h3><p>{care.text}</p><a class="link" href={care.link.href}>{care.link.label}</a></div></article>
+        <article class="notes"><div class="shot"><Ui piece="note" /></div><div class="say"><h3>{notes.title}</h3><p>{notes.text}</p><a class="link" href={notes.link.href}>{notes.link.label}</a></div></article>
+        <article class="schedule"><div class="shot"><Ui piece="day" /></div><div class="say"><h3>{schedule.title}</h3><p>{schedule.text}</p><a class="link" href={schedule.link.href}>{schedule.link.label}</a></div></article>
+        <article class="billing"><div class="shot"><Ui piece="claim" /></div><div class="say"><h3>{billing.title}</h3><p>{billing.text}</p><a class="link" href={billing.link.href}>{billing.link.label}</a></div></article>
+      </div>
+    </div>
+  </section>
+</Base>
+<style>
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) 55vw; min-height: min(calc(100dvh - 5rem), 50rem); }
+  .words { align-self: center; padding: 2.5rem 4rem 6rem max(var(--edge), calc((100vw - var(--wide)) / 2)); }
+  h1 { font-size: clamp(2.5rem, 1.4rem + 2.9vw, 3.875rem); line-height: 1.03; font-weight: 680; letter-spacing: -.036em; }
+  .words .lead { margin-top: 1.4rem; font-size: 1.1875rem; }
+  .act { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.9rem; }
+  .plain { box-shadow: inset 0 0 0 1.5px var(--line); }
+  .scene { position: relative; } .scene > :global(picture) { position: absolute; inset: 0; } .scene > :global(picture img) { width: 100%; height: 100%; object-fit: cover; object-position: 60% 0; border-radius: 0 0 0 2.5rem; }
+  .u1, .u2 { position: absolute; } .scene :global(.ui) { box-shadow: 0 1.5rem 3.5rem rgb(11 31 58 / .3); }
+  .u1 { left: -2.5rem; bottom: 2.75rem; width: 30rem; } .u2 { right: 2.25rem; top: 2.25rem; width: 17rem; }
+  .parts { padding-block: var(--gap-section); }
+  .top { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; align-items: end; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3.25rem); font-weight: 680; }
+  .bento { display: grid; grid-template-columns: repeat(12, 1fr); gap: 1.5rem; margin-top: 3.25rem; }
+  article { display: flex; flex-direction: column; border-radius: 1.25rem; overflow: hidden; background: var(--mist); }
+  .say { margin-top: auto; padding: 1.75rem 2.25rem 2.25rem; } .say p { margin: .4rem 0 .8rem; max-width: 36rem; } h3 { font-size: 1.625rem; }
+  .shot { display: grid; place-items: center; flex: 1; padding: 2.25rem 2.25rem .5rem; } .shot :global(.ui) { width: 100%; max-width: 34rem; box-shadow: 0 1rem 2.25rem rgb(11 31 58 / .12); }
+  .care { position: relative; grid-column: span 7; } .care > :global(picture img) { width: 100%; height: 25rem; object-fit: cover; object-position: 50% 22%; }
+  .care .say { max-width: 21.75rem; padding-right: 0; } .over { position: absolute; right: 1.75rem; bottom: 1.75rem; width: 21.5rem; } .over :global(.ui) { font-size: .875rem; box-shadow: 0 1rem 2.5rem rgb(11 31 58 / .24); }
+  .notes { grid-column: span 5; background: var(--sky); } .schedule { grid-column: span 5; } .billing { grid-column: span 7; background: var(--sky); }
+  @media (max-width: 75rem) { .u2 { display: none; } .over { position: static; width: auto; margin: -5rem 2rem 0; } .care .say { max-width: none; } }
+  @media (max-width: 60rem) { .hero { grid-template-columns: 1fr; min-height: 0; } .words { justify-self: start; max-width: 44rem; padding: 1.75rem var(--edge) 2.25rem; } .scene { height: 34rem; } .scene > :global(picture img) { border-radius: 0; } .u1 { left: var(--edge); right: var(--edge); width: auto; max-width: 30rem; bottom: -2.5rem; } .top { grid-template-columns: 1fr; } article:nth-child(n) { grid-column: 1 / -1; } .parts { padding-top: calc(var(--gap-section) + 2.5rem); } }
+  @media (max-width: 40rem) { .scene { height: 27rem; } .scene > :global(picture img) { height: 76%; object-position: 60% 0; } .u1 :global(.ui) { font-size: .8438rem; } .u1 { bottom: 0; } .parts { padding-top: var(--gap-section); }
+    .care > :global(picture img) { height: 17rem; } .over { position: static; width: auto; margin: -3rem 1rem 0; } .care .say { padding-right: 1.25rem; } .shot { padding: 1.25rem 1rem 0; } .say { padding: 1.4rem 1.25rem 1.6rem; } .bento { margin-top: 2.25rem; } }
+</style>
