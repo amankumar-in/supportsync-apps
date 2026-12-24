@@ -21,6 +21,7 @@ for file in (os.path.join(ROOT, '.env'), os.path.expanduser('~/.config/secrets.e
             if m: S[m[1]] = m[2].strip().strip('\'"')
 DRY = '--dry' in sys.argv
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
+WAIT = 10
 
 
 def stop(why):
@@ -78,11 +79,32 @@ def deploy(app, commit):
     started = coolify('/deploy?uuid=' + uuid, 'POST'); job = ((started.get('deployments') or [{}])[0]).get('deployment_uuid')
     if not job: stop(f'the release of the {name} did not start')
     for _ in range(120):
-        time.sleep(10); d = coolify('/deployments/' + job)
+        time.sleep(WAIT); d = coolify('/deployments/' + job)
         if d.get('status') in ('finished', 'failed', 'cancelled', 'cancelled-by-user'): break
     # The host starts the new version, waits until it reports healthy, and only then moves the traffic. When it does not get healthy, the earlier one goes on.
     if d.get('status') != 'finished': stop(f'the {name} ended with "{d.get("status")}"; the version before it goes on running')
     print(f'{name}: {commit[:9]} runs since {time.strftime("%H:%M:%SZ", time.gmtime())}', flush=True)
+
+
+def settings(commit):
+    """What the host has to know travels with the release, so that it never keeps an older setting.
+    A new version takes over only after it answers at its health address; until then, and when it never does, the running one stays.
+    The one that is replaced has 40 seconds to finish what it began (api/src/lib/leaving.ts)."""
+    conf = git('show', f'{commit}:web/server/site.conf') + '\n'  # which pages other websites may show inside themselves, what is cached
+    for app, path, start, more in (('COOLIFY_API_APP_UUID', '/health', 300, {}), ('COOLIFY_WEB_APP_UUID', '/up', 10, {'custom_nginx_configuration': base64.b64encode(conf.encode()).decode()})):
+        want = {'health_check_enabled': True, 'health_check_path': path, 'health_check_return_code': 200, 'health_check_interval': 5, 'health_check_timeout': 5, 'health_check_retries': 10, 'health_check_start_period': start}
+        coolify('/applications/' + need(app), 'PATCH', {**want, 'stop_grace_period': 40, **more})
+        has = coolify('/applications/' + need(app)); missing = [k for k, v in want.items() if has.get(k) != v] + ([] if (has.get('settings') or {}).get('stop_grace_period') == 40 else ['stop_grace_period'])
+        if missing: stop('the host did not take these settings: ' + ', '.join(missing) + '; nothing was started')
+
+
+def tidy():
+    """Every release leaves about 1.5 GB of images behind, and a full disk stops the databases. What runs and the last three releases stay, so that a way back builds nothing."""
+    if any(running(a) is None for a in ('COOLIFY_API_APP_UUID', 'COOLIFY_WEB_APP_UUID')): return
+    seen = [x for e in reversed(entries()) if e['ok'] for x in re.findall(r'\b[0-9a-f]{40}\b', e['what'])]
+    keep = list(dict.fromkeys([running('COOLIFY_API_APP_UUID'), running('COOLIFY_WEB_APP_UUID'), *seen]))[:4]
+    code, out, _ = host('\n'.join(f'''docker images {need(a)} --format '{{{{.Repository}}}}:{{{{.Tag}}}}' | grep -vE ':({"|".join(keep)})$' | xargs -r docker rmi >/dev/null 2>&1 || true''' for a in ('COOLIFY_API_APP_UUID', 'COOLIFY_WEB_APP_UUID')) + "\ndf -h / | tail -1 | awk '{print $4 \" free, \" $5 \" used\"}'")
+    print('server disk:', out if not code else 'older images were not removed')
 
 
 def look():
@@ -94,7 +116,7 @@ def look():
             ('the browser\'s first question', answers(api + '/api/meta', {'Origin': web, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'content-type,x-agency-id'}, 'OPTIONS') in (200, 204)),
             ('the sign-in page', answers(web + '/sign-in') == 200), ('the member website', answers(web + '/my') == 200)) if not good]
         if not wrong: print('looked at from outside: health, sign-in page, member website: all answer'); return
-        time.sleep(10)
+        time.sleep(WAIT)
     stop('no good answer from ' + ', '.join(wrong) + '. Way back: python3 server/release.py back')
 
 
@@ -106,11 +128,16 @@ def backup():
     print(last, flush=True)
 
 
-def previous():
+def entries():
     code, out, err = host(f'touch {KEPT}/releases.log; cat {KEPT}/releases.log')
     if code: stop('the list of releases cannot be read: ' + err[:150])
-    done = [json.loads(x) for x in out.splitlines() if x.startswith('{')]
-    return next((x['what'].split()[-1] for x in reversed(done) if x['ok'] and x['what'].startswith('released ')), None)
+    return [json.loads(x) for x in out.splitlines() if x.startswith('{')]
+
+
+def previous(now):
+    """The version before the last release. After a way back that version runs already, and there is nothing before it."""
+    was = next((x['what'].split()[-1] for x in reversed(entries()) if x['ok'] and x['what'].startswith('released ')), None)
+    return was if was != now else None
 
 
 def checked(commit):
@@ -141,7 +168,7 @@ def commit_of(name):
 def main():
     what = args[0] if args else ''
     if what not in ('release', 'back', 'show'): print(__doc__); sys.exit(2)
-    server, pages = running('COOLIFY_API_APP_UUID'), running('COOLIFY_WEB_APP_UUID'); before = previous()
+    server, pages = running('COOLIFY_API_APP_UUID'), running('COOLIFY_WEB_APP_UUID'); before = previous(server)
     print(f'runs now: server {server[:9]}, pages {pages[:9]}; before the last release: {(before or "not written down")[:9 if before else None]}')
     if what == 'show':
         if before: print('a way back', 'stops the server for a few minutes and takes the agencies\' keys back' if undoes_keys(server, before) else 'needs no stop')
@@ -150,11 +177,10 @@ def main():
         to = commit_of(args[1] if len(args) > 1 else 'origin/main')
         if git('merge-base', '--is-ancestor', server, to, ok=True) is None: stop('that version is older than the one that runs. Use "back".')
         checked(to)
-        if DRY: print(f'would: back up, send the web server\'s settings, start server and pages of {to[:9]}, look from outside'); return
+        if DRY: print(f'would: back up, send the settings (health checks, 40 seconds to finish, web server), start server and pages of {to[:9]}, look from outside'); return
         backup()
-        conf = git('show', f'{to}:web/server/site.conf')
-        coolify('/applications/' + need('COOLIFY_WEB_APP_UUID'), 'PATCH', {'custom_nginx_configuration': base64.b64encode((conf + '\n').encode()).decode()})
-        deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'released {to} before it {server}'); look(); return
+        settings(to)
+        deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'released {to} before it {server}'); look(); tidy(); return
     to = commit_of(args[1]) if len(args) > 1 else before
     if not to: stop('the version before is not written down. Name it: back <commit>')
     keys = undoes_keys(server, to)
@@ -163,13 +189,12 @@ def main():
     if keys:
         # The running version undoes its encryption, with the server's own settings, which are passed from one container to the other and written nowhere.
         code, out, err = host(f'''c=$(docker ps -q --filter "name=^{need('COOLIFY_API_APP_UUID')}-" | head -1); [ -n "$c" ]; i=$(docker inspect "$c" --format '{{{{.Config.Image}}}}'); n=$(docker inspect "$c" --format '{{{{range $k, $v := .NetworkSettings.Networks}}}}{{{{$k}}}} {{{{end}}}}' | cut -d' ' -f1)
-docker stop -t 30 "$c" >/dev/null
+docker stop -t 45 "$c" >/dev/null
 docker run --rm --network "$n" --volumes-from "$c" --env-file <(docker inspect "$c" --format '{{{{range .Config.Env}}}}{{{{println .}}}}{{{{end}}}}') --entrypoint node "$i" dist/scripts/go-back.js --server-is-stopped || {{ docker start "$c" >/dev/null; echo "started again"; exit 1; }}''')
         print(out)
         if code: stop('the keys could not be taken back; the server was started again as it was. ' + err[-200:])
-    conf = git('show', f'{to}:web/server/site.conf')
-    coolify('/applications/' + need('COOLIFY_WEB_APP_UUID'), 'PATCH', {'custom_nginx_configuration': base64.b64encode((conf + '\n').encode()).decode()})
+    settings(to)
     deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'went back to {to} from {server}'); look()
 
 
-main()
+if __name__ == '__main__': main()
