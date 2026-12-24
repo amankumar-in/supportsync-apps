@@ -112,6 +112,8 @@ h3 { font-size: clamp(25px, 2.3vw, 32px); font-weight: 750; line-height: 1.16; l
 .owner { padding-block: 130px; }
 .owner-text { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 72px; align-items: start; }
 .owner-text p { font-size: 20px; padding-top: 4px; }
+.owner-text p + p { margin-top: 14px; }
+.privacy { margin-top: 120px; }
 .cases { margin-top: 56px; width: 100%; }
 
 .programs { background: #e6eff4; padding-block: 120px; }
@@ -190,6 +192,7 @@ footer p { max-width: 52em; margin-top: 8px; }
   .became li { grid-template-columns: 32px 1fr; gap: 14px; padding-left: 20px; min-height: 0; margin-top: 22px; align-items: start; } .became svg { width: 32px; }
   .question { margin-top: 80px; }
   .owner, .programs, .faq { padding-block: 80px; }
+  .privacy { margin-top: 80px; }
   .cases { width: 100%; height: auto; }
   .programs ul { grid-template-columns: minmax(0, 1fr); gap: 32px; margin-top: 44px; }
   .programs li { display: grid; grid-template-columns: 36px 1fr; gap: 18px; } .programs li svg { width: 36px; margin: 0; }
