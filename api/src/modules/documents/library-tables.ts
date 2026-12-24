@@ -1,6 +1,7 @@
 // Tables of the document library: sharing, links, requests, locks, comments, shortcuts, uploads in parts and the
 // unfiled queue. Additive only.
 import { registerDdl } from '../../platform/ddl.js';
+import './tables.js'; // Its statements change tables that this file makes first.
 
 registerDdl(
   // One grant per file or folder and per person, role, team or the whole agency. Rights flow down folders.
