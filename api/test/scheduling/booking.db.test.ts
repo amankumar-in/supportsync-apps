@@ -125,6 +125,21 @@ describe.skipIf(!url)('booking and check-in', () => {
     await run(admin, 'save_check_in_point', { id: point.id, name: 'Front desk', new_address: true }); await expect(checkInHere(token, { last_name: 'Dogwood', date_of_birth: '1980-01-01' }, 'ip')).rejects.toThrow();
   });
 
+  it('gives the member the forms of the visit to complete themselves at check-in (SCHD-227)', async () => {
+    const { checkInHere } = await import('../../src/modules/scheduling/kiosk.js'); const forms = await import('../../src/modules/clinical/forms.js');
+    const definition = { schema: 1 as const, key: 'zz_door', title: 'ZZTEST At the door', languages: ['en' as const], settings: { whoMayFill: ['staff' as const, 'member' as const] }, pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'news', type: 'short_text' as const, label: 'Anything new?' }] }] }] };
+    const made = await forms.createForm(admin, { key: 'zz_door', name: 'ZZTEST At the door', category: 'other', definition: definition as any }); const form = made.form.id as string;
+    await forms.publishForm(admin, form);
+    const type = (await make('appointment_type', { name: 'ZZTEST With a form', required_forms: [form] })).id;
+    const who = await member('Hazel'); await visit(19, 9, who, { appointment_type_id: type }); setNow(at(19, 8, 50));
+    const point = (await run(admin, 'save_check_in_point', { name: 'ZZTEST Side door' })).point; const token = point.url.split('/').pop();
+    const got = await checkInHere(token, { last_name: 'Hazel', date_of_birth: '1980-01-01' }, 'ip');
+    expect(got).toMatchObject({ found: true, paperwork: true, own: { forms_path: expect.stringMatching(/^\/form\//), sign_path: null, desk: false } });
+    // Nothing is filled in for them.
+    const [response] = await db.query<{ status: string; answers: unknown }>(`select status, answers from o_form_response where member_id = $1 and form_id = $2`, [who, form]);
+    expect(response!.status).not.toMatch(/completed|signed/);
+  });
+
   it('asks once how a visit went and takes one answer', async () => {
     const f = await import('../../src/modules/scheduling/feedback.js'); const who = await member('Fir'); const id = await visit(18, 9, who); setNow(at(18, 13)); await actions.changeStatus(ana, id, 'complete');
     expect(await f.askMembersForFeedback(admin.agency)).toBe(0); await set({ feedback_after_visit: true });
