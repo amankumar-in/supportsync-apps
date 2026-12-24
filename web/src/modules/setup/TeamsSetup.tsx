@@ -29,7 +29,7 @@ export function TeamsSetup() {
     } catch (e) { problem(e); } finally { setBusy(false); }
   };
   const remove = (team: Team) => modal.confirm({
-    title: `Delete team “${team.name}”?`, content: 'People on the team stay, with no team.', okText: 'Delete', okButtonProps: { danger: true },
+    title: `Delete team “${team.name}”?`, content: 'People on the team stay, but are no longer on a team.', okText: 'Delete', okButtonProps: { danger: true },
     onOk: async () => { try { await api(`/api/setup/teams/${team.id}`, { method: 'DELETE' }); await refresh(); void message.success('Team deleted'); } catch (e) { problem(e); } },
   });
   return (

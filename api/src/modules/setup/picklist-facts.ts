@@ -6,10 +6,10 @@ const MEDI_CAL = ['closure_reason', 'cs_discontinue', 'ecm_core_service', 'ecm_p
 const LAW = ['amendment_decision', 'delay_form', 'disclosure_basis', 'disclosure_category', 'med_schedule_class', 'privacy_decision', 'privacy_exception', 'privacy_risk'];
 export const LOCK_LISTS = [...STANDARD, ...MEDI_CAL, ...LAW];
 export function lockReason(key: string): string {
-  if (STANDARD.includes(key)) return 'These values come from a national standard. Claims, files and forms carry them as they are.';
-  if (MEDI_CAL.includes(key)) return 'These values come from the Medi-Cal program. Reports and health plan files carry them as they are.';
+  if (STANDARD.includes(key)) return 'These values come from a national standard and can’t be changed.';
+  if (MEDI_CAL.includes(key)) return 'These values come from Medi-Cal and can’t be changed.';
   if (LAW.includes(key)) return 'These values follow federal and state law.';
-  return 'SupportSync decides its next steps from these values, so they are the same in every agency.';
+  return 'SupportSync uses these values to drive workflows, so they can’t be changed.';
 }
 
 /** Screens that offer a list outside the fields of a record. Their values cannot be counted, so a value there is deactivated and never deleted. */

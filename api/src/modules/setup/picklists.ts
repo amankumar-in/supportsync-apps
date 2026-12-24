@@ -42,8 +42,8 @@ export async function applyPicklist(ctx: Ctx, key: string, state: SetupState, ho
   // A value the agency added can only go when nothing holds it.
   const gone = state && how.source === 'change' ? (live ?? []).filter((o) => !seen.has(o.value)) : [];
   if (gone.length) {
-    if (LIST_PLACES[key]) throw badRequest(`${gone[0]!.label} may be on file. Deactivate it instead.`);
-    const held = await recordsWith(ctx.agency.id, key); for (const o of gone) { const n = held.filter((h) => h.value === o.value).reduce((a, h) => a + h.n, 0); if (n) throw badRequest(`${o.label} is on ${count(n, 'record')}. Deactivate it instead.`); }
+    if (LIST_PLACES[key]) throw badRequest(`${gone[0]!.label} may be in use. Deactivate it instead.`);
+    const held = await recordsWith(ctx.agency.id, key); for (const o of gone) { const n = held.filter((h) => h.value === o.value).reduce((a, h) => a + h.n, 0); if (n) throw badRequest(`${o.label} is used on ${count(n, 'record')}. Deactivate it instead.`); }
   }
   // A field that is filled in with a value nobody can choose would stop every new record.
   const offNow = options.filter((o) => o.active === false && (live ?? base?.options ?? []).find((w) => w.value === o.value)?.active !== false).map((o) => o.value);

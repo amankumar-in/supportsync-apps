@@ -23,7 +23,7 @@ const address = (what: string) => z.object({ street: text(200, 'Street'), unit: 
 const profile = z.object({
   name: text(120, 'Agency name, as people know it'), legal_name: text(200, 'Legal name, when it differs'), npi: text(10, 'Organization NPI, 10 digits'), tax_id: text(11, 'Tax ID (EIN), 9 digits'), timezone: text(60, 'Time zone, such as America/Los_Angeles'),
   phone: text(30, 'Main phone'), fax: text(30, 'Fax'), website: text(200, 'Website'), address: address('Street address'), mailing: address('Mailing address, when it differs from the street address'),
-  app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), logo_named: z.boolean().optional().describe('Whether the logo already holds the agency’s name, so that the name is not written beside it'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Line under the agency name on paper; empty for the address, phone and fax'), print_footer: text(300, 'Text at the foot of every page'),
+  app_name: text(40, 'Name shown in the staff menu'), logo_url: text(500, 'Address of the uploaded logo'), color: text(7, 'Brand color, such as #2a62d6'), logo_named: z.boolean().optional().describe('Whether the logo already holds the agency’s name, so that the name is not written beside it'), print_logo: z.boolean().optional().describe('Whether the logo stands on letters and copies'), print_line: text(200, 'Letterhead line under the agency name. Leave blank to show address, phone, and fax.'), print_footer: text(300, 'Text at the foot of every page'),
 }).describe('The parts to change; the rest stays');
 type Profile = z.infer<typeof profile>;
 

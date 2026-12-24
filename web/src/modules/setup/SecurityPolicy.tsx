@@ -43,12 +43,12 @@ export function PolicyTab() {
           <Form.Item name="minPasswordLength" label="Minimum password length" extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
           <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused"><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="expires" valuePropName="checked"><Checkbox>Passwords expire</Checkbox></Form.Item>
-          <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" extra="Staff are reminded for 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.expires !== b.expires}>{({ getFieldValue }) => (getFieldValue('expires') ? <Form.Item name="passwordExpiryDays" label="Password lifetime" extra="Staff are reminded 14 days before."><InputNumber min={30} max={365} precision={0} className="sec-number" suffix="days" /></Form.Item> : null)}</Form.Item>
           <Form.Item name="lockoutAttempts" label="Failed attempts before a user is locked out"><InputNumber min={3} max={10} precision={0} className="sec-number" /></Form.Item>
           <Form.Item name="lockoutMinutes" label="Lockout length"><InputNumber min={15} max={1440} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="idleMinutes" label="Automatic logoff after inactivity"><InputNumber min={5} max={30} precision={0} className="sec-number" suffix="minutes" /></Form.Item>
           <Form.Item name="maxHours" label="Maximum session length"><InputNumber min={1} max={12} precision={0} className="sec-number" suffix="hours" /></Form.Item>
-          <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once for a set time' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
+          <Form.Item name="signingCheck" label="Password or PIN when signing"><Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'each', label: 'Every signature' }, { value: 'minutes', label: 'Once per time window' }, { value: 'off', label: 'Not asked' }]} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.signingCheck !== b.signingCheck}>{({ getFieldValue }) => (getFieldValue('signingCheck') === 'minutes' ? <Form.Item name="signingMinutes" label="Ask again after"><InputNumber min={5} max={60} precision={0} className="sec-number" suffix="minutes" /></Form.Item> : null)}</Form.Item>
           {data.canEdit && <Button type="primary" htmlType="submit" loading={saving === 'sign-in'}>Save</Button>}
         </Form>
@@ -77,7 +77,7 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
                 {d ? <span className="sec-hours-times"><TimeInput value={d.from} onChange={(v) => set(i, { ...d, from: v ?? '' })} /><span>to</span><TimeInput value={d.to} onChange={(v) => set(i, { ...d, to: v ?? '' })} /></span> : <Typography.Text type="secondary">No access</Typography.Text>}
               </div>); })}
           </div>
-          <p className="sec-note">Times are in {meta.agency.timezone.split('/').pop()!.replace(/_/g, ' ')} time. An end before the start runs past midnight.</p>
+          <p className="sec-note">Times are in {meta.agency.timezone.split('/').pop()!.replace(/_/g, ' ')} time. If the end is earlier than the start, the hours run past midnight.</p>
           {wrong && <Typography.Paragraph type="danger">Enter a start and an end for each day.</Typography.Paragraph>}
           <Form.Item label="Roles with no limit" extra="Administrators never have a limit."><Select mode="multiple" value={exemptRoles} onChange={setRoles} showSearch={{ optionFilterProp: 'label' }} options={roles.filter((r) => !r.admin).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item label="Users with no limit"><UserInput multiple value={exemptUsers} onChange={(v) => setUsers((v as string[] | null) ?? [])} /></Form.Item>

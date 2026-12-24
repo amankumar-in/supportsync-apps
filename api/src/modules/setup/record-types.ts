@@ -32,7 +32,7 @@ export async function applyLook(kind: Kind, ctx: Ctx, object: string, state: Set
     s.sections = s.sections.map((x) => { const label = x.label.trim(); if (!label) throw fieldError('sections', 'Section name is required.'); if (keys.has(x.key)) throw badRequest(`Section “${label}” is listed twice.`); keys.add(x.key); return { ...x, label, fields: x.fields.filter((f) => known.has(f) && !placed.has(f) && placed.add(f)) }; });
     if (!s.sections.length) throw fieldError('sections', 'A page needs at least one section.');
     // A new record must be able to get what must be filled in.
-    const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is needed to save a record, so it must stand in a section.`);
+    const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is required to save a record. Add it to a section.`);
     s.offPage = (s.offPage ?? live.fields.filter((f) => f.custom).map((f) => f.key)).filter((k) => !placed.has(k));
   } else delete s.offPage;
   if (s.listColumns) { s.listColumns = [...new Set(s.listColumns)].filter((k) => known.has(k) || SYSTEM_COLUMNS.includes(k)); if (!s.listColumns.length) throw fieldError('listColumns', 'A list needs at least one column.'); }
