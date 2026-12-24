@@ -291,13 +291,14 @@ async function trainingData(agencyId: string): Promise<TrainingData> {
 const scopeOf = (p: StaffRow) => ({ roleKey: p.role_key, programIds: p.program_ids });
 const courseBrief = (c: Record<string, unknown>) => ({ id: String(c.id), title: String(c.title ?? ''), issuer: c.issuer ?? null, link: c.link ?? null, hours: c.hours == null ? null : Number(c.hours), version: c.version ?? null, format: c.format ?? null, language: c.language ?? null, category: c.category ?? null, owner_type: c.owner_type ?? null, recurrence_months: c.recurrence_months == null ? null : Number(c.recurrence_months), note: c.note ?? null, pack: c.pack ?? null, status: c.status ?? null, has_quiz: Boolean(c.quiz_form_id), pass_mark: c.pass_mark == null ? null : Number(c.pass_mark), attestation_text: c.attestation_text ?? null });
 
-export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; programId?: string | null } = {}) {
+export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; programId?: string | null; siteId?: string | null } = {}) {
   const data = await trainingData(ctx.agency.id);
   const manage = ctx.can('training.manage') || ctx.can('workforce.manage');
   let people = data.staff.filter(isActive);
   if (!manage) people = people.filter((p) => p.user_id === ctx.user.id || p.supervisor_id === ctx.user.id);
   if (filters.role) people = people.filter((p) => p.role_key === filters.role);
   if (filters.programId) people = people.filter((p) => p.program_ids.includes(filters.programId!));
+  if (filters.siteId) people = people.filter((p) => p.site_id === filters.siteId);
   const courseIds = [...new Set(data.requirements.filter((r) => r.label !== 'ce').map((r) => r.course_id))];
   const courses = data.courses.filter((c) => courseIds.includes(String(c.id))).map(courseBrief);
   const totals: Record<string, number> = {};
@@ -598,6 +599,8 @@ export async function supervisionOverview(ctx: Ctx) {
     const flags: Array<{ text: string; rule: string }> = [];
     if (!current.length) flags.push({ text: 'No active supervisor of record', rule: 'A trainee needs at least one supervisor of record whose dates cover today.' });
     if (end && daysBetween(today, end) <= 30 && end >= today) flags.push({ text: `Placement ends in ${count(daysBetween(today, end), 'day')}`, rule: 'Placement end date is within 30 days (agency reminder; not a legal rule).' });
+    const school = dayOf(main.agreement_end);
+    if (school && end && school < end) flags.push({ text: 'School agreement ends before the placement', rule: `The school agreement ends on ${readableDay(school)}, the placement on ${readableDay(end)}.` });
     if (end && end < today) flags.push({ text: 'Placement end date has passed', rule: 'The end date on the supervisor of record entry is before today.' });
     if (weeks.some((w) => w.week === weekStart(addDays(today, -7)) && w.notes.length)) flags.push({ text: 'Last week was below the agency’s supervision figure', rule: `Supervision hours recorded last week were under ${minHours ?? 0}. Informational. Confirm with your supervisor and the Board's rules.` });
     if (seen.tasks) flags.push({ text: count(seen.tasks, 'overdue task'), rule: 'Open tasks assigned to this person with a due date before today.' });

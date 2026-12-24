@@ -138,7 +138,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Payer enrollment">
         <Typography.Title level={5}>Payer enrollment</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: <>No payer enrollments{p.canManage && <> · <Link to="/workforce/credentials?tab=enrollment">Add enrollment</Link></>}</> }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`} className="ss-row-link">{r.payer ?? r.number}</Link> },
             { title: 'Status', key: 's', render: (_, r) => pick('wf_enrollment_status', r.status) },

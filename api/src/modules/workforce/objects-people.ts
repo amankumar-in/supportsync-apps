@@ -162,7 +162,7 @@ defineObject({
   description: 'A contract of the agency, its end and notice dates and its duties',
   nameField: 'name', rowFilter: contractsOnly,
   fields: [
-    text('name', 'Contract', { required: true, searchable: true }), text('counterparty', 'Counterparty', { required: true, searchable: true }), multi('program_ids_covered', 'Programs covered', 'program'),
+    text('name', 'Contract', { required: true, searchable: true }), text('counterparty', 'Counterparty', { required: true, searchable: true }), json('program_ids_covered', 'Programs covered', { listOf: 'program' }),
     date('effective_date', 'Effective date', { required: true }), date('end_date', 'End or renewal date'), num('notice_days', 'Notice period (days)', { min: 0, max: 730 }),
     user('owner_id', 'Owner', { required: true, default: '$me' }), area('contacts', 'Contacts'), ref('document_id', 'Contract document', 'document'), area('notes', 'Notes'),
   ],

@@ -78,8 +78,8 @@ export async function peopleRoutes(app: FastifyInstance) {
   });
 
   // Training.
-  app.get<{ Querystring: { role?: string; programId?: string } }>('/api/workforce/training/matrix', async (request) =>
-    people.trainingMatrix(await requireMember(request), { role: request.query.role || null, programId: request.query.programId || null }));
+  app.get<{ Querystring: { role?: string; programId?: string; siteId?: string } }>('/api/workforce/training/matrix', async (request) =>
+    people.trainingMatrix(await requireMember(request), { role: request.query.role || null, programId: request.query.programId || null, siteId: request.query.siteId || null }));
   app.get<{ Params: { userId: string } }>('/api/workforce/training/people/:userId', async (request) => people.myTraining(await requireMember(request), userParam.parse(request.params).userId));
   app.post('/api/workforce/training/sync', async (request) => {
     const ctx = await requireMember(request);
