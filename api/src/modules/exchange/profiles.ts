@@ -31,6 +31,7 @@ function upgradeStarter(files: Profile['files']): Profile['files'] | null {
   const fresh = cencalStarter().files; const next = structuredClone(files); let changed = false;
   const rtf = next.ECM_RTF; if (rtf && !(rtf.extraColumns ?? []).length) { rtf.extraColumns = fresh.ECM_RTF!.extraColumns; changed = true; }
   for (const x of rtf?.extraColumns ?? []) if (!x.mutuallyAgreed && !x.proposed && x.agreementRef?.startsWith('Proposed:')) { x.proposed = true; x.agreementRef = ''; changed = true; }
+  if (next.MIF && !next.MIF.authorizationNumber) { next.MIF.authorizationNumber = fresh.MIF!.authorizationNumber; changed = true; }
   for (const kind of ['MIF', 'ECM_RTF', 'OUTREACH'] as const) {
     const spec = next[kind]; if (!spec || spec.source || spec.fileName !== fresh[kind]!.fileName || !(spec.cadences ?? []).every((c) => /Form G/.test(c.basis ?? ''))) continue;
     spec.source = fresh[kind]!.source; spec.cadences = fresh[kind]!.cadences; changed = true;

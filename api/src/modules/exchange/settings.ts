@@ -14,6 +14,14 @@ export interface ExchangeSettings {
   reviewScore: number;
   /** New plan assignments create a task for this person (otherwise the person who applies the file). */
   taskAssigneeId: string | null;
+  /** Stands in when that person is away or a file is late. */
+  backupId: string | null;
+  /** Business days after the expected day before a missing file from the plan becomes a task. */
+  inboundGraceDays: number;
+  /** Days before its due date that a task asks for a return file. */
+  reminderDays: number;
+  /** The largest file taken in, in MB. */
+  maxFileMb: number;
   /** Per staff member: clinical (1) or non-clinical (2) for the outreach tracker, and a work phone for the return file. */
   staff: Record<string, StaffEntry>;
   /** Which Community Support each program delivers: program id to the CS return file column. */
@@ -25,7 +33,7 @@ export interface ExchangeSettings {
   crosswalks: typeof crosswalks;
 }
 
-export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, repeatReferralStatus: {}, ackDays: {}, crosswalks: structuredClone(crosswalks) });
+export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, backupId: null, inboundGraceDays: 2, reminderDays: 7, maxFileMb: 50, staff: {}, csServiceByProgram: {}, repeatReferralStatus: {}, ackDays: {}, crosswalks: structuredClone(crosswalks) });
 
 export async function getSettings(agencyId: string): Promise<ExchangeSettings> {
   const [row] = await query<{ settings: Partial<ExchangeSettings> }>(`select settings from exchange_settings where agency_id = $1`, [agencyId]);

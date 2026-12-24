@@ -25,6 +25,7 @@ definePicklist('exchange_profile_status', 'Plan confirmation', [
 ], true);
 definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
 definePicklist('exchange_collect', 'File collection', [c('off', 'By hand'), c('hour', 'Every hour'), c('day', 'Every day')], true);
+definePicklist('exchange_plan_collect', 'Plan file collection', [c('off', 'By hand'), c('expected', 'When a file is expected'), c('day', 'Every day'), c('hour', 'Every hour')], true);
 definePicklist('exchange_sftp_auth', 'Authentication', [c('password', 'Password'), c('key', 'Private key')], true);
 definePicklist('exchange_mapping_direction', 'Direction', [c('import', 'Bring records in'), c('export', 'Send records out')], true);
 
@@ -49,7 +50,8 @@ defineObject({
 });
 
 defineObject({
-  key: 'exchange_file', label: 'Plan data file', plural: 'Plan data files', group: 'exchange', icon: 'swap', numberPrefix: 'EXF', phi: true, hidden: true, route: '/exchange',
+  // What a plan sent and what the agency sent is kept: nobody edits or deletes a file on a general screen.
+  key: 'exchange_file', addOnly: true, kept: true, label: 'Plan data file', plural: 'Plan data files', group: 'exchange', icon: 'swap', numberPrefix: 'EXF', phi: true, hidden: true, route: '/exchange',
   description: 'Plan data files',
   nameField: 'number', stageField: 'status',
   fields: [
@@ -100,15 +102,15 @@ defineObject({
     pick('auth', 'Authentication', 'exchange_sftp_auth', { default: 'password', required: true }),
     text('secret_name', 'Credential setting name', { help: 'Starts with EXCHANGE_SFTP_. The value is set on the server and never stored here.' }),
     text('host_fingerprint', 'Host fingerprint (SHA-256)', { help: 'The connection is refused if the server shows a different fingerprint.' }),
-    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization answers. Each file still waits for the usual review.' }),
+    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization answers. Each file still waits for the usual review.' }), pick('collect_plan_files', 'Collect plan files', 'exchange_plan_collect', { default: 'off', help: 'Member files and authorization status files. Each one is checked and waits for a person.' }),
     datetime('last_tested_at', 'Last tested date', { readOnly: true }), bool('last_test_ok', 'Last test passed', { readOnly: true }), text('last_test_message', 'Last test result', { readOnly: true }),
-    datetime('last_pull_at', 'Last pull date', { readOnly: true }), area('notes', 'Notes'),
+    datetime('last_pull_at', 'Last pull date', { readOnly: true }), datetime('last_plan_pull_at', 'Last plan file collection', { readOnly: true }), bool('last_plan_pull_ok', 'Last collection worked', { readOnly: true }), text('last_plan_pull_message', 'Last collection result', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
     { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver', 'ids_confirmed_on', 'ids_confirmed_by', 'element_separator', 'component_separator', 'segment_terminator', 'taxonomy_on'] },
-    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'collect_every', 'endpoint_url', 'notes'] },
-    { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at'] },
+    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'collect_every', 'collect_plan_files', 'endpoint_url', 'notes'] },
+    { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at', 'last_plan_pull_at', 'last_plan_pull_ok', 'last_plan_pull_message'] },
   ],
   listColumns: ['name', 'payer_id', 'host', 'username', 'status', 'last_tested_at', 'last_test_ok'],
   hooks: {
@@ -123,6 +125,11 @@ defineObject({
       if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');
       if (usage === 'P' && existing?.usage !== 'P' && !((next.ids_confirmed_on ?? existing?.ids_confirmed_on) && (next.ids_confirmed_by ?? existing?.ids_confirmed_by))) throw badRequest('Production files need IDs that the payer’s EDI team confirmed. Enter who confirmed them and when.');
       if (String(next.element_separator ?? existing?.element_separator ?? 'star') === 'pipe' && (next.component_separator ?? existing?.component_separator) === 'pipe') throw badRequest('The element separator and the component separator must differ.');
+      if (String(next.collect_plan_files ?? existing?.collect_plan_files ?? 'off') !== 'off' && next.collect_plan_files !== undefined && next.collect_plan_files !== existing?.collect_plan_files) {
+        if (route !== 'sftp' || !(next.inbound_folder ?? existing?.inbound_folder)) throw badRequest('Collect plan files: this needs secure file transfer and the folder the plan puts files in.');
+        if (!(next.host_fingerprint ?? existing?.host_fingerprint)) throw badRequest('Collect plan files: enter the host fingerprint the plan gave you first.');
+        if (existing?.last_test_ok !== true) throw badRequest('Collect plan files: save the connection and test it first. Automatic collection starts after a test that worked.');
+      }
       if (host && !/^[A-Za-z0-9.-]{1,255}$/.test(host)) throw badRequest('Enter the server address without sftp:// and without a folder, for example sftp.plan.example.');
     },
   },

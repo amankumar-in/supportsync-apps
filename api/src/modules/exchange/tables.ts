@@ -34,6 +34,11 @@ registerDdl(
   `create index if not exists exchange_file_row_file on exchange_file_row (file_id, row_index)`,
   `create index if not exists exchange_file_row_review on exchange_file_row (agency_id, match_status) where match_status = 'review'`,
   `create index if not exists exchange_file_row_member on exchange_file_row (agency_id, member_id)`,
+  // A row with errors or an unclear person waits for a decision: who works on it, what the match said before the errors held it, and when the plan was asked.
+  `alter table exchange_file_row add column if not exists owner_id text`,
+  `alter table exchange_file_row add column if not exists fits text`,
+  `alter table exchange_file_row add column if not exists asked_on date`,
+  `alter table exchange_file_row add column if not exists asked_note text`,
   // Which record a file row created or updated, so the same plan fact never creates a second record.
   `create table if not exists exchange_record_link (
      id uuid primary key default gen_random_uuid(),
@@ -59,8 +64,7 @@ registerDdl(
    )`,
   `create index if not exists exchange_event_file on exchange_event (file_id, at)`,
   `create index if not exists exchange_event_agency on exchange_event (agency_id, at desc)`,
-  // The last value each plan file gave for a member field. A field still holding the plan's own earlier value was
-  // never changed by staff, so the plan's newer value replaces it; a field staff changed is only reported.
+  // The last value a plan's file gave for a member field, with its row: the source shown beside the value on the member.
   `create table if not exists exchange_plan_value (
      agency_id uuid not null,
      member_id uuid not null,
@@ -70,6 +74,8 @@ registerDdl(
      updated_at timestamptz not null default now(),
      primary key (agency_id, member_id, field)
    )`,
+  `alter table exchange_plan_value add column if not exists row_id uuid`,
+  `alter table exchange_plan_value add column if not exists row_index integer`,
   // Every version of a plan's setup. A row without a number is a planned change; it gets one on the day it counts from.
   `create table if not exists exchange_profile_version (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, profile_id uuid not null, version integer, effective_on date not null, reason text not null, status text not null,

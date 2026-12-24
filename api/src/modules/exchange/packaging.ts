@@ -50,6 +50,8 @@ export interface FilePackaging {
   quoting?: TextStyle['quoting']; encoding?: TextStyle['encoding']; lineEnding?: TextStyle['lineEnding'];
   /** Other files whose empty tabs (headers only) the plan wants in the same workbook. */
   headerTabs?: FileKind[];
+  /** What the authorization number in a member file covers. Unset: unknown, so it is kept as outreach until the plan says. */
+  authorizationNumber?: { means: 'by_letter' | 'outreach' | 'services'; confirmed?: boolean };
   /** The public document the settings of this file come from. */
   source?: PublicSource | null;
   /** Column headers are DHCS's labels, or the short column ids. */
@@ -464,11 +466,12 @@ export function cencalStarter(): Profile {
   return {
     status: 'not_confirmed', confirmationRef: null,
     files: {
-      MIF: base('MIF_{NPI}_{PROVIDER}_M_{MMYYYY}_{MMDDYYYYHHMMSS}.csv', [
+      MIF: { ...base('MIF_{NPI}_{PROVIDER}_M_{MMYYYY}_{MMDDYYYYHHMMSS}.csv', [
         { every: 'month', due: { kind: 'business_day', n: 1 }, label: 'Monthly file', scope: 'full' },
         // The guide says weekly and names no day, so nothing is called late; the name still tells the two files apart.
         { every: 'as_agreed', due: { kind: 'weekday', weekday: 5 }, label: 'Weekly additions', fileName: 'MIF_{NPI}_{PROVIDER}_W_{PERIOD_MMDDYYYY}_{MMDDYYYYHHMMSS}.csv', scope: 'additions' },
-      ]),
+      // The plan's ECM guide: a number with A is for outreach, one with W, asked for on its portal, for services.
+      ]), authorizationNumber: { means: 'by_letter', confirmed: false } },
       // DHCS's return file layout starts at the homelessness indicator and carries no member identity, so the plan
       // could not tell whose row is whose. Every plan template seen adds the member's Medi-Cal ID and name; these are
       // proposed here and must be agreed with the plan (with its exact headers) before the setup is confirmed.

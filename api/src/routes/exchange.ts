@@ -1,7 +1,7 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
 import { moduleOpen } from '../modules/platform-console/holdings.js';
-import { count } from '../lib/words.js';
+import { count, usDay } from '../lib/words.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -25,8 +25,15 @@ import { defaultSettings, getSettings, logEvent, saveSettings, todayIn } from '.
 import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { readTable } from '../modules/exchange/table.js';
 import { reconcile } from '../modules/exchange/reconcile.js';
-import { createTask } from '../modules/clinical/common.js';
-import { connectionFor, pullFiles, pullKey, release, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
+import { closeTask, createTask, notify } from '../modules/clinical/common.js';
+import { collectDuePlanFiles, collectPlanFiles } from '../modules/exchange/pickup.js';
+import { planFilePeople, reportingOwner } from '../modules/exchange/people.js';
+import { checkTask, OPEN_ROW } from '../modules/exchange/queue.js';
+import { connectionFor, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
+import { isAway } from '../modules/messaging/rules.js';
+import { userSetting } from '../modules/messaging/settings.js';
+import { addBusinessDays } from '../modules/workflow/calendar.js';
+import { agencySetup } from '../modules/workflow/store.js';
 import { keepFile, readKept } from '../modules/exchange/store.js';
 import { conditionText } from '../modules/exchange/validate.js';
 
@@ -123,10 +130,7 @@ export async function calendar(ctx: Ctx, today: string) {
   return items.sort((a, b) => String(a.due).localeCompare(String(b.due)));
 }
 
-/** Who prepares the plan files: the person chosen in the plan file settings while they work here, else somebody whose role prepares files. */
-export async function reportingOwner(agencyId: string): Promise<{ id: string; name: string } | null> {
-  const chosen = (await getSettings(agencyId)).taskAssigneeId; const [who] = await query<{ id: string; name: string }>(`select m.user_id as id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and (m.user_id = $2 or r.permissions @> array['exchange_file.create']::text[]) order by (m.user_id = $2) desc nulls last, (r.key = 'agency_admin') asc, m.created_at limit 1`, [agencyId, chosen]); return who ?? null;
-}
+export { reportingOwner };
 
 /**
  * The reporting cycle starts with a task. For each file a plan requires, a task is made when its period has
@@ -136,11 +140,9 @@ export async function reportingOwner(agencyId: string): Promise<{ id: string; na
  */
 export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.timezone)): Promise<number> {
   const items = (await calendar(ctx, today)) as Array<{ key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; periodStart: string | null; periodEnd: string | null; state: string; file: { id: string } | null; timingConfirmed?: boolean; source?: { title: string; date?: string | null } | null }>;
-  const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, 7) && (!i.periodEnd || i.periodEnd < today));
-  if (!owed.length) return 0;
-  const assignee = (await reportingOwner(ctx.agency.id))?.id ?? null;
-  if (!assignee) return 0;
-  let made = 0;
+  const settings = await getSettings(ctx.agency.id); const { owner, backup } = await planFilePeople(ctx.agency.id); if (!owner) return 0; const assignee = owner.id; const helper = backup ? ` Backup: ${backup.name}.` : ' Nobody else works on plan files, so there is no backup.';
+  let made = await askForLateFiles(ctx, items, settings.inboundGraceDays, owner.id, helper, today);
+  const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, settings.reminderDays) && (!i.periodEnd || i.periodEnd < today));
   for (const item of owed) {
     const key = `exchange-report:${item.key}`;
     const [has] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key]);
@@ -148,14 +150,43 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
     const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
       subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
-      description: `Due ${words(item.due)}${item.timingConfirmed === false ? ` (not confirmed with the plan${item.source ? `; from ${item.source.title}${item.source.date ? `, ${words(item.source.date)}` : ''}` : ''})` : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
+      description: `Due ${words(item.due)}${item.timingConfirmed === false ? ` (not confirmed with the plan${item.source ? `; from ${item.source.title}${item.source.date ? `, ${words(item.source.date)}` : ''}` : ''})` : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.${helper}`,
       source: 'Plan data files', source_key: key,
     });
     made += 1;
   }
   return made;
 }
-let reportingTimer: NodeJS.Timeout | null = null;
+type Item = { key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; state: string; file: { id: string } | null; timingConfirmed?: boolean };
+/** A file the plan has not sent some business days after its day: one task to check the way it comes, or to ask the plan. It closes when the file is here. */
+async function askForLateFiles(ctx: Ctx, items: Item[], grace: number, owner: string, helper: string, today: string): Promise<number> {
+  const keyOf = (i: Item) => `exchange-late:${i.key}`; const open = new Set((await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and source_key like 'exchange-late:%' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id])).map((t) => t.source_key)); let made = 0; const { calendar: days } = await agencySetup(ctx.agency.id);
+  for (const i of items.filter((x) => x.direction === 'inbound')) {
+    if (i.state === 'done') {
+      if (open.has(keyOf(i))) await closeTask(ctx, keyOf(i));
+      // It came, and nobody applied it for as long.
+      const [waits] = await query<{ number: string }>(`select number from o_exchange_file where agency_id = $1 and id = $2 and status = 'checked' and agency_day(agency_id, created_at) < $3::date`, [ctx.agency.id, i.file!.id, addDays(today, -Math.max(grace, 1))]);
+      if (waits && !(await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, checkTask(i.file!.id)])).length) { await createTask(ctx, { subject: `Check plan file ${waits.number} and apply it`, description: `The ${i.kindName} from ${i.payerName} was received and not applied yet.${helper}`, type: 'review', due_date: today, assignee_id: owner, source: 'Plan data files', source_key: checkTask(i.file!.id) }); made += 1; }
+      continue;
+    }
+    if (i.state !== 'overdue' || addBusinessDays(i.due, grace, days) >= today) continue;
+    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, keyOf(i)])).length) continue;
+    await createTask(ctx, { subject: `Find the missing ${i.kindName} from ${i.payerName}, expected ${usDay(i.due)}`, priority: 'high', due_date: today, assignee_id: owner, type: 'follow_up', source: 'Plan data files', source_key: keyOf(i),
+      description: `Expected ${usDay(i.due)}${i.timingConfirmed === false ? ' (this schedule is not confirmed with the plan)' : ''}. Check the plan’s folder or portal and how the file reaches you, or ask the plan. Receive it under Plan data files as soon as it is there.${helper}` }); made += 1;
+  }
+  return made;
+}
+/** The backup hears once about plan file work that is late, or whose owner is away. */
+export async function tellBackup(ctx: Ctx, today = todayIn(ctx.agency.timezone)): Promise<number> {
+  const { backup } = await planFilePeople(ctx.agency.id); if (!backup) return 0; let told = 0;
+  for (const t of await query<{ id: string; subject: string; due: string | null; assignee_id: string | null }>(`select id, subject, to_char(due_date, 'YYYY-MM-DD') as due, assignee_id from o_task t where agency_id = $1 and deleted_at is null and status not in ('done', 'cancelled') and (source_key like 'exchange-report:%' or source_key like 'exchange-late:%') and assignee_id is distinct from $2 and not exists (select 1 from exchange_record_link l where l.agency_id = t.agency_id and l.link_key = 'backup-told:' || t.id)`, [ctx.agency.id, backup.id])) {
+    const late = Boolean(t.due && t.due < today); const away = t.assignee_id ? isAway((await userSetting(ctx.agency.id, t.assignee_id)).out_of_office, now()) : true; if (!late && !away) continue;
+    await query(`insert into exchange_record_link (agency_id, link_key, object, record_id) values ($1, $2, 'task', $3) on conflict do nothing`, [ctx.agency.id, `backup-told:${t.id}`, t.id]);
+    await notify(ctx, backup.id, late ? 'A plan file is late' : 'The person for plan files is away', `${t.subject}. You are the backup for this work.`, `/o/task/${t.id}`); told += 1;
+  }
+  return told;
+}
+let reportingTimer: NodeJS.Timeout | null = null; let pickupTimer: NodeJS.Timeout | null = null;
 
 export async function exchangeRoutes(app: FastifyInstance) {
   // Every six hours: a task for each required file that nobody has started.
@@ -164,11 +195,12 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const tick = async () => {
       try {
         const { systemCtx } = await import('../modules/workflow/store.js');
-        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) await inAgency(a.id, async () => { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await followUpSentFiles(ctx); });
+        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) await inAgency(a.id, async () => { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await tellBackup(ctx); await followUpSentFiles(ctx); });
       } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
     };
     reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();
     setTimeout(() => { void tick(); }, 90_000).unref();
+    pickupTimer ??= setInterval(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); }, 10 * 60 * 1000); pickupTimer.unref();
   });
   // ---------- what every screen needs ----------
   app.get('/api/exchange/options', async (request) => {
@@ -213,7 +245,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     await ensureDefaults(ctx);
     const today = todayIn(ctx.agency.timezone);
     const [counts] = await query<Record<string, number>>(
-      `select (select count(*)::int from exchange_file_row r join o_exchange_file f on f.id = r.file_id where r.agency_id = $1 and r.match_status = 'review' and f.deleted_at is null) as review,
+      `select (select count(*)::int from exchange_file_row r join o_exchange_file f on f.id = r.file_id where r.agency_id = $1 and ${OPEN_ROW}) as review,
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'inbound' and status = 'checked') as to_apply,
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'draft') as drafts,
               (select count(*)::int from o_exchange_file where agency_id = $1 and deleted_at is null and direction = 'outbound' and status = 'awaiting_approval') as awaiting_approval,
@@ -235,7 +267,8 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
     const body = z.object({
-      requireSecondApprover: z.boolean().optional(), reviewScore: z.number().int().min(40, 'Use a number from 40 to 100.').max(100, 'Use a number from 40 to 100.').optional(), taskAssigneeId: z.string().nullable().optional(),
+      requireSecondApprover: z.boolean().optional(), reviewScore: z.number().int().min(40, 'Use a number from 40 to 100.').max(100, 'Use a number from 40 to 100.').optional(), taskAssigneeId: z.string().nullable().optional(), backupId: z.string().nullable().optional(),
+      inboundGraceDays: z.number().int().min(0).max(30, 'Use a number from 0 to 30.').optional(), reminderDays: z.number().int().min(1, 'Use a number from 1 to 30.').max(30, 'Use a number from 1 to 30.').optional(), maxFileMb: z.number().int().min(1, 'Use a number from 1 to 50.').max(50, 'Use a number from 1 to 50.').optional(),
       staff: z.record(z.string(), z.object({ type: z.enum(['1', '2']).optional(), phone: z.string().regex(/^\d{10}$/, 'Enter phone numbers as 10 digits.').optional().or(z.literal('')) })).optional(),
       csServiceByProgram: z.record(z.string(), z.string()).optional(), repeatReferralStatus: z.record(z.string(), z.boolean()).optional(), ackDays: z.record(z.string(), z.number().int().min(1).max(60)).optional(), crosswalks: z.record(z.string(), z.unknown()).optional(),
     }).parse(request.body);
@@ -321,16 +354,10 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/connections/:id/pull', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.create');
-    const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file to collect.'), nameContains: z.string().max(60).nullable().optional() }).parse(request.body);
+    const body = z.object({ kind: z.string().refine(isInboundKind, 'Choose which kind of file to collect.').nullish(), nameContains: z.string().max(60).nullable().optional() }).parse(request.body);
     const connection = await getRecord(ctx, 'exchange_connection', request.params.id, { system: true });
-    const pulled = await pullFiles(ctx, connection, { nameContains: body.nameContains });
-    const results = [];
-    for (const f of pulled) {
-      // A file that could not be taken in is free for the next run.
-      const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind as 'MIF' | 'CS_AUTH', payerId: String(connection.payer_id), fileName: f.name, data: f.data, source: 'sftp', remotePath: f.remotePath }).catch(async (error) => { await release(ctx.agency.id, pullKey(connection.id, f.remotePath)); throw error; });
-      results.push({ id: file.id, number: file.number, fileName: f.name, status: file.status, duplicate });
-    }
-    return { found: pulled.length, files: results };
+    const got = await collectPlanFiles(ctx, connection, body);
+    return { found: got.files.length, files: got.files, notRecognized: got.left, problems: got.problems };
   });
 
   // ---------- receiving ----------
@@ -365,9 +392,9 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertRows(ctx);
     const rows = await query<Record<string, unknown> & { candidates: Array<{ id: string }> }>(
-      `select r.id, r.file_id, r.row_index, r."values", r.member_label, r.match_reason, r.candidates, r.problems, f.number as file_number, f.kind, f.file_name, f.status as file_status, f.created_at as received_at, p.name as payer_name
-         from exchange_file_row r join o_exchange_file f on f.id = r.file_id left join o_payer p on p.id = f.payer_id
-        where r.agency_id = $1 and r.match_status = 'review' and f.deleted_at is null order by f.created_at, r.row_index limit 500`, [ctx.agency.id]);
+      `select r.id, r.file_id, r.row_index, r."values", r.member_label, r.match_status, r.match_reason, r.fits, r.candidates, r.problems, r.owner_id, o.name as owner_name, to_char(r.asked_on, 'YYYY-MM-DD') as asked_on, r.asked_note, f.number as file_number, f.kind, f.file_name, f.status as file_status, f.created_at as received_at, p.name as payer_name
+         from exchange_file_row r join o_exchange_file f on f.id = r.file_id left join o_payer p on p.id = f.payer_id left join "user" o on o.id = r.owner_id
+        where r.agency_id = $1 and ${OPEN_ROW} order by f.created_at, r.row_index limit 500`, [ctx.agency.id]);
     const ids = [...new Set(rows.flatMap((r) => r.candidates.map((c) => c.id)))].filter(isUuid);
     const members = ids.length && ctx.can('member.view')
       ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as date_of_birth, cin, plan_member_id, phone, street, city, zip, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])
@@ -386,7 +413,8 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_file.edit');
     const body = z.discriminatedUnion('decision', [
-      z.object({ decision: z.literal('use_existing'), memberId: uuid('the member') }), z.object({ decision: z.literal('create_new') }), z.object({ decision: z.literal('skip'), reason: z.string().max(250).optional() }),
+      z.object({ decision: z.literal('use_existing'), memberId: uuid('the member') }), z.object({ decision: z.literal('create_new') }), z.object({ decision: z.literal('skip'), reason: z.string().trim().min(3, 'Reason is required.').max(250) }),
+      z.object({ decision: z.literal('by_hand'), memberId: uuid('the member you entered') }), z.object({ decision: z.literal('ask_plan'), note: z.string().trim().min(3, 'Say who you asked and what.').max(500) }),
     ]).parse(request.body);
     return resolveRow(ctx, request.params.id, body);
   });
