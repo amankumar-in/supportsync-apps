@@ -196,6 +196,8 @@
 .tk-tl { overflow-x: auto; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
 .tk-tl-row { display: grid; grid-template-columns: minmax(var(--ss-menu), 2fr) repeat(35, minmax(var(--ss-24), 1fr)); min-height: var(--ss-32); border-bottom: 1px solid var(--ant-color-border-secondary); }
 .tk-tl-row:last-child { border-bottom: 0; }
+/* On a phone the weeks scroll sideways and the name stays beside them. */
+@media (max-width: 767px) { .tk-tl-row { grid-template-columns: calc(var(--ss-32) * 4) repeat(35, var(--ss-24)); width: max-content; } }
 .tk-cal-wrap.is-wide { grid-template-columns: minmax(0, 1fr); }
 .tk-tl-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--ant-color-bg-container); padding: var(--ss-8) var(--ss-8); min-width: 0; border-inline-end: 1px solid var(--ant-color-border-secondary); }
 .tk-tl-name button { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: start; }
@@ -272,8 +274,6 @@
 .tk-cal-add { border: 0; background: none; padding: 0; text-align: start; cursor: pointer; font: inherit; }
 .tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
-/* The month calendar is for tablet and desktop (TASK-044). */
-@media (max-width: 767px) { .tk-cal-option { display: none; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
 .todo-due .ant-input-number { width: 100%; }
