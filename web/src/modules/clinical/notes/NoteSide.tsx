@@ -41,7 +41,7 @@ export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The pl
   const own = [note.service_code, note.modifiers].filter(Boolean).join(' '); const code = own || (billing?.code ? [billing.code, ...billing.modifiers].join(' ') : ''); const count = note.units ?? billing?.units; const units = count ? `${count} ${count === 1 ? 'unit' : 'units'}` : null;
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>
-      {note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
+      {['superseded', 'entered_in_error', 'closed_unsigned'].includes(String(note.status)) && !charge?.claim_id ? step('Not billed', note.status === 'superseded' ? 'The corrected note is billed instead' : undefined) : note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
       {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Sent to billing', 'You get a task if a fix is needed') : null}
     </Side>
   );

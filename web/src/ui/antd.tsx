@@ -139,7 +139,12 @@ function OnePanel({ afterOpenChange, ...rest }: DrawerProps): ReactElement {
   return <Side {...rest} afterOpenChange={opened} />;
 }
 export const Drawer = Object.assign(OnePanel, { _InternalPanelDoNotUseOrYouWillBeFired: Side._InternalPanelDoNotUseOrYouWillBeFired }) as unknown as typeof Side;
-function OneDialog(props: ModalProps): ReactElement { useFocusBack(props.open); return <Box {...props} />; }
+function OneDialog({ afterOpenChange, ...rest }: ModalProps): ReactElement {
+  useFocusBack(rest.open);
+  // Not the cross: whoever presses Enter after opening it would close it again.
+  const opened = (open: boolean) => { const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]'); if (open && box && at?.classList.contains('ant-modal-close')) { box.tabIndex = -1; box.focus({ preventScroll: true }); } afterOpenChange?.(open); };
+  return <Box {...rest} afterOpenChange={opened} />;
+}
 export const Modal = Object.assign(OneDialog, Box) as unknown as typeof Box;
 
 /** 13. The cross of a message has a name. */

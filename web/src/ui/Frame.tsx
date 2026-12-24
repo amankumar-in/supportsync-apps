@@ -37,7 +37,7 @@ export function Back({ to, label, onBack }: { to?: string; label: string; onBack
   const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
   // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
   const steps = above.filter((s) => s.to !== shown.to && s.label !== shown.label && s.to !== pathname);
-  return createPortal(<>{back}{steps.length > 0 && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.to}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
+  return createPortal(<>{back}{steps.length > 0 && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.label}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
 }
 
 const shown = (area: MenuArea) => area.pages.filter((p) => !p.own);
