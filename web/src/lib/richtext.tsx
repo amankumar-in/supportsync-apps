@@ -1,11 +1,14 @@
 // Formatted text (bold, italic, underline, lists, links) for descriptions and messages.
 // Stored as a small, safe subset of HTML. Anything outside that subset is removed when shown and
 // again when saved, so pasted text from Word or a web page cannot carry scripts or styles.
-import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, StrikethroughOutlined, UnderlineOutlined, UnorderedListOutlined, ClearOutlined } from '@ant-design/icons';
+import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, StrikethroughOutlined, UnderlineOutlined, UnorderedListOutlined, ClearOutlined, CheckSquareOutlined, FontSizeOutlined, PictureOutlined, TableOutlined } from '@ant-design/icons';
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
+import { findRecords } from './lookup';
 
-const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'A', 'SPAN', 'BLOCKQUOTE', 'CODE', 'PRE', 'H3', 'H4']);
+const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P', 'DIV', 'UL', 'OL', 'LI', 'A', 'SPAN', 'BLOCKQUOTE', 'CODE', 'PRE', 'H3', 'H4', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'IMG']);
+/** A mention is kept as the ID of a person or record; a record's name is filled in for each reader (TASK-009). */
+const REF = /^(member|task|episode|referral|user):[0-9A-Za-z_-]{6,64}$/;
 const DROP_WITH_CONTENT = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'MATH', 'HEAD', 'TITLE', 'META', 'LINK']);
 const SAFE_URL = /^(https?:|mailto:|tel:)/i;
 
@@ -23,6 +26,14 @@ export function sanitizeHtml(html: string | null | undefined): string {
     const children = Array.from(el.childNodes).flatMap(clean);
     if (!ALLOWED.has(el.tagName)) return children;
     const out = doc.createElement(el.tagName === 'STRIKE' ? 's' : el.tagName.toLowerCase());
+    if (el.tagName === 'IMG') { const file = el.getAttribute('data-doc') ?? ''; if (!/^[0-9a-f-]{36}$/i.test(file)) return []; out.setAttribute('data-doc', file); out.setAttribute('alt', 'Image'); return [out]; }
+    if (el.tagName === 'UL' && el.getAttribute('data-check')) out.setAttribute('data-check', 'list');
+    if (el.tagName === 'LI' && el.getAttribute('data-done') === 'yes') out.setAttribute('data-done', 'yes');
+    const ref = el.getAttribute('data-ref') ?? '';
+    if ((el.tagName === 'A' || el.tagName === 'SPAN') && REF.test(ref)) {
+      out.setAttribute('data-ref', ref);
+      if (el.tagName === 'A') { out.setAttribute('contenteditable', 'false'); out.textContent = `@${ref.split(':')[0]}`; return [out]; }
+    }
     if (el.tagName === 'A') {
       const href = (el.getAttribute('href') ?? '').trim();
       if (SAFE_URL.test(href)) { out.setAttribute('href', href); out.setAttribute('target', '_blank'); out.setAttribute('rel', 'noopener noreferrer nofollow'); }
@@ -48,15 +59,31 @@ export function textToHtml(text: string): string {
   return escape(text).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\n/g, '<br>');
 }
 
+/** Fills in what only this reader may see: the names of mentioned records and the pictures on file. */
+function fill(root: HTMLElement | null) {
+  if (!root) return;
+  for (const link of Array.from(root.querySelectorAll<HTMLAnchorElement>('a[data-ref]'))) {
+    const [object, id] = (link.getAttribute('data-ref') ?? '').split(':') as [string, string];
+    link.setAttribute('href', `/o/${object}/${id}`);
+    void findRecords(object, { ids: [id] }).then(({ options }) => { link.textContent = `@${options.find((o) => o.id === id)?.name ?? 'Restricted'}`; }, () => { link.textContent = '@Restricted'; });
+  }
+  for (const picture of Array.from(root.querySelectorAll<HTMLImageElement>('img[data-doc]:not([src])'))) {
+    void fetch(`/api/documents/${picture.dataset.doc}/content`, { credentials: 'include' }).then(async (r) => { if (r.ok) picture.src = URL.createObjectURL(await r.blob()); else picture.alt = 'Image not available'; });
+  }
+}
+
 /** Shows formatted text. */
 export function RichTextView({ html, className }: { html: string | null | undefined; className?: string }) {
   const looksLikeHtml = /<[a-z][\s\S]*>/i.test(html ?? '');
   const safe = sanitizeHtml(looksLikeHtml ? html : textToHtml(html ?? ''));
-  return <div className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => fill(ref.current), [safe]);
+  return <div ref={ref} className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
 }
 
 /** A list that opens while typing: "@" and a name, or "." and the name of a phrase. What is chosen takes the place of what was typed. */
-export interface Suggest { sign: '@' | '.'; options: Array<{ key: string; label: string; more?: string; text: string }> }
+export interface Suggest { sign: '@' | '.'; options: Choice[]; /** Asks the server for more choices while the word is typed. */ find?: (word: string) => Promise<Choice[]> }
+export interface Choice { key: string; label: string; more?: string; text: string; /** Put in as formatted text instead of the words. */ html?: string }
 interface Typing { sign: Suggest['sign']; word: string; node: Text; from: number; to: number }
 const SIGNS: Array<[Suggest['sign'], RegExp]> = [['@', /(?:^|[\s(])@([\p{L}\p{N}.' -]{0,40})$/u], ['.', /(?:^|\s)\.([a-z][a-z0-9_-]{0,30})$/i]];
 function typed(root: HTMLElement | null): Typing | null {
@@ -65,25 +92,37 @@ function typed(root: HTMLElement | null): Typing | null {
   for (const [sign, rule] of SIGNS) { const m = rule.exec(before); if (m) return { sign, word: m[1]!.toLowerCase(), node: node as Text, from: before.length - m[1]!.length - 1, to: before.length }; }
   return null;
 }
+function ToolButton({ title, icon, disabled, act }: { title: string; icon: React.ReactNode; disabled?: boolean; act: () => void }) {
+  return <Tooltip title={title}><Button type="text" size="small" icon={icon} aria-label={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={act} /></Tooltip>;
+}
+
+/** What the full editor offers beyond a note: headings, checklist, code, table and pictures filed on the record. */
+export interface FullTools { upload?: (file: File) => Promise<string> }
 const fits = (label: string, word: string) => { const l = label.toLowerCase(); return l.startsWith(word) || l.split(/\s+/).some((p) => p.startsWith(word)); };
 
 /**
  * A small formatted-text editor. Toolbar buttons and the usual shortcuts (Ctrl or Cmd + B, I, U, K).
  * `value` and `onChange` carry sanitized HTML, so it works as an Ant Design form control.
  */
-export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, minRows = 4, disabled, short, focus, suggest, onSubmit }: { /** Only the marks a note needs. */ short?: boolean; focus?: boolean; suggest?: Suggest[]; /** Ctrl or Cmd + Enter. */ onSubmit?: () => void; value?: string | null; onChange?: (html: string) => void; placeholder?: string; id?: string; ariaLabel?: string; minRows?: number; disabled?: boolean }) {
+export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, minRows = 4, disabled, short, focus, suggest, onSubmit, full }: { full?: FullTools; /** Only the marks a note needs. */ short?: boolean; focus?: boolean; suggest?: Suggest[]; /** Ctrl or Cmd + Enter. */ onSubmit?: () => void; value?: string | null; onChange?: (html: string) => void; placeholder?: string; id?: string; ariaLabel?: string; minRows?: number; disabled?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef<string>('');
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkText, setLinkText] = useState('https://');
   const saved = useRef<Range | null>(null);
   const [empty, setEmpty] = useState(!value); const [at, setAt] = useState<Typing | null>(null); const [pick, setPick] = useState(0); const listId = useId();
-  const found = at ? (suggest?.find((s) => s.sign === at.sign)?.options ?? []).filter((o) => fits(o.label, at.word)).slice(0, 6) : [];
+  const source = at ? suggest?.find((s) => s.sign === at.sign) : undefined;
+  const [more, setMore] = useState<{ word: string; options: Choice[] }>({ word: '', options: [] });
+  const word = source?.find && at ? at.word.trim() : '';
+  useEffect(() => {
+    if (word.length < 2) return; const wait = setTimeout(() => void source!.find!(word).then((options) => setMore({ word, options })), 200); return () => clearTimeout(wait);
+  }, [word]); // eslint-disable-line react-hooks/exhaustive-deps
+  const found = at ? [...(source?.options ?? []).filter((o) => fits(o.label, at.word)).slice(0, 6), ...(more.word === word && word.length >= 2 ? more.options : [])] : [];
   const look = () => { if (!suggest?.length) return; const next = typed(ref.current); setAt((was) => (was && next && was.node === next.node && was.from === next.from && was.word === next.word ? was : next)); setPick(0); };
   const take = (o: (typeof found)[number] | undefined) => {
     const sel = window.getSelection(); if (!at || !o || !sel) return; ref.current?.focus();
     const range = document.createRange(); range.setStart(at.node, at.from); range.setEnd(at.node, Math.min(at.to, at.node.length)); sel.removeAllRanges(); sel.addRange(range);
-    if (o.text.includes('\n')) document.execCommand('insertHTML', false, textToHtml(o.text)); else document.execCommand('insertText', false, `${o.text} `);
+    if (o.html) { document.execCommand('insertHTML', false, `${o.html}&nbsp;`); fill(ref.current); } else if (o.text.includes('\n')) document.execCommand('insertHTML', false, textToHtml(o.text)); else document.execCommand('insertText', false, `${o.text} `);
     setAt(null); emit();
   };
   useEffect(() => { if (focus) ref.current?.focus(); }, [focus]);
@@ -93,7 +132,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
     const el = ref.current;
     if (!el) return;
     const next = sanitizeHtml(value ?? '');
-    if (next !== last.current) { el.innerHTML = next; last.current = next; setEmpty(!htmlToText(next)); }
+    if (next !== last.current) { el.innerHTML = next; last.current = next; setEmpty(!htmlToText(next)); fill(el); }
   }, [value]);
 
   const emit = () => {
@@ -111,6 +150,16 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
     document.execCommand(command, false, arg);
     emit();
   };
+  /** The list the cursor stands in. */
+  const listHere = () => { const node = window.getSelection()?.anchorNode; return (node instanceof Element ? node : node?.parentElement)?.closest('ul') ?? null; };
+  const checklist = () => { run('insertUnorderedList'); listHere()?.setAttribute('data-check', 'list'); emit(); };
+  const table = () => run('insertHTML', `<table><tbody>${'<tr><td><br></td><td><br></td></tr>'.repeat(2)}</tbody></table><p><br></p>`);
+  const file = useRef<HTMLInputElement>(null);
+  const picture = async (chosen: File | undefined) => {
+    const sel = window.getSelection(); if (!chosen || !full?.upload) return;
+    const doc = await full.upload(chosen); ref.current?.focus(); if (saved.current && sel) { sel.removeAllRanges(); sel.addRange(saved.current); }
+    run('insertHTML', `<img data-doc="${doc}" alt="Image"><p><br></p>`); fill(ref.current);
+  };
   const keepSelection = () => { const sel = window.getSelection(); saved.current = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null; };
   const addLink = () => {
     const url = linkText.trim();
@@ -123,25 +172,30 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
     else document.execCommand('createLink', false, url);
     emit();
   };
-  const tool = (title: string, icon: React.ReactNode, command: string) => (
-    <Tooltip title={title}><Button type="text" size="small" icon={icon} aria-label={title} disabled={disabled} onMouseDown={(e) => e.preventDefault()} onClick={() => run(command)} /></Tooltip>
-  );
   return (
     <div className={`ss-rte${disabled ? ' is-disabled' : ''}`}>
       <Space size={0} className="ss-rte-toolbar" wrap role="toolbar" aria-label="Formatting">
-        {tool('Bold (Ctrl+B)', <BoldOutlined />, 'bold')}
-        {tool('Italic (Ctrl+I)', <ItalicOutlined />, 'italic')}
-        {!short && tool('Underline (Ctrl+U)', <UnderlineOutlined />, 'underline')}
-        {!short && tool('Strikethrough', <StrikethroughOutlined />, 'strikeThrough')}
-        {tool('Bulleted list', <UnorderedListOutlined />, 'insertUnorderedList')}
-        {tool('Numbered list', <OrderedListOutlined />, 'insertOrderedList')}
+        <ToolButton title='Bold (Ctrl+B)' icon={<BoldOutlined />} disabled={disabled} act={() => run('bold')} />
+        <ToolButton title='Italic (Ctrl+I)' icon={<ItalicOutlined />} disabled={disabled} act={() => run('italic')} />
+        {!short && <ToolButton title='Underline (Ctrl+U)' icon={<UnderlineOutlined />} disabled={disabled} act={() => run('underline')} />}
+        {!short && <ToolButton title='Strikethrough' icon={<StrikethroughOutlined />} disabled={disabled} act={() => run('strikeThrough')} />}
+        <ToolButton title='Bulleted list' icon={<UnorderedListOutlined />} disabled={disabled} act={() => run('insertUnorderedList')} />
+        <ToolButton title='Numbered list' icon={<OrderedListOutlined />} disabled={disabled} act={() => run('insertOrderedList')} />
         <Popover
           open={linkOpen} onOpenChange={(open) => { if (open) keepSelection(); setLinkOpen(open); }} trigger="click"
           content={<Space.Compact><Input autoFocus aria-label="Link address" value={linkText} onChange={(e) => setLinkText(e.target.value)} onPressEnter={addLink} className="ss-rte-link-input" /><Button type="primary" onClick={addLink}>Add</Button></Space.Compact>}
         >
           <Tooltip title="Link (Ctrl+K)"><Button type="text" size="small" icon={<LinkOutlined />} aria-label="Add a link" disabled={disabled} onMouseDown={(e) => e.preventDefault()} /></Tooltip>
         </Popover>
-        {!short && tool('Remove formatting', <ClearOutlined />, 'removeFormat')}
+        {full && <>
+          <ToolButton title="Heading" icon={<FontSizeOutlined />} disabled={disabled} act={() => run('formatBlock', 'h3')} />
+          <ToolButton title="Checklist" icon={<CheckSquareOutlined />} disabled={disabled} act={checklist} />
+          <ToolButton title="Code" icon={<span aria-hidden>{'</>'}</span>} disabled={disabled} act={() => run('formatBlock', 'pre')} />
+          <ToolButton title="Table" icon={<TableOutlined />} disabled={disabled} act={table} />
+          {full.upload && <ToolButton title="Image" icon={<PictureOutlined />} disabled={disabled} act={() => { keepSelection(); file.current?.click(); }} />}
+          {full.upload && <input ref={file} type="file" accept="image/*" hidden aria-label="Image file" onChange={(e) => { void picture(e.target.files?.[0]); e.target.value = ''; }} />}
+        </>}
+        {!short && <ToolButton title='Remove formatting' icon={<ClearOutlined />} disabled={disabled} act={() => run('removeFormat')} />}
       </Space>
       <div
         ref={ref} id={id} role="textbox" aria-multiline="true" aria-label={ariaLabel ?? placeholder ?? 'Text'} tabIndex={0}
@@ -158,6 +212,11 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
           const key = e.key.toLowerCase();
           if (key === 'k') { e.preventDefault(); keepSelection(); setLinkOpen(true); }
           if (key === 'enter' && onSubmit) { e.preventDefault(); onSubmit(); }
+        }}
+        onClick={(e) => {
+          // The box of a checklist line stands before its words.
+          const line = (e.target as HTMLElement).closest('li'); if (!line?.parentElement?.hasAttribute('data-check') || disabled || e.clientX >= line.getBoundingClientRect().left) return;
+          if (line.getAttribute('data-done')) line.removeAttribute('data-done'); else line.setAttribute('data-done', 'yes'); emit();
         }}
         onPaste={(e) => {
           // Paste keeps simple formatting only.

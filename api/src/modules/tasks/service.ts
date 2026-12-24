@@ -22,7 +22,7 @@ import { nextDue, parseRule } from './recurrence.js';
 const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
 
 registerNotificationEvent({ key: 'task.assigned', group: 'Tasks', label: 'A task is assigned to me', defaults: { push: true } });
-registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me in a task comment', defaults: { push: true, email: 'daily' } });
+registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me on a task', defaults: { push: true, email: 'daily' } });
 registerNotificationEvent({ key: 'task.comment', group: 'Tasks', label: 'Someone comments on a task I own or follow' });
 registerNotificationEvent({ key: 'task.reminder', group: 'Tasks', label: 'A task reminder I set comes due', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.digest', group: 'Tasks', label: 'Morning summary of tasks due today and overdue' });
@@ -78,6 +78,14 @@ export function installTaskEvents(): void {
       if (backup && backup !== assignee && backup !== actor.id && (await offOn(event.ctx.agency.id, zone, dayInZone(zone, now()), [assignee])).length && (await mayHear(event.ctx.agency.id, backup, t))) {
         await notify(event.ctx.agency.id, backup, { event: 'task.assigned', kind: 'task', title: 'A task went to someone who is out of office', body: noticeWords(t), link: link(String(t.id)) });
       }
+    }
+    // Named in the description: told once, when the name is added, and only if the task is open to them.
+    const named = (html: unknown) => new Set([...String(html ?? '').matchAll(/data-ref="user:([0-9A-Za-z_-]{6,64})"/g)].map((m) => m[1]!));
+    const before = event.type === 'created' ? new Set<string>() : event.changes.description_rich ? named(event.changes.description_rich.from) : null;
+    if (before) for (const id of named(t.description_rich)) {
+      if (before.has(id) || id === actor.id || !(await mayHear(event.ctx.agency.id, id, t))) continue;
+      const [member] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [event.ctx.agency.id, id]);
+      if (member) await notify(event.ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${actor.name} mentioned you on a task`, body: aboutSomeone(t) ? noticeWords(t) : subject, link: link(String(t.id)) });
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.

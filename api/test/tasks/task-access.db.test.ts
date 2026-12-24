@@ -285,4 +285,19 @@ describe.skipIf(!url)('task access and links', () => {
     expect((await engine.updateRecord(held, 'task', task.id, { status: 'done' }, { system: true })).status).toBe('done');
     expect(ana.can('task.assign') && ana.can('task.complete') && ana.can('task.cancel')).toBe(true);
   });
+
+  it('keeps a description’s headings, checklist, table and pictures, and never a mentioned record’s name (TASK-009)', async () => {
+    const m = await member({ care_manager_id: ana.user.id }); const file = '11111111-2222-3333-4444-555555555555';
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest formatted', description_rich: `<h3>Plan</h3><ul data-check="list"><li data-done="yes">Bring the form</li></ul><table><tbody><tr><td>a</td><td>b</td></tr></tbody></table><pre>code</pre><img src="https://example.org/x.png" onerror="alert(1)"><img data-doc="${file}" src="blob:x"><a data-ref="member:${m.id}">@Person Zztest</a> <span data-ref="user:${ben.user.id}">@Ben Cho</span><span>plain</span><a href="javascript:alert(1)">bad</a>` });
+    const rich = String(task.description_rich);
+    for (const kept of ['<h3>Plan</h3>', '<ul data-check="list"><li data-done="yes">', '<td>a</td>', '<pre>code</pre>', `<img data-doc="${file}" alt="Image">`, `<a data-ref="member:${m.id}">@member</a>`, `<span data-ref="user:${ben.user.id}">@Ben Cho</span>`]) expect(rich).toContain(kept);
+    expect(rich).not.toMatch(/Zztest Person|Person Zztest|onerror|example\.org|javascript|blob:/);
+    expect(String(task.description)).toContain('- (done) Bring the form');
+    expect(String(task.description)).not.toContain('Person');
+    // The colleague named in it is told once.
+    await expect.poll(async () => (await inbox(ben)).filter((n) => n === 'Avery Admin mentioned you on a task | Zztest formatted').length).toBe(1);
+    await engine.updateRecord(admin, 'task', task.id, { description_rich: `${rich}<div>more</div>` });
+    await new Promise((done) => setTimeout(done, 300));
+    expect((await inbox(ben)).filter((n) => n === 'Avery Admin mentioned you on a task | Zztest formatted')).toHaveLength(1);
+  });
 });

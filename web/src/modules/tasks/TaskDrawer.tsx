@@ -11,7 +11,6 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { findRecords } from '../../lib/lookup';
 import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
@@ -26,7 +25,9 @@ import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
-import { RichTextEditor, RichTextView, textToHtml } from '../../lib/richtext';
+import { RichTextEditor, RichTextView, textToHtml, type Choice } from '../../lib/richtext';
+import { findRecords } from '../../lib/lookup';
+import { uploadFile } from '../documents/api';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -98,6 +99,16 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   useEffect(() => { if (t) { setSubject(t.subject ?? ''); setRich(typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? '')); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
   const editable = can('task.edit');
   const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.title ? `${p.name} · ${p.title}` : p.name) }));
+  // What "@" offers in the description: colleagues at once, members and tasks as the server finds them for this person (TASK-009).
+  const word = (name: string) => name.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const mentionable: Choice[] = meta.people.filter((p) => p.status === 'active').map((p) => ({ key: p.id, label: p.name, more: p.title ?? undefined, text: `@${p.name}`, html: `<span data-ref="user:${p.id}">@${word(p.name)}</span>` }));
+  const findMentions = async (q: string): Promise<Choice[]> => (await Promise.all((['member', 'task'] as const).filter((object) => can(`${object}.view`)).map(async (object) =>
+    (await findRecords(object, { q, limit: 4 })).options.map((o) => ({ key: o.id, label: o.name, more: object === 'member' ? 'Member' : 'Task', text: '', html: `<a data-ref="${object}:${o.id}">@${object}</a>` }))))).flat();
+  const addPicture = async (file: File) => {
+    const stored = (await uploadFile('/api/documents/upload', file, { object: 'task', record_id: taskId!, on_duplicate: 'keep_both' }, () => undefined).done).results?.[0];
+    if (!stored?.document) throw new Error(stored?.message ?? 'The file could not be stored. Try again.');
+    return stored.document.id;
+  };
 
   const save = async (values: Record<string, unknown>, done?: string) => {
     if (!t) return;
@@ -257,7 +268,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Typography.Title level={5}>Description</Typography.Title>
           {editable ? (
             <div onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget) && !(e.relatedTarget as HTMLElement | null)?.closest?.('.ant-popover') && rich !== (typeof t.description_rich === 'string' ? t.description_rich : textToHtml(t.description ?? ''))) void save({ description_rich: rich }); }}>
-              <RichTextEditor value={rich} onChange={setRich} placeholder="Description" ariaLabel="Description" minRows={2} />
+              <RichTextEditor value={rich} onChange={setRich} placeholder="Description" ariaLabel="Description" minRows={2} suggest={[{ sign: '@', options: mentionable, find: findMentions }]} full={{ upload: can('document.create') ? addPicture : undefined }} />
             </div>
           ) : <RichTextView html={rich} />}
 
