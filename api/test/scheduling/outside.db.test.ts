@@ -201,6 +201,13 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     expect(error?.warnings.map((w) => w.message)).toContain('“Care visit” needs 1 day’s notice.');
   });
 
+  it('warns when a visit is booked further ahead than its type allows', async () => {
+    const type = (await make('appointment_type', { name: 'Short notice only', default_duration: 60, max_advance_days: 14 })).id;
+    const later = new Date(clock.now().getTime() + 40 * 86_400_000);
+    const error = await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', appointment_type_id: type, member_id: memberId, start_at: later.toISOString(), end_at: new Date(later.getTime() + 3_600_000).toISOString() }).then(() => null, (e) => e as InstanceType<typeof actions.ScheduleConflict>);
+    expect(error?.warnings.map((w) => w.message)).toContain('“Short notice only” is booked no more than 14 days ahead.');
+  });
+
   it('never erases an appointment from the trash, erases other entries, and empties old ones', async () => {
     const trash = await import('../../src/modules/scheduling/trash.js');
     const appointment = await visit(16, 9); const meeting = String((await actions.createEvent(ana, { kind: 'event', title: 'Old meeting', start_at: at(16, 13), end_at: at(16, 14) })).event!.id); const second = String((await actions.createEvent(ana, { kind: 'event', title: 'Other meeting', start_at: at(16, 15), end_at: at(16, 16) })).event!.id);
