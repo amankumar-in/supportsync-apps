@@ -37,7 +37,7 @@ export interface VisitView {
   seats: Array<{ id: string; name: string; role: string; guestRole: string | null; state: string; how: string; device: string | null; joinedAt: string; admittedAt: string | null; leftAt: string | null; signedIn: boolean }>;
   log: LogEntry[]; times: Array<{ seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean }>;
   observers: Array<{ user_id: string; name: string; purpose: string; agreed: unknown }>; private: boolean;
-  media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; checkServers: IceServer[] };
+  media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; /** Somebody can be called into the visit. */ callGuests: boolean; checkServers: IceServer[] };
   settings: { quickReplies: string[]; features: Features; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number; saveChat: boolean; interpreter: { name: string; phone?: string | null; email?: string | null; instructions?: string | null } | null; backgrounds: Array<{ url: string; name: string }> };
   can: { host: boolean; cosign: boolean };
 }
@@ -66,13 +66,14 @@ export const logFallback = (id: string, what: 'called_callback_number' | 'resent
 export const setOutcome = (id: string, outcome: string, note?: string | null) => api<VisitView>(`/api/visits/${id}/outcome`, { json: { outcome, note: note ?? null } });
 export const correctLog = (id: string, entryId: number, reason: string, correction: string) => api<VisitView>(`/api/visits/${id}/log/corrections`, { json: { entryId, reason, correction } });
 export const sendInvite = (id: string, channel: 'sms' | 'email') => api<{ sent: boolean; heldUntil: string | null; reasons: string[]; /** In a group: how many it went to, and who was left out and why. */ reached?: number; of?: number; missed?: Array<{ name: string; reasons: string[] }> }>(`/api/visits/${id}/invite`, { json: { channel } });
-export const publicInfo = (room: string, guest: string | null) => api<PublicInfo>(`/api/public/visit/${room}${guest ? `?g=${encodeURIComponent(guest)}` : ''}`);
+export const publicInfo = (room: string, guest: string | null, seat: string | null) => api<PublicInfo>(`/api/public/visit/${room}${guest ? `?g=${encodeURIComponent(guest)}${seat ? `&seat=${encodeURIComponent(seat)}` : ''}` : ''}`);
 export const publicJoin = (room: string, body: Record<string, unknown>) => api<Seat>(`/api/public/visit/${room}/join`, { json: body });
 export const saveStaffNotes = (id: string, text: string) => api<{ at: string }>(`/api/visits/${id}/staff-notes`, { json: { text } });
 export const startVisitNote = (id: string) => api<VisitNote>(`/api/visits/${id}/note`, { json: {} });
 export const getSessions = (query: string) => api<{ outcomes: Array<{ value: string; label: string }>; sessions: Session[] }>(`/api/visits/history${query ? `?${query}` : ''}`);
 /** How a note's status reads on the visit: Not started, Draft, Pending co-signature or Signed. */
 export const noteStatusLabel = (note: { status: string } | null) => (!note ? 'Not started' : note.status === 'draft' ? 'Draft' : note.status === 'pending_cosign' ? 'Pending co-signature' : 'Signed');
+export const callGuest = (id: string, role: string, phone: string) => api<{ called: boolean; simulated: boolean }>(`/api/visits/${id}/guest-calls`, { json: { role, phone } });
 export const inviteStaff = (id: string, userId: string, purpose: 'care' | 'observe') => api<{ invited: string }>(`/api/visits/${id}/invite-staff`, { json: { user_id: userId, purpose } });
 
 /** What makes the server refuse a start: the member has not agreed to this kind of visit. */

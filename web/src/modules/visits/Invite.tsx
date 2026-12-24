@@ -10,10 +10,11 @@ import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
 import { Ask, needed, neededText } from './Ask';
-import { inviteStaff, makeGuestLink, sendInvite, setLock, setPasscode } from './api';
+import { callGuest, inviteStaff, makeGuestLink, sendInvite, setLock, setPasscode } from './api';
 import type { Tools } from './tools';
 
-type Which = 'guest' | 'staff' | 'interpreter' | 'passcode';
+type Which = 'guest' | 'call' | 'staff' | 'interpreter' | 'passcode';
+const ROLES = ['Interpreter', 'Family member', 'Caregiver', 'Other provider', 'Supporter'].map((x) => ({ value: x, label: x }));
 /** Sends the member their link, and says what became of it: sent, held until contact hours, or why it may not go. */
 function useSendLink({ v, refresh, run }: Pick<Tools, 'v' | 'refresh' | 'run'>, onMissed?: (list: Array<{ name: string; reasons: string[] }>) => void) {
   const { message } = App.useApp();
@@ -31,7 +32,7 @@ export function Invite({ v, refresh, run, busy, onLocked }: Tools & { onLocked?:
   const send = useSendLink({ v, refresh, run }, setMissed);
   const f = v.settings.features; const language = v.member?.language ? option('language', v.member.language)?.label ?? '' : '';
   const more = [
-    { key: 'staff', label: 'Invite colleague', icon: <Icon name="staff" />, onClick: () => setAsk('staff') }, ...(f.guests ? [{ key: 'guest', label: 'Invite guest', icon: <Icon name="addPerson" />, onClick: () => setAsk('guest') }] : []), { key: 'interpreter', label: 'Request interpreter', icon: <Icon name="translate" />, onClick: () => setAsk('interpreter') },
+    { key: 'staff', label: 'Invite colleague', icon: <Icon name="staff" />, onClick: () => setAsk('staff') }, ...(f.guests ? [{ key: 'guest', label: 'Invite guest', icon: <Icon name="addPerson" />, onClick: () => setAsk('guest') }, ...(v.media.callGuests && v.status === 'open' ? [{ key: 'call', label: 'Call guest', icon: <Icon name="phone" />, onClick: () => setAsk('call') }] : [])] : []), { key: 'interpreter', label: 'Request interpreter', icon: <Icon name="translate" />, onClick: () => setAsk('interpreter') },
     { type: 'divider' as const }, { key: 'passcode', label: v.hasPasscode ? 'Change passcode' : 'Set passcode', icon: <Icon name="shield" />, onClick: () => setAsk('passcode') },
     { key: 'lock', label: v.locked ? 'Unlock visit' : 'Lock visit', icon: <Icon name={v.locked ? 'unlock' : 'lock'} />, onClick: () => void run(() => setLock(v.id, !v.locked)).then((r) => { if (r) { onLocked?.(r.locked); refresh(); } }) },
   ];
@@ -43,7 +44,14 @@ export function Invite({ v, refresh, run, busy, onLocked }: Tools & { onLocked?:
       {missed.length > 0 && <div className="vv-stack"><b>Link not sent to</b><ul className="vv-plain">{missed.map((m) => <li key={m.name}><b>{m.name}</b><small>{m.reasons.join(' ')}</small></li>)}</ul></div>}
       {link && <div className="vv-stack"><b>Link for {link.role.toLowerCase()}</b><div className="vv-link"><Input readOnly value={link.url} aria-label={`Link for ${link.role}`} onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => copy(link.url)}>Copy</Button></div><p className="vv-quiet">Single use, expires in 24 hours</p></div>}
       {v.observers.length > 0 && <ul className="vv-plain">{v.observers.map((o) => <li key={o.user_id}><b>{o.name}</b> {o.agreed ? 'may observe, the member agreed' : 'observes after the member agrees'}</li>)}</ul>}
-      {ask === 'guest' && <Ask title="Invite guest" ok="Create link" onClose={() => setAsk(null)} onOk={async (x: { role?: string }) => { setLink(await makeGuestLink(v.id, x.role!)); refresh(); }}><p>Single use, expires in 24 hours. Guests can’t see the record.</p><Form.Item name="role" label="Role" rules={needed('Role')}><Choose label="Role" options={['Interpreter', 'Family member', 'Caregiver', 'Other provider', 'Supporter'].map((x) => ({ value: x, label: x }))} /></Form.Item></Ask>}
+      {ask === 'guest' && <Ask title="Invite guest" ok="Create link" onClose={() => setAsk(null)} onOk={async (x: { role?: string }) => { setLink(await makeGuestLink(v.id, x.role!)); refresh(); }}><p>Single use, expires in 24 hours. Guests can’t see the record.</p><Form.Item name="role" label="Role" rules={needed('Role')}><Choose label="Role" options={ROLES} /></Form.Item></Ask>}
+      {ask === 'call' && (
+        <Ask title="Call guest" ok="Call" onClose={() => setAsk(null)} onOk={async (x: { role?: string; phone?: string }) => { const r = await callGuest(v.id, x.role!, x.phone!.trim()); refresh(); void (r.called ? message.success('Calling. They join when they press 1.') : message.info('Simulated: nobody was called.')); }}>
+          <p>The call comes from the agency’s number. Guests join with audio only.</p>
+          <Form.Item name="role" label="Role" rules={needed('Role')}><Choose label="Role" options={ROLES} /></Form.Item>
+          <Form.Item name="phone" label="Phone number" rules={neededText('Phone number')}><Input type="tel" autoComplete="off" maxLength={40} /></Form.Item>
+        </Ask>
+      )}
       {ask === 'staff' && (
         <Ask title="Invite colleague" ok="Send invitation" start={{ purpose: 'care' }} onClose={() => setAsk(null)} onOk={async (x: { user?: string; purpose?: 'care' | 'observe' }) => { const r = await inviteStaff(v.id, x.user!, x.purpose!); refresh(); void message.success(`${r.invited} was told`); }}>
           <Form.Item name="user" label="Colleague" rules={needed('Colleague')}><UserInput /></Form.Item>

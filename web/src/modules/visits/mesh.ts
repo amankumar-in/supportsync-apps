@@ -7,6 +7,11 @@ export interface IceServer { urls: string[]; username?: string; credential?: str
 export type Quality = 'good' | 'fair' | 'poor';
 export interface PeerMedia { camera: MediaStream | null; screen: MediaStream | null; state: RTCPeerConnectionState; quality: Quality | null; failedFor: number }
 
+/** What carries sound and picture: straight between the devices (`Mesh`), or through a media server (`Sfu`). */
+export interface Transport {
+  media(id: string): PeerMedia | null; has(id: string): boolean; add(id: string): void; remove(id: string): void; signal(from: string, data: Record<string, unknown>): Promise<void>;
+  setCamera(stream: MediaStream | null): void; setScreen(stream: MediaStream | null): void; watch?(ids: string[], large: string | null): void; close(): void;
+}
 interface Peer {
   id: string; pc: RTCPeerConnection; polite: boolean; makingOffer: boolean; ignoreOffer: boolean;
   streams: Map<string, MediaStream>; cameraId: string | null; screenId: string | null; senders: Map<string, RTCRtpSender>;
@@ -16,7 +21,7 @@ interface Peer {
 }
 type Signal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit | null; meta?: { cameraId: string | null; screenId: string | null } };
 
-export class Mesh {
+export class Mesh implements Transport {
   private readonly peers = new Map<string, Peer>();
   private camera: MediaStream | null = null;
   private screen: MediaStream | null = null;

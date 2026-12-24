@@ -1,5 +1,5 @@
 // Video visits: the staff screens, the public join page and the live room connection.
-import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
+import { answerCall, callGuest, guestAnswered, lineChanged, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
 import { callClosed, callDone, connectCall } from '../modules/visits/phone-line.js';
@@ -40,11 +40,13 @@ async function callHooks(app: FastifyInstance) {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
   // A call to the agency's number, to join a video visit by phone (TELE-012).
-  for (const step of ['answer', 'pin', 'agree/:id'] as const) {
+  for (const step of ['answer', 'pin', 'agree/:id', 'guest/:id', 'line/:id'] as const) {
     app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {
       const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
       if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' });
-      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', params.Digits ?? '') : await phoneAgreed(request.params.id ?? '', params.Digits ?? '');
+      const seat = request.params.id ?? ''; const digits = params.Digits ?? '';
+      const answer = step === 'answer' ? answerCall() : step === 'pin' ? await pinEntered(params.To ?? '', digits) : step === 'guest/:id' ? await guestAnswered(seat, digits)
+        : step === 'line/:id' ? (await lineChanged(seat, params.CallStatus ?? ''), '<?xml version="1.0" encoding="UTF-8"?><Response/>') : await phoneAgreed(seat, digits);
       return reply.header('content-type', 'text/xml').send(answer);
     });
   }
@@ -130,6 +132,7 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent'], z.object({ ask_consent: z.boolean().optional() }).parse(request.body ?? {}).ask_consent === true));
   app.post<{ Params: { id: string } }>('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
   app.post<{ Params: { id: string } }>('/api/visits/:id/passcode', async (request) => visits.setPasscode(await requireMember(request), id.parse(request.params).id, z.object({ code: z.string().max(12).nullable() }).parse(request.body).code));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/guest-calls', async (request) => callGuest(await requireMember(request), id.parse(request.params).id, z.object({ phone: z.string().min(1).max(40), role: z.string().min(1).max(60) }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => visits.guestLink(await requireMember(request), id.parse(request.params).id, z.object({ role: z.string().min(1).max(60) }).parse(request.body).role));
   app.post<{ Params: { id: string } }>('/api/visits/:id/checks', async (request) => visits.saveChecks(await requireMember(request), id.parse(request.params).id, z.object({
     identity: z.object({ identifiers: z.array(z.string().max(200)).max(20) }).nullable().optional(),
@@ -184,7 +187,7 @@ export async function visitRoutes(app: FastifyInstance) {
   });
 
   // The join page: no sign-in. Nothing here names the member or the kind of care.
-  app.get<{ Params: { room: string } }>('/api/public/visit/:room', async (request) => { limit(request, 'visit-read', 60, 60_000); return visits.publicInfo(room.parse(request.params).room, z.object({ g: z.string().max(64).optional() }).parse(request.query).g); });
+  app.get<{ Params: { room: string } }>('/api/public/visit/:room', async (request) => { limit(request, 'visit-read', 60, 60_000); const q = z.object({ g: z.string().max(64).optional(), seat: z.string().max(64).optional() }).parse(request.query); return visits.publicInfo(room.parse(request.params).room, q.g, q.seat); });
   app.post<{ Params: { room: string } }>('/api/public/visit/:room/join', async (request) => {
     limit(request, 'visit-join', 12, 60_000);
     const body = z.object({ name: z.string().min(1).max(80), passcode: z.string().max(12).nullable().optional(), consentAccepted: z.boolean().optional(), askStaff: z.boolean().optional(), language: z.enum(['en', 'es']).nullable().optional(), guest: z.string().max(64).nullable().optional(), resume: z.string().max(80).nullable().optional() }).parse(request.body);
