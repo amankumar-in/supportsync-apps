@@ -163,7 +163,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     </>}
     {way !== 'none' && <>
       <Form.Item label="Remind this many days before" extra="If blank, the agency’s usual reminders are used."><DaysInput label="Remind this many days before" value={step.reminders} onChange={(reminders) => set({ reminders })} /></Form.Item>
-      <Form.Item className={step.escalation ? 'wfb-tick' : 'wfb-last'}><Checkbox checked={Boolean(step.escalation)} onChange={(e) => set({ escalation: e.target.checked ? { afterDays: 1, to: body.responsibilities.find((r) => r.key === 'supervisor')?.key ?? '' } : undefined })}>Tell somebody when it is late</Checkbox></Form.Item>
+      <Form.Item className={step.escalation ? 'wfb-tick' : 'wfb-last'}><Checkbox checked={Boolean(step.escalation)} onChange={(e) => set({ escalation: e.target.checked ? { afterDays: 1, to: body.responsibilities.find((r) => r.key === 'supervisor')?.key ?? '' } : undefined })}>Tell someone when it is late</Checkbox></Form.Item>
       {step.escalation && <div className="au-two">
         <Form.Item label="Notify" required {...bad(!step.escalation.to, 'Choose who to notify.')}><Select placeholder="Responsibility" value={step.escalation.to || undefined} onChange={(to: string) => set({ escalation: { ...step.escalation!, to } })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
         <Form.Item label="Days after the due date" required><InputNumber min={0} max={365} precision={0} value={step.escalation.afterDays} onChange={(n) => set({ escalation: { ...step.escalation!, afterDays: n ?? 0 } })} /></Form.Item>
@@ -183,7 +183,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     <Form.Item label="When the step is finished" className="wfb-last"><ActionsEditor object={subject} aliases={aliases} value={step.onComplete ?? []} onChange={(onComplete) => set({ onComplete })} context="step" responsibilities={body.responsibilities} disabled={readOnly} check={check} /></Form.Item>
   </>;
 
-  const whyNoTask = !step.role ? 'None, because nobody is responsible' : 'None for a step that completes automatically or is only shown'; const taskOn = step.task?.create !== false;
+  const whyNoTask = !step.role ? 'None, because no one is responsible' : 'None for a step that completes automatically or is only shown'; const taskOn = step.task?.create !== false;
   const task = !makesTask ? <p className="au-note">{whyNoTask}</p> : <>
     <Form.Item className="wfb-tick"><Checkbox checked={taskOn} onChange={(e) => setTask({ create: e.target.checked })}>Create a task when the step is ready</Checkbox></Form.Item>
     {taskOn && <>
@@ -234,7 +234,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
             <Form.Item label="Type" required><Select value={step.kind} onChange={(kind) => set({ kind })} options={(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((k) => ({ value: k, label: KIND_WORDS[k] }))} /></Form.Item>
             <Form.Item label="Phase" required {...bad(!step.phase, 'Phase is required.')}><Select value={step.phase || undefined} onChange={(phase: string) => set({ phase })} options={[...body.phases].sort((a, b) => a.n - b.n).map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))} showSearch={searchBox(body.phases.length)} /></Form.Item>
             <Form.Item label="Lane" required {...bad(!step.lane, 'Lane is required.')}><Select value={step.lane || undefined} onChange={(lane: string) => set({ lane })} options={body.lanes.map((l) => ({ value: l.key, label: l.name }))} showSearch={searchBox(body.lanes.length)} /></Form.Item>
-            <Form.Item label="Responsible" extra={!step.role && !step.informational && completion.mode === 'manual' ? 'Without one, the step makes no task.' : undefined}><Select allowClear placeholder="Nobody" value={step.role} onChange={(role?: string) => set({ role })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
+            <Form.Item label="Responsible" extra={!step.role && !step.informational && completion.mode === 'manual' ? 'Without one, the step makes no task.' : undefined}><Select allowClear placeholder="No one" value={step.role} onChange={(role?: string) => set({ role })} options={people} showSearch={searchBox(people.length)} /></Form.Item>
           </div>
           <div className="pg-folds">
             {part('finish', 'Finished when', `${completionWords(step, editor)}${evidence ? `, with ${count(evidence, 'proof')}` : ''}`, finish)}

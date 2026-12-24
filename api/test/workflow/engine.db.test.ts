@@ -179,7 +179,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     let rows = await steps(instance.id);
     expect(rows.get('b_pof')!.owner_id).toBe(supervisor.user.id);
     const pofTask = await engine.getRecord(admin, 'task', rows.get('b_pof')!.task_id!, { system: true });
-    expect(String(pofTask.description)).toContain('Nobody is named as Qualified reviewer yet');
+    expect(String(pofTask.description)).toContain('No one is named as Qualified reviewer yet');
     // No task text shows a missing value as "undefined" (review 21 Dec).
     const texts = await db.query<{ description: string | null }>(`select description from o_task where agency_id = $1 and description like '%undefined%'`, [admin.agency.id]);
     expect(texts).toEqual([]);

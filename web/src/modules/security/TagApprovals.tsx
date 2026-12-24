@@ -39,7 +39,7 @@ export function TagApprovals({ me }: { me: string }) {
   return (
     <>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The list could not be loaded. Try again." />}
-      <Notice of={[d && !d.ready && { tone: 'warn', title: 'Sensitive tags are not set up on this server yet.' }, { tone: 'info', title: 'Nobody can open a record with a sensitive tag until you approve the role or the person.', why: 'Proposed is a suggestion. It gives no access.' }, d && !d.part2 && { tone: 'info', title: 'Substance use treatment (Part 2) can be chosen after Part 2 mode is on in Compliance settings.' }]} />
+      <Notice of={[d && !d.ready && { tone: 'warn', title: 'Sensitive tags are not set up on this server yet.' }, { tone: 'info', title: 'No one can open a record with a sensitive tag until you approve the role or the person.', why: 'Proposed is a suggestion. It gives no access.' }, d && !d.part2 && { tone: 'info', title: 'Substance use treatment (Part 2) can be chosen after Part 2 mode is on in Compliance settings.' }]} />
       {d && d.requests.length > 0 && <Section title="Tag requests" count={d.requests.length}>
         <DataTable<Asked> rowKey="id" dataSource={d.requests} cards={['kind', 'asked_by_name']} opens={{ run: (r) => setAsked(r) }} pagination={false} scroll={{ x: 'max-content' }} columns={[{ title: 'Record', key: 'kind', render: (_, r) => <strong>{r.kind}</strong> }, { title: 'Member', key: 'member', dataIndex: 'member_name' }, { title: 'Staff', key: 'asked_by_name', dataIndex: 'asked_by_name' }, { title: 'Date', key: 'at', render: (_, r) => formatDate(r.asked_at) }]} />
       </Section>}

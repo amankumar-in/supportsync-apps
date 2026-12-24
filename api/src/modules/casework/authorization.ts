@@ -186,7 +186,7 @@ export async function startRenewal(ctx: Ctx, memberId: string) {
  */
 export async function decideContinue(ctx: Ctx, memberId: string, input: { decision: 'continue' | 'step_down'; note: string }) {
   const { draft, episode } = await renewalDraft(ctx, memberId);
-  if (input.note.trim().length < 10) throw badRequest('Say why, in a sentence: what the goals and the member’s situation show.');
+  if (input.note.trim().length < 10) throw badRequest('Enter the reason in a sentence: what the goals and the member’s situation show.');
   const today = todayOf(ctx);
   if (draft.packet_review_status === 'pending') throw conflict('The packet is with the reviewer. Ask them to return it before changing this.');
   await updateRecord(ctx, 'authorization', String(draft.id), { continue_decision: input.decision, continue_decided_by: ctx.user.id, continue_decided_on: today, continue_note: input.note.trim(), packet_review_status: null }, { system: true, reason: input.decision === 'continue' ? 'Recorded: the member still needs the service' : 'Recorded: the member is ready to step down' });
@@ -220,7 +220,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   const a = await getRecord(ctx, 'authorization', authorizationId);
   if (a.packet_review_status !== 'pending') throw badRequest('This packet is not waiting for review.');
   if (a.packet_review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
   const { closeReview } = await import('../clinical/common.js');
   await closeReview(ctx, 'authorization', authorizationId, 'reauthorization', decision, comment);
@@ -304,7 +304,7 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
   await openRequest(ctx, authorizationId, ['submitted', 'pended']);
   const today = todayOf(ctx);
   const askedOn = input.askedOn ?? today;
-  if (!input.what.trim()) throw badRequest('Say what the plan asked for.');
+  if (!input.what.trim()) throw badRequest('Enter what the plan asked for.');
   if (askedOn > today) throw badRequest('The date the plan asked cannot be in the future.');
   if (input.dueOn < askedOn) throw badRequest('The reply cannot be due before the plan asked.');
   const owner = await ownerOf(ctx, await getRecord(ctx, 'authorization', authorizationId, { audit: false })); const { createTask } = await import('../clinical/common.js');
@@ -383,7 +383,7 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
   if (input.endDate < input.startDate) throw badRequest('The approved period cannot end before it starts.');
   if (!input.evidenceSource) throw badRequest('Evidence source is required: say where the plan’s approval came from.');
   if (input.evidenceDocumentId) await getRecord(ctx, 'document', input.evidenceDocumentId);
-  if (input.decision === 'partial' && !input.reason?.trim()) throw badRequest('Say what the plan did not approve.');
+  if (input.decision === 'partial' && !input.reason?.trim()) throw badRequest('Enter what the plan didn’t approve.');
   await updateRecord(ctx, 'authorization', authorizationId, {
     status: input.decision, decision_on: decisionOn, plan_reference: input.planReference.trim().toUpperCase(), start_date: input.startDate, end_date: input.endDate, units_authorized: input.unitsAuthorized ?? null, decision_due: null,
     denial_reason: input.decision === 'partial' ? input.reason!.trim() : null, renewal_due: addCalendarDays(input.endDate, -(await leadDays(ctx, String(a.payer_id)))),

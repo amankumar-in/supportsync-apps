@@ -62,7 +62,7 @@ function TestedCases({ test }: { test: DraftTest }) {
     <DataTable<TestedStep> opens={{ run: (s) => editor.openStep(s.key) }} rowKey={(s) => `${s.key}:${s.round}:${c.steps.indexOf(s)}`} dataSource={c.steps} pagination={c.steps.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['who', 'due']} columns={[
       { title: 'Step', key: 'title', width: '28%', render: (_, s) => <b>{s.title}{s.round > 1 ? `, round ${s.round}` : ''}</b> },
       { title: 'Phase', key: 'phase', render: (_, s) => s.phase },
-      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">Nobody found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="wfb-quiet">Nobody</span>) },
+      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">No one found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="wfb-quiet">No one</span>) },
       { title: 'Due', key: 'due', render: (_, s) => (s.due ? <>{formatDate(s.due)}{!s.dueConfirmed && <> <Status tone="warn">Not confirmed</Status></>}</> : <span className="wfb-quiet">None</span>) },
       { title: 'What happened', key: 'what', render: (_, s) => { const lines = [s.waited, s.outcome && `Answer: ${s.outcome}`, ...s.actions].filter(Boolean); return lines.length ? <ul className="wfb-links">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <span className="wfb-quiet">Done</span>; } },
     ]} />
@@ -80,7 +80,7 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
       {problems.length > 0 && <Section title="To fix first" count={problems.length}><ul className="wfb-todo">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Section>}
       <Section title="Approval">
         {a ? <Facts items={[['Status', said], ['Requested by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
-          : <p className="wfb-say">{problems.length ? 'You can request approval once everything is fixed and tested.' : !review.tested ? 'You can request approval after the test.' : c.approvers.length ? 'Not requested.' : 'Nobody else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
+          : <p className="wfb-say">{problems.length ? 'You can request approval once everything is fixed and tested.' : !review.tested ? 'You can request approval after the test.' : c.approvers.length ? 'Not requested.' : 'No one else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
       </Section>
       <Section title="Test on made-up cases" extra={test && !problems.length && (review.tested || review.waiting) && <Button loading={review.busy} onClick={review.test}>Test again</Button>}>
         {!test ? <p className="wfb-say">Not tested.</p> : <>

@@ -515,7 +515,7 @@ export async function setLock(ctx: Ctx, id: string, locked: boolean) {
   const { visit } = await hostVisit(ctx, id);
   await query(`update video_visit set locked = $2 where id = $1`, [visit.id, locked]);
   await writeLog(visit, { kind: locked ? 'locked' : 'unlocked', label: ctx.user.name, userId: ctx.user.id });
-  await auditAction(ctx, visit, locked ? 'lock' : 'unlock', locked ? 'Visit locked: nobody else can enter' : 'Visit unlocked');
+  await auditAction(ctx, visit, locked ? 'lock' : 'unlock', locked ? 'Visit locked: no one else can enter' : 'Visit unlocked');
   return { locked };
 }
 export async function setPasscode(ctx: Ctx, id: string, code: string | null) {
@@ -707,7 +707,7 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   if (!(input.outcome in OUTCOMES)) throw badRequest('Choose an outcome.');
   if (visit.outcome === input.outcome && (visit.outcome_note ?? '') === (input.note ?? '').trim()) return visitView(ctx, id);
   const note = (input.note ?? '').trim().slice(0, 1000) || null;
-  if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Say why it is being changed.');
+  if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Enter why you’re changing it.');
   if (['completed', 'interrupted'].includes(input.outcome)) {
     const came = (await isGroupVisit(visit)) ? await (await import('./group.js')).groupPresent(visit) : null;
     const missing = (await consentMissing(ctx.agency, visit)).filter((m) => !m.waiting && (!came || came.has(m.id)));

@@ -59,7 +59,7 @@ export function ResponsePage() {
 /** Another window writes: who, and the way to take over. It stands in the page's one notice. */
 function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
-  const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Somebody else';
+  const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Someone else';
   return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: 'You can read along. New answers appear as they are saved.',
     action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
 }

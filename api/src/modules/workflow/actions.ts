@@ -71,7 +71,7 @@ async function readyPool(ctx: Ctx, object: string, pool: Pool): Promise<{ people
     const [queue] = await query<{ member_ids: string[] | null }>(`select member_ids from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, pool.queueId]);
     people = people.filter((p) => (queue?.member_ids ?? []).includes(p.user_id));
   }
-  if (!people.length) return { people, note: 'Nobody is in the group this rule assigns to.' };
+  if (!people.length) return { people, note: 'No one is in the group this rule assigns to.' };
   const ids = people.map((p) => p.user_id);
   const off = new Set((await query<{ user_id: string }>(`select user_id from o_time_off_request where agency_id = $1 and deleted_at is null and status = 'approved' and start_date <= $2 and end_date >= $2 and user_id = any($3::text[])`, [agencyId, agencyToday(ctx), ids])).map((r) => r.user_id));
   for (const r of await query<{ user_id: string; out_of_office: OutOfOffice | null }>(`select user_id, out_of_office from msg_user_setting where agency_id = $1 and user_id = any($2::text[])`, [agencyId, ids])) if (isAway(r.out_of_office, now())) off.add(r.user_id);
@@ -132,7 +132,7 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
       if (matches.length) return { userId: await pickFrom(agencyId, matches.map((p) => p.user_id), rule.then ?? 'round_robin', `${rotationKey}:${rule.on}:${wanted}:${poolKey(rule.pool)}`, env.dryRun) };
       if (rule.fallback) return resolveAssignee(rule.fallback, env, rotationKey);
       const all = people.map((p) => p.user_id);
-      return { userId: await pickFrom(agencyId, all, rule.then ?? 'round_robin', `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun), note: wanted ? `Nobody in the group has the ${rule.on} ${await valueName(agencyId, env.object, rule.recordField, raw)}, so the next person in turn was chosen.` : undefined };
+      return { userId: await pickFrom(agencyId, all, rule.then ?? 'round_robin', `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun), note: wanted ? `No one in the group has the ${rule.on} ${await valueName(agencyId, env.object, rule.recordField, raw)}, so the next person in turn was chosen.` : undefined };
     }
   }
 }
@@ -218,7 +218,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         priority: action.priority ?? 'normal', type: action.taskType ?? 'to_do', source: actionEnv.source.kind, source_key: actionEnv.source.key, ...taskLinks(object, record),
       };
       if (due && action.dueIn && (action.dueIn.unit === 'hours' || action.dueIn.unit === 'minutes')) values.due_time = new Intl.DateTimeFormat('en-GB', { timeZone: actionEnv.timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(due.at);
-      if (dryRun) return done(`Would create the task "${subject}"${who.userId ? '' : ' with nobody assigned'}${due ? `, due ${due.date}` : ''}.`, { assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
+      if (dryRun) return done(`Would create the task "${subject}"${who.userId ? '' : ' with no one assigned'}${due ? `, due ${due.date}` : ''}.`, { assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
       const task = await createRecord(ctx, 'task', values, { system: true });
       return done(`Created the task "${subject}".`, { task_id: task.id, assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
     }
@@ -252,7 +252,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     }
     case 'assign_owner': {
       const who = await resolveAssignee(action.rule, actionEnv, rotationKey);
-      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'Nobody could be chosen.' };
+      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'No one could be chosen.' };
       const field = action.field ?? 'owner_id';
       if (dryRun) return done(`Would assign to the chosen person.`, { [field]: who.userId, note: who.note });
       const saved = { [field]: who.userId, ...ruleNamed(object, actionEnv) };
@@ -274,7 +274,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'notify': {
       const who = await resolveAssignee(action.to, actionEnv, rotationKey);
       const title = render(action.title, scope, options);
-      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to notify.' };
+      if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was no one to notify.' };
       if (dryRun) return done(`Would notify one person: "${title}".`, { user_id: who.userId });
       const sent = await notify(agencyId, who.userId, { title, body: action.body ? render(action.body, scope, options) : null, link: `/o/${object}/${String(record.id)}`, kind: 'automation' });
       return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };

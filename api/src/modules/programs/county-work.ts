@@ -32,7 +32,7 @@ export async function countyStep(ctx: Ctx, r: RecordRow | Record<string, any>, t
   const [next] = await query<{ id: string; version: number }>(`select id, version from o_county_authorization where agency_id = $1 and previous_id = $2 and status = 'received' and deleted_at is null`, [ctx.agency.id, r.id]);
   if (next) return step('version', `Verify version ${next.version}`, 'Open version', 'The county sent a later authorization. This version stays in use until the new one is verified.', null, `/county-referrals/${next.id}`);
   if (!r.first_attempt_at) return step('contact', 'Contact the participant', 'Record contact', null, contactDue);
-  if (!r.reached_at) return step('reach', 'Reach the participant', 'Record contact', 'An attempt is recorded, and nobody was reached yet.', contactDue);
+  if (!r.reached_at) return step('reach', 'Reach the participant', 'Record contact', 'An attempt is recorded, and no one was reached yet.', contactDue);
   if (!r.booked_at) return step('book', 'Book the first session', 'Record booking', null, bookingDue);
   const { sessions } = await countyLedger(ctx, String(r.id)); const unmarked = sessions.filter((x) => !x.attendance); const open = sessions.filter((x) => x.attendance && x.units === null).length;
   if (unmarked.length) return step('attendance', `Mark the attendance of ${count(unmarked.length, 'session')}`, 'Open session', `The first one was on ${usDay(unmarked[0]!.on)}. Units are based on attendance.`, null, `/calendar?event=${unmarked[0]!.event_id}`);

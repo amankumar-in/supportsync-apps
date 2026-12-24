@@ -127,7 +127,7 @@ function ProcessEditor({ draft, onChange, onClose, onSaved }: { draft: Draft; on
           </div>
         ))}
         <Button icon={<PlusOutlined />} onClick={() => set({ steps: [...draft.steps, { label: `Approval ${draft.steps.length + 1}`, approver: { type: 'agency_role', roleKey: 'agency_admin' }, require: 'any' }] })}>Add step</Button>
-        <Typography.Paragraph type="secondary" className="ss-gap-top">Nobody approves their own request. If no approver is found, supervisors are asked, then agency administrators.</Typography.Paragraph>
+        <Typography.Paragraph type="secondary" className="ss-gap-top">No one approves their own request. If no approver is found, supervisors are asked, then agency administrators.</Typography.Paragraph>
 
         <Typography.Title level={5}>Record locking</Typography.Title>
         <Form.Item label="Lock entire record"><Switch checked={draft.lockAll} onChange={(lockAll) => set({ lockAll })} checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>

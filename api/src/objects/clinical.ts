@@ -1057,7 +1057,7 @@ defineObject({
       // How and when it was sent is written only by the step that checks the route, the agreement and what may be shared (modules/clinical/referrals.ts). Any other way of making one leaves a draft.
       if (!ctx.system && !isSystemWrite(next)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
         const [was, will] = [existing?.[key] ?? (key === 'consent_basis' ? 'none' : null), next[key]]; const same = key === 'sent_on' ? toDay(was) === toDay(will) : (will ?? null) === was; if (will === undefined || same) continue;
-        if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterwards.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
+        if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterward.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
       }
       if (!existing && !next.organization_name && next.organization_id) {
         const rows = await ctx.query<{ name: string }>(`select name from o_organization where id = $1 and agency_id = $2`, [next.organization_id, ctx.agencyId]);

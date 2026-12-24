@@ -198,7 +198,7 @@ export async function publishAlone(ctx: Ctx, definitionId: string, notes?: strin
   const { definition, draft, hash } = await draftOf(ctx, definitionId);
   await mustBeReady(definition, draft, hash);
   if ((await othersWhoMay(ctx)).length) throw forbidden('Someone else must approve a workflow before it’s used. Choose an approver.');
-  return publishDraft(ctx.agency.id, definition.id, actorOf(ctx), `${notes?.trim() ? `${notes.trim()} ` : ''}(Nobody else in the agency could approve it.)`);
+  return publishDraft(ctx.agency.id, definition.id, actorOf(ctx), `${notes?.trim() ? `${notes.trim()} ` : ''}(No one else in the agency could approve it.)`);
 }
 
 export async function askApproval(ctx: Ctx, definitionId: string, approverId: string, note: string | null): Promise<DraftCheck> {

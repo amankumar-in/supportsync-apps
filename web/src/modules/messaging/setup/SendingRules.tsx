@@ -50,7 +50,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         <Form.Item name="givenTopics" label="Allowed without a written agreement" extra="Only to a number that the person gave for their care. Everything else needs a written agreement."><Checkbox.Group className="msg-topics" options={data.topics.filter((t) => !t.always_written)} /></Form.Item>
         <Form.Item name="requireVerified" valuePropName="checked"><Checkbox>Only to numbers and addresses that were confirmed</Checkbox></Form.Item>
         <Form.Item name="startRestores" valuePropName="checked"><Checkbox>A reply of START turns texts on again after an opt-out</Checkbox></Form.Item>
-        <Form.Item name="textDetails" label="Day, time and place of an appointment in a text" rules={[{ required: true, message: 'Choose who gets the details.' }]}><Choose options={[{ value: 'agreed', label: 'Members who agreed', note: 'After the warning that texts are not encrypted.' }, { value: 'all', label: 'Everybody', note: 'Not confirmed. Ask your counsel first.' }]} /></Form.Item>
+        <Form.Item name="textDetails" label="Day, time and place of an appointment in a text" rules={[{ required: true, message: 'Choose who gets the details.' }]}><Choose options={[{ value: 'agreed', label: 'Members who agreed', note: 'After the warning that texts are not encrypted.' }, { value: 'all', label: 'Everyone', note: 'Not confirmed. Ask your counsel first.' }]} /></Form.Item>
         <Form.Item name="capsConfirmed" valuePropName="checked"><Checkbox>Counsel reviewed the quiet hours, the limits and the texts without a written agreement</Checkbox></Form.Item>
       </Section>
       <Section title="Wording">

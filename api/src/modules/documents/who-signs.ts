@@ -75,8 +75,8 @@ export function basisOf(member: MemberFacts, helper: BasisHelper | null, today: 
       : say('none', `The member may not sign alone: under ${rules.adultAge}. A parent or guardian with checked authority signs.`, `Todavía no puede firmar a solas: es menor de ${rules.adultAge} años.`);
   }
   // Under a safety hold and for a minor's own consent, no parent or other person is named.
-  if (member.safety_hold && !authority.held) return say('none', 'Nobody else may sign: safety hold.', 'Solo el miembro puede firmar.');
-  if (member.is_minor_consent) return say('none', 'Nobody else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
+  if (member.safety_hold && !authority.held) return say('none', 'No one else may sign: safety hold.', 'Solo el miembro puede firmar.');
+  if (member.is_minor_consent) return say('none', 'No one else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
   const problem = helperProblem(helper, today, authority);
   // Under a hold nobody who may not sign is named.
   if (problem) return authority.held ? say('none', HOLD_WHY, 'Todavía nadie puede firmar.') : say('none', `${helper.name} may not sign yet. ${problem}`, `${helper.name} todavía no puede firmar.`);

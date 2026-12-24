@@ -72,7 +72,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           {LISTS.includes(type) && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
         </>}
         {own && a.how !== 'typed' && NUMBERS.includes(type) && a.how === 'formula' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} /></Form.Item>}
-        {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everybody whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
+        {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everyone whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
       </Form>
     </Drawer>
   );

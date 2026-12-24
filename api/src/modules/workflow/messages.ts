@@ -47,7 +47,7 @@ async function targetOf(a: MessageAction, env: ActionEnv): Promise<Target> {
     const found = await related(env, a.to);
     if (found && PERSON_OBJECTS.includes(found.object as PersonObject)) return { person: { object: found.object as PersonObject, id: String(found.record.id) } };
     address = found ? textOf(found.record[a.channel === 'email' ? 'email' : 'phone']) : textOf(readPath(env.scope, a.to));
-    if (!address) return { none: found ? `No ${a.channel === 'email' ? 'email address' : 'phone number'} on file.` : a.to === 'member' ? 'There is no member on the record.' : 'There is nobody to send it to.' };
+    if (!address) return { none: found ? `No ${a.channel === 'email' ? 'email address' : 'phone number'} on file.` : a.to === 'member' ? 'There is no member on the record.' : 'There is no one to send it to.' };
     if (!isAddress(address)) return { none: `The chosen field holds no ${a.channel === 'email' ? 'email address' : 'phone number'}.` };
   }
   // An address that belongs to somebody on file follows that person's own rules, whichever way the rule reached it.
@@ -101,7 +101,7 @@ export async function sendWorkflowMessage(a: MessageAction, env: ActionEnv): Pro
   const agency = await loadAgency(agencyId); if (!agency) return await refuse('The agency couldn’t be loaded.');
   const made = await renderFor(agency, all, template.id, null, null, data); if (made.template.active === false) return await refuse(`The template “${template.name}” is retired.`);
   if (made.template.approved !== true) return await refuse(`The template “${template.name}” is not approved yet.`); if (made.missing.length) return await refuse(missingText(made.missing));
-  const details = detectDetails(`${made.subject ?? ''}\n${made.body}`); if (details.length) return await refuse(`It looks like it includes ${details.join(' and ')}, and nobody on file has this address.`);
+  const details = detectDetails(`${made.subject ?? ''}\n${made.body}`); if (details.length) return await refuse(`It looks like it includes ${details.join(' and ')}, and no one on file has this address.`);
   if ((await query(`select 1 from msg_optout where agency_id = $1 and channel = $2 and address = $3`, [agencyId, a.channel, target.address.toLowerCase()])).length) return await refuse('This address opted out.');
   if (env.dryRun) return { status: 'done', detail: `Would send ${kind} with the template “${template.name}”.` };
   const out = composeOutside(a.channel, 'operational', made.body, { agencyName: messagingSettings(agency).displayName, subject: made.subject, unsubscribeUrl: a.channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agencyId, target.address)}` : null });

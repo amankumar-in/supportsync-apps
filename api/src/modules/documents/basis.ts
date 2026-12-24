@@ -36,7 +36,7 @@ export async function basisFor(agency: Pick<AgencyRow, 'id'>, memberId: string |
   const beside = signer.kind === 'member' ? others.find((o) => o.kind === 'helper' && givesConsent(memberId, o)) : undefined;
   const facts = signer.kind === 'helper' ? signer : beside;
   const helper = facts ? await helperFacts(agency.id, memberId, facts.contact_id) : null;
-  if (signer.kind === 'helper' && !helper) return { key: 'none', words: 'Nobody may sign yet: this helper is no longer on the member’s record.', words_es: 'Esta persona todavía no puede firmar.', helper_basis: null, covers: null, checked_on: null };
+  if (signer.kind === 'helper' && !helper) return { key: 'none', words: 'No one may sign yet: this helper is no longer on the member’s record.', words_es: 'Esta persona todavía no puede firmar.', helper_basis: null, covers: null, checked_on: null };
   // Their own paper about substance use information rests on the right to consent to that treatment alone.
   const alone = signer.kind === 'member' && signer.id ? (await query(`select 1 from sig_signer s join o_signature_request r on r.id = s.request_id where s.id = $1 and r.agency_id = $2 and (r.keys->>'own_part2')::boolean`, [signer.id, agency.id])).length > 0 : false;
   const found = basisOf(alone ? { ...member, is_minor_consent: true } : member, signer.kind === 'helper' ? helper : null, today, emancipated);

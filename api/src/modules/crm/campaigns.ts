@@ -67,7 +67,7 @@ defineAction({
       const { records, total } = await listRecords(ctx, i.object, { filters: i.filters as ListOptions['filters'], match: i.match, pageSize: MOST }); if (total > MOST) throw fieldError('filters', `These filters find ${total.toLocaleString('en-US')} people. Add at most ${MOST.toLocaleString('en-US')} at a time.`);
       ids = records.map((r) => r.id);
     }
-    if (!ids.length) throw fieldError('filters', 'Nobody matches these filters.');
+    if (!ids.length) throw fieldError('filters', 'No one matches these filters.');
     const open = await query<{ id: string }>(`select id from o_${i.object} where agency_id = $1 and id = any($2::uuid[]) and do_not_contact is not true`, [ctx.agency.id, ids]); const at = now(); const answered = RESPONSES.includes(i.status) ? agencyToday(ctx) : null;
     const added = await query(`insert into crm_campaign_person (agency_id, campaign_id, object, record_id, status, responded_on, added_by, added_at, updated_at) select $1, $2, $3, x, $5, $6, $7, $8, $8 from unnest($4::uuid[]) x on conflict do nothing returning 1`, [ctx.agency.id, campaign.id, i.object, open.map((r) => r.id), i.status, answered, ctx.user.id, at]);
     if (added.length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'campaign', recordId: campaign.id, recordLabel: String(campaign.name), summary: `${added.length} ${added.length === 1 ? 'person' : 'people'} added`, ip: ctx.ip });

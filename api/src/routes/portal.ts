@@ -152,7 +152,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
   app.get('/api/portal/releases', async (request) => myReleases(await portal.requireView(request)));
   app.post('/api/portal/releases', async (request) => {
-    const body = z.object({ recipient: z.string().trim().min(1, 'Say who.').max(200), contact: z.string().trim().min(1, 'Contact method is required.').max(300), what: z.string().trim().min(1, 'Say what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
+    const body = z.object({ recipient: z.string().trim().min(1, 'Recipient is required.').max(200), contact: z.string().trim().min(1, 'Contact method is required.').max(300), what: z.string().trim().min(1, 'Enter what to send.').max(500), purpose: z.string().trim().min(1, 'Say why.').max(300), categories: z.array(z.enum(RELEASE_CATEGORIES)).min(1, 'Choose what may be sent.'), until_on: z.iso.date() }).parse(request.body);
     return askRelease(await sure(request), body);
   });
   app.post<{ Params: { id: string; release: string } }>('/api/members/:id/portal/releases/:release/form', async (request) =>

@@ -141,7 +141,7 @@ export const MEASURES: Measure[] = [
   {
     key: 'transition_visit', name: 'Provider visit after discharge', id: null, version: null, source: null, higher: true, unit: 'stays',
     about: 'Hospital and facility stays followed by a completed provider visit in time.', denominator: 'Stays discharged in the period that a person screened as high or lower risk, once their deadline has passed or the visit is done.', numerator: 'A completed visit within 7 days of a high-risk discharge or 30 days of a lower-risk one.',
-    exclusions: 'The first of two high-risk discharges within 7 days, because its visit counts from the second.', limits: 'State transitional care deadlines (Population Health Management Policy Guide, July 2026, section F). It is not a published rate. Stays nobody screened are left out.', closes: [],
+    exclusions: 'The first of two high-risk discharges within 7 days, because its visit counts from the second.', limits: 'State transitional care deadlines (Population Health Management Policy Guide, July 2026, section F). It is not a published rate. Stays no one screened are left out.', closes: [],
     lines: (d) => [...d.stays.values()].flat().filter((s) => d.members.has(s.member_id) && ['high', 'lower'].includes(s.path) && s.visit_due && !s.moved).flatMap((s): Line[] => { if (!s.visit && s.visit_due >= d.today) return []; const ok = s.visit && s.visit <= s.visit_due; return [{ member_id: s.member_id, standing: ok ? 'met' : 'gap', detail: s.visit ? `Visit ${ok ? 'on time' : 'late'}` : 'No completed visit', on: s.day }]; }),
   },
 ];

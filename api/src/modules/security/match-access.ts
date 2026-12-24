@@ -111,7 +111,7 @@ defineAction({
     byAPerson(); const m = await matchOf(ctx, i.match_id); const last = await latest(m.id); if (usable(last)) throw conflict('This entry is already open to you.');
     const [o] = await query<Opening>(`insert into restricted_opening (agency_id, member_id, match_id, user_id, user_name, kind, need, created_at) values ($1,$2,$3,$4,$5,'request',$6,$7) on conflict do nothing returning *`, [ctx.agency.id, m.member_id, m.id, ctx.user.id, ctx.user.name, i.need, now()]);
     if (!o) throw conflict('You have already asked. The privacy officer has not decided yet.');
-    if (!(await decider(ctx))) { await query(`delete from restricted_opening where id = $1`, [o.id]); throw badRequest('Nobody else at your agency can decide about restricted records. Ask an administrator to name a privacy officer.'); }
+    if (!(await decider(ctx))) { await query(`delete from restricted_opening where id = $1`, [o.id]); throw badRequest('No one else at your agency can decide about restricted records. Ask an administrator to name a privacy officer.'); }
     await log(ctx, m.member_id, 'Asked to see one restricted entry', i.need);
     await tell(ctx, o, `Decide a request by ${ctx.user.name} to see restricted information`, `${ctx.user.name} asks to see restricted information`);
     return { waiting: true };

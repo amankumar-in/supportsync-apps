@@ -701,7 +701,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_')) throw badRequest('Only the DHCS screening tools have a score override.');
   if (response.status === 'draft') throw badRequest('Complete the screening first.');
-  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. Nobody acts on its result.');
+  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. No one acts on its result.');
   if (response.total_score === null || response.total_score === undefined) throw badRequest('This screening stopped early and has no score to override.');
   const license = await overrideLicense(ctx);
   if (!license) throw badRequest(`A score can be overridden only by one of the license types the state lists. ${(await overrideCheck(ctx)).problem ?? ''}`.trim());

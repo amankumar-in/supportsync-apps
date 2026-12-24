@@ -107,7 +107,7 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
             {shares && <p className="nt-hint">This goes into every person’s note, so don’t name anyone here.</p>}
           </section>
           <section>
-            <h2>People</h2>{!people.length && <p className="pl-none">Nobody is on the roster</p>}
+            <h2>People</h2>{!people.length && <p className="pl-none">No one is on the roster</p>}
             {people.map((p) => { const own = local.people[p.member_id] ?? {}; const text = own.narrative !== undefined ? own.narrative : p.narrative; const answers = own.content ?? p.content; const open = writes && !p.note && (p.came || !p.attendance); return (
               <article key={p.member_id} className="nt-person" aria-label={p.name}>
                 <header><Link to={`/o/member/${p.member_id}`}>{p.name}</Link>{attendance(p) ? <Status tone={p.came ? 'none' : 'warn'}>{attendance(p)}</Status> : <span className="pl-none">No attendance yet</span>}{p.note ? <Link className="nt-to" to={`/notes/${p.note.id}`}>{p.note.number} <Status tone={noteTone(p.note)}>{option('note_status', p.note.status)?.label ?? p.note.status}</Status></Link> : open && <label className="nt-to">Minutes <InputNumber size="small" min={0} max={1440} value={own.minutes !== undefined ? own.minutes : p.minutes} placeholder={length ? String(length) : undefined} onChange={(v) => draft.setPerson(p.member_id, { minutes: v })} aria-label={`Minutes for ${p.name}`} /></label>}</header>

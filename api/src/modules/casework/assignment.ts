@@ -52,7 +52,7 @@ defineAction({
     // Moving a case away from somebody else is a supervisor's decision; taking a case nobody leads, or one's own, is not.
     if (before && before !== ctx.user.id && i.role === 'lead') await assertMayHandOver(ctx, [before]);
     const chosen = (await candidates(ctx, (episode.program_id as string | null) ?? null)).find((p) => p.user_id === i.user_id);
-    if (!chosen) throw fieldError('user_id', 'Choose somebody who works here now.');
+    if (!chosen) throw fieldError('user_id', 'Choose someone who works here now.');
     if (!chosen.in_program) throw fieldError('user_id', `${chosen.name} is not set up for this program. An administrator adds them under the program’s staff.`);
     const note = i.note?.trim() ?? '';
     if (i.role === 'lead' && before && !note) throw fieldError('note', 'Enter notes for the new care manager.');

@@ -62,7 +62,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records packet', () => {
     const r = await ask(m, { requester: 'representative', requester_name: 'Zztest Parent', contact_id: parent.id }); const items = await gathered(r.id); const of = (w: string) => items.find((i) => i.label.includes(w))!;
     expect(of('Asthma').state).toBe('included'); expect(of('Major depressive')).toMatchObject({ state: 'left_out', state_reason: expect.stringContaining('123115(a)(1)') });
     const { decideItem } = await import('../../src/modules/compliance/requests.js');
-    await expect(decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include' })).rejects.toThrow(/Say why/);
+    await expect(decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include' })).rejects.toThrow(/Explain why/);
     await f.steps(f.officer, 'records_request', r.id, 'packet'); expect(await wordsOf(r.id)).not.toMatch(/depress|left out|not included/i);
     await decideItem(f.officer, r.id, of('Major depressive').id, { action: 'include', reason: 'The parent agreed to this care' }); expect((await gathered(r.id)).find((i) => i.id === of('Major depressive').id)?.state).toBe('included');
   });

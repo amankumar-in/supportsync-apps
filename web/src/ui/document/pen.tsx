@@ -30,12 +30,12 @@ export function usePen(object: PenObject, id: string, wanted: boolean): Pen {
 }
 
 /** Why a button is off while another window writes. */
-export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Somebody else'} is editing this now`;
+export const penReason = (pen: Pen, me: string): string | undefined => pen.state !== 'other' ? undefined : pen.holder?.id === me ? 'You are writing this in another window' : `${pen.holder?.name ?? 'Someone else'} is editing this now`;
 
 /** That somebody else is writing, as one line of the page's one notice. Null while this window writes. */
 export function usePenSituation(pen: Pen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
-  const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Somebody else is writing this';
+  const self = pen.holder?.id === me; const name = self ? 'You are writing this in another window' : pen.holder ? `${pen.holder.name} is writing this` : 'Someone else is writing this';
   const ask = () => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${pen.holder?.name ?? 'The other person'} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take });
   return { tone: 'info', title: name, why: 'You can read along. New words appear as they are saved.', action: <Button size="small" disabled={false} loading={pen.taking} onClick={ask}>Take over</Button> };
 }

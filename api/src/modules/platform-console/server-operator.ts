@@ -19,7 +19,7 @@ export function readGrant(setting: string): { email: string; keys: string[] } | 
 export async function grantFromServer(setting = env.OPERATOR_GRANT): Promise<GrantResult> {
   if (!setting?.trim()) return 'none';
   const grant = readGrant(setting); if (!grant) { console.error('OPERATOR_GRANT is invalid. Use "account email=permission,permission" with permissions from the Operators page. No one was added.'); return 'not_valid'; }
-  const [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [grant.email]); if (!user) { console.error('OPERATOR_GRANT names an account that does not exist. Nobody was added.'); return 'no_account'; }
+  const [user] = await query<{ id: string }>(`select id from "user" where lower(email) = $1`, [grant.email]); if (!user) { console.error('OPERATOR_GRANT names an account that does not exist. No one was added.'); return 'no_account'; }
   if ((await query(`select 1 from pc_audit where action = $1 and target = $2 and after -> 'keys' = $3::jsonb limit 1`, [ACTION, user.id, JSON.stringify(grant.keys)])).length) return 'done_before';
   // One statement, so two servers that start together add one Operator. An Operator who is there already keeps what the Operators page says.
   const made = await query(`with a as (insert into platform_admin (user_id, role) values ($1, 'operator') on conflict (user_id) do nothing returning user_id)

@@ -1157,7 +1157,7 @@ export async function supervisorOfRecord(agencyId: string, userId: string | null
 // A finding's sentence is saved with the charge, and with the claim it is on. Those saved before the Staff area had its
 // name are reworded once, so the screens never send anyone to a menu that does not exist.
 const REWORDED: Array<[string, string]> = [
-  ['The staff type was set by hand; no license or certification is on file in Workforce to support it.', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.'],
+  ['The staff type was set manually; no license or certification is on file in Workforce to support it.', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.'],
   ['Verify the license in Workforce, under Credentials.', 'Verify the license under Staff > Credentials.'],
 ];
 for (const [table, column] of [['o_service_line', 'check_results'], ['o_claim', 'scrub_results']] as const) for (const [before, after] of REWORDED) {

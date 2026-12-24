@@ -122,7 +122,7 @@ export function ReferralPage() {
   const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label.toLowerCase()).join(', ')}.` : '';
 
   const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
-    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'nobody'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'nobody'}`,
+    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'}`,
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
     r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
   const items = editable ? [
@@ -195,7 +195,7 @@ export function ReferralPage() {
                 <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange?tab=receive&file=${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
-            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}Entered by hand{r.created_by ? ` by ${personName(String(r.created_by))}` : ''} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
+            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}Entered manually{r.created_by ? ` by ${personName(String(r.created_by))}` : ''} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>

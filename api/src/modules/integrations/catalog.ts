@@ -38,7 +38,7 @@ const text = (v: unknown) => (v === null || v === undefined ? '' : String(v)); c
 const channel = (key: 'sms' | 'email') => (ctx: Ctx): Now => {
   const s = channelStatus(key); const facts: Array<[string, string]> = s.from ? [['Sent from', s.from]] : [];
   if (s.mode === 'live') return isFictionalOnly(ctx.agency) && !platformInfo(ctx.agency).company ? { state: 'test', provider: s.provider, note: 'Messages are simulated in this agency.', facts } : { state: 'connected', provider: s.provider, note: s.message, facts };
-  return s.mode === 'simulator' ? { state: 'test', provider: 'Simulator', note: 'Messages are simulated and reach nobody.' } : { state: 'missing', note: s.message, needs: ['An account with the messaging service'] };
+  return s.mode === 'simulator' ? { state: 'test', provider: 'Simulator', note: 'Messages are simulated and reach no one.' } : { state: 'missing', note: s.message, needs: ['An account with the messaging service'] };
 };
 const calendar = (provider: string, name: string): Connector => ({
   key: `calendar_${provider}`, name, group: 'calendars', module: 'scheduling', by: 'person', link: 'calendars', ref: provider, setup: { label: 'Calendar settings', to: '/settings/calendar', permission: 'calendar_event.view' },

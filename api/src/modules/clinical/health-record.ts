@@ -102,7 +102,7 @@ defineAction({
     if (!['active', 'on_hold'].includes(String(med.status))) throw conflict('This medication is already stopped.');
     if (i.stopped_on > todayOf(ctx)) throw fieldError('stopped_on', 'The stop date is in the future.');
     const option = (await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'med_stop_reason')?.options.find((o) => o.value === i.reason); if (!option) throw fieldError('reason', 'Reason is required.');
-    if (i.reason === 'other' && !i.comment) throw fieldError('comment', 'Say what the reason was.');
+    if (i.reason === 'other' && !i.comment) throw fieldError('comment', 'Enter the reason.');
     const [order] = await query<{ id: string; number: string }>(`select id, number from o_med_order where agency_id = $1 and medication_id = $2 and deleted_at is null and status in ('active', 'on_hold', 'unchecked') limit 1`, [ctx.agency.id, med.id]);
     if (order) throw conflict(`Order ${order.number} for giving this medication is open. Stop the order; it can take the medication off the list too.`);
     const record = await updateRecord(ctx, 'medication', med.id, { status: 'stopped', stop_date: i.stopped_on, stop_reason: [option.label, i.comment].filter(Boolean).join(': ') }, { reason: 'Medication stopped' });

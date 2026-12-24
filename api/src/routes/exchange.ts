@@ -274,7 +274,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/confirm', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullable().optional() }).parse(request.body);
+    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Enter where the plan confirmed it: who, how, and when.').max(250), confirmedOn: isoDate.nullable().optional() }).parse(request.body);
     return { profile: await confirmProfile(ctx, request.params.id, body) };
   });
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/unconfirm', async (request) => {
@@ -403,7 +403,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   step('return', (ctx, id, body) => decideOutbound(ctx, id, { approve: false, ...z.object({ note: z.string().trim().min(1, 'Enter what needs to change.').max(500) }).parse(body) }));
   step('generate', (ctx, id) => generateOutbound(ctx, id));
   step('deliver', (ctx, id, body) => deliverOutbound(ctx, id, z.object({ route: z.enum(['sftp', 'portal', 'secure_email']), reference: z.string().max(250).nullable().optional() }).parse(body)));
-  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Say which template you filled in and who it went to.').max(1000) }).parse(body)));
+  step('entered-by-hand', (ctx, id, body) => recordEnteredByHand(ctx, id, z.object({ route: z.enum(['portal', 'secure_email']), reference: z.string().max(250).nullable().optional(), note: z.string().trim().min(10, 'Enter which template you filled in and who received it.').max(1000) }).parse(body)));
   step('acknowledge', (ctx, id, body) => acknowledgeOutbound(ctx, id, z.object({ reference: z.string().trim().min(1, 'Enter the plan’s confirmation.').max(250), receivedOn: isoDate.nullable().optional(), note: z.string().max(500).nullable().optional() }).parse(body)));
   step('cancel', (ctx, id, body) => cancelOutbound(ctx, id, z.object({ reason: z.string().trim().min(1, 'Cancellation reason is required.').max(500) }).parse(body).reason));
   app.patch<{ Params: { id: string } }>('/api/exchange/rows/:id', async (request) => {

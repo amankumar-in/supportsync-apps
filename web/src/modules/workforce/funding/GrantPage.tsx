@@ -63,7 +63,7 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
   return (
     <Columns side={<>
       <Side title="Award"><Facts items={[
-        ['Funder', g.funder_id ? <Link key="f" to={`/o/organization/${String(g.funder_id)}`}>{g._labels?.funder_id}</Link> : 'None'], Boolean(g.funder_type) && ['Funder type', <PickTag key="t" list="funder_type" value={g.funder_type} />], ['Award number', text(g.grant_number)], ['Grant manager', g.manager_id ? personName(g.manager_id) : 'Nobody'],
+        ['Funder', g.funder_id ? <Link key="f" to={`/o/organization/${String(g.funder_id)}`}>{g._labels?.funder_id}</Link> : 'None'], Boolean(g.funder_type) && ['Funder type', <PickTag key="t" list="funder_type" value={g.funder_type} />], ['Award number', text(g.grant_number)], ['Grant manager', g.manager_id ? personName(g.manager_id) : 'No one'],
         Boolean(g.contact_id) && ['Funder contact', text(g._labels?.contact_id)], Boolean(g.program_id) && ['Program', text(g._labels?.program_id)], Boolean(g.retention_end) && ['Keep records until', formatDate(g.retention_end)], Boolean(g.activated_at) && ['Activated', at(g.activated_at, g.activated_by)], Boolean(g.closed_at) && ['Closed', at(g.closed_at, g.closed_by)], Boolean(g.status_reason) && ['Status reason', text(g.status_reason)],
       ]} /></Side>
     </>}>

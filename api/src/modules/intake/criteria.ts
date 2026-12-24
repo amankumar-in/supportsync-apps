@@ -126,8 +126,8 @@ defineAction({
   input: z.object({ referral_id: referralId, table: z.string().describe('Table such as 3C.'), decision: z.enum(['meets', 'does_not_meet']).describe('Your decision.'), reason: z.string().max(1000).describe('Why.') }),
   run: async (ctx, i) => {
     const r = await forTick(ctx, i.referral_id);
-    if (!checklistOf(ctx, r).tables.some((t) => t.table === i.table && t.result !== 'meets' && t.result !== 'not_ascertained')) throw badRequest('Only a population that needs review is decided by hand.');
-    if (!i.reason.trim()) throw badRequest('Say why.');
+    if (!checklistOf(ctx, r).tables.some((t) => t.table === i.table && t.result !== 'meets' && t.result !== 'not_ascertained')) throw badRequest('Only a population that needs review is decided manually.');
+    if (!i.reason.trim()) throw badRequest('Reason is required.');
     const decisions = { ...mapOf<Decision>(r.criteria_decisions), [i.table]: { ...stamp(ctx), decision: i.decision, reason: i.reason.trim() } };
     return checklistOf(ctx, await save(ctx, r.id, { criteria_decisions: decisions, populations_met: met(mapOf(r.criteria_ticks), decisions) }, `Population ${i.table} decided`));
   },

@@ -408,7 +408,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       // 6. Opt-out applies to everyone who uses the number or address.
       if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. No texts can be sent to it until a user of the number agrees again and staff record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
-      if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `Nobody has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
+      if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.
       if (channel === 'sms' && !recipient.discreet && !input.fromApprovedTemplate && !agency.freeTextAllowed && purpose !== 'secure_prompt' && purpose !== 'sensitive') {
         fail('wording', 'Texts must use an approved template. Pick a template, or send a secure message instead.');

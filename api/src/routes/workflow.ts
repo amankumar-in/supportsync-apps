@@ -498,7 +498,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       query(`select d.id, d.name, count(*) filter (where i.status = 'active')::int as running, count(*) filter (where i.status = 'completed')::int as completed from wf_definition d left join wf_instance i on i.definition_id = d.id where d.agency_id = $1 group by 1, 2 order by 2`, [ctx.agency.id]),
     ]);
     const names = await userNames(byPerson.map((p) => p.owner_id));
-    return { today, byPerson: byPerson.map((p) => ({ ...p, name: p.owner_id ? names.get(p.owner_id) ?? 'Someone' : 'Nobody assigned' })), byPhase, byWorkflow };
+    return { today, byPerson: byPerson.map((p) => ({ ...p, name: p.owner_id ? names.get(p.owner_id) ?? 'Someone' : 'No one assigned' })), byPhase, byWorkflow };
   });
 
   // ---------- Automation rules ----------

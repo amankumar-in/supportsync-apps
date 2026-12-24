@@ -688,7 +688,7 @@ export async function recordEnteredByHand(ctx: Ctx, fileId: string, input: { rou
   if ([...SENT, 'replaced'].includes(String(file.status))) throw conflict('This period was already recorded as sent. To send a change, start a corrected version.');
   if (file.status !== 'generated') throw conflict('Make the practice file first, so the values you copy are the checked ones.');
   if (file.practice !== true) throw badRequest('The plan’s layout is confirmed, so send the file itself. Entering by hand is only for a plan whose layout is not confirmed yet.');
-  if (input.note.trim().length < 10) throw badRequest('Say which template you filled in and who it went to.');
+  if (input.note.trim().length < 10) throw badRequest('Enter which template you filled in and who received it.');
   const reference = input.reference?.trim() || null;
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'sent', entered_by_hand: true, delivered_by: ctx.user.id, delivered_at: now().toISOString(), delivery_route: input.route, delivery_reference: reference }, { system: true });
   if (file.previous_file_id) await updateRecord(ctx, 'exchange_file', String(file.previous_file_id), { status: 'replaced' }, { system: true });
@@ -711,7 +711,7 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
 
 export async function cancelOutbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
   await draftFile(ctx, fileId, ['draft', 'awaiting_approval', 'approved', 'generated'], 'cancelled');
-  if (!reason.trim()) throw badRequest('Say why this file is being canceled.');
+  if (!reason.trim()) throw badRequest('Enter why you’re canceling this file.');
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true });
   await logEvent(ctx, fileId, 'cancelled', `Canceled: ${reason.trim()}`);
   return saved;

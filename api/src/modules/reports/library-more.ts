@@ -23,7 +23,7 @@ const VISIT = f('kind', 'eq', 'appointment');
 
 export const MORE_REPORTS: LibraryReport[] = [
   // ----- Referrals and outreach -----
-  report('open_referrals_by_age', 'Open referrals by age', 'Referrals and outreach', 'Referrals that nobody has accepted or declined yet, by days since they came in.', {
+  report('open_referrals_by_age', 'Open referrals by age', 'Referrals and outreach', 'Referrals that no one has accepted or declined yet, by days since they came in.', {
     object: 'referral', filters: [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], calcs: [days('age', 'Days open', 'DATEDIFF(TODAY(), [received_at])')],
     buckets: [{ id: 'aging', label: 'Days open', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: 'Over 90 days', from: 91 }] }],
     rows: [g('bucket:aging')], cols: [g('status')], measures: [count('Referrals')], chart: chart('stacked_column'), columns: cols('number', 'person_last_name', 'person_first_name', 'program_id', 'payer_id', 'received_at', 'calc:age', 'status', 'owner_id'),
@@ -35,7 +35,7 @@ export const MORE_REPORTS: LibraryReport[] = [
     chart: chart('bar', 'late'), columns: cols('number', 'person_last_name', 'person_first_name', 'payer_id', 'received_at', 'loop_status', 'loop_status_date', 'calc:quiet', 'owner_id'), detailSort: [{ field: 'loop_status_date', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
     highlights: [{ target: 'late', op: 'gt', value: 0, color: 'red' }],
   }),
-  report('referral_timing', 'Referral to enrollment timing', 'Referrals and outreach', 'Median days from receiving a referral to the first outreach attempt, to the first time somebody was reached and to enrollment, by month received.', {
+  report('referral_timing', 'Referral to enrollment timing', 'Referrals and outreach', 'Median days from receiving a referral to the first outreach attempt, to the first time someone was reached and to enrollment, by month received.', {
     object: 'episode', filters: [f('referral_id.received_at', 'is_not_empty')], related: [attempts('first_try', 'First attempt'), attempts('first_reached', 'First contact', [f('outcome', 'in', REACHED_OUTCOMES)])],
     calcs: [days('to_try', 'Days to first attempt', 'DATEDIFF([rel:first_try], [referral_id.received_at])'), days('to_reach', 'Days to first contact', 'DATEDIFF([rel:first_reached], [referral_id.received_at])'), days('to_enroll', 'Days to enrollment', 'DATEDIFF([enrolled_on], [referral_id.received_at])')],
     rows: [g('referral_id.received_at', 'month')], measures: [count('Referrals'), median('try', 'calc:to_try', 'Median days to first attempt'), median('reach', 'calc:to_reach', 'Median days to first contact'), median('enroll', 'calc:to_enroll', 'Median days to enrollment'), count('Enrolled', [f('enrolled_on', 'is_not_empty')], 'enrolled')],

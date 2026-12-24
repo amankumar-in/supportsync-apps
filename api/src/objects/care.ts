@@ -457,7 +457,7 @@ defineObject({
     pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
-    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
+    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. No one can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
     json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility checkboxes', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
@@ -700,7 +700,7 @@ defineObject({
         if (next.outcome !== 'declined') { next.declined_by = null; next.declined_contact_id = null; next.wants_other_programs = null; }
         else if (next.declined_by === 'representative') {
           const [r] = next.declined_contact_id ? await ctx.query('select 1 from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null and authority_verified_on is not null and coalesce(revoked_on > $4::date, true) and coalesce(valid_until >= $4::date, true) and (is_guardian or may_sign)', [ctx.agencyId, next.declined_contact_id, next.member_id, await todayAt(ctx.query, ctx.agencyId)]) : [];
-          if (!r) throw fieldError('declined_contact_id', 'Choose somebody whose legal authority for the member has been checked and is in force.');
+          if (!r) throw fieldError('declined_contact_id', 'Choose someone whose legal authority for the member has been checked and is in force.');
         }
       }
       // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).

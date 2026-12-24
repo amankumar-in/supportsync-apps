@@ -16,7 +16,7 @@ import { LANE_TYPE_WORDS, makeKey, useEditor } from './model';
 type Pick = 'least_loaded' | 'round_robin' | 'first';
 const PICKS: Array<{ value: Pick; label: string }> = [{ value: 'least_loaded', label: 'Fewest open tasks' }, { value: 'round_robin', label: 'Next in turn' }, { value: 'first', label: 'Always the first' }];
 const WAYS = [
-  { value: 'field', label: 'A person named on the record' }, { value: 'agency_role', label: 'Somebody with a role' }, { value: 'team', label: 'Somebody in a team' }, { value: 'users', label: 'One of these people' },
+  { value: 'field', label: 'A person named on the record' }, { value: 'agency_role', label: 'Someone with a role' }, { value: 'team', label: 'Someone in a team' }, { value: 'users', label: 'One of these people' },
   { value: 'supervisor_of', label: 'The supervisor of' }, { value: 'team_lead_of', label: 'The team lead of' }, { value: 'responsibility', label: 'The same person as' },
 ];
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -40,8 +40,8 @@ export function useWayWords() {
     const how = isPool(r.type) ? ` (${PICKS.find((p) => p.value === (r.pick ?? 'least_loaded'))?.label.toLowerCase() ?? 'fewest open tasks'})` : ''; const other = body.responsibilities.find((x) => x.key === r.role)?.label ?? 'a responsibility that no longer exists';
     switch (r.type) {
       case 'field': return `The person in “${words.place(subject, text(r.path)).label}”`;
-      case 'agency_role': return `Somebody with the role ${options?.roles.find((x) => x.key === r.roleKey)?.name ?? 'that no longer exists'}${how}`;
-      case 'team': return `Somebody in the team ${options?.teams.find((x) => x.id === r.teamId)?.name ?? 'that no longer exists'}${how}`;
+      case 'agency_role': return `Someone with the role ${options?.roles.find((x) => x.key === r.roleKey)?.name ?? 'that no longer exists'}${how}`;
+      case 'team': return `Someone in the team ${options?.teams.find((x) => x.id === r.teamId)?.name ?? 'that no longer exists'}${how}`;
       case 'users': { const ids = (r.userIds as string[] | undefined) ?? []; return ids.length ? `${ids.map((id) => words.person(id) ?? GONE.person).join(', ')}${ids.length > 1 ? how : ''}` : 'People who are not chosen'; }
       case 'supervisor_of': return `The supervisor of “${other}”`;
       case 'team_lead_of': return `The team lead of “${other}”`;
@@ -121,7 +121,7 @@ export function People() {
   const used = useMemo(() => new Map(body.responsibilities.map((r) => [r.key, body.steps.filter((s) => s.role === r.key || s.alsoInvolves?.includes(r.key) || s.escalation?.to === r.key)])), [body.responsibilities, body.steps]);
   const removeRole = (item: Responsibility) => {
     const names = [...(used.get(item.key) ?? []).map((s) => s.title), ...body.responsibilities.filter((r) => r.key !== item.key && r.resolve.some((x) => x.role === item.key)).map((r) => r.label)];
-    if (names.length) { modal.info({ title: 'This responsibility is in use', content: `${count(names.length, 'step or responsibility', 'steps and responsibilities')} ${names.length === 1 ? 'names' : 'name'} it: ${names.slice(0, 4).map((n) => `“${n}”`).join(', ')}${names.length > 4 ? ' and others' : ''}. Choose somebody else there first.` }); return; }
+    if (names.length) { modal.info({ title: 'This responsibility is in use', content: `${count(names.length, 'step or responsibility', 'steps and responsibilities')} ${names.length === 1 ? 'names' : 'name'} it: ${names.slice(0, 4).map((n) => `“${n}”`).join(', ')}${names.length > 4 ? ' and others' : ''}. Choose someone else there first.` }); return; }
     modal.confirm({ title: `Delete “${item.label}”?`, content: 'It is removed from the draft only.', okText: 'Delete responsibility', okButtonProps: { danger: true }, onOk: async () => { if (await editor.removePart('responsibilities', item.key)) { message.success('Responsibility deleted'); setRole(null); } } });
   };
   const inLane = (key: string) => body.steps.filter((s) => s.lane === key).length;
@@ -135,7 +135,7 @@ export function People() {
       <Section title="Responsibilities" count={body.responsibilities.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setRole({ key: '', label: '', resolve: [] })}>Add responsibility</Button>}>
         <DataTable<Responsibility> opens={{ run: setRole }} rowKey="key" dataSource={body.responsibilities} pagination={false} cards={['who', 'state']} locale={{ emptyText: <Nothing title="No responsibilities" /> }} columns={[
           { title: 'Responsibility', key: 'name', width: '26%', render: (_, r) => <b>{r.label}</b> },
-          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="wfb-quiet">Nobody</span>) },
+          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="wfb-quiet">No one</span>) },
           { title: 'Used in', key: 'used', width: 110, render: (_, r) => (used.get(r.key)?.length ? count(used.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
           { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not set up</Status> : <Status tone="good">Set up</Status>) },
         ]} />

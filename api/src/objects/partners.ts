@@ -46,7 +46,7 @@ defineObject({
       const value = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
       const rule = ROUTE_VALUE[String(value('kind'))]; if (rule?.pattern && !rule.pattern.test(String(value('value') ?? '').trim())) throw fieldError('value', rule.problem!);
       // A new number is a new route: the confirmation belongs to the number that was confirmed.
-      if (existing && next.value !== undefined && next.value !== existing.value && next.confirmed_on === undefined && next.confirmed_with === undefined) throw fieldError('confirmed_with', 'The address changed. Say who confirmed the new one, and when.');
+      if (existing && next.value !== undefined && next.value !== existing.value && next.confirmed_on === undefined && next.confirmed_with === undefined) throw fieldError('confirmed_with', 'The address changed. Enter who confirmed the new one, and when.');
       if (!existing || next.value !== undefined || next.confirmed_with !== undefined || next.confirmed_on !== undefined) next.confirmed_by = ctx.userId;
       if (value('contact_id')) { const [p] = await ctx.query<{ organization_id: string | null }>(`select organization_id from o_contact where id = $1 and agency_id = $2`, [value('contact_id'), ctx.agencyId]); if (p && p.organization_id && p.organization_id !== value('organization_id')) throw badRequest('Contact: choose a person of this organization.'); }
     },

@@ -157,7 +157,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>
         </Fold>
         {ep.ecm && can('note.view') && <CoreServicesFold episodeId={String(ep.id)} today={d.today} />}
-        <Fold title="Care team" summary={named.length ? named.join(', ') : 'Nobody assigned'}>
+        <Fold title="Care team" summary={named.length ? named.join(', ') : 'No one assigned'}>
           <Facts items={team.map(([name, role]) => [role || 'Care team', name])} />
           <div className="cs-team-actions">{can('episode.edit') && <Button size="small" onClick={() => setAssigning('assign')}>Change care manager</Button>}<Button size="small" type="link" onClick={() => setAssigning('request')}>Member asked for a change</Button></div>
         </Fold>

@@ -107,7 +107,7 @@ function Item({ item }: { item: WorkItem }) {
   const log = parseLog(item.action_taken); const inPlace = canEdit && open; const words1 = pick('work_item_type', item.type) || 'Follow-up';
   const statuses = (picklist('work_item_status')?.options ?? []).filter((o) => !['resolved', 'written_off', 'appealed'].includes(o.value) || o.value === item.status).map((o) => o.value);
   const facts: Array<[ReactNode, ReactNode] | null | false | undefined> = [
-    ['Assigned to', inPlace ? <UserInput value={item.assignee_id ?? undefined} onChange={(v) => void save({ assignee_id: v ?? null })} placeholder="Nobody" /> : label(item, 'assignee_id', 'Nobody')],
+    ['Assigned to', inPlace ? <UserInput value={item.assignee_id ?? undefined} onChange={(v) => void save({ assignee_id: v ?? null })} placeholder="No one" /> : label(item, 'assignee_id', 'No one')],
     open && !waiting && ['Status', inPlace ? <PicklistInput picklist="work_item_status" among={statuses} value={item.status} onChange={(v) => v && void save({ status: v })} /> : <PickTag list="work_item_status" value={item.status} />],
     ['Priority', inPlace ? <PicklistInput picklist="priority" value={item.priority ?? undefined} onChange={(v) => void save({ priority: v ?? 'normal' })} /> : pick('priority', item.priority) || 'None'],
     ['Next follow-up', inPlace ? <DateInput aria-label="Next follow-up" value={item.follow_up_on ?? undefined} onChange={(v) => void save({ follow_up_on: v ?? null })} /> : formatDate(item.follow_up_on) || 'None'],

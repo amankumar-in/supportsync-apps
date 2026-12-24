@@ -17,7 +17,7 @@ interface Deciders { needed: boolean; others: string[]; right: string; can_give:
 export function useSecondPerson(step: SecondStep, on = true, askedBy?: string | null): Situation | null {
   const q = useQuery({ queryKey: ['billing', 'who-can-decide', step, askedBy ?? null], queryFn: () => act<Deciders>('who_can_decide', { step, ...(askedBy ? { asked_by: askedBy } : {}) }), enabled: on }); const d = q.data;
   if (!on || !d?.needed || d.others.length) return null;
-  return { tone: 'warn', title: step === 'month' ? 'Nobody else can reopen this month' : step === 'till' ? 'Nobody else can reopen this till' : 'Nobody else can approve this', why: <Way step={step} d={d} /> };
+  return { tone: 'warn', title: step === 'month' ? 'No one else can reopen this month' : step === 'till' ? 'No one else can reopen this till' : 'No one else can approve this', why: <Way step={step} d={d} /> };
 }
 /** The same inside a dialog that asks for approval. */
 export function SecondPerson({ step }: { step: SecondStep }) { return <Notice of={[useSecondPerson(step)]} />; }

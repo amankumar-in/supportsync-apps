@@ -329,7 +329,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const files: DocumentRow[] = [];
     for (const id of ids) {
       const original = await getDocument(ctx, id);
-      if (original.kind === 'form_draft') throw badRequest('This is a draft nobody has checked yet. Finish the form before sending it for signature.');
+      if (original.kind === 'form_draft') throw badRequest('This is a draft no one has checked yet. Finish the form before sending it for signature.');
       if (original.kind === 'signed') throw badRequest('This is already a signed copy.');
       if ([subject.memberId, ...files.map((f) => f.member_id)].some((m) => m && original.member_id && m !== original.member_id)) throw badRequest(`“${original.name}” belongs to another member.`);
       files.push(await signablePdf(ctx, original));
@@ -695,7 +695,7 @@ export async function myLink(ctx: Ctx, id: string) {
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status)) throw badRequest('This request is not waiting for signatures.');
   const signers = await loadSigners(ctx.agency.id, id);
   const signer = signers.find((s) => s.kind === 'staff' && s.user_id === ctx.user.id && s.status !== 'signed');
-  if (!signer) throw forbidden('You are not a signer on this request. Nobody can sign in another person’s place.');
+  if (!signer) throw forbidden('You are not a signer on this request. No one can sign in another person’s place.');
   if (!activeSigners(turns(signers), request.order_mode).includes(signer.id)) throw badRequest('It is not your turn yet. The people before you sign first.');
   const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000));
   await query(`update sig_signer set identity_verified_at = $2, status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id, now()]);
@@ -1342,7 +1342,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   // Whoever asked for this signature hears that it is complete (for example the consent it records).
   for (const listener of completedListeners) {
     try { await listener(system, { ...request, status: 'completed', completed_at: completedAt, signed_sha256: kept.sha256, signed_document_id: signedDoc.id } as unknown as RequestRow); }
-    catch (error) { console.error('A step after signing failed', request.id, error); if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'warning',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signed document could not be recorded automatically', error instanceof Error ? error.message.slice(0, 300) : 'Open the request and record it by hand.', `/documents/signing/${request.id}`, now()]); }
+    catch (error) { console.error('A step after signing failed', request.id, error); if (request.owner_id) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'warning',$3,$4,$5,$6)`, [agency.id, request.owner_id, 'A signed document could not be recorded automatically', error instanceof Error ? error.message.slice(0, 300) : 'Open the request and record it manually.', `/documents/signing/${request.id}`, now()]); }
   }
   await tellSender(request, 'A document you sent is fully signed', 'The signed copy is filed in Documents.');
   for (const signer of signers) {

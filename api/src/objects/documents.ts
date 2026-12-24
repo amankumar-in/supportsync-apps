@@ -292,7 +292,7 @@ defineObject({
         const [doc] = await ctx.query<{ sha256: string; version: number; kind: string; member_id: string | null; name: string }>(
           `select sha256, version, kind, member_id, name from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [next.document_id, ctx.agencyId]);
         if (!doc) throw badRequest('Choose the document that was sent.');
-        if (doc.kind === 'form_draft') throw badRequest('This is a draft that nobody has checked yet. Finish the form before sending it.');
+        if (doc.kind === 'form_draft') throw badRequest('This is a draft that no one has checked yet. Finish the form before sending it.');
         // A member's document leaves only with its disclosure on file (documents/sharing.ts, sendOutside).
         if (doc.member_id && !next.disclosure_id) throw badRequest('This is a member’s document. Record the send from the document with its recipient, purpose, and information shared, so the disclosure is logged.');
         if (!String(next.destination ?? '').trim()) throw badRequest('Enter where it was sent.');

@@ -315,7 +315,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
         match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, JSON.stringify(match.candidates), p.change, JSON.stringify(p.cells)],
     );
   }
-  await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so nobody is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status });
+  await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so no one is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: 'exchange_file', recordId: file.id, recordLabel: String(file.number), summary: `Received plan file ${input.fileName} (${input.kind}, ${count(mapped.rows.length, 'row')})`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { file, duplicate: false };
 }
@@ -700,7 +700,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
-  if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
+  if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members manually.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);

@@ -247,7 +247,7 @@ export class Run {
 
   async resolveRole(roleKey: string, seen = new Set<string>()): Promise<{ userId: string | null; note?: string; via?: string }> {
     const role = this.body.responsibilities.find((r) => r.key === roleKey);
-    if (!role || seen.has(roleKey)) return { userId: null, note: role ? `Nobody could be found for ${role.label}.` : 'The responsibility this step names was removed.' };
+    if (!role || seen.has(roleKey)) return { userId: null, note: role ? `No one could be found for ${role.label}.` : 'The responsibility this step names was removed.' };
     seen.add(roleKey);
     const { scope } = await this.context();
     const people = await this.people();
@@ -283,12 +283,12 @@ export class Run {
         case 'responsibility': {
           const inner = await this.resolveRole(resolver.role, seen);
           const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? 'next in line';
-          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `Nobody is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
+          if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `No one is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
           break;
         }
       }
     }
-    return { userId: null, note: `Nobody could be found for ${role.label}.` };
+    return { userId: null, note: `No one could be found for ${role.label}.` };
   }
 
   // ----- Persistence -----
@@ -1408,7 +1408,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           // The task keeps its own record of each escalation: when, and who was told (TASK-103, TASK-184).
           if (row.task_id) {
             const names = told.length ? (await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [told])).map((u) => u.name) : [];
-            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: nobody to tell' });
+            await audit({ agencyId: row.agency_id, userId: null, userName: 'System', action: 'activity', object: 'task', recordId: row.task_id, recordLabel: '', summary: names.length ? `Escalated: told ${names.join(' and ')}` : 'Escalated: no one to tell' });
           }
         });
         result.escalations += 1;

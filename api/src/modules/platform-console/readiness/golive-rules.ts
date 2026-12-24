@@ -82,7 +82,7 @@ export class GoLiveRecord {
     if (open.length) throw new Refused(`Checklist items still open: ${open.join(', ')}.`);
     if (context.level < 3) throw new Refused(`This health plan is at readiness level ${context.level}. Sign-off needs level 3 (contract, approved way to send and named portal users).`);
     if (!approver.typedName?.trim()) throw new Refused('Type your own name to approve.');
-    if (!same(approver.typedName, approver.accountName)) throw new Refused('Type your own name exactly as it appears on your account. Nobody can enter a name for someone else.');
+    if (!same(approver.typedName, approver.accountName)) throw new Refused('Type your own name exactly as it appears on your account. No one can enter a name for someone else.');
     if (side === 'agency') {
       const a = approver as AgencyApprover;
       if (a.isPlatformAdmin) throw new Refused('The agency-side approver cannot be someone from SupportSync. One approver must be from the agency.');

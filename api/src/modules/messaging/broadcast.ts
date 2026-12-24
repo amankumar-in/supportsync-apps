@@ -97,7 +97,7 @@ export async function previewBroadcast(ctx: Ctx, input: BroadcastInput) {
 
 export async function startBroadcast(ctx: Ctx, input: BroadcastInput) {
   const report = await previewBroadcast(ctx, input);
-  if (!report.total) throw badRequest(report.noContact ? 'None of these organizations has a primary contact. Mark one of its contacts as the primary contact first.' : 'Nobody matches these filters.');
+  if (!report.total) throw badRequest(report.noContact ? 'None of these organizations has a primary contact. Mark one of its contacts as the primary contact first.' : 'No one matches these filters.');
   if (!report.send && !report.hold) throw badRequest('Everyone on this list would be skipped. Open the report to see why.');
   const at = now();
   const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;

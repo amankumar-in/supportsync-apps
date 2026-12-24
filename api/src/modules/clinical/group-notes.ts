@@ -103,8 +103,8 @@ defineAction({
 /** One note for each person who came and has none yet. The facts of the visit come from the calendar entry, as for any other visit. */
 export async function createGroupNotes(ctx: Ctx, id: string) {
   const { doc, row } = await load(ctx, id); if (!mayWrite(ctx, row, doc)) throw forbidden('Only the people who led the session, or a supervisor, write its notes.');
-  const roster = enrolled(row); if (!roster.length) throw badRequest('Nobody is on the roster of this session.'); const unmarked = roster.filter((e) => !e.attendance); if (unmarked.length) throw badRequest(`Take attendance first: ${count(unmarked.length, 'person', 'people')} ${unmarked.length === 1 ? 'has' : 'have'} no attendance.`);
-  const came = roster.filter(cameToSession); if (!came.length) throw badRequest('Nobody came to this session, so there are no notes to make.');
+  const roster = enrolled(row); if (!roster.length) throw badRequest('No one is on the roster of this session.'); const unmarked = roster.filter((e) => !e.attendance); if (unmarked.length) throw badRequest(`Take attendance first: ${count(unmarked.length, 'person', 'people')} ${unmarked.length === 1 ? 'has' : 'have'} no attendance.`);
+  const came = roster.filter(cameToSession); if (!came.length) throw badRequest('No one came to this session, so there are no notes to make.');
   const length = minutesOf(doc.start_time, doc.end_time); if (settingsOf(ctx).logNoteTimes && !length) throw badRequest('Add when the session started and ended first.');
   if (row.status !== 'completed') { if (row.end_at > now()) throw badRequest('Notes are made after the session has ended.'); await changeStatus(ctx, row.id, 'complete'); }
   const own = (doc.attendees ?? []) as OwnPart[]; const template = (doc.template_form_id as string | null) ?? null; const shared = (doc.shared_content ?? {}) as Answers; const made: Array<{ id: string; member_id: string }> = [];
@@ -150,7 +150,7 @@ export async function moveGroupsToCalendar(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; facilitator_id: string | null; created_by: string | null }>(`select id::text, agency_id::text, facilitator_id, created_by from o_group_session where event_id is null and deleted_at is null order by created_at`); let moved = 0; if (!rows.length) return 0; const { ctxForUser } = await import('../reports/store.js');
   for (const g of rows) {
     const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by (r.key = 'agency_admin') desc, m.created_at limit 1`, [g.agency_id]); const [lead] = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [g.agency_id, g.facilitator_id ?? g.created_by]);
-    const ctx = admin && (await ctxForUser(g.agency_id, admin.user_id)); if (!ctx) { console.error(`Group session ${g.id}: nobody is active in its agency, so it was not moved`); continue; }
+    const ctx = admin && (await ctxForUser(g.agency_id, admin.user_id)); if (!ctx) { console.error(`Group session ${g.id}: no one is active in its agency, so it was not moved`); continue; }
     try {
       const doc = await getRecord(ctx, 'group_session', g.id, { system: true }); const tz = ctx.agency.timezone; const day = parseDate(String(doc.session_date instanceof Date ? doc.session_date.toISOString() : doc.session_date).slice(0, 10)); const clock = (t: unknown) => fromLocal({ ...day, ...parseTime(String(t).slice(0, 5)) }, tz);
       const start = doc.start_time ? clock(doc.start_time) : fromLocal(day, tz); const timed = Boolean(doc.start_time); const end = doc.end_time && clock(doc.end_time) > start ? clock(doc.end_time) : new Date(start.getTime() + (timed ? Number(doc.duration_minutes ?? 0) || 60 : 1440) * 60_000);

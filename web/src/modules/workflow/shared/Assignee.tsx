@@ -67,8 +67,8 @@ export function Assignee({ object, value, onChange, options, responsibilities, a
       </div>}
       {rule.type === 'supervisor_of' && <Form.Item label="Supervisor of" required><Assignee {...more} label="Supervisor of" value={rule.of} onChange={(of) => onChange({ ...rule, of })} /></Form.Item>}
       {(rule.type === 'match' || rule.type === 'supervisor_of') && depth < 2 && <>
-        <Checkbox checked={Boolean(rule.fallback)} onChange={(e) => onChange({ ...rule, fallback: e.target.checked ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })}>When nobody is found, choose somebody else</Checkbox>
-        {rule.fallback && <Assignee {...more} label="Somebody else" value={rule.fallback} onChange={(fallback) => onChange({ ...rule, fallback })} />}
+        <Checkbox checked={Boolean(rule.fallback)} onChange={(e) => onChange({ ...rule, fallback: e.target.checked ? { type: 'least_loaded', pool: { roleKey: 'supervisor' } } : undefined })}>When no one is found, choose someone else</Checkbox>
+        {rule.fallback && <Assignee {...more} label="Someone else" value={rule.fallback} onChange={(fallback) => onChange({ ...rule, fallback })} />}
       </>}
     </div>
   );

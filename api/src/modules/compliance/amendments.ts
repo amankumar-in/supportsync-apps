@@ -87,11 +87,11 @@ export const amendmentSteps: Step[] = [
     ],
     run: async (ctx, r, v) => {
       const names = [...((v.recipients as string[] | null) ?? []), ...String(v.others ?? '').split('\n').map((x) => x.trim()).filter(Boolean)];
-      if (!names.length && v.done !== true) throw badRequest('Choose or enter who was told, or confirm that nobody else needs the correction.');
+      if (!names.length && v.done !== true) throw badRequest('Choose or enter who was told, or confirm that no one else needs the correction.');
       if (names.length && !v.how) throw badRequest('Notification method is required.');
       if (v.done === true) await endTask(ctx, O, r.id, 'told');
       const made: Told[] = names.map((name) => ({ name, on: String(v.on), how: v.how as string, by_name: ctx.user.name, at: now().toISOString() }));
-      return { patch: { amend_told: [...((r.amend_told as Told[] | null) ?? []), ...made] }, note: names.length ? names.join('; ') : 'Nobody else needs the correction' };
+      return { patch: { amend_told: [...((r.amend_told as Told[] | null) ?? []), ...made] }, note: names.length ? names.join('; ') : 'No one else needs the correction' };
     },
   },
   {

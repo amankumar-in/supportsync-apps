@@ -52,7 +52,7 @@ function DetailsByText({ memberId, canEdit }: { memberId: string; canEdit: boole
   const now = d.history.find((h) => !h.ended_at); const past = d.history.filter((h) => h.ended_at); const reload = async () => { await refetch(); };
   return (
     <div className="msg-answer">
-      <span className="msg-inline">{d.held ? <Status tone="bad">Never, safety hold</Status> : d.on ? <Status tone="good">Allowed</Status> : d.for_all ? <Status tone="warn">Allowed for everybody by the agency</Status> : <Status tone="none">Not allowed</Status>}
+      <span className="msg-inline">{d.held ? <Status tone="bad">Never, safety hold</Status> : d.on ? <Status tone="good">Allowed</Status> : d.for_all ? <Status tone="warn">Allowed for everyone by the agency</Status> : <Status tone="none">Not allowed</Status>}
         {canEdit && !d.held && (d.on ? <Button size="small" type="link" onClick={() => setOpen('stop')}>Stop</Button> : d.warning && <Button size="small" type="link" onClick={() => setOpen('allow')}>Allow</Button>)}</span>
       {now && <span className="msg-quiet">{HEARD[now.how]}, {formatDate(now.shown_at)}{now.shown_by_name ? `, ${now.shown_by_name}` : ''}</span>}
       {!d.on && !d.held && d.missing && <span className="msg-quiet">{d.missing}</span>}

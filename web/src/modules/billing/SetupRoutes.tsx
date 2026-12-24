@@ -50,7 +50,7 @@ export function SetupRoutes() {
           columns={[
             { title: 'Payer', key: 'p', render: (_, r) => <b>{name(r.payer_id)}</b> }, { title: 'What', key: 't', render: (_, r) => pick('route_transaction', r.transaction) }, { title: 'Submission method', key: 'w', render: (_, r) => pick('route_type', r.route_type) },
             { title: 'Status', key: 's', render: (_, r) => <span className="bl-row"><Status tone={TONE[r.status] ?? 'none'}>{pick('route_status', r.status)}</Status>{r.status === 'draft' && <span className="bl-under">{r.gaps.length ? `${count(r.gaps.length, 'item')} missing` : 'Ready to approve'}</span>}</span> },
-            { title: 'Owner', key: 'o', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <None>Nobody</None>) }, { title: 'Last used', key: 'l', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <None>Never</None>) },
+            { title: 'Owner', key: 'o', render: (_, r) => (r.owner_user_id ? personName(r.owner_user_id) : <None>No one</None>) }, { title: 'Last used', key: 'l', render: (_, r) => (r.last_used_at ? formatDateTime(r.last_used_at) : <None>Never</None>) },
           ]} />
       </>}
     </SetupPage>
@@ -82,7 +82,7 @@ export function RoutePage({ id }: { id: string }) {
   const own = r?.status === 'draft' && !r.gaps.length && r.electronic && Boolean(d?.two_people) && r.prepared_by === meta.user.id; const nobody = useSecondPerson('route', own);
   if (!r || !d) return <Page><Head title="Route" back={back} />{q.isLoading ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this route" /> : <Nothing title="This route no longer exists" />}</Page>;
   const run = async (work: Promise<unknown>, said: string) => { setBusy(true); try { await done(work, said); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
-  const live = r.status !== 'retired'; const edit = d.can_edit && live; const payer = d.payers.find((p) => p.id === r.payer_id)?.name ?? ''; const set = (v: unknown) => (v ? String(v) : <None>Not recorded</None>); const t = r.route_type; const edi = t === 'direct_edi' || t === 'clearinghouse'; const who = (u: string | null) => (u ? personName(u) : <None>Nobody</None>);
+  const live = r.status !== 'retired'; const edit = d.can_edit && live; const payer = d.payers.find((p) => p.id === r.payer_id)?.name ?? ''; const set = (v: unknown) => (v ? String(v) : <None>Not recorded</None>); const t = r.route_type; const edi = t === 'direct_edi' || t === 'clearinghouse'; const who = (u: string | null) => (u ? personName(u) : <None>No one</None>);
   const mark = (s: Step, on: boolean) => { if (on) setStep(s); else void run(billingPost(`/routes/${r.id}/onboarding`, { key: s.key, done: false }), 'Step reopened'); };
   return (
     <SetupPage title={`${payer}, ${pick('route_transaction', r.transaction).toLowerCase()}`} tab="Route" back={back} status={<Status tone={TONE[r.status] ?? 'none'}>{pick('route_status', r.status)}</Status>} about={`${r.number}. ${r.approved_at && r.status === 'approved' ? `Approved ${formatDate(r.approved_at)}. ` : ''}${r.last_used_at ? `Last used ${formatDateTime(r.last_used_at)}.` : 'Never used.'}`}

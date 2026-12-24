@@ -85,7 +85,7 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
         const on = mine.filter((c) => (c.scrub_results?.warnings ?? []).some((x: ScrubIssue) => x.code === k.code)); const says = [...new Set(on.flatMap((c) => (c.scrub_results?.warnings ?? []).filter((x: ScrubIssue) => x.code === k.code).map((x: ScrubIssue) => x.message)))];
         return <div key={k.code} className="bl-warning"><p>{says.map((s) => <span key={s}>{s}</span>)}{claims.length > 1 && <span className="ss-quiet">{on.map((c) => c.number).join(', ')}</span>}</p><Form.Item name={slot(k.code)} label="Reason for approval" rules={[{ required: true, whitespace: true, min: 3, message: 'A reason is required.' }]}><Input maxLength={1000} /></Form.Item></div>;
       })}
-      {unchanged && <Form.Item name="payer_fixed" label="Payer’s correction" rules={[{ required: true, whitespace: true, message: 'Say what the payer corrected.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
+      {unchanged && <Form.Item name="payer_fixed" label="Payer’s correction" rules={[{ required: true, whitespace: true, message: 'Enter what the payer corrected.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
       {mine.length > 0 && <Form.Item name="agreed" valuePropName="checked" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that you reviewed it.'))) }]}><Checkbox>{releaseStatement(claims.length)}</Checkbox></Form.Item>}
     </FormDialog>
   );

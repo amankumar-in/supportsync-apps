@@ -194,7 +194,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const { authorizationId } = await auth.startRenewal(admin, memberId);
     expect((await auth.startRenewal(admin, memberId)).authorizationId).toBe(authorizationId);
     expect(await engine.getRecord(admin, 'authorization', String(authorizationId), { system: true })).toMatchObject({ type: 'reauthorization', status: 'draft', start_date: '2027-03-21' });
-    await expect(auth.decideContinue(admin, memberId, { decision: 'continue', note: 'yes' })).rejects.toThrow(/Say why/);
+    await expect(auth.decideContinue(admin, memberId, { decision: 'continue', note: 'yes' })).rejects.toThrow(/Enter the reason/);
     await auth.decideContinue(admin, memberId, { decision: 'continue', note: 'ZZTEST: two of four goals are still open and housing is not stable.' });
     await expect(auth.requestPacketReview(admin, memberId, supervisor.user.id)).rejects.toThrow(/not ready for review/);
     // A care plan reviewed and a Form D made final before this authorization began are out of date, not ready.

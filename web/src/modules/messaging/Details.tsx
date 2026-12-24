@@ -54,7 +54,7 @@ export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch 
       <Section title="People">
         <ul className="msg-people">
           {outside.map((p) => <li key={p.id}><span className="msg-inline">{p.ref_object && p.ref_id ? <Link to={recordPath(p.ref_object, p.ref_id)}>{p.name}</Link> : <strong>{p.name}</strong>}<Status tone={p.kind === 'unknown' ? 'warn' : 'none'}>{KIND[p.kind] ?? p.kind[0]!.toUpperCase() + p.kind.slice(1)}</Status>{p.last_read_at && <span className="msg-quiet">Read {formatDateTime(p.last_read_at)}</span>}</span>{canEdit && outside.length > 1 && away(p.id, p.name)}</li>)}
-          {outside.length === 0 && <li className="msg-quiet">Nobody outside the agency</li>}
+          {outside.length === 0 && <li className="msg-quiet">No one outside the agency</li>}
         </ul>
       </Section>
       {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} />}

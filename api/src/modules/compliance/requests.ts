@@ -151,7 +151,7 @@ export const requestSteps: Step[] = [
       const named = (v.packet_kinds as string[] | null) ?? []; const held = await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), named);
       if (outsider(r)) {
         const dropped = [...held.kinds].find(([k]) => !named.includes(k)); if (dropped) throw badRequest(`The packet includes ${await kindLabel(ctx, dropped[0])} (${dropped[1]}). Keep it in the list, or remove the record.`);
-        if (held.unsorted.length && !named.some((k) => !['general_medical', 'health_insurance'].includes(k))) throw badRequest(`${held.unsorted[0]!.label} is restricted. Say what kind of information it holds, or leave it out.`);
+        if (held.unsorted.length && !named.some((k) => !['general_medical', 'health_insurance'].includes(k))) throw badRequest(`${held.unsorted[0]!.label} is restricted. Select the type of information it holds, or leave it out.`);
         const refused = await packetProblem(ctx, r, held.all, true); if (refused) throw badRequest(refused);
       }
       const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)), outsider(r) && r.consent_id && held.all.includes('sud_part2') ? String(r.consent_id) : null);

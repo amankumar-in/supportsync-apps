@@ -113,7 +113,7 @@ export function softChecks(body: WorkflowBody): Check[] {
   for (const step of body.steps) {
     if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” cannot be reached. No step, phase or starting point leads to it.` });
     const needsPerson = !step.informational && !['auto', 'timer'].includes(step.completion.mode) && (step.completion.mode === 'manual' || step.completion.allowManual);
-    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has nobody responsible, so it makes no task.` });
+    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has no one responsible, so it makes no task.` });
     if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an answer that has no name.` });
     if (!step.next.some((b) => b.kind !== 'reference') && !step.ends && !step.informational && !step.routine && body.phases.find((p) => p.key === step.phase)?.mode === 'once' && step.kind !== 'milestone') {
       out.push({ step: step.key, message: `“${step.title}” leads nowhere. Add a next step, or say that it ends the phase or the workflow.` });

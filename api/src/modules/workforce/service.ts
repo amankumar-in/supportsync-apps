@@ -171,7 +171,7 @@ export async function recordScreeningRound(ctx: Ctx, input: { userIds: string[];
   let created = 0;
   for (const userId of [...new Set(input.userIds)]) {
     if (!staff.has(userId)) continue;
-    await createRecord(ctx, 'exclusion_screening', own({ user_id: userId, list: input.list, checked_on: input.checkedOn ?? todayIn(ctx.agency.timezone), result: 'clear', checked_by: ctx.user.id, evidence: input.evidence.trim(), list_date: input.listDate ?? null, source: 'Checked by hand' }), SYS);
+    await createRecord(ctx, 'exclusion_screening', own({ user_id: userId, list: input.list, checked_on: input.checkedOn ?? todayIn(ctx.agency.timezone), result: 'clear', checked_by: ctx.user.id, evidence: input.evidence.trim(), list_date: input.listDate ?? null, source: 'Checked manually' }), SYS);
     created += 1;
   }
   return { created };

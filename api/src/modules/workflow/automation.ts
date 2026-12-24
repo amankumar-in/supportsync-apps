@@ -460,7 +460,7 @@ export const starterRules: SeedRule[] = [
   },
   {
     seedKey: 'referral_not_acknowledged', name: 'Referral not acknowledged in 2 business days: tell the supervisor', object: 'referral', category: 'escalation', enabled: true,
-    description: 'Two business days after a referral arrives, if nobody has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
+    description: 'Two business days after a referral arrives, if no one has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.',
     body: {
       trigger: { type: 'date_reached', field: 'received_at', offset: { amount: 2, unit: 'business_days', direction: 'after' } },
       conditions: { match: 'all', conditions: [{ field: 'acknowledged_at', op: 'is_empty' }, { field: 'status', op: 'in', value: ['new', 'in_review'] }, { field: 'direction', op: 'ne', value: 'out' }] },

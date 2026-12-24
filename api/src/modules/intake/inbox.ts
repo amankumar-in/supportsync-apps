@@ -203,7 +203,7 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
   const r = await referralFor(ctx, id);
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
   const what = input.what.trim();
-  if (!what) throw badRequest('Say what is missing.');
+  if (!what) throw badRequest('Enter what’s missing.');
   const owner = r.owner_id && await ownerOpens(ctx, r) ? r.owner_id : ctx.user.id;
   const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: owner, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
   await createRecord(ctx, 'task', {

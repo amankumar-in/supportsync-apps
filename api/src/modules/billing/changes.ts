@@ -138,7 +138,7 @@ export async function requestSinglePersonException(ctx: Ctx, reason: string) {
 
 export async function approveSinglePersonException(ctx: Ctx) {
   const current = billingSettings(ctx).singlePersonException;
-  if (current.status !== 'requested') throw badRequest('Nobody has asked to turn on the single-person exception.');
+  if (current.status !== 'requested') throw badRequest('No one has asked to turn on the single-person exception.');
   if (current.requestedBy === ctx.user.id) throw forbidden('You asked for the exception, so someone else must approve it.');
   const saved = await saveBillingSettings(ctx, { singlePersonException: { ...current, status: 'on', approvedBy: ctx.user.id, approvedByName: ctx.user.name, approvedAt: now().toISOString() } });
   await logBilling(ctx, `Single-person exception turned on: asked by ${current.requestedByName ?? 'someone'}, approved by ${ctx.user.name}. Reason: ${current.reason ?? ''}`.slice(0, 500), 'agency', ctx.agency.id);

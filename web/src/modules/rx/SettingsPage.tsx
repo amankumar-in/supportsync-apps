@@ -24,7 +24,7 @@ export function SettingsPage() {
     const input = Object.fromEntries(KEYS.map((k) => [k, values[k] === undefined || values[k] === '' ? null : values[k]]));
     try { await act('save_prescribing_settings', { ...input, on }); await refresh(); await q.refetch(); void message.success(done); } catch (e) { setFailed(problem(e)); } finally { setBusy(false); }
   };
-  const off = () => modal.confirm({ title: 'Turn off prescribing?', content: 'Nobody can prepare or approve prescriptions. Records stay on file.', okText: 'Turn off', onOk: () => save(false, 'Prescribing is off') });
+  const off = () => modal.confirm({ title: 'Turn off prescribing?', content: 'No one can prepare or approve prescriptions. Records stay on file.', okText: 'Turn off', onOk: () => save(false, 'Prescribing is off') });
   return (
     <Page>
       <Head title="Prescribing" tab="Prescribing" status={<Status tone={s.on && !d.problem ? 'good' : 'none'}>{s.on && !d.problem ? 'On' : 'Off'}</Status>}

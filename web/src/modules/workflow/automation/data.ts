@@ -127,6 +127,6 @@ export const RECIPES: Recipe[] = [
 /** The three rules the server installs as a starter pack (their text lives on the server; this mirrors it for the gallery). */
 export const SERVER_STARTERS: Array<{ seedKey: string; title: string; description: string; startsOn: boolean }> = [
   { seedKey: 'lead_website_round_robin', title: 'Website lead: round-robin assignment, call within 1 business day', description: 'Each new lead from the website goes to the next intake coordinator in turn, with a task to call within one business day.', startsOn: true },
-  { seedKey: 'referral_not_acknowledged', title: 'Referral not acknowledged in 2 business days: notify supervisor', description: 'Two business days after a referral arrives, if nobody has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.', startsOn: true },
+  { seedKey: 'referral_not_acknowledged', title: 'Referral not acknowledged in 2 business days: notify supervisor', description: 'Two business days after a referral arrives, if no one has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.', startsOn: true },
   { seedKey: 'referral_new_review', title: 'New referral: assign to least busy intake coordinator, review task', description: 'Each new incoming referral goes to the intake coordinator with the fewest open tasks, with a task to review it.', startsOn: false },
 ];

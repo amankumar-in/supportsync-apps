@@ -249,7 +249,7 @@ describe.skipIf(!url)('video visits', () => {
     v = await visits.setOutcome(ana, id, { outcome: 'no_show' });
     expect(v.outcome).toMatchObject({ value: 'no_show', label: 'No-show', by: 'Ana Ortiz' });
     expect(v.status).toBe('ended');
-    await expect(visits.setOutcome(ana, id, { outcome: 'completed' })).rejects.toThrow(/Say why it is being changed/);
+    await expect(visits.setOutcome(ana, id, { outcome: 'completed' })).rejects.toThrow(/Enter why you’re changing it/);
     v = await visits.setOutcome(ana, id, { outcome: 'completed', note: 'Member joined by phone ten minutes late.' });
     expect(await charges()).toBe(before);
     // The log is corrected by adding to it.

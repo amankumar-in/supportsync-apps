@@ -57,7 +57,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
         {step.description && <p className="wfb-say">{step.description}</p>}
         <Facts items={[
           ['Status', <>{<StepState key="s" status={step.status} />}{step.iteration > 1 && ` Round ${step.iteration}`}</>],
-          ['Responsible', step.owner ? `${step.owner.name}${step.roleLabel ? ` (${step.roleLabel})` : ''}` : step.roleLabel ?? <span className="wfb-quiet">Nobody</span>],
+          ['Responsible', step.owner ? `${step.owner.name}${step.roleLabel ? ` (${step.roleLabel})` : ''}` : step.roleLabel ?? <span className="wfb-quiet">No one</span>],
           Boolean(step.ownerNote) && ['Why this person', step.ownerNote],
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],
@@ -83,7 +83,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           {help.length > 0 && <Fold title="Help" summary={help[0]![1][0]}>{help.map(([label, lines], i) => <div key={i} className="wf-help">{label && <b>{label}</b>}{lines.length > 1 ? <ul>{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <p>{lines[0]}</p>}</div>)}</Fold>}
           {step.next.some((n) => n.title) && <Fold title="Next" summary={step.next.filter((n) => n.title).map((n) => (n.label ? `${n.label}: ${n.title}` : n.title)).join(', ')}><ul className="wfb-links">{step.next.filter((n) => n.title).map((n, i) => <li key={i}>{n.label && <b>{n.label}: </b>}{n.title}{n.kind === 'loop_back' && ' (goes back)'}</li>)}</ul></Fold>}
           <Fold title="Source" summary={<>{sourceWords(step.labels)}{!step.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</>}>
-            {!step.confirmed && <p className="wfb-say">Nobody has confirmed this against the health plan’s own documents. It guides the work and is never counted as late.</p>}
+            {!step.confirmed && <p className="wfb-say">No one has confirmed this against the health plan’s own documents. It guides the work and is never counted as late.</p>}
             <ul className="wfb-links">
               {(source?.citations ?? []).map((c, i) => <li key={i}><b>{SOURCE_LABELS[c.label as keyof typeof SOURCE_LABELS]?.text ?? 'Source'}: </b>{c.text}{c.by && ` (${c.by})`}</li>)}
               {source?.bestPractice && <li><b>Good practice: </b>{source.bestPractice}</li>}
