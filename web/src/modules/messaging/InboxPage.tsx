@@ -6,7 +6,7 @@ import {
   CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { App, Avatar, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -74,7 +74,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
 
 interface DraftRow extends Draft { thread_id: string | null; preview: string | null; mine: boolean; user_name: string; updated_at: string; subject: string | null; sensitive: boolean | null; person_name: string | null }
 function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown; onOpen: (d: DraftRow) => void }) {
-  if (error) return <Result status="warning" title="Could not load drafts" subTitle={errorText(error)} />;
+  if (error) return <Stopped error={error} />;
   if (!rows) return <Skeleton active paragraph={{ rows: 4 }} className="msg-pad" />;
   if (!rows.length) return <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No drafts" />;
   return (
@@ -188,7 +188,7 @@ export function InboxPage() {
   });
 
   if (!allowed) return <Stopped kind="refused" title="You do not have access to the inbox" />;
-  if (bootError) return <Result status="warning" title="Could not load the inbox" subTitle={errorText(bootError)} extra={<Button onClick={() => void refresh()}>Retry</Button>} />;
+  if (bootError) return <Stopped error={bootError} onRetry={() => void refresh()} />;
 
   const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);
   /** One conversation in a window of its own, to write beside other work (COMM-047). */
@@ -279,7 +279,7 @@ export function InboxPage() {
           <div className="msg-rows-scroll">
             {view === 'drafts' ? <DraftList rows={drafts.data?.drafts} error={drafts.error} onOpen={(d) => (d.thread_id ? open(d.thread_id) : setDraft(d))} />
               : list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
-              : list.error ? <Result status="warning" title="Could not load conversations" subTitle={errorText(list.error)} extra={<Button onClick={() => void list.refetch()}>Retry</Button>} />
+              : list.error ? <Stopped error={list.error} onRetry={() => void list.refetch()} />
               : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view as View]} />
               : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>

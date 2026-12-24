@@ -1,8 +1,9 @@
 // The notification centre: everything that needs the person's attention, with read, unread, snooze
 // and archive, and their choices of how to hear about each kind of event.
+import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, CheckOutlined, ClockCircleOutlined, InboxOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, List, Pagination, Popover, Result, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Empty, Input, List, Pagination, Popover, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -62,7 +63,7 @@ function Centre() {
       if (!n.read_at) await update({ ids: [n.id], read: true });
     } catch (e) { message.error(errorText(e)); } finally { setSending(false); }
   };
-  if (error) return <Result status="warning" title="Could not load notifications" subTitle={errorText(error)} extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
+  if (error) return <Stopped error={error} onRetry={() => void refetch()} />;
   return (
     <Card>
       <div className="ss-list-toolbar">
@@ -137,7 +138,7 @@ export function NotificationPreferences() {
     try { await pushOff(); message.success('Browser notifications off'); await refetch(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  if (error) return <Result status="warning" title="Could not load preferences" subTitle={errorText(error)} />;
+  if (error) return <Stopped error={error} />;
   const pushReady = Boolean(data?.push.configured && supported && data.push.subscriptions > 0);
   return (
     <Space orientation="vertical" size="middle" className="ss-full">

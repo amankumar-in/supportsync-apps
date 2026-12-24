@@ -117,7 +117,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .ss-content > .ant-skeleton { box-sizing: border-box; padding: var(--ss-pad-top) var(--ss-pad); }
 .fr-gap { flex: 1; }
 .fr-look { display: none; }
-.fr-tools { display: flex; align-items: center; gap: 2px; }
+.fr-tools, .fr-near { display: flex; align-items: center; gap: 2px; }
 
 @media (max-width: 1220px) { .fr-logo { height: 22px; } }
 
@@ -133,7 +133,9 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
   .fr-where { display: inline-flex; flex: 0 0 auto; max-width: 24%; }
-  .fr-search { min-width: 80px; }
+  .fr-search { min-width: 140px; }
+  /* These areas stand in the rail beside the page already. */
+  .fr-near { display: none; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }
   .fr-menu .fr-brand { padding: 0; justify-content: center; }

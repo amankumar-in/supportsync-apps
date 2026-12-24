@@ -1,9 +1,10 @@
 // Settings: each person's own preferences, for every role (Admin holds the agency's configuration).
 // Profile, password and sessions, notifications, calendar, signature and time away, language and region,
 // appearance and connected accounts. Sections save as they change, except forms with a Save button.
+import { Stopped } from '../../platform/Stopped';
 import { LogoutOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Descriptions, Form, Input, Radio, Result, Select, Skeleton, Space, Typography } from 'antd';
+import { Alert, App, Button, Card, Descriptions, Form, Input, Radio, Select, Skeleton, Space, Typography } from 'antd';
 import { lazy, Suspense, useState } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
@@ -64,7 +65,7 @@ function Profile() {
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   if (isPending) return <Skeleton active />;
-  if (error || !data) return <Result status="warning" title="Could not load profile" extra={<Button onClick={() => void refetch()}>Retry</Button>} />;
+  if (error || !data) return <Stopped error={error} onRetry={() => void refetch()} />;
   const save = async (values: Partial<ProfileData>) => {
     setSaving(true);
     try {
