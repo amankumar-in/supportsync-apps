@@ -12,7 +12,7 @@ describe.skipIf(!url)('secure messages, one store', () => {
   const call = (method: 'GET' | 'POST', path: string, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
   const account = async (values: { kind: 'member' | 'helper'; member_id: string | null }) => {
     const user = `zz-${values.kind}-${Date.now()}`;
-    await db.query(`insert into "user" (id, name, email, "emailVerified", "createdAt", "updatedAt") values ($1, 'ZZTEST', $1 || '@zztest.test', true, now(), now())`, [user]).catch(async () => db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST', $1 || '@zztest.test', true, now(), now())`, [user]));
+    await db.queryAs('test', `insert into \"user\" (id, name, email, "emailVerified", "createdAt", "updatedAt") values ($1, 'ZZTEST', $1 || '@zztest.test', true, now(), now())`, [user]).catch(async () => db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST', $1 || '@zztest.test', true, now(), now())`, [user]));
     return (await db.query<{ id: string }>(`insert into portal_account (agency_id, user_id, kind, member_id, status, lang, created_at) values ($1,$2,$3,$4,'active','en',now()) returning id`, [agencyId, user, values.kind, values.member_id]))[0]!.id;
   };
 

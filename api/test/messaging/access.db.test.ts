@@ -16,7 +16,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     agencyId = (await (await import('../../src/lib/agencies.js')).createAgency({ name: 'ZZTEST Access Agency', slug: `zztest-access-${Date.now()}`, timezone: 'America/Los_Angeles' })).id;
     for (const role of ['agency_admin', 'billing_specialist', 'intake_coordinator', 'trainee']) {
       const id = `zz-access-${role}-${Date.now()}`; people[role] = id;
-      await db.query(`insert into "user" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${role}`, `${id}@example.test`]);
+      await db.queryAs('test', `insert into \"user\" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${role}`, `${id}@example.test`]);
       await db.query(`insert into membership (id, agency_id, user_id, role_id, status, created_at) select gen_random_uuid(), $1, $2, id, 'active', now() from role where agency_id = $1 and key = $3`, [agencyId, id, role]);
     }
     const engine = await import('../../src/platform/engine.js'); const svc = await import('../../src/modules/messaging/service.js');

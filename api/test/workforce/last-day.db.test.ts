@@ -10,7 +10,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('access after the last day', () 
     const [a] = await db.query<{ id: string }>(`insert into agency (name, slug) values ('ZZTEST last day', $1) returning id`, [key]); agency = a!.id;
     const [role] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions) values ($1, 'care_manager', 'ZZTEST', '{}') returning id`, [agency]);
     for (const id of [boss, left, stays]) {
-      await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST person', $2, true, now(), now())`, [id, `${id}@example.test`]);
+      await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST person', $2, true, now(), now())`, [id, `${id}@example.test`]);
       await db.query(`insert into membership (agency_id, user_id, role_id, status) values ($1, $2, $3, 'active')`, [agency, id, role!.id]);
     }
     await db.query(`insert into o_staff_profile (agency_id, user_id, display_name, status, supervisor_id, end_date) values ($1, $2, 'ZZTEST left', 'active', $3, '2020-01-01'), ($1, $4, 'ZZTEST stays', 'active', $3, '2099-01-01')`, [agency, left, boss, stays]);

@@ -23,7 +23,7 @@ describe.skipIf(!url)('missed appointments and ending access on My Work', () => 
     const agency = await createAgency({ name: 'ZZTEST Worklist Agency', slug: `zztest-mywork-${Date.now()}`, npi: '1234567893' });
     await inAgency(agency.id, async () => {
       const ctx = await systemCtx(agency.id); const make = (object: string, data: Record<string, unknown>) => engine.createRecord(ctx, object, data, { system: true, skipHooks: true });
-      const me = randomUUID(); await db.query(`insert into "user" (id, name, email) values ($1, 'ZZTEST Worker', $2)`, [me, `${me}@zztest.example`]);
+      const me = randomUUID(); await db.queryAs('test', `insert into \"user\" (id, name, email) values ($1, 'ZZTEST Worker', $2)`, [me, `${me}@zztest.example`]);
       await db.query(`insert into membership (id, agency_id, user_id, role_id, status, created_at) select gen_random_uuid(), $1, $2, id, 'active', now() from role where agency_id = $1 and key = 'agency_admin'`, [agency.id, me]);
       const program = await make('program', { name: 'ZZTEST Program', type: 'ecm' });
       const calendar = await make('calendar', { name: 'ZZTEST calendar', type: 'personal', owner_id: me }); const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10); const before = new Date(Date.now() - 2 * 86_400_000).toISOString();

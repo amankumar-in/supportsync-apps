@@ -33,7 +33,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     // Tuesday 5 January 2027, 9 AM Pacific.
     setNow('2027-01-05T17:00:00Z');
     const userId = `zztest-op-${tag}`;
-    await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1,'Zztest Operator',$2,true,now(),now())`, [userId, `op@zz${tag}.test`]);
+    await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1,'Zztest Operator',$2,true,now(),now())`, [userId, `op@zz${tag}.test`]);
     await db.query(`insert into platform_admin (user_id, role) values ($1,'admin')`, [userId]);
     operator = { user: { id: userId, name: 'Zztest Operator', email: `op@zz${tag}.test` }, role: 'admin', title: null, keys: new Set(), scopeAgencyId: null, ip: '', userAgent: 'test', can: () => true } as unknown as Operator;
     companyId = (await company.ensureCompanyWorkspace(operator)).id;
@@ -60,7 +60,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
   it('makes the first Operator from the server setting, with a place in the sales workspace and their other agencies untouched', async () => {
     const { ensureFirstOperator } = await import('../../src/modules/platform-console/first-operator.js');
     const id = `zztest-first-${tag}`; const email = `first@zz${tag}.test`;
-    await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1,'Zztest First',$2,true,now(),now())`, [id, email]);
+    await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1,'Zztest First',$2,true,now(),now())`, [id, email]);
     // Someone is an Operator already, so the setting does nothing.
     expect(await ensureFirstOperator(email)).toBe(false);
     const kept = await db.query<{ user_id: string; role: string }>(`delete from platform_admin returning user_id, role`);

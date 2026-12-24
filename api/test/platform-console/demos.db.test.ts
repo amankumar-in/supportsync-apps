@@ -17,7 +17,7 @@ describe.skipIf(!url)('demos run from the console', () => {
   const run = <T>(work: Parameters<typeof demos.inSales<T>>[1]) => demos.inSales(operator, work);
   const mails = async (to = email) => (await db.query<{ subject: string; body: string; kind: string }>(`select subject, body, kind from outbox_message where agency_id = $1 and to_address = $2 order by created_at`, [companyId, to]));
   const user = async (id: string, name: string) => {
-    await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1,$2,$3,true,now(),now())`, [id, name, `${id}@zz.test`]);
+    await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1,$2,$3,true,now(),now())`, [id, name, `${id}@zz.test`]);
   };
   const dayOfSlot = (start: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date(start));
 

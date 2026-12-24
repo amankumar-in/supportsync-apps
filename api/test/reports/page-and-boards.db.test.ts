@@ -20,7 +20,7 @@ describe.skipIf(!url)('report page and dashboards (needs a test database)', () =
     normal = (await import('../../src/modules/reports/library-parts.js')).normalizeDefinition as typeof normal; make = (await import('../../src/platform/engine.js')).createRecord; const { runAction } = await import('../../src/platform/actions.js'); act = (ctx, name, input) => runAction(ctx, name, input) as Promise<any>;
     slug = `zzpage${Date.now().toString(36)}`; agency = (await (await import('../../src/lib/agencies.js')).createAgency({ name: 'ZZTEST Page', slug, timezone: 'America/Los_Angeles' })).id;
     const person = async (key: string) => {
-      const id = `zz-${key}-${slug}`; await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, $2, $3, true, now(), now())`, [id, `ZZTEST ${key}`, `${id}@example.test`]);
+      const id = `zz-${key}-${slug}`; await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1, $2, $3, true, now(), now())`, [id, `ZZTEST ${key}`, `${id}@example.test`]);
       await db.query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', now(), now() from role where agency_id = $1 and key = $3`, [agency, id, key]); return (await store.ctxForUser(agency, id))!;
     };
     admin = await person('agency_admin'); manager = await person('care_manager'); supervisor = await person('supervisor');

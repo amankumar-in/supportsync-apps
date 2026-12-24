@@ -17,7 +17,7 @@ describe.skipIf(!url)('views of a report (needs TEST_REPORTS_DATABASE_URL)', () 
     db = await import('../../src/db/client.js'); store = await import('../../src/modules/reports/store.js'); library = await import('../../src/modules/reports/library.js'); views = await import('../../src/modules/reports/views.js'); lists = await import('../../src/modules/reports/library-views.js'); service = await import('../../src/modules/reports/service.js');
     const { createAgency } = await import('../../src/lib/agencies.js'); const slug = `zzviews${Date.now().toString(36)}`; const made = await createAgency({ name: 'ZZTEST Views', slug, timezone: 'America/Los_Angeles' }); agency = made.id;
     const person = async (key: string) => {
-      const id = `zz-${key}-${slug}`; await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, $2, $3, true, now(), now())`, [id, `ZZTEST ${key}`, `${id}@example.test`]);
+      const id = `zz-${key}-${slug}`; await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1, $2, $3, true, now(), now())`, [id, `ZZTEST ${key}`, `${id}@example.test`]);
       await db.query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) select $1, $2, id, 'active', now(), now() from role where agency_id = $1 and key = $3`, [agency, id, key]); return (await store.ctxForUser(agency, id))!;
     };
     admin = await person('agency_admin'); manager = await person('care_manager'); await library.installLibrary(agency, null);

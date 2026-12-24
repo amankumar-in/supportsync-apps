@@ -67,7 +67,7 @@ describe.skipIf(!url)('a connected service', () => {
   });
   it('a held password link is handed over only for somebody who signs in nowhere that sends real email', async () => {
     const { handOverLink } = await import('../../src/auth/held-link.js');
-    const person = async (name: string, at: string[]) => { const id = `zz-${slug}-${name}`; await db.query(`insert into "user" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${name}`, `${id}@example.test`]);
+    const person = async (name: string, at: string[]) => { const id = `zz-${slug}-${name}`; await db.queryAs('test', `insert into \"user\" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${name}`, `${id}@example.test`]);
       for (const k of at) await db.query(`insert into membership (id, agency_id, user_id, role_id, status, created_at) select gen_random_uuid(), $1, $2, id, 'active', now() from role where agency_id = $1 limit 1`, [agency[k as 'demo'], id]); return id; };
     const made = await handOverLink(await person('held', ['demo'])); const token = new URL(made).searchParams.get('token')!;
     expect((await db.query(`select 1 from verification where identifier = $1`, [`reset-password:${token}`])).length).toBe(1);

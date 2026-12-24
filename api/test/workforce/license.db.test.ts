@@ -28,7 +28,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('license of a person', () => {
     await saveWorkforceSettings(ctx.agency.id, { scope: {} });
   });
   it('is asked by billing too: the name says clinical, the license itself has to be valid on the day of service', async () => {
-    const { staffFacts } = await import('../../src/modules/billing/store.js'); await db.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Clinician', $2, true, now(), now())`, [who, `${who}@example.test`]);
+    const { staffFacts } = await import('../../src/modules/billing/store.js'); await db.queryAs('test', `insert into \"user\" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Clinician', $2, true, now(), now())`, [who, `${who}@example.test`]);
     const [role] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions) values ($1, 'clinician', 'ZZTEST', '{}') returning id`, [ctx.agency.id]); await db.query(`insert into membership (agency_id, user_id, role_id, status) values ($1, $2, $3, 'active')`, [ctx.agency.id, who, role!.id]);
     const facts = async (v: object, day = '2026-05-01') => { await put({ name: 'ZZTEST LCSW license', ...v }); return staffFacts(ctx, who, day); };
     expect(await facts({})).toMatchObject({ classification: 'clinical', problem: null }); expect(await facts({}, '2099-02-01')).toMatchObject({ classification: null, problem: expect.stringMatching(/expired/) });
