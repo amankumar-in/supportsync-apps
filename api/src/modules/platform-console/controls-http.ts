@@ -10,7 +10,7 @@ import { requireMember } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { confirmOperator, requireConfirmed } from './confirm.js';
-import { capabilityList, entitlementsOf, MODULE_CATALOG } from './entitlements.js';
+import { capabilityList, catalogEntry, entitlementsOf, MODULE_CATALOG } from './entitlements.js';
 import { holding, STATUSES } from './holdings.js';
 import { PLANS } from './registry.js';
 import { planOfPayer } from './send-gate.js';
@@ -33,6 +33,13 @@ export async function controlRoutes(app: FastifyInstance) {
 
   // ---- off switches and flags ----
   app.get('/api/console/controls', async (request) => { const o = await requireOperator(request); const mine = o.scopeAgencyId; return { switches: Object.entries(SWITCHES).map(([key, [name]]) => ({ key, name })), history: (await listSwitches()).filter((s) => !mine || s.agency_id === null || s.agency_id === mine), flags: mine ? [] : await listFlags(), types: Object.entries(FLAG_TYPES).map(([value, label]) => ({ value, label })), scopes: Object.entries(FLAG_SCOPES).map(([value, label]) => ({ value, label })), denied: await query(`select d.key, a.name as agency, d.agency_id, d.role, sum(d.n)::int as n, max(d.day) as last from pc_denied d join agency a on a.id = d.agency_id where d.day > $1::date - 30 and ($2::uuid is null or d.agency_id = $2) group by 1, 2, 3, 4 order by n desc limit 200`, [dayIn(DEFAULT_ZONE), mine ?? null]) }; });
+  // What each agency holds and which sending gates stand open, on the one screen with switches and flags (CONS-212).
+  app.get('/api/console/controls/holdings', async (request) => {
+    const o = await requireOperator(request); const agencies = await query<{ id: string; name: string; timezone: string; settings: Record<string, unknown> }>(`select id, name, timezone, settings from agency where status <> 'closed' and ($1::uuid is null or id = $1) order by name`, [o.scopeAgencyId ?? null]);
+    const packages = agencies.flatMap((a) => Object.entries(entitlementsOf(a)?.modules ?? {}).map(([module, g]) => ({ key: `${a.id}:${module}`, agency: a.name, agencyId: a.id, name: catalogEntry(module)?.name ?? module, on: g.on, from: g.from ?? null, to: g.to ?? null, order: g.orderRef ?? null })));
+    const gates = (await Promise.all(agencies.map(async (a) => (await gatesOf(a)).map((g) => ({ ...g, key: `${a.id}:${g.key}`, agency: a.name, agencyId: a.id }))))).flat();
+    return { packages, gates };
+  });
   app.post('/api/console/switches', async (request) => { const o = await requireOperator(request, 'flags.change'); const b = z.object({ key: z.enum(keys(SWITCHES)), agencyId: z.uuid().nullable(), on: z.boolean(), reason: z.string().max(500) }).parse(request.body); if (o.scopeAgencyId && b.agencyId !== o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); await requireConfirmed(request, o); await setSwitch(o, b.key as SwitchKey, b); return { ok: true }; });
   const flags = async (request: FastifyRequest) => { const o = await requireOperator(request, 'flags.change'); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); await requireConfirmed(request, o); return o; };
   app.post('/api/console/flags', async (request) => { const o = await flags(request); const b = flagBody.extend({ key: z.string().trim().min(3, 'Key is required.').max(61) }).parse(request.body); await saveFlag(o, b.key, b as never, true); return { ok: true }; });
