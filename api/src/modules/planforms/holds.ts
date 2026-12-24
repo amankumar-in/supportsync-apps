@@ -51,7 +51,7 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     if (open.some((h) => h.code === r.code)) continue;
     const owner = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id);
     const task = await createTask(ctx, {
-      subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason} To clear it: ${r.clears} Only this form is on hold. Other work continues.`,
+      subject: `Form on hold: ${form.title}`.slice(0, 200), lines: [['Why it’s on hold', r.reason], ['To clear it', r.clears], 'Only this form is on hold. Other work continues.'],
       assignee_id: owner, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
     }).catch(logFailure('Task for a form hold'));
     if (r.code === 'unverified_plan') {

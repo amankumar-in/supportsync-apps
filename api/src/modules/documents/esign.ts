@@ -580,7 +580,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
     ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
-    : `${ctx.agency.name} asks you to sign a document. Open: ${url} The link is only for you. It expires ${until}.`;
+    : `${ctx.agency.name} asks you to sign a document. Open: ${url}\nThe link is only for you. It expires ${until}.`;
   const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.

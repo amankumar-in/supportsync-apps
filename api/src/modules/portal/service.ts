@@ -8,6 +8,7 @@ import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
 import { callFacts } from '../messaging/call-instead.js';
+import { taskLines } from '../../platform/task-lines.js';
 import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
 import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
@@ -404,13 +405,12 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
   // "queue:<id>" puts the task in a team's queue, for whoever of them takes it.
   const queue = to?.startsWith('queue:') ? to.slice(6) : null;
   try {
-    const who = view.self ? 'the member' : `${view.actorName} (helper), for the member. Entered by proxy`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
-    const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
+    const facts = type === 'call' ? await callFacts(view.agency.id, view.member.id) : [];
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: queue ? null : to ?? view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null, ...(queue ? { queue_id: queue } : {}),
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member website', ...(key ? { source_key: key } : {}),
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description_rich: taskLines([detail, ...facts, view.self ? 'Entered by the member on the member website.' : `Entered by ${view.actorName} (helper) for the member on the member website. Not verified.`]), source: 'Member website', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
   } catch (error) { console.error('Member website: could not create the follow-up task', error); return null; }
@@ -577,7 +577,7 @@ export async function callMeTodo(view: View, id: string) {
   const todo = await todoFor(view, id);
   if (!todoCanRespond(todo)) throw conflict('This was already sent. Your care team will check it.');
   if (todo.status === 'call_requested') return { ok: true };
-  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'Reason: the member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
+  const taskId = await followUp(view, `Call the member about “${todo.title}”`, 'The member asked for a call instead.', 'call', todoKey(todo.id, 'call'), todo.created_by);
   await query(`update portal_todo set status = 'call_requested', call_requested_at = $3, task_id = coalesce($4, task_id), updated_at = $3 where id = $1 and agency_id = $2`, [todo.id, view.agency.id, now(), taskId]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_call_requested', detail: { id: todo.id } });
   return { ok: true };
@@ -682,7 +682,7 @@ export async function unreadMessages(view: View): Promise<number> {
 export async function callInstead(view: View, threadId?: string | null) {
   await assertCanMessage(view);
   if (threadId && !(await myMessages(view)).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
-  const made = await followUp(view, 'Call the member instead of writing', 'Reason: asked on the Messages page for a call.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
+  const made = await followUp(view, 'Call the member instead of writing', 'The member asked for a call on the Messages page.', 'call', `msg-call:${view.member.id}:${view.account?.id}`);
   if (!made) throw badRequest(view.lang === 'es' ? 'No pudimos pedir la llamada. Llame a su equipo de atención.' : 'We could not ask for the call. Please call your care team.');
   if (threadId) await addEvent(view.agency.id, threadId, `${view.self ? 'The member' : view.actorName} asked for a call instead.`, null);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'call_asked', detail: { thread_id: threadId ?? null } });

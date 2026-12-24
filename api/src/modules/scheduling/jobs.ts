@@ -2,7 +2,7 @@
 // queued texts and emails for members), snoozed reminders and the opt-in daily agenda email. Every 2 minutes the
 // connected outside calendars; every 15 minutes subscribed iCal addresses and old trash.
 // Not started when DISABLE_JOBS is set or under test.
-import { callFacts } from '../messaging/call-instead.js';
+import { callFacts, memberName } from '../messaging/call-instead.js';
 import { logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -70,7 +70,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
         if (!sent.queued && sent.reason === 'quiet_hours' && row.member_id) {
           const { createTask } = await import('../clinical/common.js');
           const { systemCtxFor } = await import('../workflow/store.js');
-          await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: `The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.\n\n${await callFacts(agency.id, row.member_id)}`, assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(logFailure('Task for a reminder that did not go out'));
+          await createTask(systemCtxFor(agency), { subject: `Call ${await memberName(agency.id, row.member_id)}: remind about the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, lines: [['Why a call', 'No time is left inside their contact hours before the appointment, so the automatic reminder was not sent.'], ...await callFacts(agency.id, row.member_id)], assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(logFailure('Task for a reminder that did not go out'));
         }
         if (!sent.queued && sent.reason === 'safe_contact') { const { systemCtxFor } = await import('../workflow/store.js'); await askSafeContact(systemCtxFor(agency), row.member_id!, row.staff_id ?? row.organizer_id ?? null); }
         if (sent.queued) { run.queued++; await audit({ agencyId: agency.id, userName: 'SupportSync', action: 'send', object: 'calendar_event', recordId: row.id, recordLabel: row.title, summary: `Reminder to the member by ${reminder.channel === 'sms' ? 'text' : 'email'}` }); } else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }

@@ -1,6 +1,7 @@
 // Staff-assisted members and the member's own choice of notices (PORT-011, PORT-049): no step sends to a staff-assisted member, each makes one task instead; a kind of notice that the member turned off stays off,
 // and turning it on loosens nothing. Every person is fictional and nothing leaves.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { phoneWords } from '../../src/modules/messaging/call-instead.js';
 import { noticeRows, withChoices } from '../../src/modules/messaging/notices.js';
 
 const url = process.env.TEST_DATABASE_URL; const TOPICS = ['appointments', 'conversation', 'todos', 'secure_notice', 'notices', 'safety_call', 'billing', 'care_notices'];
@@ -39,8 +40,9 @@ describe.skipIf(!url)('who gets a notice', () => {
       const m = await person({ staff_assisted: true }); const rule: import('../../src/modules/messaging/uses.js').SendUseRule = uses.SEND_USES[use]; const ask = (more: object = {}) => send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'either', use, key: `k-${use}`, ...words(use), ...more } as any);
       if (rule.answers) { expect((await ask()).sent, use).toBe(true); expect(await tasks(m.id), use).toEqual([]); continue; }
       expect(await ask({ ask: true }), use).toMatchObject({ sent: false, reasons: [expect.stringMatching(/staff-assisted/)] }); expect(await tasks(m.id), use).toEqual([]);
-      expect((await ask()).sent, use).toBe(false); await ask(); const made = await tasks(m.id); expect(made, use).toHaveLength(1); expect(made[0]).toMatchObject({ subject: `Tell the member: ${rule.tell}`, assignee_id: manager, due_date: '2026-12-23' }); expect(await waiting(m.id), use).toEqual([]);
-      expect(made[0].description).toContain(m.phone); expect(made[0].description).toMatch(/Spoken language: Spanish[\s\S]*between 8:00 PM and 9:00 AM[\s\S]*Voicemail: Do not leave voicemail/);
+      expect((await ask()).sent, use).toBe(false); await ask(); const made = await tasks(m.id); expect(made, use).toHaveLength(1); expect(made[0]).toMatchObject({ subject: `Call ZZTEST Notice ${n} about ${rule.tell}`, assignee_id: manager, due_date: '2026-12-23' }); expect(await waiting(m.id), use).toEqual([]);
+      expect(made[0].description).toContain(phoneWords(m.phone)); expect(made[0].description).toMatch(/Language: Spanish[\s\S]*Don’t call: 8:00 PM to 9:00 AM[\s\S]*Voicemail: Not allowed/);
+      if (process.env.PRINT) console.log(JSON.stringify({ subject: made[0].subject, text: made[0].description }));
       // Done stays done: the same step asked again makes no second one.
       await db.query(`update o_task set status = 'done' where id = $1`, [made[0].id]); await ask(); expect(await tasks(m.id), use).toHaveLength(1);
     }
@@ -49,11 +51,11 @@ describe.skipIf(!url)('who gets a notice', () => {
     const { messageMember } = await import('../../src/modules/scheduling/notify.js'); const fresh = (await db.query<any>(`select * from agency where id = $1`, [agencyId]))[0]; const start = '2026-12-28T18:00:00.000Z'; const end = '2026-12-28T19:00:00.000Z';
     const visit = async (id: string) => (await db.query<any>(`select * from o_calendar_event where id = $1`, [(await make('calendar_event', { calendar_id: calendar, title: 'Visit', kind: 'appointment', member_id: id, start_at: start, end_at: end, status: 'scheduled' })).id]))[0];
     const m = await person({ staff_assisted: true }); const row = await visit(m.id); for (const channel of ['sms', 'email'] as const) expect(await messageMember(fresh, row, m.id, 'reminder', { channel })).toEqual({ queued: false, reason: 'staff_assisted' });
-    expect(await tasks(m.id)).toMatchObject([{ subject: 'Tell the member: an appointment is coming up', due_date: '2026-12-27', description: expect.stringMatching(/Mon, Dec 28/) }]); await messageMember(fresh, row, m.id, 'cancelled'); expect((await tasks(m.id)).map((t) => t.due_date)).toEqual(['2026-12-27', '2026-12-23']); await messageMember(fresh, row, m.id, 'feedback'); expect(await tasks(m.id)).toHaveLength(2);
+    expect(await tasks(m.id)).toMatchObject([{ subject: expect.stringMatching(/^Call ZZTEST Notice \d+ about an upcoming appointment$/), due_date: '2026-12-27', description: expect.stringMatching(/Mon, Dec 28/) }]); await messageMember(fresh, row, m.id, 'cancelled'); expect((await tasks(m.id)).map((t) => t.due_date)).toEqual(['2026-12-27', '2026-12-23']); await messageMember(fresh, row, m.id, 'feedback'); expect(await tasks(m.id)).toHaveLength(2);
     const pupil = await person({ staff_assisted: true }); const group = await make('calendar_event', { calendar_id: calendar, title: 'Class', kind: 'appointment', is_group: true, start_at: start, end_at: end, status: 'scheduled', roster: [{ member_id: pupil.id, status: 'enrolled' }] });
-    const classes = await import('../../src/modules/scheduling/classes.js'); expect((await classes.classReminderPreview(ctx, group.id)).recipients[0]).toMatchObject({ channel: null, reason: expect.stringMatching(/gets a task/) }); expect(await tasks(pupil.id)).toEqual([]); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(0); expect((await tasks(pupil.id)).map((t) => t.subject)).toEqual(['Tell the member: a class is coming up']);
+    const classes = await import('../../src/modules/scheduling/classes.js'); expect((await classes.classReminderPreview(ctx, group.id)).recipients[0]).toMatchObject({ channel: null, reason: expect.stringMatching(/gets a task/) }); expect(await tasks(pupil.id)).toEqual([]); expect((await classes.sendClassReminders(ctx, group.id, null)).sent).toBe(0); expect((await tasks(pupil.id)).map((t) => t.subject)).toEqual([expect.stringMatching(/^Call ZZTEST .+ about an upcoming class$/)]);
     const late = await person(); expect((await send.sendToPerson({ agencyId, userId: null, to: { memberId: late.id }, channel: 'email', use: 'form_request', ...words('form_request') })).sent).toBe(true); await db.query(`update o_member set staff_assisted = true where id = $1`, [late.id]); await sender.deliverDue(200);
-    expect((await db.query<any>(`select status, error from outbox_message where member_id = $1`, [late.id]))[0]).toMatchObject({ status: 'blocked', error: expect.stringMatching(/staff-assisted/) }); expect((await tasks(late.id)).map((t) => t.subject)).toEqual(['Tell the member: forms to complete']);
+    expect((await db.query<any>(`select status, error from outbox_message where member_id = $1`, [late.id]))[0]).toMatchObject({ status: 'blocked', error: expect.stringMatching(/staff-assisted/) }); expect((await tasks(late.id)).map((t) => t.subject)).toEqual([expect.stringMatching(/^Call ZZTEST Notice \d+ about forms to complete$/)]);
   });
   it('keeps a kind of notice off for the channel the member chose, and loosens nothing when it is on', async () => {
     for (const use of Object.keys(uses.SEND_USES) as Array<keyof typeof uses.SEND_USES>) {

@@ -350,7 +350,7 @@ export interface SendDecision {
   urgentOverride: boolean;
 }
 
-export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”. Staff tell them instead.';
+export const STAFF_ASSISTED = 'The member is marked “No app: staff-assisted”, so staff tell them by phone or in person.';
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
 export const CHECK_ORDER = ['do_not_contact', 'audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'staff_assisted', 'safe_contact', 'unsafe', 'discreet', 'address', 'permission', 'agreement', 'own_choice', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
@@ -415,7 +415,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. No texts can be sent to it until a user of the number agrees again and staff record it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This number opted out of texts. You can text it again once the person agrees and you record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
       if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `No one has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.

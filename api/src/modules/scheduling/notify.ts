@@ -256,8 +256,8 @@ interface MessageTemplateRow { id: string; language: string | null; variant_of_i
 
 /** Tells the member what became of a booking, a change or a request. Reminders, offers and surveys are ours to start, so the limits hold them. */
 const ANSWERS: MemberMessagePurpose[] = ['created', 'changed', 'cancelled', 'slot_filled', 'request_accepted', 'request_proposed', 'request_declined'];
-const TELL: Record<MemberMessagePurpose, string> = { reminder: 'an appointment is coming up', confirm: 'an appointment needs their answer', created: 'a new appointment', changed: 'an appointment changed', cancelled: 'an appointment was canceled', slot_offer: 'an earlier time is open', slot_filled: 'the open time is taken',
-  request_accepted: 'their appointment request was accepted', request_proposed: 'another time was proposed for their request', request_declined: 'their appointment request was declined', feedback: 'a survey' };
+const TELL: Record<MemberMessagePurpose, string> = { reminder: 'an upcoming appointment', confirm: 'confirming an appointment', created: 'a new appointment', changed: 'a changed appointment', cancelled: 'a canceled appointment', slot_offer: 'an earlier appointment time', slot_filled: 'an appointment time that is now taken',
+  request_accepted: 'their accepted appointment request', request_proposed: 'a new time for their appointment request', request_declined: 'their declined appointment request', feedback: 'a survey' };
 /** Writes and queues one message to a member about an appointment, if they allow it. */
 export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: MemberMessagePurpose, options: MemberMessageOptions = {}): Promise<MemberMessageResult> {
   const made = await composeMemberMessage(agency, row, memberId, purpose, options);

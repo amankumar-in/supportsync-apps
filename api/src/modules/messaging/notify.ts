@@ -90,7 +90,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: something needs your attention`, `Something needs your attention in SupportSync.\n\nSign in to review: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: you have a new notification`, `You have a new notification in SupportSync.\n\nSign in to read it: ${appUrl()}${input.link ?? '/notifications'}\n\nThe details are left out of email to protect member privacy. To change which emails you get: ${appUrl()}/notifications`, 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -151,7 +151,7 @@ export async function sendDigests(): Promise<number> {
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      `Waiting for you in SupportSync: ${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')} Open your notifications: ${appUrl()}/notifications Details are left out for privacy.`, 'digest');
+      `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.label} (${l.count})`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThe details are left out of email to protect member privacy.`, 'digest');
     sent += 1;
   });
   return sent;

@@ -11,6 +11,8 @@ const ALLOWED = new Set(['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'BR', 'P'
 const REF = /^(member|task|episode|referral|user):[0-9A-Za-z_-]{6,64}$/;
 const DROP_WITH_CONTENT = new Set(['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'TEMPLATE', 'NOSCRIPT', 'SVG', 'MATH', 'HEAD', 'TITLE', 'META', 'LINK']);
 const SAFE_URL = /^(https?:|mailto:|tel:)/i;
+/** A screen of the app itself, never a route of the server or another site written without its scheme. */
+const APP_PATH = /^\/(?!api\/|[/\\])/;
 
 /** Keeps only the allowed tags, and on links only a safe address. Works in the browser. */
 export function sanitizeHtml(html: string | null | undefined): string {
@@ -37,6 +39,8 @@ export function sanitizeHtml(html: string | null | undefined): string {
     if (el.tagName === 'A') {
       const href = (el.getAttribute('href') ?? '').trim();
       if (SAFE_URL.test(href)) { out.setAttribute('href', href); out.setAttribute('target', '_blank'); out.setAttribute('rel', 'noopener noreferrer nofollow'); }
+      // A link to a screen opens here, also from inside the editor.
+      else if (APP_PATH.test(href)) { out.setAttribute('href', href); out.setAttribute('contenteditable', 'false'); out.setAttribute('data-app', ''); }
     }
     for (const child of children) out.appendChild(child);
     return [out];
@@ -72,13 +76,21 @@ function fill(root: HTMLElement | null) {
   }
 }
 
+/** A link to a screen of the app changes the page without loading it again. */
+function openInApp(e: React.MouseEvent) {
+  const link = (e.target as HTMLElement).closest('a[data-app]');
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return false;
+  e.preventDefault(); window.history.pushState(null, '', link.getAttribute('href')); window.dispatchEvent(new PopStateEvent('popstate'));
+  return true;
+}
+
 /** Shows formatted text. */
 export function RichTextView({ html, className }: { html: string | null | undefined; className?: string }) {
   const looksLikeHtml = /<[a-z][\s\S]*>/i.test(html ?? '');
   const safe = sanitizeHtml(looksLikeHtml ? html : textToHtml(html ?? ''));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => fill(ref.current), [safe]);
-  return <div ref={ref} className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
+  return <div ref={ref} onClick={openInApp} className={`ss-richtext ${className ?? ''}`} dangerouslySetInnerHTML={{ __html: safe }} />;
 }
 
 /** A list that opens while typing: "@" and a name, or "." and the name of a phrase. What is chosen takes the place of what was typed. */
@@ -235,6 +247,7 @@ export function RichTextEditor({ value, onChange, placeholder, id, ariaLabel, mi
           if (key === 'enter' && onSubmit) { e.preventDefault(); onSubmit(); }
         }}
         onClick={(e) => {
+          if (openInApp(e)) return;
           // The box of a checklist line stands before its words.
           const line = (e.target as HTMLElement).closest('li'); if (!line?.parentElement?.hasAttribute('data-check') || disabled || e.clientX >= line.getBoundingClientRect().left) return;
           if (line.getAttribute('data-done')) line.removeAttribute('data-done'); else line.setAttribute('data-done', 'yes'); emit();
