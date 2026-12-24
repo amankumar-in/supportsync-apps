@@ -724,7 +724,7 @@ const dropDraft = (ctx: Ctx, id: string) => query(`delete from msg_draft where i
 
 /** Says in plain words which merge fields have no value and where to fill them in. */
 export function missingText(missing: string[]): string {
-  if (missing.some((key) => key.startsWith('appointment.') || key === 'link.appointment')) return 'This template is for messages about an appointment, which are sent from the calendar. Choose another template.';
+  if (missing.some((key) => key.startsWith('appointment.') || key === 'link.appointment' || key === 'link.video')) return 'This template is for messages about an appointment, which are sent from the calendar. Choose another template.';
   const labels = missing.map((key) => MERGE_FIELDS.find((f) => f.key === key)?.label.toLowerCase() ?? key);
   const agency = missing.some((key) => key.startsWith('agency.') || key.startsWith('link.'));
   const personal = missing.some((key) => !key.startsWith('agency.') && !key.startsWith('link.'));

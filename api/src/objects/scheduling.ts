@@ -198,6 +198,8 @@ defineObject({
         if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
+      // A booking that is confirmed right away needs a proven email or phone.
+      if ((next.mode ?? existing?.mode) === 'instant') next.verify_contact = true;
       // An empty week is not a schedule: store null so the page falls back to each person's working hours instead of offering nothing.
       if (next.custom_hours !== undefined && next.custom_hours !== null && typeof next.custom_hours === 'object' && !Array.isArray(next.custom_hours) && Object.keys(next.custom_hours as object).length === 0) next.custom_hours = null;
       if (next.custom_hours !== undefined && next.custom_hours !== null) { try { next.custom_hours = validateHours(next.custom_hours); } catch (error) { throw badRequest((error as Error).message); } }

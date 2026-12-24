@@ -4,6 +4,7 @@ import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './C
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { HiddenLeads } from './HiddenLeads';
+import { LeadAttempts } from './LeadAttempts';
 import { leadHead } from './LeadHead';
 import { useDealNext, useLeadNext } from './next-activity';
 import { LeadEligibility } from './LeadSide';
@@ -11,7 +12,7 @@ import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, Send
 import { Relationships } from './Relationships';
 import { RestrictedLeads } from './RestrictedLeads';
 
-registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
+registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadAttempts lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({
   actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
   tabs: [

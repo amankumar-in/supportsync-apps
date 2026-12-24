@@ -313,9 +313,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   // A visit with a member carries the member's open episode, its program and its current approved authorization.
   if (kind === 'appointment' && typeof data.member_id === 'string') {
     // The member's interpreter need and language come from the chart unless the person booking says otherwise.
-    if (data.interpreter_needed === undefined || data.language === undefined) {
-      const [m] = await query<{ interpreter_needed: boolean | null; spoken_language: string | null }>(`select interpreter_needed, spoken_language from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, data.member_id]);
+    if (data.interpreter_needed === undefined || data.language === undefined || data.transportation_needed === undefined) {
+      const [m] = await query<{ interpreter_needed: boolean | null; spoken_language: string | null; transportation_needed: boolean | null }>(`select interpreter_needed, spoken_language, transportation_needed from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, data.member_id]);
       if (m && data.interpreter_needed === undefined && m.interpreter_needed === true) data.interpreter_needed = true;
+      if (m && data.transportation_needed === undefined && m.transportation_needed === true) data.transportation_needed = true;
       if (m && data.language === undefined && m.spoken_language && (m.interpreter_needed === true || data.interpreter_needed === true)) data.language = m.spoken_language;
     }
     if (!data.episode_id) {

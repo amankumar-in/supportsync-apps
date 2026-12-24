@@ -172,6 +172,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
   it('never books one person twice from two booking pages at the same moment, and keeps their daily limit', async () => {
     const open = (await make('appointment_type', { name: 'Intro', default_duration: 60 })).id;
     for (const s of ['one', 'two']) await make('booking_page', { active: true, name: `Page ${s}`, slug: `page-${s}`, staff_ids: [ben.user.id], appointment_type_ids: [open], mode: 'instant', assignment: 'one', min_notice_minutes: 0, window_days: 60 });
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [ben.agency.id]);
     const input = (h: number) => ({ appointment_type_id: open, start: at(9, h), first_name: 'Zztest', last_name: 'Visitor', email: 'zztest@example.test' }) as any;
     const both = await Promise.allSettled(['one', 'two'].map((s) => booking.publicBook(slug, `page-${s}`, input(9), '203.0.113.9')));
     expect(both.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
@@ -185,6 +186,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     const room = (await make('schedule_resource', { name: 'Interview room', type: 'room', capacity: 2 })).id;
     const type = (await make('appointment_type', { name: 'Interview', default_duration: 60, default_location_type: 'site', allowed_rooms: [room] })).id;
     await make('booking_page', { active: true, name: 'Interviews', slug: 'interviews', staff_ids: [ben.user.id], appointment_type_ids: [type], mode: 'instant', assignment: 'one', min_notice_minutes: 0, window_days: 60 });
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [ben.agency.id]);
     await actions.createEvent(ana, { kind: 'event', title: 'Team meeting', room_id: room, start_at: at(11, 9), end_at: at(11, 10) });
     const { slots } = await booking.publicSlots(slug, 'interviews', { from: '2027-03-11', to: '2027-03-11' });
     expect(slots.some((s) => s.start === at(11, 9))).toBe(false); expect(slots.some((s) => s.start === at(11, 10))).toBe(true);

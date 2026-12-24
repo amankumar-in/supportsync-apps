@@ -200,8 +200,10 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const join = videoLink(row); const video = join && ['reminder', 'confirm', 'created', 'changed'].includes(purpose) ? (lang === 'es' ? `Para entrar a la visita por video: ${join}` : `To join the video visit: ${join}`) : null;
   const details = channel === 'email' || await detailsAllowed(agency, memberId);
   const person = { first_name: member.preferred_name || member.first_name, preferred_name: member.preferred_name || member.first_name };
+  // Reminders that run by themselves do not name the person, so it is read here.
+  const staffName = options.staffName ?? (row.staff_id ? (await query<{ name: string }>(`select name from "user" where id = $1`, [row.staff_id]))[0]?.name : null);
   const sender = messagingSettings(agency).displayName; const long = (text: string, l: 'en' | 'es') => composeOutside('sms', 'operational', text, { agencyName: sender, lang: l }).body.length >= 160;
-  const fill = (text: string) => { const r = fillTemplate(text, { person, member: person, agency: { name: sender, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' } }); return { ...r, text: tidyStops(r.text) }; };
+  const fill = (text: string) => { const r = fillTemplate(text, { person, member: person, agency: { name: sender, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' } }); return { ...r, text: tidyStops(r.text) }; };
   let chosen: { subject: string | null; body: string; lang: 'en' | 'es'; templateId: string | null };
   if (options.templateId) {
     // The one that staff chose for this run of reminders.

@@ -124,6 +124,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       primary = list.find((a) => !['confirm', 'no_show', 'reschedule', 'cancel', 'reopen'].includes(a.key)) ?? null;
       more.push(...list.filter((a) => a !== primary));
     }
+    if (details && event.member_id && event.kind === 'appointment' && boot?.permissions.calendar_event.create) more.push({ key: 'book', label: 'Book another appointment', icon: <CalendarOutlined />, onClick: () => host.newEntry({ kind: 'appointment', member_id: event.member_id }) });
     if (details) more.push({ key: 'details', label: 'Open details', icon: <EyeOutlined />, onClick: () => host.showEvent(event) });
     if (mayEdit) more.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, onClick: () => host.editEvent(event.instance_id) });
     if (mayEdit && event.kind !== 'appointment' && boot?.permissions.calendar_event.delete) more.push({ key: 'delete', label: 'Delete', icon: <StopOutlined />, danger: true, onClick: () => void actions.deleteEvent(event) });

@@ -319,6 +319,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       let url: URL;
       try { url = new URL(action.url); } catch { return { ...base, status: 'failed', detail: 'The web address is not valid.', error: 'bad_url' }; }
       if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
+      const approved = (await agencySetup(agencyId)).settings.webhookHosts ?? [];
+      if (!approved.includes(url.host.toLowerCase())) return { ...base, status: 'failed', detail: `${url.host} is not on the list of approved web addresses. An administrator adds it in Workflow settings.`, error: 'host_not_approved' };
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });

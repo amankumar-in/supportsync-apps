@@ -176,7 +176,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
     });
     if (isAppt) Object.assign(p, {
       member_id: v.member_id, member_ids: v.member_ids.length ? [v.member_id, ...v.member_ids].filter(Boolean) : [], appointment_type_id: v.appointment_type_id, program_id: v.program_id, episode_id: v.episode_id,
-      authorization_id: v.authorization_id, interpreter_needed: v.interpreter_needed, language: v.language || null, transportation_needed: v.transportation_needed,
+      authorization_id: v.authorization_id,
+      // Left unticked on a new appointment, these two come from the member's chart.
+      interpreter_needed: v.interpreter_needed || (event ? false : undefined), language: v.language || (event ? null : undefined), transportation_needed: v.transportation_needed || (event ? false : undefined),
       is_group: v.is_group, capacity: v.is_group ? v.capacity : null, cap_to_authorization: v.rrule && v.authorization_id ? v.cap_to_authorization : undefined,
       ...(event ? {} : { status: v.status }),
     });
