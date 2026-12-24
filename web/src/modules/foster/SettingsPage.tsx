@@ -43,7 +43,7 @@ export function SettingsPage() {
   );
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Foster care settings</Typography.Title>{d.can_edit && (s.on ? <div className="fc-tools"><Button onClick={turnOff}>Turn off</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></div> : <Button type="primary" onClick={turnOn}>Turn on</Button>)}</header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Foster care settings</Typography.Title>{d.can_edit && (s.on ? <div className="fc-tools"><Button onClick={turnOff}>Turn off</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></div> : <Button type="primary" onClick={turnOn}>Turn on</Button>)}</header>
       {!s.on ? <Alert type="info" showIcon title="Foster care is off. Turn it on only if your agency holds a foster family agency license." /> : (
         <Tabs destroyOnHidden={false} items={[{ key: 'general', label: 'General', children: general }, { key: 'requirements', label: 'Agency requirements', children: <ObjectListPage object="foster_rule" embedded /> }, ...(d.can_rates ? [{ key: 'rates', label: 'Rates', children: <ObjectListPage object="foster_rate" embedded openCreated /> }] : [])]} />
       )}

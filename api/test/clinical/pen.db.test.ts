@@ -9,7 +9,7 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
   let ana: Ctx; let ben: Ctx; let biller: Ctx; let note: RecordRow; const A = 'window-ana-1'; const B = 'window-ben-1';
   const hold = async (ctx: Ctx, tab: string, take?: boolean) => (await (await import('../../src/platform/actions.js')).runAction(ctx, 'hold_pen', { object: 'note', record_id: note.id, tab, ...(take ? { take } : {}) })) as import('../../src/modules/clinical/pen.js').Pen;
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', WEB_ORIGINS: 'http://localhost:5183', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js'); pen = await import('../../src/modules/clinical/pen.js'); notes = await import('../../src/modules/clinical/notes.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const slug = `zztest-pen-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Pen', slug });

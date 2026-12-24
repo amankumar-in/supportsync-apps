@@ -21,6 +21,15 @@ They do not reach:
 
 Any other record type that is renamed changes in the menu, page titles, column titles and generic lists, not inside sentences.
 
+## Setup home and starter packages (branch area/setup-home, 2026-12-24)
+Done: setup steps, search for single settings, features, agency defaults, record numbers, hours, protected rules, requests to SupportSync, setup access for SupportSync staff, origin and reset on every list, versions behind a record, starter packages with updates. CLAUDE.md, "Agencies shape it", says where each stands.
+
+Left: the staff app exists only in English (CUST-018). The message templates page has no Origin column, because it is being rebuilt: `useOrigin('message_templates')` and `...origin` in its columns. Tried without a real screen reader. A package has not been updated from a really shipped second version, only from one made in a test.
+
+Speed, measured on the built app with demo data on one machine: setup pages, members and tasks open in 0.6 to 0.8 seconds.
+
+Tests: `test/setup/home.db.test.ts`, `features.test.ts`, `protected.db.test.ts`, `test/security/support-access.db.test.ts`.
+
 ## Left, in order
 1. Reports: word library rows in `reports/store.ts` (`listReports`, `getReport`, `listDashboards`, `getDashboard`, `homeDashboard`) when `library_key` is set.
 2. Send the direct notification inserts through `inOwnWords`.

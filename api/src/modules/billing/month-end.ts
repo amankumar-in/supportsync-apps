@@ -34,7 +34,7 @@ const accountSettings = (ctx: Ctx) => billingSettings(ctx) as unknown as Account
 async function lastClosed(ctx: Ctx): Promise<string | null> { return ((await rows(ctx, 'billing_period', `t.status = 'closed'`, [], 'order by t.period desc limit 1'))[0]?.period as string) ?? null; }
 
 defineAction({
-  name: 'list_billing_months', title: 'List billing months', effect: 'read', permission: ['reports.view'], description: 'Lists the last 24 months with their financial year and period, whether each is open or closed, by whom, and which one closes next.', input: z.object({}),
+  name: 'list_billing_months', title: 'List billing months', effect: 'read', permission: ['reports.view'], description: 'Lists the last 24 months with their fiscal year and period, whether each is open or closed, by whom, and which one closes next.', input: z.object({}),
   run: async (ctx) => {
     const known = await rows(ctx, 'billing_period', 'true', [], 'order by t.period desc'); const { financialYearStart: start, lateEntries } = billingSettings(ctx);
     const last = await lastClosed(ctx); const now = today(ctx).slice(0, 7);
@@ -44,12 +44,12 @@ defineAction({
     return { financial_year_start: start, late_entries: lateEntries, next_to_close: last ? nextMonth(last) : null, last_closed: last, months: months.map((p) => { const r = known.find((k) => k.period === p); return { period: p, ...financialPeriod(p, start), status: r?.status === 'closed' || (last && p <= last) ? 'closed' : p === now ? 'current' : 'open', closed_by: r?.closed_by ?? null, closed_at: r?.closed_at ?? null, reopen_reason: r?.status === 'open' ? r?.reopen_reason ?? null : null }; }) };
   },
 });
-/** The financial year a month belongs to, named by the years it touches, and which period of it the month is. */
+/** The fiscal year a month belongs to, named by the years it touches, and which period of it the month is. */
 export function financialPeriod(period: string, start: number): { year: string; number: number } {
   const [y, m] = [Number(period.slice(0, 4)), Number(period.slice(5))]; const first = m >= start ? y : y - 1; return { year: start === 1 ? String(y) : `${first}-${String(first + 1).slice(2)}`, number: ((m - start + 12) % 12) + 1 };
 }
 defineAction({
-  name: 'save_financial_year', title: 'Save the financial year', effect: 'change', permission: ['setup.agency'], description: 'Sets the month the financial year starts with (its 12 periods are the months), and what happens to an entry dated in a closed month.',
+  name: 'save_financial_year', title: 'Save the fiscal year', effect: 'change', permission: ['setup.agency'], description: 'Sets the month the fiscal year starts with (its 12 periods are the months), and what happens to an entry dated in a closed month.',
   input: z.object({ first_month: z.number({ error: 'First month is required.' }).int().min(1).max(12).describe('The first month, 1 for January.'), late_entries: z.enum(['refuse', 'move'], 'Choose what happens to late entries.').describe('refuse: the entry needs a date in an open month. move: it goes to the first day of the open month, and keeps the date the money was received.') }),
   run: async (ctx, i) => { await saveBillingSettings(ctx, { financialYearStart: i.first_month, lateEntries: i.late_entries }); return i; },
 });

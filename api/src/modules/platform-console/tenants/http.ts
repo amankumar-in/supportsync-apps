@@ -28,6 +28,7 @@ import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
 import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
+import { every, type Job } from '../../../lib/jobs.js';
 
 type P = { Params: Record<string, string> };
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -69,7 +70,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   app.get<P>('/api/console/agencies/:id', async (request) => { await forAgency(request); return tenantDetail(request.params.id!); });
   app.patch<P>('/api/console/agencies/:id', async (request) => {
     const o = await forAgency(request, 'tenants.manage'); if ((request.body as { status?: string } | null)?.status) await requireConfirmed(request, o);
-    await changeTenant(request.params.id!, z.object({ name: z.string().min(2).max(120).optional(), kind: kind.optional(), baaReference: z.string().max(200).nullable().optional(), orderReference: z.string().max(200).nullable().optional(), endsOn: day.nullable().optional(), agreements: z.object({ baaSignedOn: day.nullable(), baaExhibits: z.string().max(300).nullable(), servicesReference: z.string().max(200).nullable(), servicesSignedOn: day.nullable(), part2Reference: z.string().max(200).nullable(), part2SignedOn: day.nullable(), textVendorSignedOn: day.nullable(), textRegisteredOn: day.nullable(), textReviewedOn: day.nullable(), emailVendorSignedOn: day.nullable() }).partial().optional(), status: z.enum(['active', 'read_only', 'suspended', 'closed']).optional(), reason: z.string().max(1000).nullish() }).parse(request.body), o);
+    await changeTenant(request.params.id!, z.object({ name: z.string().min(2).max(120).optional(), kind: kind.optional(), baaReference: z.string().max(200).nullable().optional(), orderReference: z.string().max(200).nullable().optional(), endsOn: day.nullable().optional(), graceDays: z.number().int().min(0).max(3650).nullable().optional(), agreements: z.object({ baaSignedOn: day.nullable(), baaExhibits: z.string().max(300).nullable(), servicesReference: z.string().max(200).nullable(), servicesSignedOn: day.nullable(), part2Reference: z.string().max(200).nullable(), part2SignedOn: day.nullable(), textVendorSignedOn: day.nullable(), textRegisteredOn: day.nullable(), textReviewedOn: day.nullable(), emailVendorSignedOn: day.nullable() }).partial().optional(), status: z.enum(['active', 'read_only', 'suspended', 'closed']).optional(), reason: z.string().max(1000).nullish() }).parse(request.body), o);
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
@@ -111,6 +112,14 @@ export async function tenantRoutes(app: FastifyInstance) {
         where l.agency_id = $1 and l.object = 'opportunity' and l.record_id = $2 and d.category = any($3) order by d.category, (r.status = 'completed') desc nulls last, d.created_at desc, r.created_at desc`,
       [ctx.agency.id, id, SIGNED_PAPERS.map(([c]) => c)]);
     return { papers: SIGNED_PAPERS.map(([category]) => ({ category, signed: signed.has(category), file: files.find((f) => f.category === category) ?? null })) };
+  });
+  // The onboarding project made when the sale was won (SCRM-237).
+  app.get('/api/sales/onboarding-plan', async (request) => {
+    const ctx = await requireMember(request);
+    if (!platformInfo(ctx.agency).company) return { plan: null };
+    const id = z.uuid().parse((request.query as { opportunity?: string }).opportunity);
+    await getRecord(ctx, 'opportunity', id);
+    return { plan: await (await import('../sales/onboarding-plan.js')).salePlan(ctx.agency.id, id) };
   });
   app.get('/api/sales/account', async (request) => {
     const ctx = await requireMember(request);
@@ -253,7 +262,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   app.get('/api/console/audit/verify', async (request) => { await requireOperator(request, 'audit.view'); return verifyConsoleAudit(); });
 
   // Reminders go out in the morning, and end dates are looked at once an hour; both do each thing once.
-  let timer: NodeJS.Timeout | null = null;
+  let timer: Job | null = null;
   app.addHook('onReady', async () => {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
@@ -263,8 +272,7 @@ export async function tenantRoutes(app: FastifyInstance) {
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
     };
-    timer = setInterval(() => void run(), 3_600_000);
-    timer.unref();
+    timer = every(() => void run(), 3_600_000);
   });
-  app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+  app.addHook('onClose', async () => { if (timer) timer.stop(); });
 }

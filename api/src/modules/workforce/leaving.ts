@@ -31,6 +31,7 @@ export async function endAccess(agencyId: string, userId: string, by: { id: stri
   const [who] = await query<{ email: string }>(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where u.id = m.user_id and m.agency_id = $1 and m.user_id = $2 returning u.email`, [agencyId, userId, now()]); if (!who) return;
   await queryAs('sign-in', `delete from session where user_id = $1`, [userId]);
   await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [agencyId, who.email, now()]);
+  await queryAs('sign-in', `delete from sso_link where agency_id = $1 and user_id = $2`, [agencyId, userId]);
   // Somebody who works at another agency too keeps their authenticator there.
   const [elsewhere] = await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2 and status = 'active' limit 1`, [userId, agencyId]);
   if (!elsewhere) await (await import('../../auth/sessions.js')).resetTwoStep(userId);

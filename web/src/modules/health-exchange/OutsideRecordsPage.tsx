@@ -1,7 +1,8 @@
 // Records other organizations sent, as a work queue: confirm the member, then review. Precedent: Epic's Outside Records queue.
+import { Head, Page } from '../../ui/Page';
 import { UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Segmented, Space, Tabs, Typography } from 'antd';
+import { Button, Input, Segmented, Space, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -31,12 +32,12 @@ export function OutsideRecordsPage() {
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'review';
   const q = useQuery({ queryKey: ['outside-records', tab, mine, find, page], queryFn: () => api<Data>(`/api/health-exchange/records?${new URLSearchParams({ tab, mine: String(mine), page: String(page), ...(find ? { search: find } : {}) })}`), placeholderData: (old) => old }); const counts = q.data?.counts as Record<string, number> | undefined;
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Outside records</Typography.Title>{q.data?.can_upload && <Button type="primary" icon={<UploadOutlined />} onClick={() => setAdding(true)}>Upload record</Button>}</header>
+    <Page>
+      <Head title="Outside records" tab="Outside records" actions={q.data?.can_upload && <Button type="primary" icon={<UploadOutlined />} onClick={() => setAdding(true)}>Upload record</Button>} />
       <Tabs activeKey={tab} onChange={(k) => { setPage(1); setParams(k === 'review' ? {} : { tab: k }, { replace: true }); }} items={TABS.map(([key, label]) => ({ key, label: counts?.[key] ? `${label} (${counts[key]})` : label }))} />
       <div className="cp-bar"><Space wrap><Segmented value={mine ? 'mine' : 'all'} onChange={(v) => { setPage(1); setMine(v === 'mine'); }} options={[{ value: 'all', label: 'All records' }, { value: 'mine', label: 'My records' }]} /><Input.Search allowClear className="cp-filter" placeholder="Search outside records" aria-label="Search outside records" onSearch={(v) => { setPage(1); setFind(v.trim()); }} /></Space></div>
       <RecordsTable rows={q.data?.rows ?? []} loading={q.isLoading} tab={tab} page={page} total={q.data?.total} onPage={setPage} />
       {adding && <UploadRecord onClose={() => setAdding(false)} />}
-    </div>
+    </Page>
   );
 }

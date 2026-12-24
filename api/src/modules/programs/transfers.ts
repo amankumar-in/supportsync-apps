@@ -30,7 +30,7 @@ defineAction({
     if (!NAME(from) || !NAME(to) || NAME(from) === NAME(to)) throw fieldError('to_program_id', 'Transfers are only between Enhanced Care Management and Complex Care Management.');
     const open = await query(`select 1 from o_care_transfer where agency_id = $1 and from_episode_id = $2 and status in ('requested', 'accepted') and deleted_at is null`, [ctx.agency.id, e.id]); if (open.length) throw conflict('A transfer is already open for this episode.');
     const t = await createRecord(ctx, 'care_transfer', { member_id: e.member_id, from_episode_id: e.id, to_program_id: i.to_program_id, reason: i.reason, owner_user_id: i.owner_user_id, status: 'requested', requested_on: agencyToday(ctx) }, SYS);
-    await createTask(ctx, { subject: `Record the plan’s answer on transfer ${String(t.number)}`, assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), description: `${NAME(from)} continues until the plan accepts in writing.` });
+    await createTask(ctx, { subject: `Record the plan’s answer on transfer ${String(t.number)}`, assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), description: `${NAME(from)} stays open until the plan accepts in writing.` });
     return { id: t.id };
   },
 });

@@ -23,7 +23,7 @@ registerDdl(`create table if not exists pc_processor (
 // The list as it stands in the agreement with one agency, and when somebody last compared it with the register.
 `create table if not exists pc_processor_list (agency_id uuid primary key references agency(id) on delete cascade, services jsonb not null, attached_on date not null, by_name text not null, compared_at timestamptz not null, compared_by_name text not null)`);
 
-export const SERVICES = { hosting: 'Servers, database and files', backups: 'Backups', texting: 'Texts and calls', email: 'Email', fax: 'Fax', clearinghouse: 'Claims and eligibility', prescribing: 'Electronic prescribing', media: 'Video and sound of visits', speech: 'Speech to text', ai: 'AI writing and questions', monitoring: 'Monitoring and support tools' } as const;
+export const SERVICES = { hosting: 'Servers, database and files', backups: 'Backups', texting: 'Texts and calls', email: 'Email', fax: 'Fax', clearinghouse: 'Claims and eligibility', prescribing: 'Electronic prescribing', media: 'Video and sound of visits', speech: 'Speech to text', ai: 'AI writing and questions', monitoring: 'Monitoring and support tools', identity: 'Identity checks of signers', seal: 'Digital seals on signed copies' } as const;
 /** Kinds of data a service touches. */
 export const DATA = { contact: 'Names and contact details', health: 'Health records', billing: 'Coverage and billing', messages: 'Messages', media: 'Pictures and sound', files: 'Documents', staff: 'Staff accounts' } as const;
 export type Service = keyof typeof SERVICES;
@@ -73,7 +73,7 @@ export async function removeProcessor(o: Operator, id: string, reason: string): 
   await consoleAudit(o, { action: 'processor.remove', area: 'operations', target: id, summary: `${row.name} was removed from the service register.`, reason });
 }
 
-const WHAT: Record<Service, string> = { hosting: 'The hosting service', backups: 'The backup service', texting: 'The texting service', email: 'The email service', fax: 'The fax service', clearinghouse: 'The clearinghouse', prescribing: 'The prescribing network', media: 'The video and audio service for visits', speech: 'The speech-to-text service', ai: 'The AI service', monitoring: 'The monitoring service' };
+const WHAT: Record<Service, string> = { hosting: 'The hosting service', backups: 'The backup service', texting: 'The texting service', email: 'The email service', fax: 'The fax service', clearinghouse: 'The clearinghouse', prescribing: 'The prescribing network', media: 'The video and audio service for visits', speech: 'The speech-to-text service', ai: 'The AI service', monitoring: 'The monitoring service', identity: 'The identity check service', seal: 'The seal service' };
 /** Why this service may not receive this agency's data now, or null when it may. */
 export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, service: Service, provider: string): Promise<string | null> {
   if (isFictionalOnly(agency)) return null;

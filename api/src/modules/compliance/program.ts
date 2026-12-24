@@ -1,5 +1,6 @@
 // The compliance program: corrective actions, recurring duties, policies and their acknowledgments, legal holds, the
 // retention schedule and access reviews.
+import { holdersOf } from '../../platform/by-role.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -291,7 +292,7 @@ export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow>
   const r = await getRecord(ctx, 'access_review', id); const people = r.people as ReviewedPerson[];
   if (r.signed_at) throw conflict('This access review is signed.');
   const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on every person first (${left} left).`);
-  const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and x.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
   await closeTask(ctx, `access_review:${id}:do`);
   for (const p of people.filter((x) => x.decision === 'change' || x.decision === 'remove')) await createTask(ctx, { subject: `${p.decision === 'remove' ? 'Remove' : 'Change'} access for ${p.name}`, ...(p.note ? { description: p.note } : {}), assignee_id: admin?.user_id ?? ctx.user.id, due_date: p.decision === 'remove' ? agencyToday(ctx) : null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: p.decision === 'remove' ? 'urgent' : 'high' });
   const at = now().toISOString();

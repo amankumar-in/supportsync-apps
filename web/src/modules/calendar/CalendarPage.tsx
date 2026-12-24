@@ -1,14 +1,17 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { Stopped } from '../../platform/Stopped';
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
-import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Result, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
+import { Icon } from '../../ui/Icon';
+import { StartImport } from '../imports/StartImport';
 import { isLocked, useCalActions } from './actions';
 import { ServiceTypeDialog } from './ServiceTypeDialog';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
@@ -27,7 +30,7 @@ import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar } from './shared';
-import { zoneLongName } from './time';
+import { zoneName } from './time';
 import { addDays, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
 import { SignInBanner } from './OutsideCalendars';
@@ -56,7 +59,7 @@ export function CalendarPage() {
 function CalendarScreen() {
   const { data: boot, isPending, isError, error, refetch } = useBootstrap();
   if (isPending) return <div className="cal-page cal-page-loading"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (isError || !boot) return <div className="ss-page"><Result status="warning" title="Could not load the calendar" subTitle={errorText(error)} extra={<Button type="primary" onClick={() => void refetch()}>Retry</Button>} /></div>;
+  if (isError || !boot) return <div className="ss-page"><Stopped error={error} onRetry={() => void refetch()} /></div>;
   return <Calendar />;
 }
 
@@ -101,7 +104,8 @@ function Calendar() {
   const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
   const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
-  const title = phone ? phoneTitle(shown, range, date) : rangeTitle(shown, range, date, false);
+  // A day in columns has more buttons beside its date: the short form of the date fits there.
+  const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, false);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
   const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
@@ -238,7 +242,7 @@ function Calendar() {
   const [serviceType, setServiceType] = useState<CalEvent | null>(null);
   const entryActions = useEventActions({ onReschedule: reschedule.open });
   const [menuFor, setMenuFor] = useState<CalEvent | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false); const [importing, setImporting] = useState(false);
   const openEvent = useCallback((event: CalEvent) => {
     setQuick(null);
     if (typeof event.link === 'string') { navigate(event.link); return; }
@@ -466,6 +470,7 @@ function Calendar() {
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
             ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
+            ...(can('data.import') && can('calendar_event.import') && can('calendar_event.create') ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import appointments' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
@@ -475,6 +480,7 @@ function Calendar() {
             { type: 'divider' as const },
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
+            if (key === 'import') setImporting(true);
             if (key === 'settings') navigate('/settings/calendar');
             else if (key === 'day-sheet') navigate(`/calendar/day-sheet?date=${date}`);
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
@@ -502,7 +508,7 @@ function Calendar() {
       {settings.time_zone === null && !filters.tz_prompt_dismissed && boot!.time_zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && (
         <Alert
           type="info" showIcon closable className="cal-banner-alert" onClose={() => void saveFilters({ tz_prompt_dismissed: Intl.DateTimeFormat().resolvedOptions().timeZone })}
-          title={phone ? `Times in ${zoneLongName(tz)}` : `Device time zone: ${zoneLongName(Intl.DateTimeFormat().resolvedOptions().timeZone)} · Calendar time zone: ${zoneLongName(tz)}`}
+          title={phone ? `Times in ${zoneName(tz)}` : `Device time zone: ${zoneName(Intl.DateTimeFormat().resolvedOptions().timeZone)} · Calendar time zone: ${zoneName(tz)}`}
           action={<Button size="small" type="link" onClick={() => void saveSettings({ time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone })}>{phone ? 'Use device' : 'Use device time zone'}</Button>}
         />
       )}
@@ -538,6 +544,7 @@ function Calendar() {
       {finding && <FindOpenTime onClose={() => setFinding(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}
       {columnsOpen && <ColumnsDialog mode={mode === 'rooms' ? 'rooms' : 'staff'} value={mode === 'rooms' ? roomColumns : staffColumns} onClose={() => setColumnsOpen(false)} onSave={(ids) => { void saveFilters(mode === 'rooms' ? { room_columns: ids } : { staff_columns: ids }); setColumnsOpen(false); }} />}
+      {importing && <StartImport object="calendar_event" types={[{ key: 'calendar_event', plural: 'Appointments' }]} onClose={() => setImporting(false)} />}
     </div>
   );
 }

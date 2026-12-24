@@ -1,5 +1,6 @@
 // Conditions, people and actions of workflows, rules and approvals in the words people know: the names of fields, choices, colleagues and
 // templates. The server says the same in history and run logs (api/src/modules/workflow/words.ts and describe.ts). What is gone says so; a stored key is never shown.
+import { an } from '../../../lib/words';
 import { useMemo } from 'react';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../../../lib/meta';
@@ -121,7 +122,7 @@ function wordsFrom(s: Sources) {
       case 'assign_queue': return `Add to ${pool({ queueId: str(a.queueId) || '-' })}`;
       case 'notify': return `Notify ${assignee(object, a.to as AssigneeRule | undefined)}: “${plain(a.title) || 'without a title'}”`;
       case 'queue_message': return `Send ${a.channel === 'sms' ? 'a text' : 'an email'} to ${recipient(object, str(a.to))} with the template “${template(a)?.name ?? (a.templateId || a.templateName ? 'that no longer exists' : 'that is not chosen')}”`;
-      case 'create_record': { const said = a.object ? settings(object, str(a.object), a.values) : ''; return a.object ? `Create a ${typeName(str(a.object)).toLowerCase()}${said ? ` and set ${said}` : ''}` : 'Create a record that is not chosen'; }
+      case 'create_record': { const said = a.object ? settings(object, str(a.object), a.values) : ''; return a.object ? `Create ${an(typeName(str(a.object)).toLowerCase())}${said ? ` and set ${said}` : ''}` : 'Create a record that is not chosen'; }
       case 'start_workflow': return `Start the workflow “${s.options?.workflows.find((w) => w.key === a.definitionKey)?.name ?? (a.definitionKey ? 'that no longer exists' : 'that is not chosen')}”`;
       case 'generate_document': return `Make the document “${s.options?.documentTemplates.find((d) => d.id === a.templateId)?.name ?? 'that is not chosen'}”`;
       case 'webhook': { const to = s.options?.destinations.find((d) => d.id === a.destinationId)?.name; if (to) return `Call “${to}”`; try { return `Call ${new URL(str(a.url)).host}, which is not a registered destination`; } catch { return a.destinationId ? 'Call a destination that no longer exists' : 'Call a destination that is not chosen'; } }
@@ -148,19 +149,19 @@ function wordsFrom(s: Sources) {
   const trigger = (object: string, t: Trigger): string => {
     const name = typeName(object).toLowerCase();
     switch (t.type) {
-      case 'record_created': return `When a ${name} is created`;
-      case 'record_updated': return `When a ${name} is changed`;
-      case 'field_changed': { const { field, label } = place(object, t.field); return t.field ? `When ${label} of a ${name} changes${t.from !== undefined ? ` from ${value(object, field, t.from)}` : ''}${t.to !== undefined ? ` to ${value(object, field, t.to)}` : ''}` : `When a field of a ${name} changes`; }
-      case 'stage_changed': { const def = s.object(object); const field = def?.fields.find((f) => f.key === def.stageField) ?? null; return `When the stage of a ${name} changes${t.from ? ` from ${value(object, field, t.from)}` : ''}${t.to ? ` to ${value(object, field, t.to)}` : ''}`; }
-      case 'date_reached': { const at = t.field ? place(object, t.field).label : 'a date'; return t.offset?.amount ? `${lengthWords(t.offset as Duration)} ${t.offset.direction} ${at} of a ${name}` : `On ${at} of a ${name}`; }
+      case 'record_created': return `When ${an(name)} is created`;
+      case 'record_updated': return `When ${an(name)} is changed`;
+      case 'field_changed': { const { field, label } = place(object, t.field); return t.field ? `When ${label} of ${an(name)} changes${t.from !== undefined ? ` from ${value(object, field, t.from)}` : ''}${t.to !== undefined ? ` to ${value(object, field, t.to)}` : ''}` : `When a field of ${an(name)} changes`; }
+      case 'stage_changed': { const def = s.object(object); const field = def?.fields.find((f) => f.key === def.stageField) ?? null; return `When the stage of ${an(name)} changes${t.from ? ` from ${value(object, field, t.from)}` : ''}${t.to ? ` to ${value(object, field, t.to)}` : ''}`; }
+      case 'date_reached': { const at = t.field ? place(object, t.field).label : 'a date'; return t.offset?.amount ? `${lengthWords(t.offset as Duration)} ${t.offset.direction} ${at} of ${an(name)}` : `On ${at} of ${an(name)}`; }
       case 'schedule': return `${t.frequency === 'weekly' ? `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][t.weekday ?? 1]!}` : 'Every day'} at ${clock(t.time)}`;
-      case 'inactivity': return `When nothing changed on a ${name} for ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
-      case 'record_deleted': return `When a ${name} is deleted`;
-      case 'conditions_met': return `When a ${name} starts to meet the conditions`;
+      case 'inactivity': return `When nothing changed on ${an(name)} for ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
+      case 'record_deleted': return `When ${an(name)} is deleted`;
+      case 'conditions_met': return `When ${an(name)} starts to meet the conditions`;
       case 'platform_event': { const e = s.options?.events.find((x) => x.key === t.event); const form = t.form ? s.options?.forms.find((f) => f.key === t.form)?.name ?? 'a form that no longer exists' : ''; return e ? `${e.label}${form ? `: ${form}` : ''}` : 'When something that is not chosen happens'; }
       case 'comment_added': return 'When somebody comments on a task';
       case 'button': return `When somebody presses “${t.label || 'a button without a name'}”`;
-      case 'incoming_call': return `When another system calls about a ${name}`;
+      case 'incoming_call': return `When another system calls about ${an(name)}`;
       default: return 'When something from an older version happens';
     }
   };

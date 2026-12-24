@@ -6,7 +6,7 @@ import { badRequest, fieldError, forbidden, notFound } from '../../lib/errors.js
 import { audit } from '../../platform/audit.js';
 import { logDisclosure } from '../clinical/consents.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { createDocumentFromBuffer, getDocument } from '../documents/files.js';
+import { createDocumentFromBuffer, getDocument, assertTakesAway } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
 import { type CopyInput, findCopies } from './email.js';
 import { fileBytes, filesById, keepFile, type MessageFile } from './files.js';
@@ -67,6 +67,7 @@ export async function forwardMessage(ctx: Ctx, input: ForwardInput): Promise<Sen
 export async function attachDocument(ctx: Ctx, input: { documentId: string; threadId?: string | null }): Promise<MessageFile> {
   if (input.threadId) await threadFor(ctx, input.threadId, 'edit');
   const doc = await getDocument(ctx, input.documentId); if (!ctx.can('document.view')) throw forbidden();
+  await assertTakesAway(ctx, doc);
   if (doc.size > 25 * 1024 * 1024) throw badRequest('This document is larger than 25 MB. Share it from Documents instead.');
   const file = await keepFile(ctx.agency.id, { name: doc.name, mime: doc.mime, data: await readBlob(ctx.agency.id, doc.sha256), object: 'conversation', recordId: input.threadId ?? null, uploadedBy: ctx.user.id, description: doc.member_id ? `member:${doc.member_id}` : `document:${doc.id}` });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: 'Attached a copy to a message', ip: ctx.ip, userAgent: ctx.userAgent });

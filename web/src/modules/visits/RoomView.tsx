@@ -2,6 +2,7 @@
 // people, chat and what staff need for care. A question to a person (recording, an observer, a picture) stands alone in front, with a yes and a no of
 // the same size. What a device can do without asking the others (layout, captions, camera) is in "More".
 // Precedents: Zoom (controls and speaker view), Google Meet (one side panel), Doxy.me (nothing to learn for the member). Requirements: TELE-009 to 046.
+import { Announce } from './Announce';
 import { App, Badge, Button, Dropdown, Form, Input, Modal, Select, Switch, type MenuProps } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatClock, formatMoney } from '../../lib/format';
@@ -32,6 +33,7 @@ interface Props {
   /** What to do when this device cannot reach another person's device at all. */ unreachable?: (peer: RoomPeer) => Trouble; dropped?: Trouble | null;
   /** The recording that is made on this device. */ recorder?: { level: number | null; quiet: boolean; saving: boolean; problem: string | null; retry: () => void }; onLeave: () => void;
 }
+const NOBODY: WaitingPerson[] = [];
 const REACTIONS: Array<{ kind: string; icon: IconName; label: [string, string] }> = [{ kind: 'thumbs_up', icon: 'good', label: ['Thumbs up', 'Pulgar arriba'] }, { kind: 'clap', icon: 'smile', label: ['Applause', 'Aplauso'] }, { kind: 'heart', icon: 'star', label: ['Thank you', 'Gracias'] }, { kind: 'yes', icon: 'check', label: ['Yes', 'Sí'] }, { kind: 'no', icon: 'close', label: ['No', 'No'] }];
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName));
 
@@ -179,6 +181,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
   return (
     <div ref={root} className={`vv-room${open ? ' vv-with-panel' : ''}`}>
       <h1 className="ss-sr-only">{t.title}</h1>
+      <Announce peers={room.peers} waiting={host ? room.waiting : NOBODY} t={t} />
       {/* A document is read and signed over the picture: sound and camera go on. A payment opens at the payment service, in a window of its own. */}
       {paper && <section className="vv-paper" aria-label={paper.title}><header><h2>{paper.title}</h2><Button onClick={() => setPaper(null)}>{t.backToVisit}</Button></header><iframe src={paper.url} title={paper.title} /></section>}
       <div className="vv-main">

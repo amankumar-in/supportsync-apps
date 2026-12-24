@@ -1,11 +1,12 @@
 // Settings: where this person is signed in, signing out everywhere, and asking to stop a service.
 // Precedent: MyChart's Security settings.
-import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
+import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { papi } from './api';
+import { passkeysHere } from './passkeys-here';
 import { clockTime, longDate, usePortal } from './context';
 import { Card } from './parts';
 import { say } from './say';
@@ -51,7 +52,7 @@ export function PasskeyCard() {
     title: t.passkeyRemoveSure, okText: t.passkeyRemove, cancelText: t.cancel, okButtonProps: { danger: true },
     onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))),
   });
-  if (!q.data || !browserSupportsWebAuthn()) return null;
+  if (!q.data || !passkeysHere()) return null;
   return (
     <Card title={t.passkeys}>
       <p className="pt-quiet">{t.passkeysWhat}</p>

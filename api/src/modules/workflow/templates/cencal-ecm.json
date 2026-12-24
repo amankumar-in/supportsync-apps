@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 21",
+ "version": "1.0 (16 December 2026), revision 22",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -713,8 +713,22 @@
     "role": "intake",
     "roleLabel": "Intake Coordinator",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "in",
+        "value": [
+         "plan_assignment_file",
+         "plan_portal"
+        ]
+       }
+      ]
+     },
+     "note": "Completes when the referral came from the plan, in its member file or from its portal."
     },
     "source": {
      "labels": [
@@ -775,7 +789,8 @@
        "status": "TBC",
        "text": "Automated pickup over an approved secure connection is a later option. It needs CenCal's written approval of the route."
       }
-     ]
+     ],
+     "conversionNote": "Completes when the referral came from the plan, in its member file or from its portal."
     },
     "layout": {
      "col": 2,
@@ -792,7 +807,8 @@
     "role": "intake",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered from how the plan’s referral arrived: in its member file, or entered by hand from its portal."
     },
     "source": {
      "labels": [
@@ -812,12 +828,32 @@
      {
       "to": "a_import",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "referral.origin",
+         "op": "eq",
+         "value": "plan_assignment_file"
+        }
+       ]
+      }
      },
      {
       "to": "a_manual",
       "label": "Not yet",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "referral.origin",
+         "op": "eq",
+         "value": "plan_portal"
+        }
+       ]
+      }
      }
     ],
     "guidance": {
@@ -841,7 +877,8 @@
       "Go to import, or go to hand entry"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered from how the plan’s referral arrived: in its member file, or entered by hand from its portal."
     },
     "layout": {
      "col": 3,
@@ -941,8 +978,19 @@
     "role": "intake",
     "roleLabel": "Intake Coordinator",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "eq",
+        "value": "plan_portal"
+       }
+      ]
+     },
+     "note": "Completes when the referral was entered by hand from the plan’s portal."
     },
     "source": {
      "labels": [
@@ -984,7 +1032,8 @@
       "Referral inbox item"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the referral was entered by hand from the plan’s portal."
     },
     "layout": {
      "col": 4,
@@ -1203,8 +1252,18 @@
     "role": "intake",
     "roleLabel": "Intake Coordinator",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "is_not_empty"
+       }
+      ]
+     },
+     "note": "Completes when the referral says where it came from."
     },
     "source": {
      "labels": [
@@ -1254,7 +1313,8 @@
       "Referral inbox item"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Completes when the referral says where it came from."
     },
     "layout": {
      "col": 3,
@@ -14922,7 +14982,7 @@
    },
    {
     "key": "a_mif_timing_1",
-    "name": "Member Information File (MIF) sent to the agency by secure file transfer",
+    "name": "Member Information File: at least monthly",
     "amount": null,
     "unit": "calendar_days",
     "direction": "after",
@@ -14942,7 +15002,7 @@
    },
    {
     "key": "a_mif_timing_2",
-    "name": "Member Information File (MIF) sent to the agency by secure file transfer",
+    "name": "Member Information File: weekly from CenCal",
     "amount": null,
     "unit": "calendar_days",
     "direction": "after",
@@ -15301,7 +15361,7 @@
    },
    {
     "key": "k_start_timing_1",
-    "name": "Reporting period ends (at least monthly)",
+    "name": "Return file and outreach tracker: at least monthly",
     "amount": null,
     "unit": "calendar_days",
     "direction": "after",
@@ -15318,7 +15378,7 @@
    },
    {
     "key": "k_start_timing_2",
-    "name": "Reporting period ends (at least monthly)",
+    "name": "Return file and outreach tracker: CenCal’s dates",
     "amount": null,
     "unit": "calendar_days",
     "direction": "after",
@@ -15725,6 +15785,34 @@
      ]
     },
     "step": "c_plan"
+   },
+   {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "referral.origin",
+       "op": "in",
+       "value": [
+        "plan_assignment_file",
+        "plan_portal"
+       ]
+      }
+     ]
+    },
+    "step": "a_start"
+   },
+   {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "referral.origin",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "step": "a_alt"
    },
    {
     "step": "a_inbox"

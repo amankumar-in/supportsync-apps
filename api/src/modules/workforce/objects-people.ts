@@ -63,9 +63,9 @@ list('wf_screening_list', 'List checked', [
 ]);
 list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('waitlisted', 'Waitlisted', 'gold'), c('approved', 'Approved', 'green'), c('suspended', 'Suspended', 'red'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
-list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')]);
-list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')]);
-list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'The agency’s'), c('own', 'The staff member’s own')]);
+list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')], true);
+list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')], true);
+list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'Agency NPI'), c('own', 'Staff member’s NPI')], true);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
 list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
@@ -109,7 +109,8 @@ defineObject({
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
     pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), bool('own_computer', 'Uses their own computer'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
-    json('program_ids', 'Programs', { readOnly: true }), json('payer_ids', 'Health plans', { listOf: 'payer', help: 'Decides which plan training is assigned, beside the plans of the person’s open cases.' }),
+    json('program_ids', 'Programs', { readOnly: true }),
+    json('limit_program_ids', 'Leads and referrals limited to programs', { readOnly: true, listOf: 'program' }), json('limit_counties', 'Leads and referrals limited to counties', { readOnly: true }), json('limit_site_ids', 'Leads and referrals limited to sites', { readOnly: true, listOf: 'site' }), json('payer_ids', 'Health plans', { listOf: 'payer', help: 'Decides which plan training is assigned, beside the plans of the person’s open cases.' }),
     phone('work_phone', 'Work phone'), text('work_phone_extension', 'Extension', { maxLength: 10 }), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
     num('caseload_capacity', 'Caseload capacity', { min: 0, max: 1000 }), num('fte', 'FTE', { min: 0, max: 1 }),
     text('caqh_id', 'CAQH ID', { maxLength: 20 }), date('caqh_last_attested', 'CAQH last attested'), date('caqh_next_due', 'CAQH attestation due date', { }),
@@ -413,8 +414,8 @@ defineObject({
     pick('status', 'Status', 'wf_enrollment_status', { default: 'not_started', required: true }),
     date('application_date', 'Application date'), date('submitted_date', 'Submission date'), date('follow_up_date', 'Next follow-up date'), date('decision_date', 'Decision date'),
     date('effective_date', 'Effective date'), date('end_date', 'End date'), text('provider_number', 'Payer provider ID'), bool('on_claims', 'Send ID on claims'),
-    pick('id_type', 'ID type on claims', 'wf_payer_id_type', { default: 'G2', visibleWhen: { field: 'kind', in: ['individual'] } }), text('claim_taxonomy', 'Taxonomy code on claims', { maxLength: 10, placeholder: 'As on the staff profile', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('accept_assignment', 'Assignment', 'wf_payer_assignment', { default: 'A', visibleWhen: { field: 'kind', in: ['individual'] } }),
-    ref('billing_provider_id', 'Bill under', 'billing_provider', { help: 'Empty: the billing provider of the contract.', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('eligibility_npi', 'NPI on eligibility checks', 'wf_eligibility_npi', { default: 'agency', visibleWhen: { field: 'kind', in: ['individual'] } }),
+    pick('id_type', 'ID type on claims', 'wf_payer_id_type', { default: 'G2', visibleWhen: { field: 'kind', in: ['individual'] } }), text('claim_taxonomy', 'Taxonomy code on claims', { maxLength: 10, placeholder: 'From staff profile', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('accept_assignment', 'Accept assignment', 'wf_payer_assignment', { default: 'A', visibleWhen: { field: 'kind', in: ['individual'] } }),
+    ref('billing_provider_id', 'Billing provider', 'billing_provider', { help: 'When this is empty, the billing provider of the contract is used.', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('eligibility_npi', 'NPI on eligibility checks', 'wf_eligibility_npi', { default: 'agency', visibleWhen: { field: 'kind', in: ['individual'] } }),
     date('recredentialing_due', 'Recredentialing due date'), date('revalidation_due', 'Revalidation due date'),
     text('payer_contact', 'Payer contact'), json('contact_log', 'Contact log', { }), ref('document_id', 'Document', 'document'),
     multi('counties', 'Counties', 'county_ca'),

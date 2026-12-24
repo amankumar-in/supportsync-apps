@@ -1,4 +1,5 @@
 // What people do with sessions, their recordings and their words, as named server actions for the screens and the assistant.
+import { settingWords } from '../../lib/words.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -163,7 +164,7 @@ defineAction({ name: 'save_draft_rules', title: 'Save note draft rules', effect:
   run: async (ctx, i) => {
     if (i.spanishReviewers?.length) { const n = await query(`select 1 from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [ctx.agency.id, i.spanishReviewers]); if (n.length !== new Set(i.spanishReviewers).size) throw fieldError('spanishReviewers', 'Select active staff.'); }
     const [row] = await query<{ visits: Record<string, unknown> | null }>(`select settings->'visits' as visits from agency where id = $1`, [ctx.agency.id]); const all = { ...(row?.visits ?? {}), scribe: { ...((row?.visits?.scribe as object) ?? {}), ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined)) } };
-    await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(all), now()]); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed note draft rules: ${Object.keys(i).join(', ')}`, ip: ctx.ip, userAgent: ctx.userAgent }); invalidateAgencySetup(ctx.agency.id);
+    await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(all), now()]); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed note draft rules: ${settingWords(Object.keys(i))}`, ip: ctx.ip, userAgent: ctx.userAgent }); invalidateAgencySetup(ctx.agency.id);
     ctx.agency = { ...ctx.agency, settings: { ...ctx.agency.settings, visits: all } }; return captureRules(ctx);
   } });
 

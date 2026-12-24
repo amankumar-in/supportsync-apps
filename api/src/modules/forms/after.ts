@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { holdersOf } from '../../platform/by-role.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { badRequest } from '../../lib/errors.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
@@ -90,7 +91,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
   let saved = await askSignature(ctx, response, def, evaluation);
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   const rules = rulesOf(form);
-  const usersOf = async (w: { user_id?: string; role?: string }) => (w.user_id ? [w.user_id] : (await query<{ user_id: string }>(`select m.user_id from staff_account m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active'`, [ctx.agency.id, w.role ?? ''])).map((r) => r.user_id));
+  const usersOf = async (w: { user_id?: string; role?: string }) => (w.user_id ? [w.user_id] : (await holdersOf(ctx.agency.id, w.role ?? '')).map((r) => r.user_id));
   const scope = { answers: evaluation.values, scores: evaluation.scores, ctx: {}, today: todayOf(ctx) };
   const told: string[] = [];
   for (const rule of rules.notify ?? []) if (testCondition(rule.when, scope)) told.push(...(await usersOf(rule)));
@@ -133,7 +134,7 @@ async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   if (!rulesOf(form).receipt) return;
   await sendToPerson({
-    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_request', key: `form_receipt:${response.id}`,
+    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_received', key: `form_receipt:${response.id}`,
     subject: { en: `${ctx.agency.name} received your form`, es: `${ctx.agency.name} recibió su formulario` },
     words: { en: `${ctx.agency.name} received your form. You do not need to do anything else.`, es: `${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.` },
     about: { object: 'form_response', id: response.id },
@@ -150,7 +151,7 @@ async function sendForSigning(ctx: Ctx, requestId: string): Promise<void> {
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
   await sendForSigning(ctx, requestId);
   // The person asked for, while they still have to sign; after that, whoever is next. A second signer is reached by the same button.
-  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status <> 'signed' order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
+  const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status not in ('signed', 'skipped') order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
   if (!signer) throw badRequest('Everyone has signed this form.');
   return (await startInPerson(ctx, requestId, signer.id)).url;
 }

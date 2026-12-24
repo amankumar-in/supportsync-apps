@@ -1,9 +1,10 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
-import { count, usDay } from '../../lib/words.js';
+import { count, settingWords, usDay } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -912,7 +913,7 @@ export async function productivity(ctx: Ctx) {
     const from = period === 'week' ? week : monthStart;
     const key = `${metric}:${from}`;
     if (source?.available && !cache.has(key)) cache.set(key, await source.run(from));
-    const people = staff.filter((s) => (t.user_id ? s.user_id === t.user_id : s.role_key === t.role));
+    const people = staff.filter((s) => (t.user_id ? s.user_id === t.user_id : s.role_key === t.role || s.role_keys.includes(String(t.role))));
     for (const p of people) {
       const actual = source?.available ? cache.get(key)!.get(p.user_id) ?? 0 : null;
       const target = Number(t.target);
@@ -1062,7 +1063,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const left = daysBetween(today, p.ends);
       const step = [...settings.placementReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'placement', p.user_id, `${p.ends}:${step}`))) continue;
-      const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status = 'active'`, [agency.id]);
+      const admins = await holdersOf(agency.id, 'agency_admin');
       for (const who of new Set([p.user_id, ...p.supervisors, ...admins.map((a) => a.user_id)])) {
         await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${usDay(p.ends)}. Sign-in is turned off after that day unless the placement is extended.`, '/supervision'); sent += 1;
       }
@@ -1116,6 +1117,6 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
   if (patch.requiredByType) invalidateAgencySetup(ctx.agency.id);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${settingWords(Object.keys(patch))}` });
   return { ok: true };
 }

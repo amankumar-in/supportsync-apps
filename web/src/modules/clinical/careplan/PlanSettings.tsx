@@ -20,8 +20,8 @@ function Editor({ values, onClose }: { values: Values; onClose: () => void }) {
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={values}>
         <div className="clp-form-grid">
-          <Form.Item name="carePlanReviewMonths" label="Review interval" rules={[{ required: true, message: 'Review frequency is required.' }]}><InputNumber min={1} max={36} precision={0} suffix="months" className="ss-full" /></Form.Item>
-          <Form.Item name="carePlanReminderDays" label="Remind staff" extra="Days before the review is due." rules={[{ validator: async (_, v: Array<string | number>) => { if (v.length > 5 || v.some((x) => !/^\d{1,3}$/.test(String(x)) || Number(x) > 180)) throw new Error('Use up to 5 numbers from 0 to 180.'); } }]}><Select mode="tags" open={false} suffixIcon={null} tokenSeparators={[',', ' ']} /></Form.Item>
+          <Form.Item name="carePlanReviewMonths" label="Review interval" rules={[{ required: true, message: 'Review interval is required.' }]}><InputNumber min={1} max={36} precision={0} suffix="months" className="ss-full" /></Form.Item>
+          <Form.Item name="carePlanReminderDays" label="Remind staff" extra="Days before the review is due." rules={[{ validator: async (_, v: Array<string | number>) => { if (v.length > 5 || v.some((x) => !/^\d{1,3}$/.test(String(x)) || Number(x) > 180)) throw new Error('Use up to 5 numbers from 0 to 180.'); } }]}><Select mode="tags" open={false} suffix={null} tokenSeparators={[',', ' ']} /></Form.Item>
         </div>
         <Form.Item name="carePlanRequiresAssessment" label="A signed assessment is needed before approval" valuePropName="checked"><Switch checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>
         <h3 className="pl-set">Level names</h3>

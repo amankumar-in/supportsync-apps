@@ -6,6 +6,7 @@ import '../modules/eligibility/questions.js';
 import { now } from '../lib/clock.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import '../modules/eligibility/events.js';
 import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
@@ -21,7 +22,7 @@ import {
   cancelBatch, createBatch, FILE_STATES, eligibilitySettings, isRealDate, recordManualCheck, retryBatch, runCheck, startEligibilityJobs, stopEligibilityJobs, todayIn, transportFor, type RunResult,
 } from '../modules/eligibility/service.js';
 import * as reviews from '../modules/eligibility/reviews.js';
-import { batchFiles, markFileSent, reviewUnmatched, takeEligibilityFile, unmatchedAnswers } from '../modules/eligibility/batch-files.js';
+import { batchFiles, markFileSent, messageContent, reviewUnmatched, takeEligibilityFile, unmatchedAnswers } from '../modules/eligibility/batch-files.js';
 import { coverageWarnings } from '../modules/eligibility/order.js';
 import { simulatorGuide } from '../modules/eligibility/simulator.js';
 
@@ -63,6 +64,8 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const settings = eligibilitySettings(ctx);
     const payers = await query<Record<string, unknown>>(`select id, name, short_name, type, eligibility_transport, eligibility_transport_next, eligibility_transport_from, provider_portal_url from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]);
     const programs = await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    // Payers that take batch files, so that the start of a run can offer the choice.
+    const takesFiles = new Set((await query<{ payer_id: string }>(`select payer_id from o_exchange_connection where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and '270' = any(string_to_array(translate(coalesce(transactions::text, ''), '[]{}" ', ''), ','))`, [ctx.agency.id])).map((r) => r.payer_id));
     return {
       canRun: ctx.can('eligibility.run'),
       today: todayIn(ctx.agency.timezone),
@@ -74,7 +77,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
       rejectReasons: Object.entries(rejectReasons).map(([code, r]) => ({ code, meaning: r.meaning, fix: r.fix })),
       payers: payers.map((p) => {
         const transport = transportFor(p, settings);
-        return { steps: lookupSteps(String(p.name)), id: p.id, name: p.name, shortName: p.short_name, type: p.type, transport, manual: transport === 'manual', simulated: transport === 'simulator', portalUrl: p.provider_portal_url };
+        return { steps: lookupSteps(String(p.name)), id: p.id, name: p.name, shortName: p.short_name, type: p.type, transport, manual: transport === 'manual', simulated: transport === 'simulator', portalUrl: p.provider_portal_url, takesFiles: takesFiles.has(String(p.id)) };
       }),
       /** Shown only while the simulator is in use, so testers know which member gives which answer. */
       simulator: payers.some((p) => transportFor(p, settings) === 'simulator') ? { notice: 'Answers come from the built-in simulator. They are fictional and are not real eligibility results.', guide: simulatorGuide } : null,
@@ -165,7 +168,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
   // ----- A check made by hand on the payer's portal -----
   app.post('/api/eligibility/manual', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'eligibility.run');
+    assertCan(ctx, 'eligibility.evidence');
     const body = z.object({
       memberId: uuid('a member'), coverageId: uuid('a coverage').nullish(), payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(),
       result: z.enum(['active', 'inactive', 'not_found'], 'Choose what the payer showed.'), source: z.enum(['portal', 'phone', 'state_line', 'letter', 'plan_file', 'other']).optional(), checkedOn: isoDate.nullish(), evidenceDocumentId: uuid('a file').nullish(), correctsId: uuid('a check').nullish(), correctionReason: z.string().trim().max(500).nullish(),
@@ -240,6 +243,13 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     if (!taken) throw badRequest('This is not an eligibility answer (271) or an acknowledgment (999, TA1) of a file from here.');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'eligibility_batch', recordId: request.params.id, recordLabel: 'Eligibility batch', summary: `Added an answer file: ${taken.message}`, ip: ctx.ip, userAgent: ctx.userAgent });
     return taken;
+  });
+  app.get<{ Params: { id: string } }>('/api/eligibility/messages/:id/file', async (request, reply) => {
+    const ctx = await running(request); assertCan(ctx, 'eligibility.messages');
+    const file = await messageContent(ctx, z.uuid().parse(request.params.id));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'eligibility_batch', recordId: request.params.id, recordLabel: file.name, summary: 'Downloaded an eligibility file', rows: 2, ip: ctx.ip, userAgent: ctx.userAgent });
+    reply.header('content-type', 'text/plain; charset=utf-8').header('content-disposition', `attachment; filename="${file.name.replace(/[^\w.-]+/g, '_')}"`);
+    return file.content;
   });
   app.get<{ Querystring: { reviewed?: string } }>('/api/eligibility/unmatched', async (request) => {
     const ctx = await running(request);

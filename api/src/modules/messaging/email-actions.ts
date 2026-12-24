@@ -36,7 +36,7 @@ defineAction({
 defineAction({ name: 'call_instead_of_message', title: 'Create a call task', effect: 'change', permission: edit, description: 'For a text or email that failed or was stopped: makes one task to call the person today, with the number, the hours, voicemail and language.', input: z.object({ message_id: uuid.describe('The message that did not arrive.') }), run: (ctx, i) => callAboutMessage(ctx, i.message_id) });
 defineAction({
   name: 'reschedule_message', title: 'Change send time', effect: 'final', permission: edit, description: 'Moves a waiting text or email to another time, or sends it now when no time is given. The sending rules are checked again when it leaves.',
-  input: z.object({ message_id: uuid.describe('The message.'), send_at: z.string().nullable().describe('When to send it, as an ISO time. Empty sends it now.') }), run: async (ctx, i) => { await reschedule(ctx, i.message_id, i.send_at); return { ok: true }; },
+  input: z.object({ message_id: uuid.describe('The message.'), send_at: z.string().nullable().describe('When to send it, as an ISO time. Empty sends it now.') }), run: async (ctx, i) => ({ ok: true, ...(await reschedule(ctx, i.message_id, i.send_at)) }),
 });
 defineAction({
   name: 'forward_message', title: 'Forward', effect: 'final', permission: edit, description: 'Sends a message of a conversation on by email to a contact, lead or helper. When the conversation is about a member, consent is checked and the disclosure is recorded.',

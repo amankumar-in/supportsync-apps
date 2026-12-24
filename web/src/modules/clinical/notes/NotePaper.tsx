@@ -1,5 +1,6 @@
 // The head and the foot of the paper of a note. The facts of the contact are changed where they stand; a missing one says so. Signatures are what the
 // record proves: who and when. No drawn handwriting stands in for one.
+import { afterOutage } from '../../../platform/AfterOutage';
 import { SignatureLines, type useMemberSignature } from '../MemberSignature';
 import { Button, Checkbox, Input, InputNumber, Select, Switch } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -18,7 +19,7 @@ export function timeWords(note: Partial<NoteRow>): string {
   const [a, b] = [note.start_time, note.end_time].map((t) => (t ? formatTime(String(t).slice(0, 5)) : '')); const same = a && b && a.slice(-2) === b.slice(-2); const span = a && b ? `${same ? a.slice(0, -3) : a} to ${b}` : a ? `From ${a}` : b ? `Until ${b}` : ''; return [span, formatMinutes(note.duration_minutes)].filter(Boolean).join(', ');
 }
 export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteView; note: NoteRow; edit: boolean; set: (patch: Partial<NoteRow>) => void; /** Facts that signing asks for and that are missing. */ needed: Set<string> }) {
-  const { picklist } = useMeta(); const label = usePickLabel(); const episodes = useMemberEpisodes(edit ? note.member_id : undefined); const [time, setTime] = useState(false); const [date, setDate] = useState(false); const [who, setWho] = useState(false); const [ecm, setEcm] = useState(false); const [ep, setEp] = useState(false); const [used, setUsed] = useState(false); const [how, setHow] = useState(false);
+  const { picklist, meta } = useMeta(); const outage = afterOutage(meta, 'note', { ...note }); const label = usePickLabel(); const episodes = useMemberEpisodes(edit ? note.member_id : undefined); const [time, setTime] = useState(false); const [date, setDate] = useState(false); const [who, setWho] = useState(false); const [ecm, setEcm] = useState(false); const [ep, setEp] = useState(false); const [used, setUsed] = useState(false); const [how, setHow] = useState(false);
   const list = (key: string, pick: (v: string) => void, none?: string) => [...(picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => pick(o.value) })), ...(none ? [{ type: 'divider' as const }, { key: '-', label: none, onClick: () => pick('') }] : [])];
   const open = (key: string, words: string) => <span className={needed.has(key) ? 'pl-open' : 'pl-none'}>{needed.has(key) && <Icon name="warning" />}{words}</span>;
   const times = (patch: { start_time?: string | null; end_time?: string | null }) => { const minutes = minutesBetween((patch.start_time === undefined ? note.start_time : patch.start_time)?.slice(0, 5), (patch.end_time === undefined ? note.end_time : patch.end_time)?.slice(0, 5)); set({ ...patch, ...(minutes !== null ? { duration_minutes: minutes } : {}) }); };
@@ -43,20 +44,22 @@ export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteVie
       <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
       <div className="pl-title nt-title"><Chip id="nt-type" label="Note type" on={edit} menu={list('note_type', (v) => set({ type: v }))}>{label('note_type', note.type) || 'Note'}</Chip></div>
       <dl>{facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {outage && <p className="nt-late"><Status tone="info">Entered after outage</Status>Outage {formatDateTime(outage.from)} to {formatDateTime(outage.to)}. Entered {formatDateTime(note.entered_at)}</p>}
       {note.late_entry && <p className="nt-late"><Status tone="warn">Late entry</Status>Entered {formatDateTime(note.entered_at)}{note.late_entry_reason ? `. Reason: ${note.late_entry_reason}` : ''}</p>}
     </header>
   );
 }
 
 const withCredentials = (name: string | null | undefined, credentials: string | null | undefined) => `${name ?? ''}${credentials ? `, ${credentials}` : ''}`;
+const asWhat = (meaning: string | null | undefined) => (meaning ? ` as ${meaning}` : '');
 export function NoteSignatures({ note, cosigner, member }: { note: NoteRow; /** Who will co-sign, while nobody has. */ cosigner: string | null; member?: ReturnType<typeof useMemberSignature> }) {
   const { personName, meta } = useMeta(); if (note.status === 'closed_unsigned') return null; const signed = Boolean(note.signed_at); const mine = note.author_id === meta.user.id; const waiting = note.status === 'pending_cosign';
   return (
     <section className="pl-signatures">
       <h2>Signatures</h2>
       <div>
-        <div className={signed ? 'is-signed' : undefined}><b>{signed ? withCredentials(note.signer_name, note.signature_credentials) : withCredentials(personName(note.author_id), mine ? meta.membership.credentials : null)}</b><span>Author</span><span>{signed ? `Signed ${formatDateTime(note.signed_at)}` : 'Not signed'}</span></div>
-        {(note.cosigned_at || waiting || cosigner) && <div className={note.cosigned_at ? 'is-signed' : undefined}><b>{note.cosigned_at ? withCredentials(note.cosigner_name, note.cosigner_credentials) : note._labels?.cosigner_id ?? cosigner ?? 'A supervisor'}</b><span>Co-signature</span><span>{note.cosigned_at ? `Signed ${formatDateTime(note.cosigned_at)}` : waiting ? 'Waiting' : 'After the author'}</span>{note.cosign_comment && <span>{note.cosign_comment}</span>}</div>}
+        <div className={signed ? 'is-signed' : undefined}><b>{signed ? withCredentials(note.signer_name, note.signature_credentials) : withCredentials(personName(note.author_id), mine ? meta.membership.credentials : null)}</b><span>Author</span><span>{signed ? `Signed ${formatDateTime(note.signed_at)}${asWhat(note.signed_as)}` : 'Not signed'}</span></div>
+        {(note.cosigned_at || waiting || cosigner) && <div className={note.cosigned_at ? 'is-signed' : undefined}><b>{note.cosigned_at ? withCredentials(note.cosigner_name, note.cosigner_credentials) : note._labels?.cosigner_id ?? cosigner ?? 'A supervisor'}</b><span>Co-signature</span><span>{note.cosigned_at ? `Signed ${formatDateTime(note.cosigned_at)}${asWhat(note.cosigned_as)}` : waiting ? 'Waiting' : 'After the author'}</span>{note.cosign_comment && <span>{note.cosign_comment}</span>}</div>}
         {member?.state && <SignatureLines lines={member.state.lines} may={member.state.may} />}
       </div>
     </section>

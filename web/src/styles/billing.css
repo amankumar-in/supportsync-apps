@@ -77,11 +77,13 @@
 .bl-plabel { position: absolute; top: 1px; left: 2px; font-family: Arial, Helvetica, sans-serif; font-size: 5.5pt; color: #000; white-space: nowrap; }
 .bl-ptitle { font-family: Arial, Helvetica, sans-serif; font-size: 8pt; font-weight: 700; }
 @media print {
-  @page { size: letter; margin: 0; }
+  .bl-sheet { page: claim-form; }
   .bl-sheets { display: block; }
   .bl-sheet { box-shadow: none; page-break-after: always; break-after: page; }
-  .ss-page-head, .ss-gap-bottom.ant-alert, .ant-breadcrumb { display: none !important; }
+  body:has(.bl-sheets) :is(.ss-page-head, .pg-head, .ss-gap-bottom.ant-alert, .ant-breadcrumb) { display: none !important; }
 }
+/* The state's form has its own margins. Every other print keeps those of clinical.css. */
+@page claim-form { size: letter; margin: 0; }
 
 
 /* Claim header money: one compact line instead of tiles */
@@ -138,7 +140,7 @@
 .bl-doc-totals { display: grid; grid-template-columns: 1fr auto; gap: 4px 24px; margin: 0; justify-self: end; min-width: 320px; }
 .bl-doc-totals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 600px) { .bl-doc { padding: 16px; } .bl-doc-head { flex-direction: column; } .bl-doc-meta { text-align: left; } .bl-doc-totals { min-width: 0; justify-self: stretch; } }
-@media print { .bl-doc { border: 0; padding: 0; max-width: none; } .ss-page-head { display: none !important; } .bl-area-tabs, .ss-area-tabs { display: none !important; } }
+@media print { .bl-doc { border: 0; padding: 0; max-width: none; } body:has(.bl-doc) .ss-page-head { display: none !important; } .bl-area-tabs, .ss-area-tabs { display: none !important; } }
 
 .bl-quote { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); }
 
@@ -164,8 +166,9 @@
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bl-star.ant-btn { color: var(--ant-color-warning); }
 .bl-tpl-lines { display: grid; gap: 4px; margin-bottom: 20px; justify-items: start; }
-.bl-tpl-line { display: grid; grid-template-columns: 90px 110px 80px minmax(0, 1fr) 130px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
+.bl-tpl-line { display: grid; grid-template-columns: 90px 150px 120px minmax(0, 1fr) 150px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
 .bl-tpl-line .ant-form-item { margin-bottom: 12px; }
+@media (max-width: 1023px) { .bl-tpl-line { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 767px) { .bl-tpl-head, .bl-tpl-line { grid-template-columns: minmax(0, 1fr); } }
 
 .bl-drug-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -282,12 +285,14 @@ td .bl-needs { min-width: 16rem; }
 .bl-files li { display: grid; gap: var(--ss-4); justify-items: start; }
 .bl-files button { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; text-align: start; }
 .bl-files button:hover { text-decoration: underline; }
-.ant-drawer-body > .pg-section:first-child { margin-top: 0; }
+.ant-drawer-body > .ss-contents > .pg-section:first-child { margin-top: 0; }
 .bl-file-name { display: inline-block; min-width: 22ch; overflow-wrap: anywhere; }
 /* On a phone the second line of a value stands beside it, not indented below. */
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under { margin-inline-start: 0; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under::before { content: ', '; }
 
 .bl-packet-wide { overflow-x: auto; }
 .bl-closed { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }

@@ -291,7 +291,7 @@ export async function liveTranscript(ctx: Ctx, id: string) {
 export async function liveTranscriptToNote(ctx: Ctx, id: string) {
   const { lines } = await liveTranscript(ctx, id);
   if (!lines.length) throw badRequest('This visit has no live transcript.');
-  return putInNote(ctx, id, `Automated live transcript. Check before signing. ${lines.map((l) => `${l.speaker}: ${l.text}`).join('\n')}`);
+  return putInNote(ctx, id, `Automated live transcript. Check before signing.\n${lines.map((l) => `${l.speaker}: ${l.text}`).join('\n')}`);
 }
 export async function deleteLiveTranscript(ctx: Ctx, id: string, reason: string) {
   const { visit } = await hostVisit(ctx, id);

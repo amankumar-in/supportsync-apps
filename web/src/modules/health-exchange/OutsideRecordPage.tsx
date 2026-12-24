@@ -1,8 +1,9 @@
 // One outside record: confirm whose it is, then decide each entry beside what the chart has. Nothing goes into the chart without a
 // person choosing it. Precedent: Epic Care Everywhere, Reconcile Outside Information.
+import { Stopped } from '../../platform/Stopped';
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Result, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { RecordBack } from '../../platform/RecordBack';
@@ -33,7 +34,7 @@ function Review() {
   const q = useQuery({ queryKey: ['outside-record', id], queryFn: () => api<RecordDetail>(`/api/health-exchange/records/${id}`) }); const d = q.data; const r = d?.record; const number = String(r?.number ?? '');
   useEffect(() => { setPageTitle(`Outside record ${number}`.trim()); }, [number]);
   if (q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title="Outside record not found" extra={<Link to="/clinical/outside-records"><Button type="primary">Back to outside records</Button></Link>} />;
+  if (!d || !r) return <Stopped error={q.error ?? undefined} kind={q.error ? undefined : 'missing'} onRetry={() => void q.refetch()} to={{ path: '/clinical/outside-records', label: 'Outside records' }} />;
   const live = d.can_edit && ['unmatched', 'review'].includes(String(r.status)); const waiting = d.groups.filter((g) => g.object).flatMap((g) => g.items).filter((i) => i.state === 'open'); const used = d.groups.some((g) => g.items.some((i) => ['added', 'updated'].includes(i.state)));
   const decide: Decide = async (decisions) => {
     setBusy(decisions.length === 1 ? decisions[0]!.item_id : 'all'); setProblems([]);
@@ -45,7 +46,7 @@ function Review() {
   return (
     <div className="ss-page ss-record">
       <header className="ss-record-head">
-        <div className="ss-record-title"><RecordBack object="outside_record" record={r} to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
+        <div className="ss-record-title"><RecordBack object="outside_record" record={r} to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={1} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
         <div className="ss-record-actions"><Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>{live && d.member && <Button type="primary" loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}</div>
       </header>
       {problems.length > 0 && <Alert type="error" showIcon closable={{ onClose: () => setProblems([]) }} className="ss-gap-bottom" title={problems.length === 1 ? problems[0] : <ul className="hx-lines">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}

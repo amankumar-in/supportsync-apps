@@ -1,5 +1,5 @@
 import { LoadFailures } from './load-failures';
-import { setDisplayTimeZone } from './format';
+import { setDisplayTimeZone, setFormats, setOwnTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { api, ApiError } from './api';
@@ -36,8 +36,8 @@ export function useMetaQuery() {
 }
 
 export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {
-  // Every formatted date-time follows the agency's time zone, not the browser's.
-  setDisplayTimeZone(meta.agency.timezone);
+  // Every formatted date-time follows the agency's time zone, or the one this person chose under Settings, Region. Never the browser's.
+  setDisplayTimeZone(meta.agency.timezone); setOwnTimeZone(ownZone(meta)); setFormats(meta.formats);
   const client = useQueryClient();
   const refresh = useCallback(async () => { await client.invalidateQueries({ queryKey: ['meta'] }); }, [client]);
   const value = useMemo<MetaContextValue>(() => {
@@ -57,13 +57,16 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
       option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
       // Foster care and medication administration show only at an agency that turned them on, and to roles that work with them.
       can: (needs) => needs.split('&').every((permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permission === 'feature.prescribing' ? rxOn && permissions.has('prescription.view') : permission === 'feature.time_clock' ? time?.on === true && permissions.has('time_card.view') : permission === 'feature.expenses' ? time?.expenses !== false && permissions.has('staff_expense.view') : permission === 'feature.prior_system' ? (meta.agency.settings.prior_system as { on?: boolean } | undefined)?.on === true && permissions.has('legacy_record.view') : permissions.has(permission))),
-      personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
+      personName: (id) => (typeof id === 'string' ? people.get(id) ?? (id.startsWith('api:') ? 'Another system (API)' : 'Unknown person') : ''),
       refresh,
     };
   }, [meta, refresh]);
   return <MetaContext.Provider value={value}>{children}<LoadFailures /></MetaContext.Provider>;
 }
 
+const ownZone = (meta: Meta) => (meta.membership.preferences?.calendar as { time_zone?: string | null } | undefined)?.time_zone ?? null;
+/** The zone in which times are shown and typed: the person's own, or the agency's. */
+export const useClockZone = (): string => { const meta = useContext(MetaContext)?.meta; const agency = useAgencyZone(); return (meta && ownZone(meta)) || agency; };
 /** For a part that also stands on a page without a sign-in, where there is no agency to ask. */
 export const useAgencyZone = (): string => useContext(MetaContext)?.meta.agency.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 

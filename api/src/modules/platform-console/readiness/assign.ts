@@ -1,6 +1,7 @@
 // Open go-live items across every cell, each with the person who has to close it and by when (CONS-116). An item the
 // agency owns, given to one of its administrators, is also a task in the agency, so that it reaches their list and is
 // reminded like any other task. Checking the item closes the task.
+import { holdersOf } from '../../../platform/by-role.js';
 import { query } from '../../../db/client.js';
 import { dayIn, DEFAULT_ZONE } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
@@ -24,7 +25,7 @@ const taskKey = (cellId: string, itemId: string) => `golive:${cellId}:${itemId}`
 
 interface Person { user_id: string; name: string }
 const operators = () => query<Person>(`select a.user_id, u.name from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id where o.ends_on is null or o.ends_on >= $1 order by u.name`, [dayIn(DEFAULT_ZONE)]);
-const administrators = (agencyId: string) => query<Person>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status = 'active' order by u.name`, [agencyId]);
+const administrators = (agencyId: string) => holdersOf(agencyId, 'agency_admin');
 const agencyRow = async (id: string) => (await query<AgencyRow>(`select * from agency where id = $1`, [id]))[0];
 
 export async function openItems(scopeAgencyId?: string) {

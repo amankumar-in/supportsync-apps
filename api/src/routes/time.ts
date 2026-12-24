@@ -15,6 +15,7 @@ import * as set from '../modules/time/settings.js';
 import * as staffTime from '../modules/time/staff-time.js';
 import '../modules/time/tables.js';
 import { runTimeJobs } from '../modules/time/work.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const uuid = z.uuid(); const day = z.iso.date(); const at = z.iso.datetime({ offset: true }); const person = z.string().min(1).max(80); const words = (n: number) => z.string().trim().min(1).max(n); const maybe = (n: number) => z.string().trim().max(n).nullish(); 
 const id = (request: { params: unknown }) => uuid.parse((request.params as { id: string }).id);
@@ -22,12 +23,12 @@ const csv = (reply: FastifyReply, name: string, text: string) => reply.header('c
 const period = z.object({ from: day, to: day, user_id: person.optional(), site_id: uuid.optional(), format: z.enum(['csv']).optional() });
 const grid = z.object({ activity: words(60), funding_source_id: uuid, program_id: uuid.nullable(), cost_code: z.string().trim().max(40).nullable(), note: maybe(300).transform((v) => v || null), minutes: z.record(day, z.number().int().min(0).max(1440)) });
 const expense = z.object({ type: words(60), date: day, description: words(300), from_place: maybe(200), to_place: maybe(200), miles: z.number().positive().max(2000).nullish(), amount: z.number().positive().max(100_000).nullish(), funding_source_id: uuid, program_id: uuid.nullish(), cost_code: maybe(40), calendar_event_id: maybe(120) });
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export async function timeRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { runTimeJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Time clock checks failed')); }, 5 * 60_000); timer.unref();
+    timer = every(() => { runTimeJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Time clock checks failed')); }, 5 * 60_000);
   });
   // The clock
   app.get('/api/time/clock', async (request) => entries.clockState(await requireMember(request)));

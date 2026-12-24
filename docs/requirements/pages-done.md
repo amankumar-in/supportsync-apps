@@ -113,3 +113,14 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Outgoing referrals `/referrals-out` with its tabs, `/referrals-out/:id`, New referral, secure link | 2026-12-24 | web, phone, tablet; dark | |
 | Agreements, routes and partner users on an organization; `/admin/referrals` | 2026-12-24 | web, phone, tablet; dark | |
 | Partner pages: secure link, partner sign-in, their list, a referral, New referral | 2026-12-24 | walked from the code to the answer on web and phone; dark | Outsiders see these |
+| Program overlaps `/billing/program-overlaps` | 2026-12-24 | Looked at on web, tablet and phone, light and dark | the empty month only; an overlap and its two reviews by test |
+| Health plans and go-live `/readiness` | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Starter programs (panel on `/o/program`); a program’s tabs Rules, Case statuses, Services, Letterhead | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Automation rules `/setup/automation` (Rules, Run history, Messages, Starter rules), New rule, a rule | 2026-12-24 | Looked at on web, tablet and phone, light and dark | a rule walked to its test result on web |
+| Workflows `/setup/workflows`, a workflow | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Teams `/setup/teams`, New team | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Roles `/setup/roles`, New role, a role | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Object manager, fields, New field, stages, picklists | 2026-12-24 | Looked at on web, tablet and phone, light and dark |  |
+| Billing setup: charge rules, posting rules, claim settings, code tables, denial categories, financial year | 2026-12-24 | Looked at on web, tablet and phone, light and dark | every page and its Add panel |
+| Charge templates, Sites payers and staff, Claim boxes, Payer enrollment (list and form) | 2026-12-24 | Looked at on web, tablet and phone, light and dark | with example records |
+| Letterhead of a site, turned on, with its preview | 2026-12-24 | Looked at on web, tablet and phone, light and dark | the printed letter by test |

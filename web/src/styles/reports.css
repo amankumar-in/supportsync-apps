@@ -271,3 +271,14 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 @media (max-width: 760px) { .rp-you, .rp-short.is-wide, .rp-short.is-folders { grid-template-columns: minmax(0, 1fr); } }
 
 .rp-filters { display: grid; gap: var(--ss-4); }
+
+/* A dashboard on a phone: the figures as a list, then the reports by name. */
+.rp-counts { margin: 0; padding: 0; list-style: none; }
+.rp-counts > li { display: flex; align-items: center; gap: var(--ss-8); min-height: 52px; border-bottom: 1px solid var(--ss-line); }
+.rp-counts > li > span { flex: 1; min-width: 0; font-weight: 600; color: var(--ss-ink); }
+.rp-counts > li > div { flex: none; text-align: end; }
+.rp-counts :is(.ss-metric, .ss-widget-visual) { display: block; min-height: 0; height: auto; margin: 0; padding: 0; }
+.rp-counts .ss-metric-value { font-size: 20px; line-height: 28px; }
+.rp-counts :is(.ss-metric-label, .ss-metric-base, .ss-metric-compare, .ss-metric-target) { display: none; }
+.rp-counts .rp-counts-open { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 52px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+@media (max-width: 600px) { .rp-board-head { flex-wrap: nowrap; } }

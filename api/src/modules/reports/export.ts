@@ -1,10 +1,11 @@
 // Turns a report result into files: CSV, Excel (xlsx) and PDF. A "report pack" is several reports
 // in one PDF behind a cover page.
+import { taggedKit } from '../../lib/tagged-kit.js';
 import { now } from '../../lib/clock.js';
 import { count } from '../../lib/words.js';
 import ExcelJS from 'exceljs';
 import { PDFDocument as PdfFile } from 'pdf-lib';
-import PDFDocument from 'pdfkit';
+import { keepTags, saveTagged, type Tags } from '../../lib/tagged-pdf.js';
 import { badRequest } from '../../lib/errors.js';
 import type { ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, PicklistOption } from '../../platform/types.js';
@@ -140,8 +141,8 @@ export async function pagesOf(file: Buffer, from: number, to: number): Promise<B
   const all = await PdfFile.load(file); const count = all.getPageCount(); const [a, b] = [Math.max(1, from), Math.min(count, to)];
   if (a > b) throw badRequest(`The PDF has ${count === 1 ? 'one page' : `${count} pages`}. Choose pages within them.`);
   if (a === 1 && b === count) return file;
-  const part = await PdfFile.create(); for (const page of await part.copyPages(all, Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i))) part.addPage(page);
-  part.setTitle(all.getTitle() ?? 'Report'); return Buffer.from(await part.save());
+  keepTags(all); const part = await PdfFile.create(); for (const page of await part.copyPages(all, Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i))) part.addPage(page);
+  part.setTitle(all.getTitle() ?? 'Report'); return Buffer.from(await saveTagged(part));
 }
 
 const numFmt = (format: ValueFormat | 'datetime', decimals: number) => {
@@ -279,7 +280,11 @@ function drawBars(doc: PDFKit.PDFDocument, result: ReportResult): void {
   doc.x = PAGE.margin;
 }
 
+/** The names of what is drawn, for a screen reader. */
+const tagsOf = new WeakMap<PDFKit.PDFDocument, Tags>();
+
 function drawTable(doc: PDFKit.PDFDocument, table: FlatTable, maxRows = 2000): void {
+  const tags = tagsOf.get(doc)!;
   const width = doc.page.width - PAGE.margin * 2;
   const columns = Math.min(table.header.length, 14);
   const text = (value: string | number | null, i: number) => cellText(value, table.formats[i] ?? null);
@@ -292,20 +297,19 @@ function drawTable(doc: PDFKit.PDFDocument, table: FlatTable, maxRows = 2000): v
     doc.fontSize(7.5).font(kind === 'leaf' ? 'Helvetica' : 'Helvetica-Bold');
     const texts = cells.slice(0, columns).map((value, i) => text(value, i));
     const height = Math.max(12, ...texts.map((value, i) => doc.heightOfString(value, { width: widths[i]! - 6 }) + 5));
-    if (doc.y + height > doc.page.height - PAGE.margin - 14) { doc.addPage(); if (kind !== 'head') drawRow(table.header, 'head'); }
+    if (doc.y + height > doc.page.height - PAGE.margin - 14) { doc.addPage(); if (kind !== 'head') tags.quiet(() => drawRow(table.header, 'head')); }
     const y = doc.y;
     if (kind === 'head' || kind === 'total') doc.rect(PAGE.margin, y, width, height).fill(kind === 'head' ? COLORS.head : COLORS.total);
     let x = PAGE.margin;
-    texts.forEach((value, i) => {
-      doc.fillColor(COLORS.text).text(value, x + 3, y + 3, { width: widths[i]! - 6, align: numeric[i] ? 'right' : 'left' });
+    tags.as('TR', () => texts.forEach((value, i) => {
+      tags.as(kind === 'head' ? 'TH' : 'TD', () => doc.fillColor(COLORS.text).text(value, x + 3, y + 3, { width: widths[i]! - 6, align: numeric[i] ? 'right' : 'left' }));
       x += widths[i]!;
-    });
+    }));
     doc.moveTo(PAGE.margin, y + height).lineTo(PAGE.margin + width, y + height).lineWidth(0.5).strokeColor(COLORS.line).stroke();
     doc.y = y + height;
     doc.x = PAGE.margin;
   };
-  drawRow(table.header, 'head');
-  for (const row of table.rows.slice(0, maxRows)) drawRow(row.cells, row.kind);
+  tags.as('Table', () => { drawRow(table.header, 'head'); for (const row of table.rows.slice(0, maxRows)) drawRow(row.cells, row.kind); });
   doc.font('Helvetica');
   if (table.rows.length > maxRows) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`Showing the first ${maxRows.toLocaleString('en-US')} of ${count(table.rows.length.toLocaleString('en-US'), 'row')}. Export to Excel for all rows.`);
   if (table.header.length > columns) doc.moveDown(0.5).fontSize(8).fillColor(COLORS.muted).text(`This table has ${count(table.header.length, 'column')}; the first ${columns} fit on the page. Export to Excel for all columns.`);
@@ -338,7 +342,7 @@ export const toPdf = (sections: PdfSection[], meta: ExportMeta, cover?: PdfCover
 /** Letter pages with an optional cover and the same footer on each. */
 function paper(meta: ExportMeta, cover: PdfCover | undefined, titles: string[], sections: Array<(doc: PDFKit.PDFDocument) => void>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'LETTER', layout: 'landscape', margin: PAGE.margin, bufferPages: true, info: { Title: cover?.title ?? meta.title, Author: meta.agencyName, Creator: 'SupportSync' } });
+    const { doc, tags } = taggedKit({ size: 'LETTER', layout: 'landscape', margin: PAGE.margin, bufferPages: true, info: { Title: cover?.title ?? meta.title, Author: meta.agencyName, Creator: 'SupportSync' } }); tagsOf.set(doc, tags);
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -364,9 +368,9 @@ function paper(meta: ExportMeta, cover: PdfCover | undefined, titles: string[], 
       doc.switchToPage(i);
       const y = doc.page.height - PAGE.margin + 8;
       doc.page.margins.bottom = 0;
-      doc.font('Helvetica').fontSize(7.5).fillColor(COLORS.muted)
+      tags.quiet(() => doc.font('Helvetica').fontSize(7.5).fillColor(COLORS.muted)
         .text(`${meta.agencyName} · ${cover?.title ?? meta.title} · As of ${formatWhen(meta.asOf, meta.timezone)} · Contains confidential information`, PAGE.margin, y, { lineBreak: false })
-        .text(`Page ${i - range.start + 1} of ${range.count}`, PAGE.margin, y, { width: doc.page.width - PAGE.margin * 2, align: 'right', lineBreak: false });
+        .text(`Page ${i - range.start + 1} of ${range.count}`, PAGE.margin, y, { width: doc.page.width - PAGE.margin * 2, align: 'right', lineBreak: false }));
       doc.page.margins.bottom = PAGE.margin;
     }
     doc.end();

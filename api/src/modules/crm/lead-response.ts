@@ -1,4 +1,5 @@
 // A lead nobody has answered by its due time, and a lead nobody has accepted from its queue. Each is told once, with the lead number and no name.
+import { holdersOf } from '../../platform/by-role.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -11,7 +12,7 @@ registerDdl(
   `create table if not exists crm_lead_wait_alert (lead_id uuid not null, queue_id uuid not null, at timestamptz not null, primary key (lead_id, queue_id))`,
 );
 
-const adminsOf = async (agencyId: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [agencyId])).map((r) => r.user_id);
+const adminsOf = async (agencyId: string) => (await holdersOf(agencyId, 'agency_admin')).map((r) => r.user_id);
 
 interface Late { id: string; agency_id: string; owner_id: string | null; number: string; queue_id: string | null; queue_owner: string | null; backup: string | null; queue_name: string | null }
 const FROM = `from o_lead l join agency a on a.id = l.agency_id and a.status = 'active' left join o_task_queue q on q.id = l.queue_id and q.deleted_at is null`;

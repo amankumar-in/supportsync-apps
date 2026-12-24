@@ -7,9 +7,9 @@ import { splitQuoted } from './rich-text.js';
 
 export interface OutboundMessage {
   id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; /** The same words with the agency's logo and color. */ html?: string | null; from?: string | null;
-  /** Email only. */ moreTo?: string[]; cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
+  /** Email only. */ moreTo?: string[]; cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one, or `fromAddress`. */ fromName?: string | null; /** The agency's own address, proven (own-domain.ts). */ fromAddress?: string | null;
   /** `content` is text, or the bytes of a file. */
-  attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
+  attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer; /** Shown inside the words, which name it by this. */ cid?: string }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }
 export interface DeliveryResult { ok: boolean; providerId: string | null; status: 'sent' | 'delivered' | 'failed'; error: string | null; retry: boolean; simulated: boolean }
 export interface DeliveryAdapter {
@@ -84,12 +84,13 @@ export const zeptoAdapter: DeliveryAdapter = {
   get from() { return env.MAIL_FROM ?? null; },
   async send(message, fetchImpl = fetch) {
     if (!zeptoConfigured()) return failure('Email is not connected yet.', false);
-    const files = (message.attachments ?? []).map((a) => ({ name: a.filename, mime_type: a.content_type || 'application/octet-stream', content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64') }));
-    const sender = person(message.from || namedSender(message.fromName, env.MAIL_FROM!));
+    const pictures = (message.attachments ?? []).filter((a) => a.cid && message.html).map((a) => ({ cid: a.cid!, name: a.filename, mime_type: a.content_type || 'image/png', content: Buffer.from(a.content as Buffer).toString('base64') }));
+    const files = (message.attachments ?? []).filter((a) => !a.cid || !message.html).map((a) => ({ name: a.filename, mime_type: a.content_type || 'application/octet-stream', content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64') }));
+    const sender = person(message.from || namedSender(message.fromName, message.fromAddress ?? env.MAIL_FROM!));
     const body = JSON.stringify({
       from: sender, to: [message.to, ...(message.moreTo ?? [])].map(inbox), subject: message.subject || '(no subject)', textbody: message.body, ...(message.html ? { htmlbody: message.html } : {}),
       ...(message.cc?.length ? { cc: message.cc.map(inbox) } : {}), ...(message.bcc?.length ? { bcc: message.bcc.map(inbox) } : {}), ...(message.replyTo ? { reply_to: [person(message.replyTo)] } : {}),
-      ...(message.headers && Object.keys(message.headers).length ? { mime_headers: message.headers } : {}), ...(files.length ? { attachments: files } : {}),
+      ...(message.headers && Object.keys(message.headers).length ? { mime_headers: message.headers } : {}), ...(files.length ? { attachments: files } : {}), ...(pictures.length ? { inline_images: pictures } : {}),
       client_reference: message.id, track_opens: false, track_clicks: false, // nothing watches what a member opens or follows
     });
     if (Buffer.byteLength(body) > MAX_MAIL) return failure('The email and its files are larger than 15 MB, the most the email service takes. Remove a file, or share it in a secure message.', false);

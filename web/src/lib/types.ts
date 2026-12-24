@@ -28,7 +28,7 @@ export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
   key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
   fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
-  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
+  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; /** What an import can do with this type. */ imports?: 'no' | 'add' | 'change'; addOnly?: boolean; kept?: boolean; neverDeleted?: string; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
 export interface PicklistOption { /** Left out of the lists people choose from, still valid. */ hidden?: boolean; /** What a hold reason means and what to do. */ tells?: string; /** Stages a record may go to from here; none means any. */ moves_to?: string[]; /** For a case sub-status: the stage of the case it belongs to. */ in_stage?: string | null; value: string; label: string; color?: string; icon?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
@@ -42,6 +42,7 @@ export interface Meta {
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; based_on?: string | null; name: string; record_access: string; /** Supervised: never prints, downloads or exports. */ trainee?: boolean };
   /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
+  /** Times in which staff worked without the system (platform/AfterOutage.tsx). */ outages?: Array<{ from: string; to: string }>;
   permissions: string[];
   objects: ObjectDef[];
   picklists: Picklist[];
@@ -49,7 +50,8 @@ export interface Meta {
   teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
   roles: Array<{ id: string; name: string }>;
   platformOperator?: boolean;
-  /** SupportSync staff who look into a ticket with this agency's approval: they only read. */ support?: { id: string; name: string; ends: string };
+  /** SupportSync staff who look into a ticket with this agency's approval: they only read. */ support?: { id: string; name: string; ends: string; /** They set up the agency and see no member. */ setup?: boolean };
+  /** Record types of features the agency turned off. */ off?: string[]; /** How dates and numbers read on this person’s screen. */ formats?: { date: string; number: string };
   serverTime: string;
 }
 export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }

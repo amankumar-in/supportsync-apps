@@ -124,7 +124,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Section>
       {holds.length > 0 && (
         <Section title="Holds" count={holds.length}>
-          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{h.kind}</small></span></li>)}</ul>
+          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{[h.kind, h.owner].filter(Boolean).join(' · ')}</small></span></li>)}</ul>
         </Section>
       )}
       <CaseWork episodeId={ep.id} />

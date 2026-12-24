@@ -32,9 +32,14 @@
 
 /* Filling a form: the link page, the member website and a handed-over device. */
 .ff-accent-blue { --ff-accent: var(--ant-blue-7); }
-.ff-accent-teal { --ff-accent: var(--ant-cyan-7); }
-.ff-accent-green { --ff-accent: var(--ant-green-7); }
+.ff-accent-teal { --ff-accent: var(--ant-cyan-8); }
+.ff-accent-green { --ff-accent: var(--ant-green-8); }
 .ff-accent-plum { --ff-accent: var(--ant-purple-7); }
+/* On dark the lighter end of each color, so that a title stays readable (4.5:1). */
+:root[data-theme='dark'] .ff-accent-blue { --ff-accent: var(--ant-blue-9); }
+:root[data-theme='dark'] .ff-accent-teal { --ff-accent: var(--ant-cyan-9); }
+:root[data-theme='dark'] .ff-accent-green { --ff-accent: var(--ant-green-9); }
+:root[data-theme='dark'] .ff-accent-plum { --ff-accent: var(--ant-purple-9); }
 .ff-accent-slate { --ff-accent: var(--ant-color-text-secondary); }
 .cl-fill-title { font-size: var(--ss-text-title); line-height: var(--ss-line-title); margin: 0 0 var(--ss-16); color: var(--ff-accent, var(--ant-color-text)); }
 .cl-public { max-width: calc(var(--ss-48) * 15); margin: 0 auto; padding: var(--ss-pad); width: 100%; }

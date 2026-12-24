@@ -93,7 +93,7 @@ export const TAG_RECORDS: Record<string, { object: string; id: string } & Sealed
   activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
   doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
   // What waits to go out, and what went. The rest of `meta` stays readable: the product asks it for the message, the person and the kind.
-  outbox_message: { object: 'related_object', id: 'related_id', text: ['subject', 'body', 'html'], json: [], lists: [], within: { meta: ['staff_body', 'staff_subject', 'doc', 'signature_doc', 'urgent_reason'] } },
+  outbox_message: { object: 'related_object', id: 'related_id', text: ['subject', 'body', 'html'], json: [], lists: [], within: { meta: ['staff_body', 'staff_subject', 'doc', 'signature_doc', 'urgent_reason', 'mail'] } },
 };
 
 // ----- The key -----

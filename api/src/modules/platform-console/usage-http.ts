@@ -13,6 +13,7 @@ import { addOrderLine, addPrice, endOrderLine, invoiceInputs, listPrices, listSp
 import { requireConfirmed } from './confirm.js';
 import { loadAgency, patchPlatformInfo, platformInfo } from './tenant-info.js';
 import { ACTIVE_MEMBER, listSeats, measureAll, measure, METERS, periodOf, reconcileUsage, SEAT_COUNTING, seatTypeOf, setLimit, setSeats, setVendorCount, syncSeats, usageOf, type ActiveMember, type Meter, type SeatCounting } from './usage.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> }; const keys = <T extends object>(o: T) => Object.keys(o) as [string, ...string[]];
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month.'); const money = z.number().min(0, 'Amount cannot be negative.').max(10_000_000);
@@ -60,6 +61,6 @@ export async function usageRoutes(app: FastifyInstance) {
   app.post('/api/console/sponsors', async (request) => { await saveSponsor(await all(request, 'entitlements.edit'), z.object({ id: z.uuid().nullish(), name: z.string().trim().min(2, 'Name is required.').max(200), counsel_reference: z.string().max(200).nullish() }).parse(request.body)); return { ok: true }; });
 
   // Once a day the meters of every agency are counted again, and a trainee whose placement ended loses access.
-  let timer: NodeJS.Timeout | null = null; let last = '';
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = setInterval(() => { const today = dayIn(DEFAULT_ZONE); if (last === today) return; last = today; void measureAll().catch((e: Error) => app.log.error(e, 'Usage count failed')); }, 600_000); timer.unref(); }); app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+  let timer: Job | null = null; let last = '';
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => { const today = dayIn(DEFAULT_ZONE); if (last === today) return; last = today; void measureAll().catch((e: Error) => app.log.error(e, 'Usage count failed')); }, 600_000); }); app.addHook('onClose', async () => { if (timer) timer.stop(); });
 }

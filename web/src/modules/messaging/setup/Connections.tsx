@@ -1,9 +1,12 @@
 // Whether texting and email are connected, what is missing, and where the provider sends what comes in.
 import { App, Button, Input } from 'antd';
-import { formatPhone } from '../../../lib/format';
+import { formatDateTime, formatPhone } from '../../../lib/format';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Fold, Folds, Notice, Section, Status } from '../../../ui/Page';
-import type { Connection } from '../data';
+import { useState } from 'react';
+import { act } from '../../cards/data';
+import { type Connection, errorText } from '../data';
+import { PrivateInboxes } from './PrivateInboxes';
 import type { SettingsData } from './data';
 import { Mailboxes } from './Mailboxes';
 
@@ -12,6 +15,12 @@ const NEEDED: Record<string, string> = { TWILIO_ACCOUNT_SID: 'Texting provider a
 function Address({ text }: { text: string }) {
   const { message } = App.useApp();
   return <div className="msg-address"><Input readOnly value={text} aria-label="Address to copy" /><Button icon={<Icon name="copy" />} aria-label="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => message.success('Copied'))} /></div>;
+}
+/** What was connected and is not any more: named, with the way back. */
+function Lost({ data, onSaved }: { data: SettingsData; onSaved: () => Promise<unknown> }) {
+  const { message } = App.useApp(); const [busy, setBusy] = useState<string | null>(null);
+  const check = async (channel: string) => { setBusy(channel); try { const r = await act<{ connected: boolean; message: string }>('reconnect_channel', { channel }); if (r.connected) message.success(r.message); else message.warning(r.message, 8); await onSaved(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
+  return <Notice of={data.dropped.map((d) => ({ tone: 'bad' as const, title: `${d.name} lost its connection on ${formatDateTime(d.since)}`, why: d.why ?? undefined, action: <Button size="small" loading={busy === d.channel} onClick={() => void check(d.channel)}>Reconnect</Button> }))} />;
 }
 function One({ c, data }: { c: Connection; data: SettingsData }) {
   const sms = c.channel === 'sms'; const from = c.from ? (sms && c.from.startsWith('+') ? formatPhone(c.from) : c.from) : 'Not set'; const s = data.settings;
@@ -31,12 +40,13 @@ function NotConnected({ data }: { data: SettingsData }) {
   const stuck = off.some((c) => c.mode !== 'simulator');
   const words = (c: Connection) => (c.channel === 'sms' ? 'Texts' : 'Emails');
   return <Notice of={[{ tone: stuck ? 'warn' : 'info',
-    title: off.length ? `${off.map(words).join(' and ')} ${stuck ? 'cannot be sent' : 'are only simulated'}. Mailboxes and lines are not connected.` : 'Mailboxes and lines are not connected',
+    title: off.length ? `${off.map((c, i) => (i ? words(c).toLowerCase() : words(c))).join(' and ')} ${stuck ? 'cannot be sent' : 'are only simulated'}. Mailboxes and lines are not connected.` : 'Mailboxes and lines are not connected',
     why: 'SupportSync sets up the connections.',
     details: <>{off.map((c) => <p key={c.channel}>{words(c)} also need a signed agreement with the provider that covers health information{c.channel === 'sms' ? ', and a number registered for business texting' : ''}. Missing: {c.missing.map((k) => NEEDED[k] ?? k).join(', ')} ({c.missing.join(', ')}).</p>)}<p>Until then nothing arrives automatically. A saved email, a fax PDF, or a voicemail recording can be added by hand.</p></> }]} />;
 }
-export function Connections({ data }: { data: SettingsData }) {
-  return <><NotConnected data={data} />{data.connections.map((c) => <One key={c.channel} c={c} data={data} />)}
+export function Connections({ data, onSaved }: { data: SettingsData; onSaved: () => Promise<unknown> }) {
+  return <><Lost data={data} onSaved={onSaved} /><NotConnected data={data} />{data.connections.map((c) => <One key={c.channel} c={c} data={data} />)}
     <Mailboxes />
+    <PrivateInboxes />
     <Section title="Last 7 days"><Facts items={[...OUTBOX.map(([k, label]) => [label, String(data.outbox.find((o) => o.status === k)?.count ?? 0)] as [string, string]), ['Browser notifications', data.push.configured ? 'On' : 'Not set up']]} /></Section></>;
 }

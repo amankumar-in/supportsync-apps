@@ -15,8 +15,9 @@ import { RecordsCard } from './RecordsCard';
 import { Service } from './Service';
 import { count, errorText, label, LoadError, Money, money, NotConfirmedTag, paths, PickTag, usePickLabel, type Coded } from './shared';
 import type { Charge, Claim } from './types';
+import { AskAdmin } from '../../platform/denied';
 
-const NoRole = ({ what }: { what: string }) => <Notice of={[{ tone: 'info', title: `Your role can’t see ${what}`, why: 'An administrator can give access.' }]} />;
+const NoRole = ({ what }: { what: string }) => <Notice of={[{ tone: 'info', title: `Your role can’t see ${what}`, why: <AskAdmin /> }]} />;
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 
 // ----- Member: Billing tab -----

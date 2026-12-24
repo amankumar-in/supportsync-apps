@@ -15,12 +15,12 @@ import './tables.js';
 const T = 'o_conversation';
 /** The person in the member app: the member, or one helper by their contact record. */
 export interface AppPerson { object: 'member' | 'member_contact'; id: string; memberId: string }
-export interface AppMessage { id: string; /** The conversation is marked sensitive: reading it asks who is there (COMM-097). */ guarded: boolean; replies_off: boolean | null; category: string | null; assignee_id: string | null; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; author_user_id: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
+export interface AppMessage { id: string; /** The conversation or this message is marked sensitive: reading it asks who is there (COMM-097). */ guarded: boolean; replies_off: boolean | null; category: string | null; assignee_id: string | null; thread_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; author_user_id: string | null; body: string; read_at: Date | null; created_at: Date; attachments: Array<{ id: string; name: string; mime?: string; size?: number }> }
 
 /** Secure messages to or from this person. What was stopped or removed never shows. $1 agency, $2 record type, $3 person. */
 const MINE = `from msg_message m join ${T} t on t.id = m.thread_id and t.deleted_at is null join msg_participant p on p.thread_id = m.thread_id and p.ref_object = $2 and p.ref_id = $3
   where m.agency_id = $1 and m.channel = 'secure' and m.deleted_at is null and ((m.direction = 'in' and m.author_ref_id = $3) or (m.direction = 'out' and m.recipient_participant_id = p.id and m.status <> 'blocked'))`;
-const COLUMNS = `m.id, (coalesce(t.sensitive, false) or coalesce(cardinality(t.sensitive_tags), 0) > 0) as guarded, t.replies_off, t.category, t.assignee_id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.author_user_id, m.body, m.read_at, m.created_at, m.attachments,
+const COLUMNS = `m.id, (coalesce(t.sensitive, false) or m.purpose = 'sensitive' or coalesce(cardinality(t.sensitive_tags), 0) > 0) as guarded, t.replies_off, t.category, t.assignee_id, m.thread_id, m.direction, coalesce(m.author_name, '') as author_name, m.author_user_id, m.body, m.read_at, m.created_at, m.attachments,
   (select coalesce(nullif(sa.title, ''), r.name) from membership ms join role r on r.id = ms.role_id left join staff_account sa on sa.agency_id = ms.agency_id and sa.user_id = ms.user_id where ms.agency_id = m.agency_id and ms.user_id = m.author_user_id limit 1) as author_role`;
 
 /** Every message, oldest first. With `ctx`, only from the conversations that staff member may open. */
@@ -37,7 +37,7 @@ export async function appUnread(agencyId: string, who: AppPerson): Promise<numbe
 
 /** The person opened their messages: staff see when each one was read. */
 export async function appMarkRead(agencyId: string, who: AppPerson, proven = true): Promise<void> {
-  const at = now(); const seen = proven ? '' : ` and not (coalesce(t.sensitive, false) or coalesce(cardinality(t.sensitive_tags), 0) > 0)`;
+  const at = now(); const seen = proven ? '' : ` and not (coalesce(t.sensitive, false) or coalesce(m.purpose, '') = 'sensitive' or coalesce(cardinality(t.sensitive_tags), 0) > 0)`;
   await query(`update msg_message set read_at = $4 where id in (select m.id ${MINE} and m.direction = 'out' and m.read_at is null${seen})`, [agencyId, who.object, who.id, at]);
   await query(`update msg_participant set last_read_at = $4 where agency_id = $1 and ref_object = $2 and ref_id = $3`, [agencyId, who.object, who.id, at]);
 }

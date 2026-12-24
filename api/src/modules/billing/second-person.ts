@@ -26,7 +26,7 @@ const needed = (ctx: Ctx, step: SecondStep) => (step === 'exception' ? true : st
 const labelOf = (key: string) => (key === 'service_line.edit' ? 'Edit charges' : specialPermissions.find((p) => p.key === key)?.label ?? key);
 const holders = (ctx: Ctx, step: SecondStep, not: string | null) => query<{ user_id: string; name: string }>(
   `select m.user_id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and not (${SEAT_OUT}) and held_permissions(m.agency_id, m.user_id) && $2::text[] and ($3::text is null or m.user_id <> $3)
-    order by (r.key = 'agency_admin') desc, m.created_at`, [ctx.agency.id, [...STEPS[step], '*'], not]);
+    order by (coalesce(r.based_on, r.key) = 'agency_admin') desc, m.created_at`, [ctx.agency.id, [...STEPS[step], '*'], not]);
 
 /** Who gets the task to decide: somebody who may, and not the person who asks unless one person is enough. */
 export async function deciderOf(ctx: Ctx, step: SecondStep): Promise<string | null> { return (await holders(ctx, step, needed(ctx, step) ? ctx.user.id : null))[0]?.user_id ?? null; }

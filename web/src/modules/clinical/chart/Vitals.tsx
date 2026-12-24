@@ -39,8 +39,8 @@ export function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; onAdd: () =
           ]} />
           {line && <div className="hr-chart"><h3>{line.label}{line.unit && `, ${line.unit}`}</h3>{new Set(points(line.key).map((p) => p.on)).size > 1 ? <TimeChart label={`${line.label} over time`} lines={line.second ? [{ name: 'Systolic', points: points(line.key) }, { name: 'Diastolic', points: points(line.second) }] : [{ name: line.label, points: points(line.key) }]} range={!line.second && range(line.key)?.low != null && range(line.key)?.high != null ? [range(line.key)!.low!, range(line.key)!.high!] : null} /> : <p>One day of readings so far.</p>}</div>}
           {sources.length > 0 && <p className="hr-source">Normal ranges: {sources.join('; ')}. <Tooltip title="An administrator changes or confirms the ranges under Admin, Health record."><span className="hr-unconfirmed">{v.ranges_confirmed ? null : 'Not confirmed by your agency.'}</span></Tooltip></p>}
-          {v.minor && !v.growth_loaded && <p className="hr-source">Growth percentiles: the national growth tables are not loaded yet.</p>}
-          {v.growth_loaded && <p className="hr-source">Percentiles: {v.growth_source}.</p>}
+          {v.growth_missing && <p className="hr-source">{v.growth_missing === 'age' ? 'Percentiles start at 2 years.' : 'Percentiles need the sex at birth on the member’s record.'}</p>}
+          {v.growth_source && <p className="hr-source">Percentiles: {v.growth_source}.</p>}
         </>
       )}
       {all && <Drawer open size={640} title="All readings" onClose={() => setAll(false)}><DataTable<RecordRow> opens={{ run: (r) => { setAll(false); onEdit(r); } }} rowKey="id" dataSource={v.recent} pagination={{ pageSize: 20, hideOnSinglePage: true }} cards={['Readings']} columns={[{ title: 'Time taken', key: 't', render: (_, r) => <b>{formatDateTime(r.taken_at)}</b> }, { title: 'Readings', key: 'r', render: (_, r) => LINES.filter((l) => has(r[l.key])).map((l) => `${l.label} ${words(r, l)}`).join(', ') }, { title: 'By', key: 'b', render: (_, r) => personName(r.taken_by) }]} /></Drawer>}

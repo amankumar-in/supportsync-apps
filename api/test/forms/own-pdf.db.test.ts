@@ -89,4 +89,17 @@ describe.skipIf(!url)('own PDF of a form', () => {
     const sample = await app.inject({ method: 'POST', url: `/api/forms/${id}/pdf-sample`, headers: { cookie: people.admin!.cookie, 'x-agency-id': agencyId }, payload: { documentId: doc, fields: [place('story')] } }); expect(sample.statusCode).toBe(200); expect((await words(sample.rawPayload))[0]).toContain('Sample answer');
     const page = await app.inject({ method: 'POST', url: `/api/forms/${id}/print-sample`, headers: { cookie: people.admin!.cookie, 'x-agency-id': agencyId }, payload: { print: { heading: 'ZZTEST heading', footer: 'ZZTEST foot', pages: false } } }); const text = (await words(page.rawPayload)).join(' '); expect(text).toContain('ZZTEST heading'); expect(text).toContain('ZZTEST foot'); expect(text).not.toContain('Page 1 of');
   });
+
+  it('gives a translator every text of a form, and publishes a language only when it is complete and a named person has read it', async () => {
+    const { readTable, writeXlsx } = await import('../../src/modules/exchange/table.js'); const { translationFile, readTranslation } = await import('../../src/modules/forms/translate.js'); const { reviewRecord, wordsIn } = await import('../../src/modules/forms/governance.js');
+    const id = await newForm([...name, { key: 'when', type: 'single_choice', label: 'Best time', options: [{ value: 'am', label: 'Morning' }, { value: 'pm', label: 'Evening' }] }], { languages: ['en', 'vi'] as never });
+    const without = await publish(id); expect(without.s).toBe(400); expect(without.b.message).toMatch(/Vietnamese/);
+    const file = await translationFile(sys, id, 'vi' as never); const t = await readTable(file.bytes, file.name); expect(t.headers).toEqual(['Do not change', 'Where', 'English', 'Vietnamese']); const english = t.rows.map((r) => String(r[2])); for (const x of ['Story', 'Best time', 'Morning', 'Evening']) expect(english).toContain(x);
+    // A message that lost the place of its number is named and not taken.
+    const filled = t.rows.map((r) => [r[0]!, r[1]!, r[2]!, `VI ${r[2]}`.replace(/\{n\}/g, '')]); const back = await readTranslation(await writeXlsx([{ name: 'x', rows: [t.headers, ...filled] }]));
+    expect(back.lang).toBe('vi'); expect(Object.keys(back.texts)).toHaveLength(filled.filter((r) => String(r[0]).startsWith('text:')).length); expect(back.dropped.every((d) => d.includes('{n}'))).toBe(true); expect(Object.values(back.words).some((w) => w === '')).toBe(false);
+    await expect(readTranslation(await writeXlsx([{ name: 'x', rows: [['Name', 'Where', 'English', 'Klingon'], ['text:1', '', 'a', 'b']] }]))).rejects.toThrow(/not a translation file/);
+    // The review is for these words only: another wording needs another review.
+    const def = definition(name, { title: { en: 'Form', es: 'Formulario' } as never, languages: ['en', 'es'] }); const r = reviewRecord(sys, def, 'es', 'ZZTEST Reader'); expect(r.hash).toBe(reviewRecord(sys, def, 'es', 'Somebody').hash); expect(reviewRecord(sys, { ...def, title: { en: 'Form', es: 'Otro' } as never }, 'es', 'ZZTEST Reader').hash).not.toBe(r.hash); expect(wordsIn(def, 'es')).toContain('Form=Formulario');
+  });
 });

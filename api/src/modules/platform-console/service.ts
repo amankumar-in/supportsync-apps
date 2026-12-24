@@ -1,12 +1,13 @@
 // The service as a promise: planned maintenance, how fast and how often it answers against targets, who is on call, and restore drills.
 // Precedents: Atlassian Statuspage (scheduled maintenance), Google's SRE workbook (targets measured from real requests), PagerDuty (escalation until somebody answers).
 import { query } from '../../db/client.js';
-import { across } from '../../db/scope.js';
+import { across, inAgency } from '../../db/scope.js';
 import { count } from '../../lib/words.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, type Operator } from './access.js';
+import { switchedOff } from './switches.js';
 
 registerDdl(
   `create table if not exists pc_maintenance (id uuid primary key default gen_random_uuid(), title text not null, text text, starts_at timestamptz not null, ends_at timestamptz not null, closed boolean not null default false, state text not null default 'planned', ended_at timestamptz, made_by_name text not null, made_at timestamptz not null)`,
@@ -71,17 +72,21 @@ export async function serviceNotice(): Promise<Notice> {
 }
 export const forgetNotice = () => { held = null; };
 /** The same for one agency: an incident of others is not named. */
-export async function noticeFor(agencyId: string | null) { const n = await serviceNotice(); return { maintenance: n.maintenance, incidents: n.incidents.filter((i) => i.agencies === null || (agencyId !== null && i.agencies.includes(agencyId))).map(({ id, title, severity }) => ({ id, title, severity })) }; }
+export async function noticeFor(agencyId: string | null) { const n = await serviceNotice(); const off = await switchedOff('read_only', agencyId); return { read_only: off !== null, maintenance: n.maintenance, incidents: n.incidents.filter((i) => i.agencies === null || (agencyId !== null && i.agencies.includes(agencyId))).map(({ id, title, severity }) => ({ id, title, severity })) }; }
 /** While a window that closes the app is running nobody works in it, so that nothing is lost. The answer says when it ends. */
 export async function closedNow(): Promise<{ ends_at: Date; title: string } | null> { const n = await serviceNotice(); const at = now(); return n.maintenance.find((m) => m.closed && new Date(m.starts_at) <= at && new Date(m.ends_at) > at) ?? null; }
 
 export const listWindows = () => query<Window>(`select * from pc_maintenance order by starts_at desc limit 200`);
+/** The incident contacts of every agency hear of planned maintenance by email, because they plan the work around it. */
+async function tellEveryone(subject: string, body: (zone: string) => string): Promise<number> { const { tellContacts } = await import('../compliance/outages.js'); let n = 0; for (const a of await query<{ id: string; timezone: string }>(`select id, timezone from agency where status <> 'closed'`)) n += await inAgency(a.id, () => tellContacts(a.id, subject, body(a.timezone))); return n; }
+const moment = (at: Date, zone: string) => new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: zone }).format(at);
 export async function planWindow(o: Operator, i: { id?: string | null; title: string; text?: string | null; starts_at: string; ends_at: string; closed: boolean }): Promise<string> {
   const from = new Date(i.starts_at); const to = new Date(i.ends_at); if (to <= from) throw badRequest('The end must be after the start.'); if (to <= now()) throw badRequest('This maintenance has already ended.'); if (to.getTime() - from.getTime() > 24 * 3_600_000) throw badRequest('Plan at most 24 hours.');
   const v = [i.title.trim(), i.text?.trim() || null, from, to, i.closed]; let id = i.id ?? null;
   if (id) { const [x] = await query(`update pc_maintenance set title = $2, text = $3, starts_at = $4, ends_at = $5, closed = $6 where id = $1 and state = 'planned' returning id`, [id, ...v]); if (!x) throw notFound('Maintenance'); }
   else id = (await query<{ id: string }>(`insert into pc_maintenance (title, text, starts_at, ends_at, closed, made_by_name, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [...v, o.user.name, now()]))[0]!.id;
-  forgetNotice(); await consoleAudit(o, { action: 'maintenance.plan', area: 'operations', target: id, summary: `Planned the maintenance "${i.title.trim()}"${i.closed ? ', during which the app is closed' : ''}.` }); return id;
+  forgetNotice(); const told = await tellEveryone(`SupportSync: planned maintenance`, (zone) => `${i.title.trim()}\n\nFrom ${moment(from, zone)} to ${moment(to, zone)}.\n${i.closed ? 'The app will be closed during this time.' : 'Some pages may be slow during this time.'}${i.text?.trim() ? `\n\n${i.text.trim()}` : ''}`);
+  await consoleAudit(o, { action: 'maintenance.plan', area: 'operations', target: id, summary: `Planned the maintenance "${i.title.trim()}"${i.closed ? ', during which the app is closed' : ''}. ${told} incident contacts emailed.` }); return id;
 }
 export async function endWindow(o: Operator, id: string, how: 'done' | 'cancelled'): Promise<void> { const at = now(); const [x] = await query<Window>(`update pc_maintenance set state = $2, ended_at = $3 where id = $1 and state = 'planned' returning *`, [id, how, at]); if (!x) throw notFound('Maintenance'); if (how === 'done' && new Date(x.starts_at) > at) await query(`update pc_maintenance set state = 'cancelled' where id = $1`, [id]); forgetNotice(); await consoleAudit(o, { action: `maintenance.${how}`, area: 'operations', target: id, summary: `${how === 'done' ? 'Ended' : 'Cancelled'} the maintenance "${x.title}".` }); }
 /** A window whose time is over has ended, whether or not somebody said so. */

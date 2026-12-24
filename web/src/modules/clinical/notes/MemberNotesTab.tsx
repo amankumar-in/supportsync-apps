@@ -17,6 +17,7 @@ import { useMemberEpisodes } from '../api';
 import { ChartPaper } from '../ChartPaper';
 import { NOT_IN_CHART, type NoteRow } from './data';
 import { NoteList, PersonFilter, PickFilter, rowFromNote } from './NoteList';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/clinical.css';
 import '../../../styles/notes.css';
 
@@ -55,7 +56,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const episodes = useMemberEpisodes(can('note.view') ? memberId || undefined : undefined);
   const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
   if (!member) return null;
-  if (!can('note.view')) return <Nothing title="Access denied">Your role does not open notes. An administrator can give access.</Nothing>;
+  if (!can('note.view')) return <Nothing title="Access denied">Your role does not open notes. <AskAdmin /></Nothing>;
   const active = Boolean(q.trim() || type || authorId || status);
   const total = notes.data?.total ?? 0;
   // The open case in an ECM program: its core services stand above the list.

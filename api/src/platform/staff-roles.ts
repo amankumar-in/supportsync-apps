@@ -70,8 +70,8 @@ export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> 
 // ---------- What a role cannot be given ----------
 /** Decisions that must stay with a standard role, because the person who makes them must not be the one who asks. */
 const PROTECTED: Record<string, string> = {
-  'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator approve who sees restricted records.',
-  'privacy.access_review': 'Only the privacy officer and the agency administrator review who has access.',
+  'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator can approve access to restricted records.',
+  'privacy.access_review': 'Only the privacy officer and the agency administrator can review access.',
   'compliance.legal_hold': 'Only the privacy officer and the agency administrator place and release legal holds.',
   'data.approve_export': 'Only the privacy officer and the agency administrator approve an export of the agency’s data.',
   'data.approve_disposal': 'Only the privacy officer and the agency administrator approve the disposal of records.',

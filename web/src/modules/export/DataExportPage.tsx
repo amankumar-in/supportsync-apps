@@ -24,7 +24,7 @@ export function DataExportPage() {
   const [asking, setAsking] = useState(false); const [open, setOpen] = useState<string | null>(null);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['data-exports'], queryFn: () => act<ExportList>('list_data_exports', {}), refetchInterval: (q) => (q.state.data?.exports.some((x) => ['queued', 'running'].includes(x.state)) ? 5000 : false) });
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
-  const contents = (r: ExportRow) => (r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
+  const contents = (r: ExportRow) => (r.kind === 'api' ? 'Extract through the API' : r.kind === 'bulk' ? `Bulk health records, ${r.app_name ?? 'connected system'}` : r.parts.map((p) => data?.parts.find((x) => x.value === p)?.label ?? p).join(', ')); const row = data?.exports.find((x) => x.id === open);
   return (
     <Page>
       <Head title="Data export" tab="Data export" actions={<><Button href="/export-format" target="_blank" rel="noopener">File format</Button>{data?.can_ask && <Button type="primary" onClick={() => setAsking(true)}>New export</Button>}</>} />

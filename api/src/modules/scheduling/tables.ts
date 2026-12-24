@@ -1,4 +1,5 @@
 // Tables the scheduling module owns besides its record types. Created at start-up, additive only.
+import { type Mail, mailText } from '../messaging/mail.js';
 import { optOutIn } from '../messaging/rules.js';
 import { now } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
@@ -191,7 +192,7 @@ async function create(): Promise<void> {
 }
 
 export interface OutboxInput {
-  agencyId: string; channel: 'sms' | 'email'; to: string; subject?: string | null; body: string;
+  agencyId: string; channel: 'sms' | 'email'; to: string; subject?: string | null; /** The words, or an email made of its parts (messaging/mail.ts), which goes out as a page and as plain text. */ body: string | Mail;
   eventId?: string | null; memberId?: string | null; userId?: string | null; kind: string;
   attachments?: Array<{ filename: string; content_type: string; content: string }>; meta?: Record<string, unknown>; sendAfter?: Date | null; at: Date;
   /** The language of a text, for its way to stop. */ language?: 'en' | 'es';
@@ -206,11 +207,12 @@ const withStop = (body: string, lang: 'en' | 'es'): string => {
 
 /** Queues a text message or email. Sending is the messaging module's job. */
 export async function queueOutbox(input: OutboxInput, q: typeof query = query): Promise<string> {
+  const mail = typeof input.body === 'string' ? null : input.body; const body = typeof input.body === 'string' ? input.body : mailText(input.body);
   const rows = await q<{ id: string }>(
     `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_event_id, related_object, related_id, member_id, user_id, kind, attachments, meta, send_after, created_at)
      values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$6,$8,$9,$10,$11,$12,$13,$14) returning id`,
-    [input.agencyId, input.channel, input.to, input.subject ?? null, input.channel === 'sms' && input.meta?.recheck !== true && input.kind !== 'optout_confirmation' ? withStop(input.body, input.language ?? 'en') : input.body, input.eventId ?? null, input.eventId ? 'calendar_event' : null, input.memberId ?? null, input.userId ?? null, input.kind,
-      JSON.stringify(input.attachments ?? []), JSON.stringify(input.meta ?? {}), input.sendAfter ?? null, input.at],
+    [input.agencyId, input.channel, input.to, input.subject ?? null, input.channel === 'sms' && input.meta?.recheck !== true && input.kind !== 'optout_confirmation' ? withStop(body, input.language ?? 'en') : body, input.eventId ?? null, input.eventId ? 'calendar_event' : null, input.memberId ?? null, input.userId ?? null, input.kind,
+      JSON.stringify(input.attachments ?? []), JSON.stringify({ ...input.meta, ...(mail ? { mail } : {}) }), input.sendAfter ?? null, input.at],
   );
   return rows[0]!.id;
 }

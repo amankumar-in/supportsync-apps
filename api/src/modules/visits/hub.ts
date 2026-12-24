@@ -20,6 +20,7 @@ import type { AgencyRow } from '../../lib/context.js';
 import { agencyOf, endVisit, markSession, OBSERVER, PHONE_DEVICE, refreshVisit, seatByTicket, touchSeat, writeLog, type SeatRow, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
 import { logFailure } from '../../lib/errors.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerNotificationEvent({ key: 'visit.waiting', group: 'Video visits', label: 'Someone is waiting for a video visit of mine', defaults: { push: true } });
 
@@ -725,15 +726,14 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
 }
 
 /** Drops connections that stopped answering, so a closed laptop does not sit in the visit forever. */
-let sweep: NodeJS.Timeout | null = null;
+let sweep: Job | null = null;
 export function startHub(): void {
   if (sweep) return;
-  sweep = setInterval(() => {
+  sweep = every(() => {
     for (const room of rooms.values()) for (const conn of room.conns.values()) {
       if (!conn.alive) { try { conn.socket.terminate(); } catch { /* closed */ } continue; }
       conn.alive = false; try { conn.socket.ping(); } catch { /* closed */ }
     }
   }, 20_000);
-  sweep.unref();
 }
 export const __rooms = rooms;

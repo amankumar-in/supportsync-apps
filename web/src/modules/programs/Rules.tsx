@@ -9,6 +9,7 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { Nothing, Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { act } from '../cards/data';
+import { LocationNotice } from './LocationNotice';
 import { Ask } from './Ask';
 import { need } from './FormPanel';
 import { RulePanel } from './RulePanel';
@@ -33,16 +34,17 @@ export function Rules({ programId }: { programId: string }) {
   return (
     <>
       <div className="pr-filters">
-        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'Every plan' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} plan-specific)` : p.name }))]} />
+        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'All health plans' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} of its own)` : p.name }))]} />
         <Choose label="Rules to show" value={only ? 'open' : 'all'} onChange={(v) => put('show', v === 'open' ? 'open' : null)} options={[{ value: 'all', label: `All (${d.rules.length})` }, { value: 'open', label: `Not confirmed (${d.open})` }]} />
         {plan && d.can_edit && others.length > 0 && <Button onClick={() => setCopying(true)}>Copy rule list</Button>}
       </div>
       <DataTable<Rule> rowKey="key" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['value', 'status']} locale={{ emptyText: <Nothing title="Every rule is confirmed" /> }} columns={[
         { title: 'Rule', key: 'rule', render: (_, r) => <><b>{r.label}</b><small className="pr-sub">{r.group}</small></> },
         { title: 'Value', key: 'value', render: (_, r) => <>{r.value === null ? <span className="pr-quiet">{r.id ? 'Not yet researched' : 'Not known'}</span> : r.text}{r.next && <small className="pr-sub">{r.next.value} from {formatDate(r.next.from)}</small>}</> },
-        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.value === null ? null : <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For every plan' : 'Starting value'}</small></>}</> }]),
+        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.value === null ? null : <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For all health plans' : 'Default'}</small></>}</> }]),
         { title: 'Status', key: 'status', render: (_, r) => (r.value !== null ? standing(r) : d.can_edit ? <Button type="link" size="small" className="pr-add" onClick={() => setOpen(r)}>Add value</Button> : null) },
       ]} />
+      {d.rules.some((r) => r.key === 'visit_location' && r.value === 'yes') && <LocationNotice />}
       {copying && plan && (
         <Ask title="Copy rule list" ok="Copy rule list" done="Rules added" onClose={() => setCopying(false)} run={(v) => act('copy_rule_list', { program_id: programId, from_payer_id: v.from, to_payer_id: plan })}>
           <p className="pr-lead">The rules are added for {planName} without their values.</p>

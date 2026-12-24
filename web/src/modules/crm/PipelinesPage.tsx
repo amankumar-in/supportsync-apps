@@ -12,6 +12,7 @@ import { Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../..
 import { toneOf } from '../../ui/tone';
 import { MoveRecordsTo, moveAll, MovesTo, useStanding } from '../setup/stage-moves';
 import { SortRows } from './SortRows';
+import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
 type Kind = 'opportunity' | 'lead';
@@ -84,7 +85,7 @@ export function PipelinesPage() {
   const { can, picklist, object, refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [editing, setEditing] = useState<{ what: 'stage' | 'pipeline'; option: PicklistOption } | null>(null); const [problem, setProblem] = useState<string | null>(null);
   const kind: Kind = params.get('of') === 'leads' ? 'lead' : 'opportunity'; const k = KINDS[kind];
   const pipelines = picklist('opportunity_pipeline')?.options ?? []; const process = params.get('pipeline'); const all = picklist(k.list)?.options ?? []; const shown = all.filter((o) => kind === 'lead' || !process || inProcess(o, process));
-  if (!can('setup.customize')) return <Page><Nothing title="You cannot open pipelines">An agency administrator can change them.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Nothing title="You cannot open pipelines"><AskAdmin /></Nothing></Page>;
   const put = async (key: string, options: PicklistOption[], said: string) => { await api(`/api/setup/picklists/${key}`, { method: 'PUT', json: { options: options.map((o) => (o.value ? o : { ...o, value: undefined })) } }); await refresh(); message.success(said); };
   const store = (key: string, list: PicklistOption[], option: PicklistOption, said: string) => {
     if (option.value) return put(key, list.map((o) => (o.value === option.value ? option : o)), said);

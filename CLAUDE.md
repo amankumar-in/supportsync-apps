@@ -39,6 +39,9 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
+- A page that is closed, missing, not loaded or without a connection is `platform/Stopped.tsx` (`StoppedPage` outside an agency), never Ant's `Result` with words of its own. A crash shows an error number that support finds in System health.
+- Every `Modal` and `Drawer` asks before typed words are lost (`ui/antd.tsx`, 8). A panel with a way of its own carries `ss-asks`. The line that stays under the top bar while scrolling is `Kept` (`ui/Frame.tsx`).
+- `e2e/overflow.mjs` measures every page at six widths; run it after a change to shared styles. What goes on paper is decided once, in `@media print` of `styles/frame.css`.
 - The browser tab names the page and never a person (`lib/title.ts`).
 
 ## Tables and lists
@@ -69,6 +72,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - **Spelling and dictation** belong to every long text field by themselves (`shell/Writing.tsx`, `lib/spelling`): a screen adds nothing. A field for codes or keys sets `spellCheck={false}`; a field in another language sets `lang`; one with a microphone of its own stands in `data-own-mic`.
   Words of health care are `lib/spelling/medical-words.txt`, made by `scripts/make-medical-words.mjs`. Code that takes speech as text uses `useDictation` (`platform/dictation.ts`), and the server asks `voiceProblem`; sound and words are not kept.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
+- What is typed in a record form is kept on the server, and while there is no connection locked on the device for a day (`lib/form-draft.ts`, `lib/device-drafts.ts`): never of a restricted record, a phone number or an address.
+- A download goes through `lib/api.ts`, so that a slow one shows its progress and can be canceled (`lib/waiting.ts`).
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -85,7 +90,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - "Today" is the agency's day: `agencyToday(ctx)`, `dayIn(zone, at)`, `addDays` in `lib/agency-date.ts`; in SQL `agency_day(…)`;
   on the web `agencyToday()` in `lib/format.ts`. A test refuses UTC shortcuts.
 - Business days and holidays come from the agency's one calendar (`addBusinessDays`, `agencySetup(id).calendar`).
-- A moment is shown in the agency's time zone, on the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
+- A moment is shown in the person's own time zone when they chose one, else in the agency's (`clockZone`); a day is always the agency's. On the web with `formatDateTime`, `formatClock` or `zoned(value)`; `dayjs(value).format(…)` alone shows the computer's clock.
 - A date is shown as "Dec 22, 2026" and typed as MM/DD/YYYY (`DateInput`, with `showTime` for a moment; `console/DayInput` outside an agency). Other pickers come from `platform/pickers.tsx`: lint refuses Ant's own, with which a typed date can be lost. Never a native date input, a two-digit year or a time without AM or PM in a format list.
 - A deadline that counts from a decision needs that decision's date on file. Without it the date stays empty; it is not guessed.
 - Counted words: `count(n, 'day')` in `lib/words.ts`.
@@ -110,7 +115,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Sensitive tags** (`sensitive_tags` on notes, documents, incoming and outgoing referrals, cases, outreach attempts, appointments, consents, plan forms, conversations and chart entries, care plans, transitions, placements, deliveries and the rest of a case's work; `platform/sensitive.ts`): nobody opens a tagged record before the privacy officer approved the role or person, and then only with a reason.
   The database refuses a tagged row to every question that did not open it, and its words and file are encrypted (`db/tags.ts`). Lists, counts and reports therefore need nothing. Work that must reach tagged rows (a charge, a legal hold, a check of
   medications) runs inside `openTags('<way>', …)` with a way of `TAG_WAYS`, as small as possible, and what it shows a person is neutral or filtered: `tagsSql(alias)` in SQL, `mayOpenTags(ctx, tags)` before opening one, `orOpened(alias)` and `isOpened(row)` beside an older check of `sensitive`.
-  What a wider circle reads runs in `closedTags`, and every AI place from its first record on in `closedToAi` (`modules/ai/generate.ts`), or `generate` refuses. Words that are kept in another table than the record are named in `TAG_CHILDREN` or `TAG_RECORDS`, with every column that holds words. A file is read with `readBlob` or `readStored`, never from its path. On the web a page of a taggable record adds its tag steps with `useSensitiveTags` and a request made by hand sends `restrictedHeader()`.
+  What a wider circle reads runs in `closedTags`, and every AI place from its first record on in `closedToAi` (`modules/ai/generate.ts`), or `generate` refuses. Words that are kept in another table than the record are named in `TAG_CHILDREN` or `TAG_RECORDS`, with every column that holds words. A file is read with `readBlob` or `readStored`, never from its path. What came from outside is kept with `keepBlob` or `keepUpload`, or shown to `assertClean` before it is read (`documents/storage.ts`; `virus-check.test.ts` holds the doors); `keepBuffer` is only for what the server made. On the web a page of a taggable record adds its tag steps with `useSensitiveTags` and a request made by hand sends `restrictedHeader()`.
 - **A record type that belongs to a case** is `taggable: true` and takes the tags of what it links to by itself (`noTagsFrom` names links that give none). `aboutMemberOnly` says which rows are about the whole member and lose the case instead (a consent for video visits),
   unless their own words give the case away (`tellsRestricted`, `modules/security/telling-words.ts`): that one closes, others see “Restricted consent” with its dates, and every check of a consent still counts it (`withClosedConsents`, way 'consent check').
   Its texts and JSON are sealed, so SQL cannot filter by them: a column that SQL must read and that holds no words is named in `unsealed`. After a new type becomes taggable the start-up step `restricted_records` tags what is on file.
@@ -132,6 +137,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Work without a connection** (`modules/offline`): one store, one outbox and one list of received items for the whole product; no module keeps its own copy on a device. What can be made offline is a kind (`registerOfflineKind` in `offline/kinds.ts`)
   that runs the function of its screen inside one transaction with its line in the list, so each item counts exactly once. What cannot be saved is never dropped: changed meanwhile goes to its author, no longer allowed goes to a supervisor. A device keeps only a visit the person
   chose, for 24 hours, and never a tagged record, a confidential address or a safety hold (`offline/pack.ts`). The role needs `offline.use`, which no role has by itself; a trainee never. Whatever ends a person's access calls `removeDevices`. Signatures and care tasks need a connection.
+  In the browser the store is `web/src/lib/offline` (`keep` puts something in the outbox; no screen stores anything itself) and its pages are `modules/offline`. The device opens with the person's passkey or an offline password of its own (`vault.ts`): 24 hours after the last
+  sign-in, asleep after signing out, gone after ten wrong tries. An open note keeps its words on the device when the connection drops (`useNoteDraft`).
 - **A person's own record** (`ctx.ownMembers`, their own and that of whoever they act for on the member website) opens to nobody through their staff role, whatever the role, and they change nothing in it: the engine asks (`accessSql`, `mayPutMembers`). A list written by hand gets it with `openSql`.
 - A safety hold is lifted only by a supervisor or the Safety Administrator (`lockOf` in `platform/staff-roles.ts`). Contact details do not change on the member website while it stands.
 - Every address that answers without a sign-in is named in `OPEN` (`app.ts`). Any other one that sends an answer without having asked who is there is stopped by `refuseUnrecognized`.
@@ -156,16 +163,22 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
+- **A confidential address** is kept apart: lists, reports, exports and the audit trail leave it out by `apartRows` and `withoutAddresses` (`platform/confidential-address.ts`). Code that writes its own list or file asks them too.
+- **An outside auditor** (`modules/compliance/auditors.ts`) reads the approved programs and days until the approved end and nothing else: `ctx.auditor`, and `auditorClause` (`platform/auditor-scope.ts`) in a query of your own.
+- **Paper**: printing and exporting need `feature.print`, and a route that makes a paper calls `refusePaper(ctx)` (trainees). `PrintedBy` puts who printed, for which agency and when on every sheet. Several parts of a chart are printed by `clinical/chart-paper.ts`.
+- **Work while the system is down** is `modules/compliance/downtime.ts`: a new daily list or log that staff cannot do without is a part of its kit.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
 - A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in (only our own sales workspace, which holds no members, follows `OPERATOR_TWO_STEP=off` with the console: `policyHere` in `platform-console/two-step.ts`). A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
 - **Signing in** (`auth/devices.ts`, `auth/policy.ts`, `auth/sessions.ts`): staff of a real agency use a passkey, or a password with an authenticator where the administrator allows it (`signInLacks`). A screen of staff locks after its idle time and keeps the session: a locked session opens
   only `/api/session` and signing out (`OPEN_AUTH` in `app.ts`), so every area with a sign-in mounts `ScreenLock`. Whatever changes a way to sign in asks `mayChangeWays` and tells the person (`tellStaff`).
+- **Single sign-on** (`auth/sso.ts`, `auth/sso-protocols.ts`, `security/single-sign-on.ts`): an agency's own identity provider says who somebody is, never what they may do. Such a session opens that agency only (`onlyFor`), not another one, the member website or the console; without a second step at the provider the person's passkey is asked for (`sso_confirm`).
+  A sign-in that was not made just then (`fresh`) proves nothing for a signature or a locked screen. An address that somebody typed is fetched only after `assertPublicAddress` (`lib/public-address.ts`).
 - **Support access** (`platform-console/support-access.ts`): an Operator opens an agency's records only with that agency's approval, a passkey and an end within 4 hours. Operators need the same second step at sign-in as staff (`secondStepLacks`). `ctx.support` then only reads: `supportMay` lets through reads and lists, never a file, export, setup page or the AI, and `supportAnswers` stops every answer that is
   a file. Each request is in the agency's audit trail with the number of the access. A step of an Operator on `/api/console/agencies/:id/…` of a real agency names the agency's written request (`reference_needed`) and needs training and agreements on record (`assertPapers`).
 - **Trainees** (`platform/trainee-grants.ts`): they read on the screen and print, download and export nothing (`platform/trainee-limits.ts`, by address and action name); a print, download or export button on the web asks `can('feature.print')`. a safety hold closes the member to a trainee, and approvals for tags never include one. Their supervisor of record opens one member by named tags until a day within the placement
   (`workforce/trainee-grants.ts`). `approvedTags(ctx, memberId)` needs the member to count such a grant. A step that sends something outside calls `assertMaySend`, which gives it to the supervisor.
 - **Roles** (`platform/staff-roles.ts`): the main role (`membership.role_id`) names a person's work and decides where work is routed; additional roles with dates (`staff_role`) only add to what they may do. Whether somebody may do a thing is `ctx.can`, and in SQL `held_permissions(m.agency_id, m.user_id)`, never `r.permissions`;
-  how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
+  how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. Who gets the work of a role is `holdersOf(agencyId, roles)` (`platform/by-role.ts`), which knows the agency's own copies and additional roles; a person is asked with `hasRole`; a test refuses a bare `r.key = '…'`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
   Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. What somebody must read or learn follows every role they hold (`held_role_keys` in SQL):
   whatever adds a person or changes a role calls `settleDuties` (`workforce/duties.ts`). A step of offboarding that the product can see for itself has a kind in `workforce/offboarding.ts` and is ticked there. Nobody approves their own request.
 - **Access to a field**: per role on standard and custom fields (`platform/fields.ts`); with several roles the widest counts. A hidden standard field stays readable to code and leaves only the answers, so a check never goes silent. What nobody can hide is `SAFETY_FIELDS`.
@@ -193,7 +206,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 
 ## Importing
 - A spreadsheet goes through `modules/imports` (match, check, import, undo) and a whole prior system through `modules/migration` (staging, field mapping,
-  trial run, review queue, reconciliation, four approvals, cutover, rollback). A new record type for the migration is one line in `migration/targets.ts`.
+  trial run, review queue, reconciliation, four approvals, cutover, rollback). Its stages have the agency's names and its own ones between the eight standard ones (`migration/stages.ts`): compare with the standard keys only. A new record type for the migration is one line in `migration/targets.ts`.
   Do not add another upload path for records.
 - A trial run does the real work inside `rehearse` (`db/client.ts`) and takes it back; `outside(…)` keeps a line such as a log entry. Code that runs in it must
   not reach anything the database cannot take back (mail, files): check `rehearsing()`.
@@ -205,8 +218,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 ## Packages, off switches and sending
 - What an agency bought is applied once per request (`platform-console/holdings.ts`): a permission of a module it does not hold is taken out of the person's access. Each new record type, named
   permission and route area belongs to one module there, or to the floor that is never taken away (records requests, incidents, grievances, holds, the audit trail, the export). A test checks each.
+- A demo or trial agency works like any other inside: any name, any file, any import (people show it to customers). What it never does is send anything out (`outside.ts`).
+  An ended module is hidden after the days the contract gives (`graceDays` on the agency); with none recorded it stays readable. The nightly checks read each agency's export back against its records and rerun the tests of stored plan forms (`health.ts`).
 - A module that ends has two states. While work that the agency must finish by law or contract is open (`duty` in `endings.ts`), it can be finished and nothing new starts (`closing`); after that its
   records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
+- Background work is set with `every(…)` or `once(…)` (`lib/jobs.ts`), never with a timer of its own: it starts only when the tables of a new version are done.
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
 - The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
@@ -224,6 +240,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
+- **An agency's own domains** (Admin > Texting and email > Domains; `messaging/own-domain.ts`): emails leave from its domain (`fromAddressOf`) and its member website answers at its address only while the DNS records are right; two wrong checks fall back by themselves. A link to the member website is `memberLink`;
+  words that must not show whose they are go through `neutralLinks`. At such an address only `MEMBER_ROUTES` answer (`lib/own-addresses.ts`), and a passkey is offered only where `passkeysHere()` says so. Setting up the servers: `docs/setup/own-domains.md`.
 - **Texting numbers** (Admin > Texting and email > Numbers; `messaging/numbers.ts`): a person is answered from the number they last wrote to. A text without a written agreement goes only from a number confirmed free to the member, at most 1 a day and 3 a week (fixed in code).
 - **Discreet notifications** (`discreet_notices` on the member; a safety hold turns them on): `decide` and the last door in `sender.ts` replace the words, subject, sender name, link and files of every text and email
   (`messaging/discreet.ts`). Each use in `uses.ts` says what stands in their place. Words that would be lost do not go at all. `test/messaging/discreet.db.test.ts` runs every use.
@@ -238,13 +256,18 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
   `modules/clinical/common.ts`. The subject starts with a verb. `source_key` is `<kind>:<record id>:<step>`, so the same
   work is never asked for twice, and `closeTask(ctx, source_key)` closes it when the work is done elsewhere. The task
-  opens the screen where the work is done. People are assigned from the case (`careManagerOf`, `supervisorOf`,
+  opens the screen where the work is done. What the app writes into a task is `lines` (`platform/task-lines.ts`): one fact to a line as `[label, value]`, and a link as `{ open: 'Open conversation', to }`, never a path written as words. The subject names the member (a notice about the task gives only its number) unless the record is restricted. The call task of `callAboutMessage` is the example to follow.
+  People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.
   Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
 - **Events**: react to a save with `onRecordEvent(listener)`. Listeners run after the save, must be safe to run twice,
   and must not fail the save. Tests wait for them with `expect.poll`.
+- **Events for other systems** (`modules/developer`): what another system may want to hear is told with one line, `await publish(agencyId, 'eligibility.recorded', { object: 'eligibility_check', id })`, after the save. The event is named in `EVENTS` (`developer/events.ts`), holds
+  the record type, ID and time and never a word about a person; webhooks, retries, the delivery log and `/api/v1/events` do the rest. Added, changed and deleted records are told by themselves.
+- **The agency's API** (`/api/v1`, page Admin, API) offers every record type by itself, through the engine and with the access of its key; what is only read or left out, and why, is in `developer/catalog.ts`. The reference comes from the same code (`openapi.ts`).
+  A change of what an answer holds is a line in `CHANGES` (`versions.ts`) in the same commit; a field is removed only in a new version.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
@@ -297,6 +320,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
+- **Signing a document** has one flow (`modules/documents/esign.ts`, `PublicSignPage`), for members, outside parties and staff. A staff screen opens it in `SignDrawer`, never in a page of its own. Members and staff agree to signing on a screen once
+  (`agreementOf`, the staff member's entry in the history), an outside party for each request. How a person proves who they are is a way in `sign-identity.ts`; the agency's own sentences are `sign-wording.ts`, its Spanish only after a named person checked it.
+  A signature is written only by `publicSign`, from the person's own link. A typed name is drawn as shapes in the handwriting they chose (`handLine`). The seal is `sealer.ts` (a trust service, `SEAL_SERVICE_…`, or our own certificate); when one is set up and does not answer, the document waits for it; with none set up the copy has only its fingerprint. What a clinical signature stands for (author, reviewer, approver) is `signed_as`. A copy of each day's history stands outside the database (`sign-anchors.ts`, `ANCHOR_DIR`).
 - **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. Two program types are ECM (`ecm`, and `reentry` for care after release from custody; care before release is not): ask `isEcmType` or `isEcmSql`, never compare with `ecm`. A number that differs by health plan is a line in
   `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
 - **The program's part of a case** (transfer, custody, papers, deliveries, remediation, amendments) is the case's Program tab, read with one action (`show_case_program`, `programs/case-work.ts`). A short question there is `modules/programs/Ask.tsx`.
@@ -314,6 +340,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
+- **What withholds a record** is a license on the staff record that is verified, in force and full (`workforce/license.ts`, through `compliance/license.ts`); a typed number never counts. A review the member asks for, also of one held note (`compliance/note-review.ts`), is a records request with a second reviewer.
+- **The next date of a compliance item** comes from `DUE_SQL` and `clockFields` (`compliance/clocks.ts`), worked out when it is read. A new register adds its line there and its dates reach the open items, the filters and the compliance calendar.
+- **Outside contacts of a member**: a message or call about care to somebody who works elsewhere asks `careTeamProblem` (`clinical/care-team-contact.ts`), and a send to an organization goes only to a confirmed address or number (`confirmedRoute` in `partners/agreements.ts`).
+- **Which consents a case needs** is `expectedConsents`, whether housing details need one `housingNeedsPermission`, and whether a visit crosses the state line `outsideCalifornia` (`consents/policy.ts`). A paper signed by a representative names the contact (`signer_contact_id`).
+- **Location of a visit** (`scheduling/visit-location.ts`): off until the program's rule is confirmed with its document and a second person approved the notice to members. The browser is asked only when the person presses the button, and never for a protected member. No other place in the product asks for a location.
 - **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
   mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
@@ -324,10 +355,14 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Forms outside the chart** (`modules/forms/open.ts`): a form opened to the public waits under Assessments, From website, until somebody with `intake.mailbox` files it to a member. Every public page that takes entries uses the
   product's own check against robots (`lib/challenge.ts`); only `/book/`, `/f/` and `/web-form/` may stand inside another website, never a private link. A form on the agency's own PDF is filled, signed and filed by `forms/own-pdf.ts`.
   A form speaks the languages of `forms-eval.ts`, each read by a named translator before it is published. Text on any PDF is drawn with `drawLine` and `linesFor` (`lib/any-script.ts`), or other scripts come out as question marks.
+- **Documents**: what a person may do with a file or folder is its level (`documents/access.ts`): previewer reads on screen only, uploader adds to a folder and sees nothing in it. Code that hands out the bytes of a document (download, copy, send, attach, sign)
+  asks `assertTakesAway` first. Bytes from outside go in through `keepBlob` or `keepIncoming`, which check for viruses; `keepBuffer` is only for what the product made. A member is asked for a document with `askForDocument` (`documents/ask-member.ts`): one to-do, whichever way the file comes.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
-  Every email gets its logo and color in `messaging/email-html.ts` as it leaves, and none when the agency sends under a neutral name. An agency's logo on screen stands in `ss-own-logo`, readable on dark pages. A brand color must pass `checkColor`.
+  Every email gets its page in `messaging/email-html.ts` as it leaves: the agency's logo and color, and "Powered by SupportSync" at the foot; none of it when the agency sends under a neutral name. Emails about SupportSync itself carry our own logo and look.
+  An email is made of parts (`Mail` in `messaging/mail.ts`: a title, sentences, a code, a day, an amount, facts, a list, one button), and the plain text comes from the same parts, so pass a `Mail` as the body instead of joining lines. What a booker or guest gets about a time is in `scheduling/appointment-mail.ts`.
+  Write as a polite person at a good company would: no "nobody reads replies", no codes, no orders. An agency's logo on screen stands in `ss-own-logo`, readable on dark pages. A brand color must pass `checkColor`.
 - **An agency's own words** for member, care manager, episode and site (Admin > Names): write every text with the standard words. The build changes fixed texts on the web (`web/own-words.vite.ts`), the engine changes labels; a sentence the server
   writes for staff goes through `inOwnWords` (`platform/engine.ts`). Never compare with a label. `nouns.ts` is the same file in `api` and `web`.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
@@ -418,10 +453,12 @@ in the same commit; every **label** in it must exist on a screen (a test checks)
 ## Consents and languages
 Every consent goes through `modules/consents`: the form, its wording in each language, who approved it, sending, paper signatures and
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members
-(`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
+(`wordingProblem`), and changed wording needs a new approval. An agency with fictional records only (`isFictionalOnly`, also one without a kind) may use drafts for everybody. Blanks of a text are asked by `consents/blanks.ts`, which fills in what the agency has on record; a new starter text names its blanks there. State forms keep the state's words; their Spanish is only the state's own edition.
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
 
 Every address of the member website that we send carries the agency's short name (`portal/links.ts`, `memberLink`), so that the pages before sign-in show its help line. They name the agency only when it chose that (Member website settings).
+
+The Spanish of the product about a member's rights is shown at a real agency only after a named person read exactly those words (console, Spanish wording; `web/src/portal/rights-words.ts` lists them). A new text about rights is added to that list.
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is
@@ -432,6 +469,14 @@ Labels, fields, drop-down values, layouts, stages, workflows, forms, message tem
 A change of setup is written with `recordSetupChange` (`platform/setup-history.ts`: item, before, after; secrets are left out by itself), and `registerSetupItem` lets it be put back. A place that uses a record
 field by its key (a rule, a report, a template) names itself with `registerFieldUses` (`modules/setup/field-uses.ts`), so that a field in use is not deleted.
 Code depends on a value only when its list is marked `locked`. After writing setup directly, call `invalidateAgencySetup`.
+
+**The agency sets itself up** (Admin home; `api/src/modules/setup`). Before you add a setting, look here:
+- A step of a new agency is one entry in `home.ts` and is ticked by what is on file. A default of the whole agency is one line in `defaults.ts`, with its shipped value; hours, holidays and the fiscal year are in `hours.ts`; how dates and numbers look is `formats.ts` (`lib/format.ts` on the web).
+- A feature that an agency can turn off is one line in `features.ts`, asked in a fixed order (off switch, package, compliance, go-live, role, switch); the first no wins. Nothing a member does, no duty and no protection gets a switch (a test refuses it).
+- Every setup list shows where an item comes from: `useOrigin(group)` (`web/src/platform/origin.tsx`) adds the column and the way back; the group is described in `items.ts`. A kind of setup keeps its versions through `recordSetupChange` or `settings-history.ts`, and a record shows the versions it was made with (`applied.ts`).
+- What nothing may relax is a line in `platform/guardrails.ts` with its source and the test that proves it. A refusal is thrown with `guarded(rule, …)`, which names the rule and writes the attempt in the audit trail.
+- Starter packages (`starters.ts`) are the packs of the console. Their tables belong to no agency: read them with `queryAs('controls', …)`, or the request is refused.
+- Open windows notice a change of setup within 30 seconds (`/api/setup-mark`). SupportSync staff work in an agency's setup only through support access with the purpose `setup`.
 
 A whole area that only some agencies use (foster care) is a switch the agency turns on, with what the law needs before it can.
 The server refuses its records while it is off, and the web asks `can('feature.<area>')`. Turning it off hides screens and keeps records.

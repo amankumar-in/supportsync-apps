@@ -42,6 +42,14 @@ const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
 
 /** Whether a field has to be filled, given the others. */
+/** Phone, email and ZIP are checked for their form while typing; the server checks them again on save (SCRM-166). */
+const FORMATS: Array<[(f: FieldDef) => boolean, RegExp, string]> = [
+  [(f) => f.type === 'email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a full email address.'],
+  [(f) => f.type === 'phone', /^(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/, 'Enter a 10-digit phone number.'],
+  [(f) => f.format === 'zip', /^\d{5}(-?\d{4})?$/, 'Enter a 5 or 9 digit ZIP code.'],
+];
+const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
+
 export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined): boolean => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
 
 export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
@@ -55,6 +63,9 @@ export function editableFields(def: ObjectDef, creating: boolean): Map<string, F
 }
 
 /** Where this form stands, so that what was typed is found again: the record, or what a new one is added to. */
+/** A record with one of these stays off the device, also while there is no connection. */
+const CLOSED = ['sensitive_tags', 'safety_hold', 'confidential_address', 'restricted'];
+const isSet = (v: unknown) => (Array.isArray(v) ? v.length > 0 : v === true);
 function placeOf(object: string, record: RecordRow | null | undefined, defaults: Record<string, unknown> | undefined, def: ObjectDef): string {
   if (record) return `${object}:${record.id}`;
   const on = ['episode_id', 'member_id', ...def.fields.map((f) => f.key)].map((k) => def.fields.find((f) => f.key === k && f.type === 'lookup' && f.ref && typeof defaults?.[k] === 'string')).find(Boolean);
@@ -76,7 +87,7 @@ export function RecordForm(props: Props) {
   return (
     <Drawer
       title={inner ? `New ${at.label.toLowerCase()}` : props.title ?? (props.record ? `Edit ${def.label.toLowerCase()}` : `New ${def.label.toLowerCase()}`)}
-      open={props.open} onClose={() => close.current()} size="large" className="ss-form-drawer" destroyOnHidden mask={{ closable: !dirty && !inner }} afterOpenChange={(o) => { if (!o) { setInner(null); setDirty(false); } }}
+      open={props.open} onClose={() => close.current()} size="large" className="ss-form-drawer ss-asks" destroyOnHidden mask={{ closable: !dirty && !inner }} afterOpenChange={(o) => { if (!o) { setInner(null); setDirty(false); } }}
       footer={<div ref={setFoot} />}
     >
       <InPlace.Provider value={inner ? null : (object, words, done) => setInner({ object, done, defaults: nameAs(getObject(object)!, words) })}>
@@ -110,11 +121,15 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const [allFields, setAllFields] = useState(false);
   const creating = !record;
   // What the form was opened with, and after somebody else's change what stands there now.
+  const [refused, setRefused] = useState<string | null>(null); const refusedRef = useRef<HTMLDivElement>(null);
+  // A refusal stands in the form, where the person is looking, until the next try. A passing message above the page is easily missed.
+  useEffect(() => { if (refused) refusedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [refused]);
+  useEffect(() => setRefused(null), [open]);
   const [base, setBase] = useState(record ?? null); const [clash, setClash] = useState<{ fields: FieldDef[]; mine: Record<string, unknown>; by: string | null } | null>(null); const [picked, setPicked] = useState<Record<string, 'theirs' | 'mine'>>({});
   const [leaving, setLeaving] = useState(false); const [step, setStep] = useState(0);
   const fields = useMemo(() => editableFields(def, creating), [def, creating]);
   const values = Form.useWatch([], form) as Record<string, unknown> | undefined;
-  const draft = useFormDraft(def.addOnly ? null : placeOf(object, record, defaults, def), open);
+  const draft = useFormDraft(def.addOnly ? null : placeOf(object, record, defaults, def), open, CLOSED.some((k) => isSet(record?.[k]) || isSet(defaults?.[k])) ? null : `${meta.agency.id}:${meta.user.id}`);
   const mayHold = !back && !def.addOnly;
 
   const begin = () => {
@@ -197,6 +212,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       if (wrong.length === 1) form.scrollToField(wrong[0]!.name, { behavior: 'smooth', block: 'center' });
       return;
     }
+    setRefused(null);
     const payload = changes(input);
     if (base) { payload._version = base.updated_at; payload._was = Object.fromEntries(Object.keys(payload).filter((k) => k !== '_version').map((k) => [k, base[k] ?? null])); }
     try {
@@ -215,8 +231,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
         const known = error.fields.filter((f) => fields.has(f.path));
         form.setFields(known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] })));
         if (known.length === 1) form.scrollToField(known[0]!.path, { behavior: 'smooth', block: 'center' });
-        if (known.length !== error.fields.length || !known.length) message.error(error.message);
-      } else message.error(error instanceof Error ? error.message : 'Could not save.');
+        if (known.length !== error.fields.length || !known.length) setRefused(error.message);
+      } else setRefused(error instanceof Error ? error.message : 'Could not save.');
     }
   };
 
@@ -277,7 +293,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={needed(field) ? [{ required: true, message: isRequired(field.label) }] : undefined}
+            rules={[...(needed(field) ? [{ required: true, message: isRequired(field.label) }] : []), ...formatRules(field)]}
+            validateDebounce={formatRules(field).length ? 700 : undefined}
             extra={record?._masked?.includes(field.key) && field.apart ? 'Confidential. It is changed on the member’s page.' : record?._masked?.includes(field.key) ? (field.kind || field.display === 'masked' ? 'Not shown here. Blank keeps the current value.' : 'Hidden for your role. Blank keeps the current value.') : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
             <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
@@ -324,6 +341,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
         />
       ) : null}
       {dupEnabled && duplicates.data?.askSupervisor ? <Alert type="warning" showIcon className="ss-gap-bottom" title="Ask a supervisor to check for an existing record" /> : null}
+      <div ref={refusedRef}><Notice of={[refused && { tone: 'bad', title: refused }]} /></div>
       <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); if (mayHold) { const all = { ...(form.getFieldsValue(true) as Record<string, unknown>) }; draft.keep(record ? changes(all) : all); } }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>

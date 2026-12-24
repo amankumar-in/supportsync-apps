@@ -108,7 +108,7 @@ describe.skipIf(!url)('together in a visit', () => {
     const { numberToCall } = await import('../../src/modules/visits/call.js'); const of = async (values: Record<string, unknown>) => numberToCall(h.ana, await h.engine.getRecord(h.admin, 'member', await h.member(values)));
     expect(await of({ phone: '805-555-0142', ok_voicemail: false, confidential_phone: true })).toMatchObject({ phone: expect.stringContaining('0142'), notes: ['No voicemail', 'Confidential'], why: null });
     expect(await of({ phone: '805-555-0142', phone_no_calls: true, phone_alt: '805-555-0155' })).toMatchObject({ phone: expect.stringContaining('0155'), notes: [] });
-    expect(await of({ phone: '805-555-0142', phone_no_calls: true })).toEqual({ phone: null, notes: [], why: 'The number on file is marked “Do not call”.' });
+    expect(await of({ phone: '805-555-0142', phone_no_calls: true })).toEqual({ phone: null, notes: [], why: 'Don’t call the number on file.' });
   });
 
   it('counts each person once in the attendance, with all their time, also after they came back', async () => {

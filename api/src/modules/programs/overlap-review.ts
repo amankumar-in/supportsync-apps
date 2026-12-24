@@ -1,6 +1,7 @@
 // One member, two programs, the same time: the services of a month that fully overlap, partly overlap or run back to back, for a clinician and a biller to look at
 // (PROG-235). Nothing is denied or changed here: each says whether the two were separate, and a correction becomes a task. Precedent: the duplicate and overlap
 // work lists of claim scrubbers, where a person clears each pair once with a reason.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -86,7 +87,7 @@ export async function askForOverlapReview(agencyId?: string): Promise<number> {
   let n = 0;
   for (const r of rows) await inAgency(r.agency_id, async () => {
     const ctx = await systemCtx(r.agency_id); const { billingOwner } = await import('../billing/visit-link.js'); const today = dayIn(ctx.agency.timezone, now());
-    const [boss] = await query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'supervisor' order by m.created_at limit 1`, [r.agency_id]);
+    const [boss] = await holdersOf(r.agency_id, 'supervisor');
     for (const [side, who] of [['clinical', boss?.user_id ?? null], ['billing', await billingOwner(ctx)]] as const) {
       const key = `overlaps:${r.month}:${side}`; if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [r.agency_id, key])).length) continue;
       await createTask(ctx, { subject: `Review services in two programs for ${new Date(`${r.month}-02T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`, assignee_id: who, due_date: today, source: 'Billing', source_key: key, description: `Some members had services in two programs at the same time or back to back. Open Billing, Program overlaps, and record the ${side} answer for each.` }); n += 1;

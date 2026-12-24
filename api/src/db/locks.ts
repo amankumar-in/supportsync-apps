@@ -22,6 +22,9 @@ export const LOCKS = {
   'audit chain': 81522,
   'bulk changes': 81523,
   viewers: 81613,
+  'own domains': 81614,
+  'email logging': 81615,
+  'single sign-on': 81616,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

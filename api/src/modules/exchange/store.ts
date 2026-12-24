@@ -2,11 +2,11 @@
 // written once under its SHA-256 and never changed, so the copy on record is the copy that was
 // received or sent. On disk it is encrypted with the agency's own key; its hash is the hash of the file itself.
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '../../env.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
-import { virusScanner } from '../documents/storage.js';
+import { scanBytes, virusScanner } from '../documents/storage.js';
 import { agencyKey, seal, unseal } from '../migration/agency-key.js';
 
 const MARK = Buffer.from('SSPLANFILE1\n');
@@ -40,9 +40,8 @@ export async function readKept(agencyId: string, sha256: string): Promise<Buffer
 /** Before anything of a file from outside is read: its size, and the virus scanner when one is connected. Answers how it was checked, for the file's history. */
 export async function checkIncoming(data: Buffer, maxMb: number): Promise<string> {
   if (data.length > maxMb * 1024 * 1024) throw badRequest(`The file is larger than ${maxMb} MB, the limit in the plan file settings.`);
-  const scanner = virusScanner(); if (!scanner.connected) return 'Not checked for viruses: no scanner is connected.';
-  const tmp = path.join(path.resolve(env.UPLOAD_DIR), 'tmp', `${sha256Of(data)}.plan.scan`); await mkdir(path.dirname(tmp), { recursive: true }); await writeFile(tmp, data, { mode: 0o600 });
-  const result = await scanner.scan(tmp).catch(() => null); await unlink(tmp).catch(() => undefined);
+  if (!virusScanner().connected) return 'Not checked for viruses: no scanner is connected.';
+  const result = await scanBytes(data).catch(() => null);
   if (!result) throw new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not opened. Try again in a few minutes.');
   if (!result.clean) throw badRequest('This file did not pass the virus check and was not opened or kept. Ask the plan to send it again.');
   return `Checked for viruses by ${result.scanner}.`;

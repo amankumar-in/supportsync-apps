@@ -1,6 +1,8 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { publicHttps, resolvesPublicly } from '../../lib/public-address.js';
+import { an } from '../../lib/words.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -92,7 +94,7 @@ const how = (env: ActionEnv) => (env.access === 'person' ? {} : { system: true }
 const norm = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 export function poolMembers(people: Person[], pool: Pool): Person[] {
-  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
+  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_keys.includes(pool.roleKey)) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
 }
 
 const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;
@@ -194,11 +196,6 @@ export function taskLinks(object: string, record: Record<string, unknown>): Reco
   }
   return links;
 }
-
-const safeHost = (url: URL) => {
-  const host = url.hostname.toLowerCase();
-  return !(host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '[::1]');
-};
 
 async function webhookSecret(agencyId: string, userId: string): Promise<string> {
   const setup = await agencySetup(agencyId);
@@ -331,9 +328,9 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
       const values = renderValues(action.values, scope, options); const no = await refused(actionEnv, 'create', action.object, null, values); if (no) return fail(no, 'locked_field');
-      if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
+      if (dryRun) return done(`Would create ${an(getObject(action.object)!.label.toLowerCase())}.`, { values });
       const created = await createRecord(ctx, action.object, values, how(actionEnv));
-      return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
+      return done(`Created ${an(getObject(action.object)!.label.toLowerCase())}.`, { id: created.id });
     }
     case 'start_workflow': {
       const name = await workflowName(agencyId, action.definitionKey);
@@ -358,7 +355,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'webhook': {
       const found = await destinationFor(ctx, action, object); if ('why' in found) return fail(found.why, 'destination');
       const url = new URL(found.to.url);
-      if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
+      if (env.NODE_ENV === 'production' && (!publicHttps(found.to.url) || (!dryRun && !(await resolvesPublicly(url.hostname))))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });

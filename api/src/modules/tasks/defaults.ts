@@ -40,8 +40,8 @@ export async function personFor(q: Query, agencyId: string, t: { episode_id?: un
   if (linked) return linked.user_id;
   const roles = t.referral_id ? ['intake_coordinator', 'supervisor'] : ['supervisor', 'intake_coordinator'];
   const [free] = await q<{ user_id: string }>(
-    `select s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and r.key = any($2::text[])
-      order by array_position($2::text[], r.key), (select count(*) from o_task t where t.agency_id = $1 and t.assignee_id = s.user_id and t.deleted_at is null and t.status in ('open','in_progress','waiting')), s.user_id limit 1`, [agencyId, roles]);
+    `select s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and coalesce(r.based_on, r.key) = any($2::text[])
+      order by array_position($2::text[], coalesce(r.based_on, r.key)), (select count(*) from o_task t where t.agency_id = $1 and t.assignee_id = s.user_id and t.deleted_at is null and t.status in ('open','in_progress','waiting')), s.user_id limit 1`, [agencyId, roles]);
   return free?.user_id ?? null;
 }
 
@@ -63,8 +63,8 @@ export async function backupFor(q: Query, agencyId: string, t: { assignee: unkno
         union all select 3, a.supervisor_user_id from staff_account a where a.agency_id = $1 and a.user_id = $2::text
         union all select 4, e.supervisor_id from o_episode e where e.agency_id = $1 and e.id = $3::uuid
         union all select 5, m.care_manager_id from o_member m where m.agency_id = $1 and m.id = $4::uuid
-        union all select 6, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'supervisor'
-        union all select 7, s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and r.key = 'agency_admin') p
+        union all select 6, s.user_id from membership s where s.agency_id = $1 and 'supervisor' = any(held_role_keys(s.agency_id, s.user_id))
+        union all select 7, s.user_id from membership s where s.agency_id = $1 and 'agency_admin' = any(held_role_keys(s.agency_id, s.user_id))) p
       join membership s on s.agency_id = $1 and s.user_id = p.user_id and s.status = 'active' where p.user_id is distinct from $2::text order by p.n, p.user_id limit 12`,
     [agencyId, t.assignee ?? null, t.episode_id ?? null, t.member_id ?? null]));
   for (const person of found) if (!(await closedLink(agencyId, person.user_id, t.links ?? { member_id: t.member_id, episode_id: t.episode_id }))) return person.user_id;

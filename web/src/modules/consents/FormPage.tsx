@@ -13,6 +13,7 @@ import { act } from '../cards/data';
 import { errorText, useToday } from '../clinical/api';
 import { LoadError } from '../clinical/shared';
 import { CONSENT_FIELDS, LANGUAGE_NAME, STATUS_TAG, useForm1, type FormLanguage, type FormView } from './data';
+import { FillBlanks } from './FillBlanks';
 import { FormEditor } from './FormEditor';
 import { Back } from '../../ui/Page';
 
@@ -38,7 +39,7 @@ function ApproveDialog({ view, language, onClose }: { view: FormView; language: 
   );
 }
 
-function StatusLine({ view, language, onApprove }: { view: FormView; language: FormLanguage; onApprove?: () => void }) {
+function StatusLine({ view, language, onApprove, onFill }: { view: FormView; language: FormLanguage; onApprove?: () => void; onFill?: () => void }) {
   const w = view.form.wording[language]; const blanks = view.blanks[language];
   const state = view.form.state && language === 'english';
   return (
@@ -51,7 +52,7 @@ function StatusLine({ view, language, onApprove }: { view: FormView; language: F
         {onApprove && w.status !== 'missing' && w.status !== 'approved' && <Button size="small" disabled={blanks.length > 0} onClick={onApprove}>Record approval</Button>}
       </div>
       {state && w.status !== 'approved' && <Alert type="warning" showIcon className="ss-gap-bottom" title="The state published a new edition" description="Nobody can sign it until you record who approved it. Consents already signed keep the edition they were signed on." />}
-      {w.status !== 'missing' && blanks.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="Fill in the blanks before this wording can be approved" description={blanks.join(', ')} />}
+      {w.status !== 'missing' && blanks.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`This form can’t be used yet. Missing: ${blanks.map((b) => b.label.charAt(0).toLowerCase() + b.label.slice(1)).join(', ')}.`} action={onFill && <Button size="small" onClick={onFill}>Fill in</Button>} />}
     </>
   );
 }
@@ -127,6 +128,8 @@ export function FormPage() {
   if (q.error || !q.data) return <div className="ss-page"><LoadError page error={q.error} onRetry={() => void q.refetch()} /></div>;
   const view = q.data; const { form } = view;
   const edit = can('setup.customize');
+  const wanted = params.get('fill') as FormLanguage | null; const filling = edit && wanted && view.blanks[wanted]?.length ? wanted : null; const tab = params.get('tab') ?? 'english';
+  const fill = (language: FormLanguage | null) => setParams({ tab, ...(language ? { fill: language } : {}) }, { replace: true });
   const retire = () => modal.confirm({
     title: `Retire “${form.name}”?`, content: 'Staff can no longer send this form. Signed consents stay on file.', okText: 'Retire form', okButtonProps: { danger: true },
     onOk: async () => { try { await act('retire_consent_form', { form_key: form.key }); void message.success('Form retired'); void navigate('/admin/consent-forms'); } catch (e) { void message.error(errorText(e)); } },
@@ -137,7 +140,7 @@ export function FormPage() {
         <div className="cn-title">
           <Back to="/admin/consent-forms" label="Consent forms" />
           <div>
-            <Typography.Title level={3} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
+            <Typography.Title level={1} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>
             <Typography.Text type="secondary">{[form.number && `${form.number} · ${form.edition}`, option('consent_type', form.consent_type)?.label, form.version ? `Version ${form.version}` : null].filter(Boolean).join(' · ')}</Typography.Text>
           </div>
         </div>
@@ -149,12 +152,13 @@ export function FormPage() {
         )}
       </header>
       <Card>
-        <Tabs activeKey={params.get('tab') ?? 'english'} onChange={(tab) => setParams({ tab }, { replace: true })} items={[
-          { key: 'english', label: 'English', children: <><StatusLine view={view} language="english" onApprove={edit ? () => setApproving('english') : undefined} /><English view={view} /></> },
-          { key: 'spanish', label: 'Spanish', children: <><StatusLine view={view} language="spanish" onApprove={edit ? () => setApproving('spanish') : undefined} /><Translation key={JSON.stringify(view.form.wording.spanish.texts)} view={view} edit={edit} /></> },
+        <Tabs activeKey={tab} onChange={(tab) => setParams({ tab }, { replace: true })} items={[
+          { key: 'english', label: 'English', children: <><StatusLine view={view} language="english" onApprove={edit ? () => setApproving('english') : undefined} onFill={edit ? () => fill('english') : undefined} /><English view={view} /></> },
+          { key: 'spanish', label: 'Spanish', children: <><StatusLine view={view} language="spanish" onApprove={edit ? () => setApproving('spanish') : undefined} onFill={edit ? () => fill('spanish') : undefined} /><Translation key={JSON.stringify(view.form.wording.spanish.texts)} view={view} edit={edit} /></> },
         ]} />
       </Card>
       <FormEditor key={form.version} open={editing} view={view} onClose={() => setEditing(false)} onSaved={() => setEditing(false)} />
+      <FillBlanks view={view} language={filling} onClose={() => fill(null)} />
       <ApproveDialog view={view} language={approving} onClose={() => setApproving(null)} />
     </div>
   );
