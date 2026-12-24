@@ -362,6 +362,7 @@ function editionGap(codes: CodeRow[], code: string | null, modifiers: string[], 
 }
 
 const AUTH_HOLDS: Record<string, 'none' | 'dates' | 'units' | 'pending'> = { no_authorization: 'none', outside_authorization_dates: 'dates', authorization_units_used_up: 'units', pending_authorization: 'pending' };
+const STREAMLINED = 'Streamlined, no authorization required';
 export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> {
   let line = await get(ctx, 'service_line', lineId);
   if (!OPEN.includes(String(line.status)) || line.claim_id) return line;
@@ -565,6 +566,15 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
+  // Outreach to a member the agency found itself needs no number where the plan has confirmed that it lets the agency start first (ELIG-199). A plan's own outreach authorization is attached instead.
+  let streamlinedOutreach = false;
+  if (line.is_outreach && !chosen && payer && line.episode_id) {
+    const [episode] = await query<{ populations: unknown }>(`select populations_confirmed as populations from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]);
+    const { arrangementFor } = await import('../casework/auth-use.js');
+    streamlinedOutreach = Boolean(await arrangementFor(ctx, payer.id, Array.isArray(episode?.populations) ? episode.populations as string[] : [], date));
+    if (streamlinedOutreach) facts.contract.auth_required = false;
+  }
+  if (streamlinedOutreach) patch.auth_release = STREAMLINED; else if (line.auth_release === STREAMLINED) patch.auth_release = null;
   const result = checkLine(facts); for (const f of result.findings) f.message = usDays(f.message); if (result.holdDetail) result.holdDetail = usDays(result.holdDetail);
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
   Object.assign(patch, {

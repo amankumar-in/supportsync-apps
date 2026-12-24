@@ -1,5 +1,6 @@
 // Starting a note: member, episode, type, template, date, place and authorization, filled from where it was started and from
 // what the person chose last time. "quick" is the short path for a phone. Precedent: Epic's Haiku quick note.
+import { AddAuthorization } from '../../members/AddAuthorization';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -139,8 +140,8 @@ export function NewNote() {
                 <Select showSearch={searchBox(offered.length + 1)} loading={templates.isLoading} options={[{ value: '', label: 'No template' }, ...offered.map((f) => ({ value: f.id, label: f.name }))]} />
               </Form.Item>
             )}
-            {Boolean(authorizations.data?.records.length) && (
-              <Form.Item name="authorization_id" label="Authorization">
+            {memberId && (
+              <Form.Item name="authorization_id" label="Authorization" extra={<AddAuthorization memberId={memberId} />}>
                 <Select allowClear placeholder="Chosen by date of service" options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
               </Form.Item>
             )}
