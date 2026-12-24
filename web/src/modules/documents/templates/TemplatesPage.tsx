@@ -10,7 +10,9 @@ import { DataTable } from '../../../platform/DataTable';
 import { Head, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 
-interface Row { id: string; name: string; kind: string; status: string; category: string | null; version: number; times_used: number | null; updated_at: string }
+interface Row { id: string; name: string; kind: string; status: string; category: string | null; version: number; times_used: number | null; updated_at: string; consent_type: string | null; lawyer_approval: string | null; approved_at: string | null }
+/** Whether the agency's own wording may go to a real member. A PDF form is its publisher's wording, and a consent form is approved on its own page. */
+export const approvalOf = (t: Pick<Row, 'kind' | 'consent_type' | 'lawyer_approval' | 'approved_at'>): { tone: 'good' | 'warn'; label: string } | null => (t.kind === 'pdf_form' || t.consent_type ? null : t.approved_at || t.lawyer_approval?.trim() ? { tone: 'good', label: 'Approved' } : { tone: 'warn', label: 'Not approved' });
 export const KINDS = [{ value: 'letter', label: 'Letter' }, { value: 'packet', label: 'Packet (several pages)' }, { value: 'signable', label: 'Document to sign' }, { value: 'pdf_form', label: 'PDF form to fill in' }];
 export const STATUS: Record<string, { tone: 'good' | 'none' | 'warn'; label: string }> = { active: { tone: 'good', label: 'Active' }, draft: { tone: 'warn', label: 'Draft' }, retired: { tone: 'none', label: 'Retired' } };
 
@@ -37,10 +39,11 @@ export function TemplatesPage() {
       <Head title="Document templates" actions={create ? <Button type="primary" onClick={() => { form.resetFields(); setAdding(true); }}>New template</Button> : undefined} />
       {q.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : q.error ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />
         : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} /> : (
-          <DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={q.data} cards={['Type', 'Status']} pagination={q.data!.length > 50 ? { pageSize: 50 } : false} columns={[
+          <DataTable<Row> opens={{ to: (r) => `/documents/templates/${r.id}` }} rowKey="id" dataSource={q.data} cards={['Type', 'Status', 'Approval']} pagination={q.data!.length > 50 ? { pageSize: 50 } : false} columns={[
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             { title: 'Type', render: (_, r) => KINDS.find((k) => k.value === r.kind)?.label },
             { title: 'Status', render: (_, r) => <Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status> },
+            { title: 'Approval', render: (_, r) => { const a = approvalOf(r); return a && <Status tone={a.tone}>{a.label}</Status>; } },
             { title: 'Category', render: (_, r) => (r.category ? option('document_category', r.category)?.label : null) },
             { title: 'Version', dataIndex: 'version', align: 'right' },
             { title: 'Times used', align: 'right', render: (_, r) => r.times_used ?? 0 },

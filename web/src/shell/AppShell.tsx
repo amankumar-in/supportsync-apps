@@ -41,6 +41,7 @@ import { Viewers } from './Viewers';
 import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar } from './BulkBar';
 import { PausedServices } from './Paused';
+import { TemplateApprovals } from './TemplateApproval';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
@@ -183,7 +184,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><PausedServices /><SetupWatch /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SetupWatch /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}

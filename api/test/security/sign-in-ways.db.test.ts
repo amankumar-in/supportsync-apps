@@ -27,7 +27,7 @@ describe.skipIf(!url)('signing in as staff', () => {
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); ({ env } = await import('../../src/env.js')); await (await import('../../src/db/migrate.js')).runMigrations(); const { syncObjectTables } = await import('../../src/platform/ddl.js'); await syncObjectTables();
     app = await (await import('../../src/app.js')).buildApp({ logger: false }); await syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const agency = await createAgency({ name: 'ZZTEST Ways Agency', slug: `zztest-ways-${at}`, timezone: 'America/Los_Angeles' }); agencyId = agency.id; roles = agency.roles as Record<string, string>;
-    for (const [name, role] of [['ada', 'agency_admin'], ['ben', 'care_manager'], ['cat', 'care_manager'], ['dan', 'care_manager'], ['eve', 'care_manager']] as const) ids[name] = await addUserToAgency({ agencyId, roleId: roles[role]!, name: `ZZTEST ${name}`, email: mail(name), password: PASS });
+    for (const [name, role] of [['ada', 'agency_admin'], ['ben', 'care_manager'], ['cat', 'care_manager'], ['dan', 'care_manager'], ['eve', 'care_manager'], ['flo', 'agency_admin']] as const) ids[name] = await addUserToAgency({ agencyId, roleId: roles[role]!, name: `ZZTEST ${name}`, email: mail(name), password: PASS });
   }, 120_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
 
@@ -78,5 +78,15 @@ describe.skipIf(!url)('signing in as staff', () => {
     await real(true, { adminDeviceKeys: true, usOnly: true }); const us = { 'cf-ipcountry': 'US' }; const away = { 'cf-ipcountry': 'FR' }; expect((await new Browser(away).password('ada')).b.code).toBe('OUTSIDE_US'); expect((await new Browser().password('ada')).b.code).toBe('OUTSIDE_US');
     await db.queryAs('sign-in', `delete from passkey where user_id = $1`, [ids.ada]); const b = new Browser(us); await b.password('ada'); const synced = key(true); expect((await b.add(synced)).s).toBe(200); expect((await b.meta()).b.message).toMatch(/stays on one device/);
     expect((await new Browser(away).passkey(synced)).b.code).toBe('OUTSIDE_US'); const bound = key(); expect((await b.add(bound)).s).toBe(200); expect((await b.meta()).s).toBe(200); const own = new Browser(us); await own.passkey(bound); expect((await own.meta()).s).toBe(200);
+  });
+  it('asks for the passkey again before a document marked sensitive, a quarter of an hour after sign-in; a demo asks once a day', async () => {
+    const { ctxForUser } = await import('../../src/modules/reports/store.js'); const { inAgency } = await import('../../src/db/scope.js'); const engine = await import('../../src/platform/engine.js'); const flo = (await ctxForUser(agencyId, ids.flo!))!;
+    const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js'); const made = async (sensitive: boolean) => inAgency(agencyId, async () => { const d = await createDocumentFromBuffer(flo, Buffer.from('ZZTEST words'), { name: 'zztest.txt', mime: 'text/plain' }); if (sensitive) await engine.updateRecord(flo, 'document', d.id, { sensitive: true }, { system: true, skipHooks: true }); return d.id; });
+    const secret = await made(true); const plain = await made(false);
+    const older = (hours: number) => db.queryAs('sign-in', `update session set created_at = now() - $2::int * interval '1 hour' where user_id = $1`, [ids.flo, hours]);
+    await real(true); const b = new Browser(); await b.password('flo'); await b.add(key()); const open = (id: string) => b.send('GET', `/api/documents/${id}/text?reason=ZZTEST`);
+    expect((await open(secret)).s).toBe(200);
+    await db.query(`update agency set settings = jsonb_set(settings, '{platform,baaReference}', '"ZZ-1"') where id = $1`, [agencyId]); await older(1); await db.queryAs('sign-in', `delete from signing_ok where user_id = $1`, [ids.flo]); expect((await open(secret)).b.code).toBe('identity_needed'); expect((await open(plain)).s).toBe(200);
+    await real(false); expect((await open(secret)).s).toBe(200);
   });
 });

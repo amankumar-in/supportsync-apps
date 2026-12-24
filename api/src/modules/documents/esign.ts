@@ -18,7 +18,6 @@ import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from 
 import { verifyPassword } from 'better-auth/crypto';
 import sharp from 'sharp';
 import { audit } from '../../platform/audit.js';
-import { draftAllowed } from '../consents/forms.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { checkIdentity } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
@@ -52,7 +51,7 @@ import {
 } from './signing.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { assertOffered } from '../setup/offered.js';
-import { getTemplate } from './templates.js';
+import { assertWordingApproved, getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
 
@@ -269,16 +268,12 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
 }
 
 /** What a signable template must carry before it is used, and the reviews real members need (FORM-188 to FORM-191). Consent forms are held to the same rules when their wording is approved. */
-async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null) {
+async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null, episodeId: string | null = null) {
+  await assertWordingApproved(ctx, template, { memberId, episodeId });
   if (template.kind !== 'signable' || template.consent_type) return;
   const facts = { title: template.name, body: template.body, file: Boolean(template.blank_document_id), summary: template.summary, what_it_means: template.what_it_means, check_question: template.check_question, check_options: template.check_options, check_answer: template.check_answer, font_size: template.font_size, release: template.category === 'release' };
   const problem = signableProblem(facts) ?? releaseProblem(facts);
   if (problem) throw badRequest(problem);
-  const member = memberId ? await getRecord(ctx, 'member', memberId, { system: true }).catch(ifMissing(null)) : null;
-  // Without a member (people outside, or a member not named yet) only an agency that works with fictional people may use wording nobody approved.
-  if (draftAllowed(ctx.agency, (member ?? {}) as Record<string, unknown>)) return;
-  if (!String(template.lawyer_approval ?? '').trim()) throw badRequest('This template has no lawyer approval on record, so it can be used with fictional members only. Add the approval reference on the template.');
-  if (String(template.language ?? 'English').toLowerCase() !== 'english' && !String(template.translator_review ?? '').trim()) throw badRequest('This template has no translator review on record. Add who reviewed the translation before using it.');
 }
 
 export async function createRequest(ctx: Ctx, input: CreateInput): Promise<RequestRow> {
@@ -294,7 +289,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
-    await templateGate(ctx, template, subject.memberId); await assertOffered(ctx, template, subject);
+    await templateGate(ctx, template, subject.memberId, subject.episodeId); await assertOffered(ctx, template, subject);
     const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));

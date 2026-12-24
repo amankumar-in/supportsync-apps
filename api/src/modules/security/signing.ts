@@ -13,6 +13,7 @@ import { requireMember, type Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { prove, proofWays } from '../portal/step-up.js';
 import { wrongEntries } from './signals.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -40,13 +41,19 @@ export const STEP_UP_ROUTES = new Set([
   'GET /api/readiness/export', 'POST /api/automation/rules/:id/enable', 'POST /api/workflow/definitions/:id/publish', 'POST /api/foster/settings/on', 'POST /api/foster/settings/off', 'PUT /api/meds/settings', 'PATCH /api/time/settings', 'POST /api/approvals/processes', 'PUT /api/approvals/processes/:id', 'POST /api/automation/rules/:id/restore', 'POST /api/health-exchange/apps/:id/secret', 'POST /api/compliance/holds', 'POST /api/billing/batches/:id/transmit', 'POST /api/members/:id/portal/grants/:grant/approve',
 ]);
 /** The same for named actions. Opening a record in an emergency is never slowed down; its review is asked for. */
-export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_member_record', 'confirm_final_export', 'instruct_agreement_end', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device', 'add_staff_role', 'remove_staff_role', 'copy_staff_access', 'move_role_holders', 'set_document_category_access', 'set_access_end', 'set_access_limits', 'show_confidential_address', 'change_confidential_address', 'decide_tag_approval', 'grant_trainee_access', 'set_trainee_hold_access', 'decide_support_access', 'save_rule_access', 'save_rule_destination', 'set_feature', 'restore_setup_change', 'reset_setup_item', 'install_starter_package', 'take_back_package', 'save_identity_provider', 'set_identity_provider_on', 'remove_identity_provider', 'remove_sign_on_domain', 'require_single_sign_on']);
+export const STEP_UP_ACTIONS = new Set(['open_restricted_records', 'export_staff_list', 'decide_restricted_opening', 'set_restricted_emergency', 'review_emergency_access', 'unlock_user', 'request_data_export', 'decide_data_export', 'export_member_record', 'confirm_final_export', 'instruct_agreement_end', 'export_calendar', 'export_setup_history', 'grant_controlled_access', 'remove_offline_device', 'add_staff_role', 'remove_staff_role', 'copy_staff_access', 'move_role_holders', 'set_document_category_access', 'set_access_end', 'set_access_limits', 'show_confidential_address', 'change_confidential_address', 'decide_tag_approval', 'grant_trainee_access', 'set_trainee_hold_access', 'decide_support_access', 'save_rule_access', 'save_rule_destination', 'set_feature', 'restore_setup_change', 'reset_setup_item', 'install_starter_package', 'take_back_package', 'save_identity_provider', 'set_identity_provider_on', 'remove_identity_provider', 'remove_sign_on_domain', 'require_single_sign_on']);
+/** Steps about one record or one person that came later than the others. In a demo, where every person is made up, these ask only when the sign-in itself is older than a working day. */
+const ABOUT_ONE_RECORD = new Set(['show_confidential_address', 'change_confidential_address', 'decide_tag_approval', 'grant_trainee_access', 'set_trainee_hold_access', 'set_access_limits']);
+const DEMO_MINUTES = 12 * 60;
 const STEP_UP_MINUTES = 15;
 const risky = (request: FastifyRequest) => { const url = request.routeOptions.url ?? ''; return url === '/api/actions/:name' ? STEP_UP_ACTIONS.has((request.params as { name?: string }).name ?? '') : STEP_UP_ROUTES.has(`${request.method} ${url}`); };
-async function provenLately(request: FastifyRequest): Promise<boolean> { const s = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session; return s ? provenIn(s.userId, s) : false; }
+/** For a step that is risky only sometimes, such as opening a document marked sensitive: the page asks for the password and sends the request again. */
+export async function assertProvenLately(request: FastifyRequest): Promise<void> { if (!(await provenLately(request)) && !(await enoughInDemo(request))) throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to go on.'); }
+async function provenLately(request: FastifyRequest, minutes = STEP_UP_MINUTES): Promise<boolean> { const s = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session; return s ? provenIn(s.userId, s, minutes) : false; }
+const enoughInDemo = async (request: FastifyRequest): Promise<boolean> => isFictionalOnly((await requireMember(request)).agency) && provenLately(request, DEMO_MINUTES);
 /** Whether the person proved who they are in this sign-in in the last 15 minutes. Signing in counts. */
-export async function provenIn(userId: string, session: { id: string; createdAt: Date | string }): Promise<boolean> {
-  const from = new Date(now().getTime() - STEP_UP_MINUTES * 60_000);
+export async function provenIn(userId: string, session: { id: string; createdAt: Date | string }, minutes = STEP_UP_MINUTES): Promise<boolean> {
+  const from = new Date(now().getTime() - minutes * 60_000);
   // An identity provider may let somebody in from an earlier sign-in of its own: that proves nothing about who sits here now.
   const [quiet] = await queryAs('sign-in', `select 1 from session_fact where session_id = $1 and method = 'sso' and fresh is not true`, [session.id]);
   return (!quiet && new Date(session.createdAt) >= from) || (await queryAs('sign-in', `select 1 from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [userId, session.id, from])).length > 0;
@@ -104,6 +111,7 @@ export function registerSigning(app: FastifyInstance): void {
   });
   app.addHook('preHandler', async (request) => {
     if (!risky(request) || (await provenLately(request))) return; await requireMember(request);
+    if (ABOUT_ONE_RECORD.has((request.params as { name?: string } | undefined)?.name ?? '') && (await enoughInDemo(request))) return;
     throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to go on.');
   });
   // A signature that was refused gives the check back, so the person fixes the note and does not type twice. Its time stays the same, and a newer check wins.

@@ -107,7 +107,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: 'shield', description: 'Security, audit log, disclosure log', pages: [
-    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Protected rules', path: '/setup/protected-rules', keywords: 'guardrails cannot change law limits HIPAA Part 2 source' }, { label: 'Support access', path: '/admin/support-access', permission: 'setup.users', keywords: 'SupportSync support vendor access approve ticket operator lockbox' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach incident types mandated reports health plan requirements' }, { label: 'Data export', path: '/admin/data-export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Setup history', path: '/setup/history', permission: 'setup.customize', keywords: 'configuration changes versions restore undo who changed setup audit trail' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' },
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Protected rules', path: '/setup/protected-rules', keywords: 'guardrails cannot change law limits HIPAA Part 2 source' }, { label: 'Support access', path: '/admin/support-access', permission: 'setup.users', keywords: 'SupportSync support vendor access approve ticket operator lockbox' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach incident types mandated reports health plan requirements' }, { label: 'Data export', path: '/admin/data-export', permission: 'data.export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Setup history', path: '/setup/history', permission: 'setup.customize', keywords: 'configuration changes versions restore undo who changed setup audit trail' }, { label: 'Audit log', path: '/setup/audit', permission: 'audit.view', keywords: 'audit trail logs history HIPAA access log' },
   ] },
 ];
 
@@ -173,8 +173,10 @@ export function buildAreas(objects: ObjectDef[], can: (permission: string) => bo
 
 export function buildAdmin(objects: ObjectDef[], can: (permission: string) => boolean, off: string[] = []): AdminGroup[] {
   if (!isAdmin(can)) return [];
+  // Who does not configure the agency gets the pages that name a permission this person holds, and nothing else.
+  const all = configures(can);
   return ADMIN.map((g) => {
-    const pages = g.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
+    const pages = g.pages.filter((p) => all || (p.permission && can(p.permission))).map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
     return { key: g.key, label: g.label, icon: g.icon, description: g.description, pages, prefixes: prefixesOf(pages, g.pages, objects) };
   }).filter((g) => g.pages.length > 0);
 }
@@ -187,7 +189,10 @@ export function phoneAreas(areas: NavArea[], can: (permission: string) => boolea
   const order = can('billing.post') && !can('note.create') ? ['home', 'tasks', 'billing', 'members', 'inbox'] : !can('member.view') ? ['home', 'tasks', 'calendar', 'partners', 'referrals', 'inbox'] : ['home', 'tasks', 'calendar', 'members', 'inbox'];
   return order.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
 }
-export const isAdmin = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
+const configures = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
+/** The Privacy Officer opens Admin too, with only the pages about privacy (PLAT-248). */
+export const isAdmin = (can: (permission: string) => boolean) => configures(can) || can('compliance.manage');
+export const seesSetup = configures;
 
 const matches = (pathname: string, prefix: string) => (prefix === '/' ? pathname === '/' : pathname === prefix || pathname.startsWith(`${prefix}/`));
 

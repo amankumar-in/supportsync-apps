@@ -28,7 +28,7 @@ defineAction({
     const csv = toCsv([['Name', 'Legal name', 'Email', 'Job title', 'Role', 'Additional roles', 'Team', 'Site', 'Programs', 'Supervisor', 'Access', 'Start date', 'Access ends', 'Sensitive tags', 'Authenticator app', 'Last sign-in'],
       ...list.map((p) => [p.name, p.legal_name ?? '', p.email, p.job_title ?? '', p.role_name, p.more_roles.join('; '), p.team_name ?? '', p.site_name ?? '', p.program_ids.map((id) => programs.get(id)).filter(Boolean).join('; '), p.supervisor_name ?? '', status[p.account_status] ?? p.account_status, p.start_date ? usDay(p.start_date) : '', more.get(p.user_id)?.ends ? usDay(more.get(p.user_id)!.ends!) : '',
         (p.tags ?? []).map((t) => SENSITIVE_TAGS[t]).join('; '), more.get(p.user_id)?.two_factor ? 'On' : 'Off', p.last_sign_in ? day.format(new Date(p.last_sign_in)) : ''])]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', summary: `Exported the staff list (${count(list.length, 'person', 'people')})`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', summary: `Exported the staff list (${count(list.length, 'person', 'people')})`, rows: list.length, ip: ctx.ip, userAgent: ctx.userAgent });
     return { name: 'staff.csv', csv: `\uFEFF${csv}`, lines: list.length };
   },
 });
