@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { templateSubtask } from '../../../web/src/modules/tasks/templateLines.js';
+
+// The web file is read by its address, so that the type check of the server does not take it in.
+const source = new URL('../../../web/src/modules/tasks/templateLines.ts', import.meta.url).pathname;
+const { templateSubtask } = await import(/* @vite-ignore */ source) as { templateSubtask: (line: string) => { subject: string; days: number | null } };
 
 describe('the subtask lines of a task template (TASK-074)', () => {
   it('reads how many days after the task a subtask is due', () => {

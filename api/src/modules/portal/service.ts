@@ -20,7 +20,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, getRecord, normalizePhone, picklistOptions, updateRecord, visibleIds } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import {
@@ -465,11 +465,11 @@ export async function flagOverdueTodos(): Promise<number> {
 export interface TodoRow {
   id: string; agency_id: string; member_id: string; kind: string; title: string; detail: string | null; question: string | null; due_on: string | null; status: string; only_member: boolean;
   /** The approved Spanish of the template it was made from. Empty for wording staff typed. */ spanish: { title: string; question: string | null; detail: string | null } | null;
-  response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null } } | null;
+  response: { text?: string; choice?: string; category?: UploadCategory; file?: { name: string; mime: string; size: number; sha256: string; document_id?: string | null }; /** Finished by staff with the member. */ method?: 'in_person' | 'phone'; present?: string } | null;
   responded_at: Date | null; responded_as: string | null; responded_name: string | null; verified_by_name: string | null; verified_at: Date | null; return_reason: string | null; cancel_reason: string | null;
-  episode_id: string | null; fact: TodoFact | null; notice: TodoNotice | null; call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
+  episode_id: string | null; fact: TodoFact | null; source_task_id: string | null; notice: TodoNotice | null; call_requested_at: Date | null; task_id: string | null; created_by: string; created_by_name: string; created_at: Date; updated_at: Date;
 }
-const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at, notice, episode_id, fact`;
+const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, due_on::text as due_on, status, only_member, spanish, response, responded_at, responded_as, responded_name, verified_by_name, verified_at, return_reason, cancel_reason, call_requested_at, task_id, created_by, created_by_name, created_at, updated_at, notice, episode_id, fact, source_task_id`;
 
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
@@ -541,6 +541,7 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_account_id = $5, responded_as = $6, responded_name = $7, return_reason = null, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, view.agency.id, JSON.stringify(response), at, view.account?.id ?? null, actorKind(view), view.actorName]);
+  if (todo.source_task_id) await onSourceTask(view.agency.id, todo.source_task_id, `Member reported, not verified: “${todo.title}”`, [response.choice, response.text, response.file ? `File: ${response.file.name}` : null].filter(Boolean).join(' · '), null, response.file?.document_id);
   // Answering settles the call and the chase. What was sent then reaches a person: "needs change" at once (PORT-077),
   // an answer or a file to be checked. Ticking "I have read this" leaves nothing to check.
   const staffSide = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
@@ -1266,7 +1267,14 @@ async function spanishOfTodo(ctx: Ctx, templateId: string, said: { kind: string;
   return same ? { title: es.subject.trim(), question: asks ? es.body.trim() : null, detail: asks ? null : es.body.trim() } : null;
 }
 
-export async function createTodo(ctx: Ctx, memberId: string, input: { kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null; episode_id?: string | null; fact?: string | null; /** The words are Spanish: staff wrote or checked them in Spanish. */ in_spanish?: { title: string }; /** The work it stands for (clinical/plan-work.ts). */ source_key?: string | null }) {
+/** What happens to a to-do is told on the staff task it was made from, with the file the member sent (TASK-205, TASK-220). */
+async function onSourceTask(agencyId: string, taskId: string, subject: string, body: string | null | undefined, userId: string | null, documentId?: string | null): Promise<void> {
+  const at = now();
+  await query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1, 'task', $2, 'note', $3, $4, $5, $6, $5, $5)`, [agencyId, taskId, subject.slice(0, 300), body ?? null, at, userId]);
+  if (documentId) await query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1, $2, 'task', $3, $4) on conflict do nothing`, [agencyId, documentId, taskId, at]);
+}
+
+export async function createTodo(ctx: Ctx, memberId: string, input: { /** The staff task it was made from. */ task_id?: string | null; kind: string; title: string; detail?: string | null; question?: string | null; due_on?: string | null; only_member?: boolean; template_id?: string | null; episode_id?: string | null; fact?: string | null; /** The words are Spanish: staff wrote or checked them in Spanish. */ in_spanish?: { title: string }; /** The work it stands for (clinical/plan-work.ts). */ source_key?: string | null }) {
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) throw notFound('Member');
   if (!(TODO_KINDS as readonly string[]).includes(input.kind)) throw badRequest('Choose what kind of to-do this is.');
@@ -1294,10 +1302,13 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if (fact && input.kind !== 'confirm') throw badRequest('Only a to-do that asks the member to confirm can show what is on file.');
   if (fact && !(await verifiedFact(ctx.agency.id, memberId, fact))) throw badRequest(`The member’s ${fact === 'phone' ? 'phone number' : 'email'} is not confirmed, so it cannot be shown to them. Ask them what it is instead.`);
   if (input.episode_id && !(await query(`select 1 from o_episode where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.episode_id, memberId])).length) throw badRequest('Choose an Episode of this member.');
+  // Made from a staff task (TASK-205): it has to be a task of this member that the person may open.
+  if (input.task_id && (await getRecord(ctx, 'task', input.task_id)).member_id !== memberId) throw fieldError('task_id', 'Choose a task of this member.');
   const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : standardSpanish(input.kind, { title, question, detail });
   const at = now();
-  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
+  const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key, source_task_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16) returning id`,
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? false), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null, input.task_id ?? null]);
+  if (input.task_id) await onSourceTask(ctx.agency.id, input.task_id, `Asked the member: “${title}”`, question ?? detail, ctx.user.id);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
@@ -1350,16 +1361,28 @@ export async function staffTodoAction(ctx: Ctx, todoId: string, action: 'verify'
 }
 
 /** Staff record the member's answer after a call or visit. It stays unverified until someone verifies it (PORT-244). */
-export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: string | null; choice?: string | null }) {
+/** Staff finish any to-do together with the member (TASK-214): how it was done and who was there are part of the record. It then waits to be verified like any other. */
+export async function staffAnswerTodo(ctx: Ctx, todoId: string, input: { text?: string | null; choice?: string | null; method?: string | null; present?: string | null; document_id?: string | null }) {
   const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
   if (!todo) throw notFound('To-do');
   if (!todoCanRespond(todo)) throw badRequest('This to-do already has a response.');
-  if (todo.kind === 'upload') throw badRequest('Add the file from the member’s documents, then cancel this to-do with a note.');
-  const problem = responseProblem(todo.kind, { text: input.text, choice: input.choice });
+  if (input.method !== 'in_person' && input.method !== 'phone') throw fieldError('method', 'How it was done: choose in person or by phone.');
+  const present = clip(input.present, 200);
+  if (!present) throw fieldError('present', 'Who was there is required.');
+  let file: NonNullable<TodoRow['response']>['file'];
+  if (todo.kind === 'upload') {
+    if (!input.document_id) throw fieldError('document_id', 'Choose the file. Add it to the member’s documents first.');
+    await getRecord(ctx, 'document', input.document_id);
+    const [doc] = await query<{ name: string; mime: string; size: string; sha256: string }>(`select name, mime, size, sha256 from o_document where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.document_id, todo.member_id]);
+    if (!doc) throw fieldError('document_id', 'Choose a file of this member.');
+    file = { name: doc.name, mime: doc.mime, size: Number(doc.size), sha256: doc.sha256, document_id: input.document_id };
+  }
+  const problem = responseProblem(todo.kind, { text: input.text, choice: input.choice, hasFile: Boolean(file) });
   if (problem) throw badRequest(problem);
   const at = now();
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_as = 'staff', responded_name = $5, updated_at = $4 where id = $1 and agency_id = $2`,
-    [todo.id, ctx.agency.id, JSON.stringify({ text: clip(input.text, 4000) || undefined, choice: input.choice || undefined }), at, ctx.user.name]);
+    [todo.id, ctx.agency.id, JSON.stringify({ text: clip(input.text, 4000) || undefined, choice: input.choice || undefined, method: input.method, present, file }), at, ctx.user.name]);
+  if (todo.source_task_id) await onSourceTask(ctx.agency.id, todo.source_task_id, `Answered with the member ${input.method === 'phone' ? 'by phone' : 'in person'}, not verified: “${todo.title}”`, [input.choice, clip(input.text, 4000), file ? `File: ${file.name}` : null, `Present: ${present}`].filter(Boolean).join(' · '), ctx.user.id, file?.document_id);
   // The call was made: that task is done. What was written down still waits to be verified.
   await closeTodoWork(ctx, todo.id, ['call', 'overdue', 'ask']);
   await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_answered_by_staff', detail: { id: todo.id } });

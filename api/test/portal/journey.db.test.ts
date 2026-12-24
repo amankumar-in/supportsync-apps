@@ -656,6 +656,28 @@ describe.skipIf(!url)('member app journey', () => {
     }
   });
 
+  it('lets staff finish a to-do with the member, saying how and who was there (TASK-214)', async () => {
+    const id = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'ZZTEST best time', question: 'When can we call?' })).json().id as string;
+    const answer = (body: Record<string, unknown>) => call('POST', `/api/members/${memberId}/portal/todos/${id}/answer`, staff, body);
+    expect((await answer({ text: 'Mornings' })).statusCode).toBe(400);
+    expect((await answer({ text: 'Mornings', method: 'phone' })).statusCode).toBe(400);
+    const done = await answer({ text: 'Mornings', method: 'phone', present: 'The member and a sister' }); expect(done.statusCode, done.body).toBe(200);
+    const [row] = await db.query<{ status: string; responded_as: string; response: { method: string; present: string } }>(`select status, responded_as, response from portal_todo where id = $1`, [id]);
+    expect(row).toMatchObject({ status: 'reported', responded_as: 'staff', response: { method: 'phone', present: 'The member and a sister' } });
+  });
+
+  it('links a to-do to the staff task it was made from, and brings the answer and its file back to it (TASK-205, TASK-220)', async () => {
+    const task = (await call('POST', '/api/o/task', staff, { subject: 'ZZTEST get the lease', member_id: memberId, due_date: '2030-01-05' })).json().id as string;
+    const made = await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'ZZTEST your lease', question: 'Where is it?', task_id: task }); expect(made.statusCode, made.body).toBe(201);
+    const id = made.json().id as string;
+    expect((await call('POST', `/api/portal/todos/${id}/respond`, member, { text: 'In the blue folder.' })).statusCode).toBe(200);
+    const lines = await db.query<{ subject: string; body: string | null }>(`select subject, body from activity where object = 'task' and record_id = $1 order by created_at`, [task]);
+    expect(lines.map((l) => l.subject)).toEqual(expect.arrayContaining(['Asked the member: “ZZTEST your lease”', 'Member reported, not verified: “ZZTEST your lease”']));
+    expect(lines.some((l) => l.body === 'In the blue folder.')).toBe(true);
+    const otherMember = (await call('POST', '/api/o/member', staff, { first_name: 'ZZTEST', last_name: 'Another', date_of_birth: '1980-01-01' })).json().id as string;
+    expect((await call('POST', `/api/members/${otherMember}/portal/todos`, staff, { kind: 'review', title: 'ZZTEST x', detail: 'y', task_id: task })).statusCode).toBe(400);
+  });
+
   it('tells the member about a new to-do in neutral words, and keeps why when it cannot', async () => {
     const make = () => call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Secret words that must not leave.' });
     await db.query(`update o_member set ok_text = true, ok_email = true where id = $1`, [memberId]);
