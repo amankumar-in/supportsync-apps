@@ -10,10 +10,11 @@ import { DataTable } from '../../platform/DataTable';
 import { Facts, Head, Nothing, Page, Section } from '../../ui/Page';
 import '../../styles/documents-files.css';
 import { act, errorText, formatBytes } from './api';
+import { CopyAccess, Scanners, StoppedFiles } from './Arrivals';
 
 interface Category { value: string; label: string; required_fields: string[]; folders: Record<string, string> }
 interface Setup {
-  settings: { public_links: boolean; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
+  settings: { public_links: boolean; guest_links: boolean; share_domains: string[]; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; categories: Category[]; tags: Array<{ tag: string; color: string }>; types: string[];
   usage: { bytes: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
 }
 const DETAILS = [{ value: 'document_date', label: 'Document date' }, { value: 'expires_on', label: 'Expiration date' }, { value: 'member_id', label: 'Member' }, { value: 'description', label: 'Description' }];
@@ -53,6 +54,8 @@ export function DocumentAdminPage() {
           }, 'Settings saved')}>
             <Section title="Sharing">
               <Form.Item name="public_links" label="Links for anyone, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
+              <Form.Item name="guest_links" label="Email invitations to outside people, for documents about no member" valuePropName="checked"><Switch /></Form.Item>
+              <Form.Item name="share_domains" label="Share only with addresses at these domains" extra="With a domain here, links for anyone stop working." rules={[{ validator: (_, v: string[] | undefined) => ((v ?? []).every((x) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(x.trim())) ? Promise.resolve() : Promise.reject(new Error('Type a domain such as partner.example.org.'))) }]}><Select mode="tags" tokenSeparators={[',', ' ', ';']} open={false} suffixIcon={null} placeholder="Any domain" /></Form.Item>
               <Form.Item name="upload_links" label="Upload links for outside people" valuePropName="checked"><Switch /></Form.Item>
             </Section>
             <Section title="Keeping">
@@ -81,6 +84,8 @@ export function DocumentAdminPage() {
             </Section>
           </>
         ) },
+        { key: 'arrivals', label: 'Scanners and fax', children: <Scanners /> },
+        { key: 'stopped', label: 'Virus check', children: <StoppedFiles /> },
         { key: 'usage', label: 'Usage', children: (
           <>
             <Facts items={[['Used', `${formatBytes(d.usage.bytes)}`], ['Documents', d.usage.documents.toLocaleString('en-US')], ['Versions', d.usage.versions.toLocaleString('en-US')], ['In trash', d.usage.trashed.toLocaleString('en-US')]]} />
@@ -92,6 +97,7 @@ export function DocumentAdminPage() {
           </>
         ) },
         { key: 'reports', label: 'Outside sharing', children: <Report /> },
+        { key: 'access', label: 'Copy access', children: <CopyAccess /> },
       ]} />
       {editing && (
         <Drawer open title={editing.label} onClose={() => setEditing(null)} destroyOnHidden>

@@ -16,20 +16,22 @@ import { createRecord, deleteRecord, RESTRICTED, updateRecord } from '../../plat
 import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
-  addVersion, allFolders, assertRecordAccess, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
+  addVersion, allFolders, assertRecordAccess, assertTakesAway, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
   memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery, CURRENT_COPY, searchableText } from './files.js';
 import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
 import { canReadPdfText } from './text.js';
-import { assertLevel, folderAccess } from './access.js';
+import { assertLevel, atLeast, folderAccess, hiddenFolderIds } from './access.js';
 import { markUnfiled, mayFile } from './intake.js';
 import { librarySettings } from './library-settings.js';
 import { lockOf } from './library.js';
 import { openTarget } from './sharing.js';
+import { refuseLeaving } from '../../platform/holds.js';
+import { watermarked } from './public-files.js';
 import { assertAllowedType, storeUpload, uploadHome } from './uploads.js';
 import { buildZip, uniqueNames } from './zip.js';
 
 const flag = z.enum(['1', 'true', '0', 'false']).optional().transform((v) => v === '1' || v === 'true');
-const listSchema = z.object({
+const listSchema = z.object({ within: z.string().uuid().optional(),
   folder: z.string().optional(), q: z.string().max(200).optional(), category: z.string().optional(), tag: z.string().optional(), kind: z.string().optional(), member: z.string().uuid().optional(),
   object: z.string().optional(), record: z.string().uuid().optional(), view: z.enum(['folder', 'all', 'recent', 'starred', 'mine', 'shared', 'expiring', 'trash']).optional(), owner: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), type: z.string().optional(), signature: z.string().optional(),
   sensitive: flag, sort: z.string().optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(500).optional(),
@@ -82,7 +84,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document.view');
     const folders = await allFolders(ctx.agency.id);
-    const blocked = blockedFolderIds(ctx, folders);
+    const blocked = blockedFolderIds(ctx, folders); const hidden = hiddenFolderIds(ctx, folders);
     const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
     const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
@@ -92,7 +94,7 @@ export async function fileRoutes(app: FastifyInstance) {
     const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'} group by tag order by 2 desc limit 60`, [ctx.agency.id]);
     const scanner = virusScanner();
     return {
-      folders: folders.filter((f) => !blocked.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, count: byFolder.get(f.id) ?? 0 })),
+      folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
       usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
       limits: { maxBytes: MAX_FILE_BYTES, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
@@ -105,13 +107,13 @@ export async function fileRoutes(app: FastifyInstance) {
     if (q.object && q.record) await assertRecordAccess(ctx, q.object, q.record);
     if (q.member) await assertRecordAccess(ctx, 'member', q.member);
     if (q.view === 'trash' && !ctx.can('document.delete') && !ctx.can('data.restore')) throw forbidden('Your role does not allow you to open the trash.');
-    const view = q.view ?? (q.q || q.category || q.tag || q.kind || q.type || q.signature || q.sensitive || q.object || q.member || q.owner || q.from || q.to ? 'all' : 'folder');
+    const view = q.view ?? (q.q || q.category || q.tag || q.kind || q.type || q.signature || q.sensitive || q.object || q.member || q.owner || q.within || q.from || q.to ? 'all' : 'folder');
     const input: ListQuery = {
       q: q.q, category: q.category, tag: q.tag, kind: q.kind, memberId: q.member, object: q.object, recordId: q.record, fileType: q.type, signature: q.signature, sensitive: q.sensitive || undefined,
       sort: q.sort, dir: q.dir, page: q.page, pageSize: q.pageSize, viaRecord: Boolean((q.object && q.record) || q.member),
-      shared: view === 'shared', ownerId: q.owner, from: q.from, to: q.to, inFolder: view === 'folder', folderId: q.folder && isUuid(q.folder) ? q.folder : null, trash: view === 'trash', recent: view === 'recent', starred: view === 'starred', mine: view === 'mine', expiring: view === 'expiring',
+      shared: view === 'shared', ownerId: q.owner, within: q.within, from: q.from, to: q.to, inFolder: view === 'folder', folderId: q.folder && isUuid(q.folder) ? q.folder : null, trash: view === 'trash', recent: view === 'recent', starred: view === 'starred', mine: view === 'mine', expiring: view === 'expiring',
     };
-    if (view === 'folder' && input.folderId && blockedFolderIds(ctx, await allFolders(ctx.agency.id)).has(input.folderId)) throw forbidden('Your role cannot open this folder.');
+    if (view === 'folder' && input.folderId && hiddenFolderIds(ctx, await allFolders(ctx.agency.id)).has(input.folderId)) throw forbidden('Your role cannot open this folder.');
     return listDocuments(ctx, input);
   });
 
@@ -192,6 +194,8 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
   const sendContent = async (ctx: Ctx, request: FastifyRequest<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>, reply: FastifyReply) => {
     const q = z.object({ version: z.coerce.number().int().min(1).optional(), download: flag, neutral: flag, reason: z.string().max(300).optional(), print: flag }).parse(request.query);
     const doc = await getDocument(ctx, request.params.id, { deleted: true });
+    const looksOnly = !doc.deleted_at && !atLeast((await openTarget(ctx, { type: 'file', id: doc.id })).level, 'viewer');
+    if (looksOnly && (q.download || q.print)) await assertTakesAway(ctx, doc);
     // Sensitive files are opened only with a stated reason, which is kept in the audit trail.
     if (doc.sensitive && !q.reason?.trim()) throw new HttpError(428, 'reason_required', 'Say why you are opening this sensitive document. Your reason is recorded.');
     let file = { sha256: doc.sha256, mime: doc.mime, name: doc.name, version: doc.version };
@@ -201,11 +205,13 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
       file = old;
     }
     if (q.download && !ctx.can('document.view')) throw forbidden();
-    const data = await readBlob(ctx.agency.id, file.sha256);
+    let data = await readBlob(ctx.agency.id, file.sha256);
+    // What a previewer sees carries their name, so that a picture of the screen says whose it was.
+    if (looksOnly && (file.mime === 'application/pdf' || file.mime.startsWith('image/'))) data = await watermarked(data, file.mime, `${ctx.user.name} · ${agencyToday(ctx)}`);
     await logAccess(ctx, doc, q.print ? 'print' : q.download ? 'download' : 'view', `${q.print ? 'Printed' : q.download ? 'Downloaded' : 'Opened'} version ${file.version}`, q.reason?.trim());
     // "Neutral" names carry no member's name, for files that will be uploaded to a plan's portal.
     const name = q.neutral ? `${doc.number}${doc.extension ? `.${doc.extension}` : ''}` : file.name;
-    return reply.header('content-type', file.mime).header('content-disposition', disposition(name, !q.download)).header('cache-control', 'private, no-store').header('x-document-sha256', file.sha256).send(data);
+    return reply.header('content-type', file.mime).header('content-disposition', disposition(name, !q.download)).header('cache-control', 'private, no-store').header('x-document-sha256', file.sha256).header('x-document-access', looksOnly ? 'preview' : 'full').send(data);
   };
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/text', async (request) => ({ text: await searchableText(await requireMember(request), request.params.id, z.string().max(300).optional().parse(request.query.reason)) }));
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/content', async (request, reply) => sendContent(await requireMember(request), request, reply));
@@ -220,7 +226,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
       const doc = await getDocument(ctx, request.params.id);
       const type = assertAllowedType(ctx, file.name, file.received.head);
       if (type.mime !== doc.mime && !(fields.allow_type_change === 'true')) throw badRequest(`The new version is a different kind of file (${type.extension.toUpperCase()}) from the current one (${(doc.extension ?? '').toUpperCase()}). Upload it as a new document, or confirm the change.`);
-      const kept = await keepBlob(ctx.agency.id, file.received, type.mime);
+      const kept = await keepBlob(ctx.agency.id, file.received, type.mime, file.name);
       files.shift();
       reply.code(201);
       return await addVersion(ctx, doc.id, { ...kept, mime: type.mime, name: type.mime === doc.mime ? doc.name : cleanName(file.name) }, fields.note?.trim() || null);
@@ -298,6 +304,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const entries = [];
     for (const [index, doc] of docs.entries()) {
       entries.push({ name: names[index]!, data: await readBlob(ctx.agency.id, doc.sha256) });
+      await assertTakesAway(ctx, doc);
       await logAccess(ctx, doc, 'download', 'Downloaded in a zip file', body.reason?.trim());
     }
     const zip = buildZip(entries, now());
@@ -346,6 +353,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     await editable(ctx, request.params.id);
     const inside = await query(`select 1 from o_document where agency_id = $1 and folder_id = $2 and deleted_at is null union all select 1 from o_document_folder where agency_id = $1 and parent_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, request.params.id]);
     if (inside.length) throw badRequest('This folder still has files or folders in it. Move or delete them first.');
+    await refuseLeaving(ctx.agency.id, request.params.id, null);
     await query(`delete from doc_shortcut where agency_id = $1 and folder_id = $2`, [ctx.agency.id, request.params.id]);
     await deleteRecord(ctx, 'document_folder', request.params.id);
     return reply.code(204).send();

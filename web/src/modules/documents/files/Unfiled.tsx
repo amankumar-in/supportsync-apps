@@ -30,12 +30,13 @@ export function Unfiled() {
   const [scanning, setScanning] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [splitting, setSplitting] = useState(false);
+  const [merging, setMerging] = useState<string[] | null>(null);
   const [cover, setCover] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const items = q.data?.items ?? [];
   const item = items.find((i) => i.document_id === chosen) ?? items[0];
   const categories = (picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
-  const add: MenuProps['items'] = [{ key: 'scan', label: 'Scan with camera', onClick: () => setScanning(true) }, ...(can('member.view') ? [{ key: 'cover', label: 'Print a cover sheet', onClick: () => setCover(true) }] : [])];
+  const add: MenuProps['items'] = [{ key: 'scan', label: 'Scan with camera', onClick: () => setScanning(true) }, ...(can('document.edit') && items.filter(mergeable).length > 1 ? [{ key: 'merge', label: 'Merge documents', onClick: () => setMerging(item && mergeable(item) ? [item.document_id] : []) }] : []), ...(can('member.view') ? [{ key: 'cover', label: 'Print a cover sheet', onClick: () => setCover(true) }] : [])];
 
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (q.error) return <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
@@ -71,8 +72,30 @@ export function Unfiled() {
       {scanning && <ScanDialog unfiled target={{ label: 'Unfiled' }} onClose={() => { setScanning(false); void q.refetch(); }} />}
       {arranging && item && <PageTools doc={item.document} mode="arrange" unfiled onClose={() => { setArranging(false); void q.refetch(); }} />}
       {splitting && item && <Split doc={item.document} categories={categories} onClose={() => { setSplitting(false); void refresh(); }} />}
+      {merging && <Merge items={items.filter(mergeable)} start={merging} onClose={(made) => { setMerging(null); if (made) setChosen(made); void refresh(); }} />}
       {cover && <CoverSheet categories={categories} onClose={() => setCover(false)} onError={(e) => void message.error(errorText(e))} />}
     </div>
+  );
+}
+
+/** One PDF is made from PDFs and pictures. What a cover sheet has filed is somebody's already. */
+const mergeable = (i: Item) => !i.needs_check && (i.document.mime === 'application/pdf' || i.document.mime.startsWith('image/'));
+function Merge({ items, start, onClose }: { items: Item[]; start: string[]; onClose: (made?: string) => void }) {
+  const { message } = App.useApp();
+  const [ids, setIds] = useState<string[]>(start);
+  const [name, setName] = useState(items.find((i) => i.document_id === start[0])?.document.name.replace(/\.[a-z0-9]{1,8}$/i, '') ?? '');
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { const made = await act<{ id: string }>('merge_unfiled_documents', { document_ids: ids, name: name.trim() }); void message.success('Documents merged'); onClose(made.id); }
+    catch (error) { void message.error(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Modal open title="Merge documents" okText="Merge" okButtonProps={{ disabled: ids.length < 2 || !name.trim() }} confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose()} destroyOnHidden>
+      <label className="dx-field">Documents, in order<Select mode="multiple" value={ids} onChange={(next) => { setIds(next); if (!name && next[0]) setName(items.find((i) => i.document_id === next[0])!.document.name.replace(/\.[a-z0-9]{1,8}$/i, '')); }} options={items.map((i) => ({ value: i.document_id, label: `${i.document.name} · ${formatDateTime(i.received_at)}` }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></label>
+      <label className="dx-field">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} /></label>
+    </Modal>
   );
 }
 

@@ -9,6 +9,7 @@ export const SEND_USES = {
   visit_invite: { label: 'Video visit link', purpose: 'operational', topic: 'appointments', discreet: 'link', event: 'appointment', tell: 'a video visit', afterClose: false, answers: true },
   signature_request: { label: 'Document to sign', purpose: 'action_prompt', topic: 'todos', discreet: 'link', event: 'todo', tell: 'a document to sign', afterClose: false },
   form_request: { label: 'Forms to complete', purpose: 'action_prompt', topic: 'todos', discreet: 'link', event: 'todo', tell: 'forms to complete', afterClose: false },
+  document_request: { label: 'Document to send in', purpose: 'action_prompt', topic: 'todos', discreet: 'link', event: 'todo', tell: 'a document to send in', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', topic: 'todos', discreet: 'site', event: 'document', tell: 'a signed copy', afterClose: true, answers: true },
   security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', discreet: 'site', event: null, tell: 'a change to how they sign in', afterClose: true, answers: true },
   sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', discreet: 'code', event: null, tell: 'a sign-in code', afterClose: true, answers: true, secret: true },

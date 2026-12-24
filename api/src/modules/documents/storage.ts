@@ -3,15 +3,17 @@
 // content is stored once per agency, and one agency's files are never in another agency's folder.
 import { createHash, randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { query } from '../../db/client.js';
+import { inAgency, scopeNow } from '../../db/scope.js';
 import { isSealedFile, openFile, sealFile } from '../../db/tags.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
+import { clamav } from './clamav.js';
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
@@ -86,17 +88,13 @@ export interface ScanResult { clean: boolean; scanner: string; detail?: string }
 /** A virus scanner the server can call for every upload before the file is kept. */
 export interface VirusScanner { name: string; connected: boolean; scan(filePath: string): Promise<ScanResult> }
 
-/**
- * NO-OP SCANNER. No virus scanner is connected in this build: every file is let through and is
- * recorded as "not scanned" (never as "clean"). Connect a real scanner (for example ClamAV) with
- * setVirusScanner() before real files are accepted.
- */
+/** Stands in until a scanner is set (CLAMAV_HOST). Every file is let through and recorded as "not scanned", never as "clean". */
 export const noScanner: VirusScanner = {
   name: 'none',
   connected: false,
   scan: async () => ({ clean: true, scanner: 'none', detail: 'No virus scanner is connected. This file was not scanned.' }),
 };
-let scanner: VirusScanner = noScanner;
+let scanner: VirusScanner = env.CLAMAV_HOST ? clamav(env.CLAMAV_HOST, env.CLAMAV_PORT) : noScanner;
 export const setVirusScanner = (next: VirusScanner) => { scanner = next; };
 export const virusScanner = () => scanner;
 
@@ -140,22 +138,76 @@ export async function receive(stream: Readable & { truncated?: boolean }): Promi
 
 export const discard = (received: Pick<Received, 'tmpPath'>) => unlink(received.tmpPath).catch(() => undefined);
 
+/** An infected file lies outside every agency's store, where no route reads, until an administrator removes it or 30 days have passed. */
+const quarantinePath = (id: string) => path.join(root(), 'quarantine', id);
+/** `tmpPath` is left out for a file that was already on record: it stays where it is, and readBlob refuses it. */
+async function quarantine(agencyId: string, file: { sha256: string; size: number; name?: string | null; tmpPath?: string }, scan: ScanResult): Promise<void> {
+  const [row] = await query<{ id: string }>(`insert into doc_quarantine (agency_id, name, sha256, size, found, scanner, sent_by, at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
+    [agencyId, file.name ?? null, file.sha256, file.size, scan.detail?.slice(0, 200) ?? null, scan.scanner, scopeNow()?.user ?? null, now()]);
+  if (file.tmpPath) {
+    await mkdir(path.dirname(quarantinePath(row!.id)), { recursive: true, mode: 0o700 });
+    await rename(file.tmpPath, quarantinePath(row!.id));
+    await chmod(quarantinePath(row!.id), 0o000);
+  }
+  const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(r.permissions)`, [agencyId]);
+  for (const a of admins) await query(`insert into notification (agency_id, user_id, kind, title, link, created_at) values ($1,$2,'action','A file with a virus was stopped','/admin/documents?tab=stopped',$3)`, [agencyId, a.user_id, now()]);
+}
+/** Deletes the bytes; the entry stays as the record of what was stopped. */
+export async function removeQuarantined(agencyId: string, id: string, by: string | null): Promise<void> {
+  const [row] = await query<{ id: string }>(`update doc_quarantine set removed_at = $3, removed_by = $4 where id = $1 and agency_id = $2 and removed_at is null returning id`, [id, agencyId, now(), by]);
+  if (row) await unlink(quarantinePath(row.id)).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+}
+
+/** Files that were kept before a scanner was connected are checked one after the other. An infected one is taken out of reach. */
+export async function scanWaiting(limit = 20): Promise<{ checked: number; infected: number }> {
+  let checked = 0; let infected = 0;
+  if (!scanner.connected) return { checked, infected };
+  const rows = await query<{ agency_id: string; sha256: string; size: number }>(`select agency_id, sha256, size::int as size from doc_blob where scan_status = 'not_scanned' order by created_at limit $1`, [limit]);
+  for (const r of rows) await inAgency(r.agency_id, async () => {
+    // Read the way every reader does, so that an encrypted file is checked by its contents.
+    const tmpPath = path.join(root(), 'tmp', randomBytes(16).toString('hex')); await mkdir(path.dirname(tmpPath), { recursive: true });
+    try {
+      const data = await readStored(r.agency_id, r.sha256); await writeFile(tmpPath, data, { mode: 0o600 });
+      const scan = await scanner.scan(tmpPath); checked += 1;
+      if (scan.clean) { await query(`update doc_blob set scan_status = 'clean', scan_detail = null where agency_id = $1 and sha256 = $2`, [r.agency_id, r.sha256]); return; }
+      infected += 1;
+      await query(`update doc_blob set scan_status = 'infected', scan_detail = $3 where agency_id = $1 and sha256 = $2`, [r.agency_id, r.sha256, scan.detail ?? null]);
+      await quarantine(r.agency_id, { sha256: r.sha256, size: r.size }, scan);
+    } finally { await unlink(tmpPath).catch(() => undefined); }
+  });
+  return { checked, infected };
+}
+
+/** The bytes of a stopped file are removed after 30 days; its entry stays. */
+export async function sweepQuarantine(): Promise<void> {
+  for (const q of await query<{ id: string; agency_id: string }>(`select id, agency_id from doc_quarantine where removed_at is null and at < $1`, [new Date(now().getTime() - 30 * 86400_000)])) await inAgency(q.agency_id, () => removeQuarantined(q.agency_id, q.id, null));
+}
+
 /** Scans a received file and moves it into the agency's store under its hash. */
-export async function keepBlob(agencyId: string, received: Received, mime: string): Promise<{ sha256: string; size: number; scan: ScanResult }> {
+export async function keepBlob(agencyId: string, received: Received, mime: string, name?: string): Promise<{ sha256: string; size: number; scan: ScanResult }> {
   if (received.truncated || received.size > MAX_FILE_BYTES) { await discard(received); throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.'); }
   if (received.size === 0) { await discard(received); throw badRequest('This file is empty.'); }
   let scan: ScanResult;
   try { scan = await scanner.scan(received.tmpPath); } catch { await discard(received); throw new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not saved. Try again in a few minutes.'); }
-  if (!scan.clean) { await discard(received); throw badRequest('This file did not pass the virus check and was not saved. Do not open it. Tell your administrator.'); }
+  if (!scan.clean) {
+    await quarantine(agencyId, { ...received, name }, scan);
+    throw badRequest('This file did not pass the virus check and was not saved. Do not open it. Your administrator can see what was found.');
+  }
   const target = blobPath(agencyId, received.sha256);
   await mkdir(path.dirname(target), { recursive: true });
   const exists = await stat(target).then(() => true, () => false);
   if (exists) await discard(received); else await rename(received.tmpPath, target);
   await query(
-    `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, sha256) do nothing`,
+    `insert into doc_blob (agency_id, sha256, size, mime, scan_status, scan_detail, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, sha256) do update set scan_status = 'clean', scan_detail = null where excluded.scan_status = 'clean' and doc_blob.scan_status <> 'clean'`,
     [agencyId, received.sha256, received.size, mime, scanner.connected ? 'clean' : 'not_scanned', scan.detail ?? null, now()],
   );
   return { sha256: received.sha256, size: received.size, scan };
+}
+
+/** Bytes that came from outside in memory (a fax, a scanner folder, photos of pages): checked like every upload. */
+export async function keepIncoming(agencyId: string, data: Buffer, mime: string, name?: string): Promise<{ sha256: string; size: number }> {
+  const { sha256, size } = await keepBlob(agencyId, await receive(Readable.from([data])), mime, name);
+  return { sha256, size };
 }
 
 /** Stores content the server made itself (a generated letter, a signed copy). */
@@ -196,6 +248,7 @@ export async function sealBlobs(agencyId: string, hashes: string[]): Promise<voi
 
 /** Reads a stored file and refuses it when the bytes no longer match the hash they were stored under. */
 export async function readBlob(agencyId: string, sha256: string): Promise<Buffer> {
+  if ((await query(`select 1 from doc_blob where agency_id = $1 and sha256 = $2 and scan_status = 'infected'`, [agencyId, sha256])).length) throw new HttpError(409, 'infected', 'A virus was found in this file, so it cannot be opened. Tell your administrator.');
   let data: Buffer;
   try { data = await readStored(agencyId, sha256); } catch { throw new HttpError(404, 'file_missing', 'The contents of this file could not be found in storage. Tell your administrator.'); }
   if (sha256Of(data) !== sha256) {

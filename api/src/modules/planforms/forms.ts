@@ -743,7 +743,7 @@ export async function startSigning(ctx: Ctx, id: string): Promise<{ requestId: s
   const made = await fill(await blank(set, form), form, state.values);
   if (made.problems.length) throw conflict(`The form could not be completed: ${made.problems.map((p) => `${p.control}: ${p.message}`).join(' ')}`);
   const stem = `${String(record.number)} ${form.title} v${Number(record.version ?? 1)}`.replace(/[^\w .()-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const doc = await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (for signature).pdf`, mime: 'application/pdf', memberId: String(subject.member.id), links: [{ object: 'plan_form', recordId: id }], source: 'generated', documentDate: subject.today });
+  const doc = await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (for signature).pdf`, mime: 'application/pdf', kind: 'form_final', memberId: String(subject.member.id), links: [{ object: 'plan_form', recordId: id }], source: 'generated', documentDate: subject.today });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'plan_form', recordId: id, recordLabel: String(record.number), summary: 'Prepared for signature', changes: { draft_copy: { from: null, to: doc.sha256 } }, ip: ctx.ip, userAgent: ctx.userAgent });
   const { createRequest, saveSetup, suggestSigners } = await import('../documents/esign.js');
   // The member signs; for a minor, or when only a representative may sign, the parent, guardian or representative on file does.
@@ -818,12 +818,12 @@ export async function finalize(ctx: Ctx, id: string, input: { statement: boolean
         document_id: signed.id, document_sha256: signed.sha256, document_ref: `${String(record.number)} ${form.title}`.slice(0, 200),
       });
     }
-    await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (as completed, unsigned).pdf`, mime: 'application/pdf', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The copy of a plan form as completed here, before signing.', documentDate: subject.today });
+    await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem} (as completed, unsigned).pdf`, mime: 'application/pdf', kind: 'form_final', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The copy of a plan form as completed here, before signing.', documentDate: subject.today });
     await query(`update o_document set locked = true, lock_reason = $3 where id = $1 and agency_id = $2`, [signed.id, ctx.agency.id, 'The signed final copy of a plan form. Corrections make a new version.']);
     finalDoc = { id: signed.id, sha256: signed.sha256 };
     signedHow = electronic ? `Signed electronically by ${electronic.signers ?? 'the signer'}` : signs ? (input.signedHow ?? '').trim() || 'Signed by hand; scanned copy attached' : 'Completed on the plan’s own form';
   } else {
-    const doc = await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem}.pdf`, mime: 'application/pdf', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The final copy of a plan form. Corrections make a new version.', documentDate: subject.today });
+    const doc = await createDocumentFromBuffer(ctx, made.bytes, { name: `${stem}.pdf`, mime: 'application/pdf', kind: 'form_final', memberId: subject.member ? String(subject.member.id) : null, links, source: 'generated', locked: true, lockReason: 'The final copy of a plan form. Corrections make a new version.', documentDate: subject.today });
     finalDoc = { id: doc.id, sha256: doc.sha256 };
     signedHow = 'No signature line on this form';
   }

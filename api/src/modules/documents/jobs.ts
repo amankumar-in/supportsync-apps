@@ -7,6 +7,7 @@ import { now } from '../../lib/clock.js';
 import { DEFAULT_SETTINGS, signatureSweep, type DocumentSettings } from './esign.js';
 import { todayIn } from './files.js';
 import { readNextScan } from './preview.js';
+import { scanWaiting, sweepQuarantine } from './storage.js';
 import { sweepUploads } from './uploads.js';
 import { rehashVault } from './vault.js';
 
@@ -46,6 +47,7 @@ export function startDocumentJobs(log: { info: (o: object, m: string) => void; w
       await sweepUploads();
       // Imported here, not above: the consent forms build on this module.
       await (await import('../consents/renew.js')).renewSharingForms();
+      await sweepQuarantine();
       const vault = await rehashVault();
       if (sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed }, 'Document jobs ran');
     } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
@@ -57,7 +59,7 @@ export function startDocumentJobs(log: { info: (o: object, m: string) => void; w
   scans = setInterval(() => {
     if (reading) return;
     reading = true;
-    void (async () => { try { while (await readNextScan()); } catch (error) { log.warn({ err: String(error) }, 'Text recognition failed'); } finally { reading = false; } })();
+    void (async () => { try { while (await readNextScan()); while ((await scanWaiting()).checked); } catch (error) { log.warn({ err: String(error) }, 'Text recognition failed'); } finally { reading = false; } })();
   }, 30_000);
   scans.unref();
   setTimeout(() => void tick(), 20_000).unref();

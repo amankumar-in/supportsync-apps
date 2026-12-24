@@ -49,6 +49,17 @@ describe.skipIf(!url)('Legal holds and retention', () => {
     await release(h.id); await files.trashDocument(backup, doc);
   });
 
+  it('holds a folder with everything inside it, and lets nothing leave it', async () => {
+    const files = await import('../../src/modules/documents/files.js'); const folder = async (name: string, parent?: string) => make('document_folder', { name, parent_id: parent ?? null }); const top = await folder('ZZTEST case file'); const inner = await folder('ZZTEST letters', top); const away = await folder('ZZTEST other');
+    const inside = await file([]); const outside = await file([]); await files.updateDocument(backup, inside, { folder_id: inner }); await files.updateDocument(backup, outside, { folder_id: away });
+    await expect(hold({ scope: 'folder' })).rejects.toThrow('Folder is required.'); const h = await hold({ scope: 'folder', folder_id: top });
+    expect([...(await k.heldIds(f.agencyId, 'document', [inside, outside])).keys()]).toEqual([inside]); expect((await k.heldIds(f.agencyId, 'member', [member])).size).toBe(0); expect(await k.heldAbout(f.agencyId, { memberId: member })).toEqual([]);
+    await expect(files.trashDocument(backup, inside)).rejects.toThrow(/legal hold LH/); await expect(files.updateDocument(backup, inside, { folder_id: away })).rejects.toThrow(/must stay there/); await expect(files.updateDocument(backup, inside, { folder_id: null })).rejects.toThrow(/must stay there/); await expect(f.engine.updateRecord(backup, 'document_folder', inner, { parent_id: away })).rejects.toThrow(/must stay there/);
+    // Inside the held folder, and with the whole folder, everything can still be put in order.
+    await files.updateDocument(backup, inside, { folder_id: top }); await f.engine.updateRecord(backup, 'document_folder', top, { parent_id: away }); expect((await k.heldIds(f.agencyId, 'document', [inside])).size).toBe(1);
+    await release(h.id); await files.updateDocument(backup, inside, { folder_id: null });
+  });
+
   it('starts with seven types of records, none confirmed, and keeps everything until each line is approved', async () => {
     const lines = await f.db.query<{ record_class: string; period: string; status: string }>(`select record_class, period, status from o_retention_rule where agency_id = $1 and deleted_at is null order by created_at, record_class`, [f.agencyId]);
     expect(Object.fromEntries(lines.map((l) => [l.record_class, l.period]))).toEqual({ member_service: '10 years', billing: '10 years', audit_disclosure: '6 years', compliance: '6 years', operational_log: '13 months', reference: 'Permanently', transient: '30 days' }); expect(new Set(lines.map((l) => l.status))).toEqual(new Set(['unconfirmed']));

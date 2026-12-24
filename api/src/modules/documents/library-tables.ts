@@ -45,6 +45,24 @@ registerDdl(
   `create table if not exists doc_thumb (agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, image bytea, primary key (agency_id, sha256))`,
   // Scans waiting to be read for search text, one at a time.
   `create table if not exists doc_ocr (document_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, status text not null default 'waiting', queued_at timestamptz not null, done_at timestamptz)`,
+  // A link is for anyone who has it, or for the people it names ('invited'), who prove their address with a code.
+  `alter table doc_public_link add column if not exists audience text not null default 'anyone'`,
+  // The to-do of a member that a file sent through this link answers.
+  `alter table doc_public_link add column if not exists todo_id uuid`,
+  `create table if not exists doc_link_guest (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, link_id uuid not null references doc_public_link(id) on delete cascade, email text not null,
+     code_hash text, code_until timestamptz, code_sent_at timestamptz, tries integer not null default 0, session_hash text, session_until timestamptz, opens integer not null default 0, last_opened_at timestamptz)`,
+  `create unique index if not exists doc_link_guest_one on doc_link_guest (link_id, email)`,
+  // What each person wants to hear about a folder and what is under it.
+  `create table if not exists doc_folder_watch (
+     agency_id uuid not null references agency(id) on delete cascade, folder_id uuid not null, user_id text not null, events text[] not null, primary key (folder_id, user_id))`,
+  // One scanner folder or fax service that may hand in files. Only the hash of its key is kept.
+  `create table if not exists doc_intake_key (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, source text not null, key_hash text not null unique, user_id text not null, created_at timestamptz not null,
+     last_used_at timestamptz, files integer not null default 0, revoked_at timestamptz)`,
+  // A file the virus scanner stopped: who sent it and what was found. The file itself lies outside the store and no route opens it.
+  `create table if not exists doc_quarantine (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text, sha256 text not null, size bigint not null, found text, scanner text not null, sent_by text, at timestamptz not null, removed_at timestamptz, removed_by text)`,
   `alter table doc_blob add column if not exists verified_at timestamptz`,
   `alter table doc_blob add column if not exists mismatch_at timestamptz`,
 );

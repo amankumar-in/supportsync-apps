@@ -24,6 +24,7 @@ const WHY: Record<string, string> = {
   'modules/export/bulk-fhir.ts': 'Every member goes through `everything` in fhir-api.ts, which writes the entry', 'routes/fhir.ts': 'Only passes on to fhir-api.ts and bulk-fhir.ts', 'modules/health-exchange/receive.ts': 'Takes records in',
   'modules/planforms/blanks.ts': 'Looks up a plan’s public form', 'modules/planforms/library/watch.ts': 'Looks up a plan’s public form', 'modules/platform-console/outside.ts': 'The check itself', 'modules/platform-console/send-gate.ts': 'The check itself',
   'modules/platform-console/health.ts': 'Tells Operators about the system', 'modules/platform-console/onboarding/projects.ts': 'Staff only', 'modules/platform-console/tenants/provision.ts': 'Staff only',
+  'modules/documents/public-files.ts': 'Sends an invited person their code; only documents about no member can be shared this way',
   'modules/planforms/methods.ts': 'Only says which way a plan takes; the send is in planforms/steps.ts',
   'modules/scheduling/guests.ts': NOTHING, 'modules/scheduling/classes.ts': NOTHING, 'modules/scheduling/notify.ts': NOTHING, 'modules/scheduling/requests.ts': NOTHING, 'modules/scheduling/jobs.ts': NOTHING, 'modules/scheduling/tables.ts': NOTHING, 'modules/scheduling/booking.ts': NOTHING, 'modules/scheduling/booking-verify.ts': NOTHING,
   'modules/edi/collect-job.ts': 'Fetches files that payers left; nothing is sent', 'modules/integrations/catalog.ts': 'Only asks whether fax is connected', 'modules/messaging/service.ts': 'Only asks whether texts leave; sender.ts sends them',

@@ -12,6 +12,7 @@ import { parseTemplate } from '../modules/documents/template.js';
 import { checkQuestions } from '../modules/consents/standard.js';
 import '../modules/consents/tables.js';
 import '../modules/documents/tables.js';
+import { refuseLeaving } from '../platform/holds.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { area, bool, date, datetime, json, num, pick, ref, tags, text, user } from './helpers.js';
 
@@ -36,6 +37,7 @@ definePicklist('document_category', 'Document category', [
 // Locked: the software sets and reads these.
 definePicklist('document_kind', 'Document type', [
   c('file', 'Uploaded file'), c('generated', 'Made from a template'), c('form_draft', 'Form draft (not checked yet)', 'orange'), c('form_final', 'Finished form', 'green'),
+  c('manual_item', 'Form completed by hand'), c('copy_sheet', 'Copy sheet'), c('paper_signature', 'Paper signature scan', 'green'), c('evidence', 'Proof'),
   c('signed', 'Signed copy', 'green'), c('blank', 'Blank form'), c('record_copy', 'Copy of a finished record', 'green'),
 ], true);
 definePicklist('document_template_kind', 'Template type', [
@@ -77,6 +79,7 @@ defineObject({
   listColumns: ['name', 'parent_id', 'description', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {
+      if (existing && next.parent_id !== undefined) await refuseLeaving(ctx.agencyId, existing.parent_id as string | null, (next.parent_id as string | null) ?? null);
       if (typeof next.name === 'string') next.name = next.name.replace(/[\\/]/g, '-').trim();
       const parent = next.parent_id === undefined ? existing?.parent_id : next.parent_id;
       if (parent && existing) {
@@ -118,8 +121,9 @@ defineObject({
   // A fixed copy of a record is seen by the people who may open that record.
   rowFilter: (ctx, p) => copyClause(ctx, 't', p),
   hooks: {
-    beforeSave(_ctx, next, existing) {
+    async beforeSave(ctx, next, existing) {
       const own = takeInternal(next);
+      if (existing && next.folder_id !== undefined) await refuseLeaving(ctx.agencyId, existing.folder_id as string | null, (next.folder_id as string | null) ?? null);
       if (!existing && !own) throw badRequest('To add a document, upload a file on the Documents page.');
       if (typeof next.name === 'string') next.name = next.name.replace(/[\u0000-\u001f\\/]/g, '-').trim().slice(0, 200); // eslint-disable-line no-control-regex
       if (existing?.locked && !own) {
@@ -275,10 +279,10 @@ defineObject({
     ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     text('ack_reference', 'Confirmation number'), date('ack_date', 'Confirmation date'), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }),
     area('outcome_reason', 'Outcome reason'), ref('retry_of_id', 'Retry of', 'document_send'), area('retry_reason', 'Retry reason'),
-    area('note', 'Note', { }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
+    area('note', 'Note', { }), num('pages', 'Pages', { readOnly: true }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Document', columns: 2, fields: ['number', 'document_id', 'document_version', 'member_id', 'destination', 'destination_detail', 'route', 'sent_by', 'sent_at', 'note'] },
+    { key: 'main', label: 'Document', columns: 2, fields: ['number', 'document_id', 'document_version', 'member_id', 'destination', 'destination_detail', 'route', 'pages', 'sent_by', 'sent_at', 'note'] },
     { key: 'result', label: 'Result', columns: 2, fields: ['status', 'ack_reference', 'ack_date', 'ack_recorded_by', 'outcome_reason'] },
     { key: 'again', label: 'Retry', columns: 2, fields: ['retry_of_id', 'retry_reason', 'file_sha256'] },
   ],

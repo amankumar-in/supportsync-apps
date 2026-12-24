@@ -7,13 +7,14 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, logFailure, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 
 import { notifyUsers } from '../scheduling/notify.js';
-import { assertLevel, folderAccess } from './access.js';
-import { allFolders, assertChangeable, assertFileLevel, createDocument, createDocumentFromBuffer, freeName, getDocument, logAccess, type DocumentRow } from './files.js';
+import { assertAdds } from './access.js';
+import { tellWatchers } from './folder-watch.js';
+import { allFolders, assertChangeable, assertFileLevel, createDocument, createDocumentFromBuffer, freeName, getDocument, logAccess, assertTakesAway, type DocumentRow } from './files.js';
 import { refuseKept } from '../compliance/keeping.js';
 import { librarySettings } from './library-settings.js';
 import { blobPath, readBlob } from './storage.js';
@@ -26,13 +27,14 @@ async function assertFolder(ctx: Ctx, folderId: string | null | undefined) {
   if (!folderId) return;
   const folders = await allFolders(ctx.agency.id);
   if (!folders.some((f) => f.id === folderId)) throw badRequest('Choose a folder you can open.');
-  assertLevel(folderAccess(ctx, folders, folderId).level, 'editor', 'that folder');
+  assertAdds(ctx, folders, folderId);
 }
 
 /** A second document with the same contents. The bytes are stored once. */
 export async function copyDocument(ctx: Ctx, id: string, folderId?: string | null): Promise<DocumentRow> {
   need(ctx, 'document.create', 'add documents');
   const doc = await getDocument(ctx, id);
+  await assertTakesAway(ctx, doc);
   const folder = folderId === undefined ? doc.folder_id : folderId;
   await assertFolder(ctx, folder);
   const links = await linksOf(ctx, id);
@@ -131,6 +133,7 @@ export async function purgeDocument(ctx: Ctx, id: string): Promise<void> {
 // ---------- Pages ----------
 
 export async function loadPdf(ctx: Ctx, doc: DocumentRow): Promise<PDFDocument> {
+  await assertTakesAway(ctx, doc);
   if (doc.mime !== 'application/pdf') throw badRequest('This works on PDF documents.');
   try {
     const pdf = await PDFDocument.load(await readBlob(ctx.agency.id, doc.sha256), { updateMetadata: false });
@@ -180,7 +183,7 @@ export async function combineDocuments(ctx: Ctx, ids: string[], name: string): P
   const out = await PDFDocument.create();
   for (const doc of docs) {
     if (doc.mime === 'application/pdf') { const from = await loadPdf(ctx, doc); await addPages(out, from, from.getPageIndices().map((i) => ({ page: i + 1 }))); }
-    else if (doc.mime.startsWith('image/')) await addImage(out, await readBlob(ctx.agency.id, doc.sha256));
+    else if (doc.mime.startsWith('image/')) { await assertTakesAway(ctx, doc); await addImage(out, await readBlob(ctx.agency.id, doc.sha256)); }
     else throw badRequest(`${doc.name} is not a PDF or a picture.`);
   }
   // The most guarded source decides how the result is guarded.
@@ -285,6 +288,7 @@ export async function addComment(ctx: Ctx, id: string, body: string, parentId: s
   // A mention reaches only staff of this agency, and tells them nothing the link's own rules would not.
   const people = mentions.length ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, mentions])).map((m) => m.user_id) : [];
   await query(`insert into doc_comment (agency_id, document_id, parent_id, body, mentions, page, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, id, parentId, body, people, page, ctx.user.id, now()]);
+  await tellWatchers(ctx.agency.id, id, 'comment', { id: ctx.user.id, name: ctx.user.name }).catch(logFailure('Folder notices'));
   const thread = parentId ? (await query<{ created_by: string }>(`select created_by from doc_comment where agency_id = $1 and (id = $2 or parent_id = $2)`, [ctx.agency.id, parentId])).map((c) => c.created_by) : [doc.owner_id ?? doc.created_by ?? ''];
   const link = `/documents?doc=${id}&tab=comments`;
   const told = new Set(people.filter((p) => p !== ctx.user.id));

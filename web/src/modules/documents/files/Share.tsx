@@ -9,15 +9,15 @@ import { Fold, Folds, Nothing } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import { UserInput } from '../../../platform/FieldInput';
 import { act, errorText, type Level } from '../api';
+import { FILE_LEVELS, FOLDER_LEVELS, LEVEL_MEANS, levelName } from './levels';
 import { count, documentsKey, useOverview, useRefreshDocuments } from './data';
 
-export const LEVEL_OPTIONS: Array<{ value: Level; label: string }> = [{ value: 'viewer', label: 'Viewer' }, { value: 'commenter', label: 'Commenter' }, { value: 'editor', label: 'Editor' }, { value: 'manager', label: 'Manager' }];
 export interface ShareTarget { type: 'file' | 'folder'; id: string; name: string }
 type WhoType = 'user' | 'role' | 'team' | 'agency';
 interface Entry { who_type: WhoType; who_id: string; level: Level; name: string | null; folder?: string }
 interface Access {
   name: string; level: Level; may_share: boolean; owner: { id: string; name: string } | null; restricted: boolean; about_member: boolean; direct: Entry[]; inherited: Entry[];
-  links: Array<{ id: string; kind: 'view' | 'request'; title: string | null; expires_at: string; no_download: boolean; watermark: boolean; has_password: boolean; opens: number; uploads: number }>;
+  links: Array<{ id: string; kind: 'view' | 'request'; title: string | null; expires_at: string; no_download: boolean; watermark: boolean; has_password: boolean; opens: number; uploads: number; audience: 'anyone' | 'invited'; guests: Array<{ email: string; opens: number; last_opened_at: string | null }> }>;
   requests: Array<{ id: string; name: string; note: string | null }>;
 }
 
@@ -34,9 +34,9 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
   const [level, setLevel] = useState<Level>('viewer');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [link, setLink] = useState<'view' | 'request' | null>(null);
+  const [link, setLink] = useState<'view' | 'request' | 'invite' | null>(null);
   const [made, setMade] = useState<string | null>(null);
-  const [form] = Form.useForm<{ days: number; password?: string; no_download?: boolean; watermark?: boolean; title?: string }>();
+  const [form] = Form.useForm<{ emails?: string[]; days: number; password?: string; no_download?: boolean; watermark?: boolean; title?: string }>();
   const at = { target_type: target.type, target_id: target.id };
 
   const run = async (work: () => Promise<unknown>, done?: string) => {
@@ -47,9 +47,16 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
   };
   const share = (entry: { who_type: WhoType; who_id: string }, next: Level | null, done: string) => run(() => act('share_document_item', { ...at, who_type: entry.who_type, who_id: entry.who_type === 'agency' ? '' : entry.who_id, level: next }), done);
   const data = q.data;
+  const levels = target.type === 'folder' ? FOLDER_LEVELS : FILE_LEVELS;
+  const library = overview.data?.library;
   const makeLink = async () => {
     const values = await form.validateFields().catch(() => null);
     if (!values) return;
+    if (link === 'invite') {
+      const ok = await run(() => act('invite_to_document', { document_id: target.id, emails: values.emails, days: values.days, no_download: values.no_download, watermark: values.watermark }), 'Invitations sent');
+      if (ok) { setLink(null); form.resetFields(); }
+      return;
+    }
     await run(async () => {
       const made = await act<{ path: string }>(link === 'view' ? 'create_document_link' : 'create_upload_link', link === 'view'
         ? { document_id: target.id, days: values.days, password: values.password || undefined, no_download: values.no_download, watermark: values.watermark }
@@ -62,9 +69,9 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
     <li key={`${e.who_type}-${e.who_id}-${e.folder ?? ''}`}>
       <Icon name={e.who_type === 'user' ? 'person' : 'group'} />
       <span><b>{e.name ?? 'Unknown'}</b>{e.folder && <small>From {e.folder}</small>}</span>
-      {inherited || !data?.may_share ? <span className="dx-level">{LEVEL_OPTIONS.find((o) => o.value === e.level)?.label}</span> : (
+      {inherited || !data?.may_share ? <span className="dx-level">{levelName(e.level)}</span> : (
         <>
-          <Select value={e.level} options={LEVEL_OPTIONS} onChange={(next) => void share(e, next, 'Access changed')} aria-label={`Access for ${e.name}`} className="dx-level-pick" popupMatchSelectWidth={false} />
+          <Select value={e.level} options={levels} onChange={(next) => void share(e, next, 'Access changed')} aria-label={`Access for ${e.name}`} className="dx-level-pick" popupMatchSelectWidth={false} />
           <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${e.name}`} onClick={() => void share(e, null, 'Access removed')} />
         </>
       )}
@@ -89,7 +96,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
               <Select value={who} onChange={(v) => { setWho(v); setWhoId(undefined); }} aria-label="Share with" options={[{ value: 'user', label: 'Person' }, { value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'agency', label: 'Everyone' }]} />
               {who === 'user' ? <UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" /> : who === 'agency' ? <span className="dx-level">Everyone in the agency</span>
                 : <Select value={whoId} onChange={setWhoId} placeholder="Select" options={choices.map((c) => ({ value: c.id, label: c.name }))} showSearch={choices.length > 7 ? { optionFilterProp: 'label' } : false} aria-label={who === 'role' ? 'Role' : 'Team'} />}
-              <Select value={level} onChange={setLevel} options={LEVEL_OPTIONS} aria-label="Access" popupMatchSelectWidth={false} />
+              <Select value={level} onChange={setLevel} options={levels} aria-label="Access" popupMatchSelectWidth={false} />
               <Button type="primary" loading={busy} disabled={who !== 'agency' && !whoId} onClick={() => void share({ who_type: who, who_id: whoId ?? '' }, level, 'Shared').then((ok) => { if (ok) setWhoId(undefined); })}>Share</Button>
             </div>
           )}
@@ -101,17 +108,20 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
           {target.type === 'folder' && data.may_share && (
             <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder limited' : 'Limit removed')} /> Limit to the people listed</label>
           )}
+          {target.type === 'folder' && <Notices id={target.id} />}
           {data.may_share && (
             <Folds>
+              <Fold title="What each level allows"><dl className="dx-means">{levels.map((l) => <div key={l.value}><dt>{l.label}</dt><dd>{LEVEL_MEANS[l.value]}</dd></div>)}</dl></Fold>
               <Fold title="Links" summary={data.links.length ? count(data.links.length, 'active link') : 'None'} open={data.links.length > 0}>
                 <ul className="dx-people">
                   {data.links.map((l) => (
-                    <li key={l.id}><Icon name="link" /><span><b>{l.kind === 'view' ? 'Anyone with the link' : `Upload: ${l.title}`}</b><small>Ends {formatDate(l.expires_at)} · {l.kind === 'view' ? count(l.opens, 'open') : count(l.uploads, 'upload')}{l.has_password ? ' · Password' : ''}{l.watermark ? ' · Watermark' : ''}{l.no_download ? ' · No download' : ''}</small></span>
+                    <li key={l.id}><Icon name="link" /><span><b>{l.kind === 'request' ? `Upload: ${l.title}` : l.audience === 'invited' ? l.guests.map((g) => g.email).join(', ') : 'Anyone with the link'}</b><small>Ends {formatDate(l.expires_at)} · {l.kind === 'view' ? count(l.opens, 'open') : count(l.uploads, 'upload')}{l.has_password ? ' · Password' : ''}{l.watermark ? ' · Watermark' : ''}{l.no_download ? ' · No download' : ''}</small>{l.audience === 'invited' && l.guests.length > 1 && l.guests.some((g) => g.opens) && <small>Opened by {l.guests.filter((g) => g.opens).map((g) => g.email).join(', ')}</small>}</span>
                       <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'People who have it can’t use it anymore.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
                   ))}
                 </ul>
-                {target.type === 'file' && overview.data?.library.public_links && !data.about_member && <Button onClick={() => { setMade(null); setLink('view'); }}>Make a link for anyone</Button>}
-                {target.type === 'folder' && overview.data?.library.upload_links && can('document.create') && <Button onClick={() => { setMade(null); setLink('request'); }}>Request files</Button>}
+                {target.type === 'file' && library?.guest_links && !data.about_member && <Button onClick={() => { setMade(null); setLink('invite'); }}>Invite by email</Button>}
+                {target.type === 'file' && library?.public_links && !library.share_domains.length && !data.about_member && <Button onClick={() => { setMade(null); setLink('view'); }}>Make a link for anyone</Button>}
+                {target.type === 'folder' && library?.upload_links && can('document.create') && <Button onClick={() => { setMade(null); setLink('request'); }}>Request files</Button>}
               </Fold>
               {target.type === 'file' && data.owner && (
                 <Fold title="Owner" summary={data.owner.name}>
@@ -130,16 +140,17 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
                 </>
               ) : (
                 <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
+                  {link === 'invite' && <Form.Item name="emails" label="Email" extra={library?.share_domains.length ? `Addresses at ${library.share_domains.join(', ')}` : undefined} rules={[{ required: true, message: 'Email is required.' }]}><Select mode="tags" tokenSeparators={[',', ';', ' ']} open={false} suffixIcon={null} /></Form.Item>}
                   {link === 'request' && <Form.Item name="title" label="Requested document" rules={[{ required: true, whitespace: true, message: 'Requested document is required.' }]}><Input maxLength={120} /></Form.Item>}
-                  <Form.Item name="days" label="Ends after (days)" rules={[{ required: true, message: 'Ends after is required.' }]}><InputNumber min={1} max={link === 'view' ? 365 : 90} /></Form.Item>
-                  {link === 'view' && (
+                  <Form.Item name="days" label="Ends after (days)" rules={[{ required: true, message: 'Ends after is required.' }]}><InputNumber min={1} max={link === 'request' ? 90 : 365} /></Form.Item>
+                  {link !== 'request' && (
                     <>
-                      <Form.Item name="password" label="Password" rules={[{ min: 8, message: 'Password needs at least 8 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>
+                      {link === 'view' && <Form.Item name="password" label="Password" rules={[{ min: 8, message: 'Password needs at least 8 characters.' }]}><Input.Password autoComplete="new-password" /></Form.Item>}
                       <Form.Item name="no_download" valuePropName="checked" noStyle><Checkbox>No download</Checkbox></Form.Item>
                       <Form.Item name="watermark" valuePropName="checked" noStyle><Checkbox>Watermark</Checkbox></Form.Item>
                     </>
                   )}
-                  <div className="dx-row-end"><Button onClick={() => setLink(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void makeLink()}>Make link</Button></div>
+                  <div className="dx-row-end"><Button onClick={() => setLink(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void makeLink()}>{link === 'invite' ? 'Send invitation' : 'Make link'}</Button></div>
                 </Form>
               )}
             </div>
@@ -148,6 +159,24 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
       )}
     </Modal>
   );
+}
+
+const EVENTS = [{ value: 'view', label: 'Opened' }, { value: 'download', label: 'Downloaded' }, { value: 'upload', label: 'Added' }, { value: 'comment', label: 'Commented on' }, { value: 'share', label: 'Shared' }];
+/** What this person hears about the folder. It is theirs alone and changes nothing for others. */
+function Notices({ id }: { id: string }) {
+  const { message } = App.useApp();
+  const client = useQueryClient();
+  const key = [...documentsKey, 'notices', id];
+  const q = useQuery({ queryKey: key, queryFn: () => act<{ events: string[] }>('read_folder_notices', { folder_id: id }) });
+  const [busy, setBusy] = useState(false);
+  const save = async (events: string[]) => {
+    setBusy(true);
+    try { await act('set_folder_notices', { folder_id: id, events }); await client.invalidateQueries({ queryKey: key }); }
+    catch (error) { void message.error(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  if (!q.data) return null;
+  return <fieldset className="dx-notices"><legend>Notify me when a document here is</legend><Checkbox.Group disabled={busy} value={q.data.events} options={EVENTS} onChange={(v) => void save(v as string[])} /></fieldset>;
 }
 
 /** A request opened from its notification. */
@@ -162,7 +191,7 @@ export function RequestDialog({ id, onClose }: { id: string; onClose: () => void
       {q.isLoading ? <Skeleton active /> : q.error || !q.data ? <p>{errorText(q.error)}</p> : (
         <>
           <p><b>{q.data.name}</b> asks for access to <b>{q.data.item_name}</b>{q.data.note ? `: ${q.data.note}` : '.'}</p>
-          {open ? <Select className="ss-full" value={level} onChange={setLevel} options={LEVEL_OPTIONS} aria-label="Access" /> : <p>Already answered.</p>}
+          {open ? <Select className="ss-full" value={level} onChange={setLevel} options={FILE_LEVELS} aria-label="Access" /> : <p>Already answered.</p>}
         </>
       )}
     </Modal>

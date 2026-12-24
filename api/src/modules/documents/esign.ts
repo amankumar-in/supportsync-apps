@@ -40,7 +40,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agreementOf, agreementText, recordAgreement } from '../consents/agreement.js';
 import { appendEvent, requestEvents, verifyAgencyChain, verifyChain, type StoredEvent } from './chain.js';
-import { createDocument, createDocumentFromBuffer, formatWhen, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
+import { assertTakesAway, createDocument, createDocumentFromBuffer, formatWhen, getDocument, logAccess, todayIn, type DocumentRow, setKind } from './files.js';
 import { internal } from './internal.js';
 import { sendToPerson } from '../messaging/send.js';
 import { queueOutbox } from '../scheduling/tables.js';
@@ -257,6 +257,7 @@ export interface RequestText {
 export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
 export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
+  await assertTakesAway(ctx, doc);
   if (doc.mime === 'application/pdf') return doc;
   if (doc.mime === 'image/png' || doc.mime === 'image/jpeg') {
     // A photo or scan becomes a PDF copy for signing; the picture itself stays as it was uploaded.
@@ -1218,6 +1219,7 @@ export async function recordPaper(ctx: Ctx, id: string, signerId: string, input:
     for (const f of fields) await q(`update sig_field set value = $2, filled_at = $3 where id = $1`, [f.id, f.type === 'date' ? `${m}/${d}/${y}` : f.type === 'signature' ? 'Signed on paper' : f.type === 'checkbox' && ticked.has(f.id) ? 'true' : null, at]);
     await appendEvent(q, ctx.agency.id, { requestId: id, signerId, kind: 'paper_recorded', body: { ...(basis ? { consent_basis: basis.words } : {}), by: ctx.user.id, by_name: ctx.user.name, signed_on: input.signed_on, scan_id: scan.id, scan_number: scan.number, scan_sha256: scan.sha256, ip: ctx.ip }, at });
   });
+  await setKind(ctx.agency.id, scan.id, 'paper_signature');
   if (ownPart2(request)) await query(`update o_document set sensitive = true where id = $1 and agency_id = $2`, [scan.id, ctx.agency.id]);
   // The scan stays openable by whoever signed on paper and, in the member website, by the member (PORT-120).
   if (request.member_id) await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) values ($1,$2,'document',$3,$4,$5,$6) on conflict (agency_id, member_id, kind, ref_id) do nothing`, [ctx.agency.id, request.member_id, scan.id, ctx.user.id, ctx.user.name, at]);

@@ -1,4 +1,4 @@
-// What a legal hold covers. A hold is on a member, on one Episode or on the whole agency, and can be limited to records of certain dates.
+// What a legal hold covers. A hold is on a member, on one Episode, on one folder of documents with everything inside it, or on the whole agency, and can be limited to records of certain dates.
 // One condition in SQL decides it for a record on screen, for a list and for a job, so that no way of deleting reads a hold differently.
 import { openTags } from '../db/scope.js';
 import { query } from '../db/client.js';
@@ -6,10 +6,12 @@ import type { Ctx } from '../lib/context.js';
 import { badRequest } from '../lib/errors.js';
 import { getObject } from './registry.js';
 
-/** What a record is about, as SQL: its members (text[]), its Episode (text or null) and its dates (date[]). */
-export interface About { members: string; episode: string; days: string }
+/** What a record is about, as SQL: its members (text[]), its Episode (text or null), its dates (date[]) and, for a document, the folder it is in (uuid). */
+export interface About { members: string; episode: string; days: string; folder?: string }
+/** The folder `folder` is `root` or stands somewhere inside it. A deleted folder still counts, because what was in it is still held. */
+const insideFolder = (folder: string, root: string): string => `exists (with recursive up as (select f.id, f.parent_id from o_document_folder f where f.id = ${folder} union select f.id, f.parent_id from o_document_folder f join up on f.id = up.parent_id) select 1 from up where up.id = ${root})`;
 /** The hold `h` covers this record. In doubt it does: a record of the member that names no Episode is held with the Episode, one without a date is held with any dates. */
-export const covers = (h: string, r: About): string => `(${h}.deleted_at is null and (${h}.member_id is null or ${h}.member_id::text = any(${r.members})) and (${h}.episode_id is null or ${r.episode} is null or ${h}.episode_id::text = ${r.episode}) and ((${h}.from_on is null and ${h}.to_on is null) or cardinality(${r.days}) = 0 or exists (select 1 from unnest(${r.days}) d where d >= coalesce(${h}.from_on, '-infinity'::date) and d <= coalesce(${h}.to_on, 'infinity'::date))))`;
+export const covers = (h: string, r: About): string => `(${h}.deleted_at is null and (${h}.folder_id is null${r.folder ? ` or ${insideFolder(r.folder, `${h}.folder_id`)}` : ''}) and (${h}.member_id is null or ${h}.member_id::text = any(${r.members})) and (${h}.episode_id is null or ${r.episode} is null or ${h}.episode_id::text = ${r.episode}) and ((${h}.from_on is null and ${h}.to_on is null) or cardinality(${r.days}) = 0 or exists (select 1 from unnest(${r.days}) d where d >= coalesce(${h}.from_on, '-infinity'::date) and d <= coalesce(${h}.to_on, 'infinity'::date))))`;
 export const active = (h: string): string => `${h}.released_on is null`;
 
 /** How a row `t` of a record type reads as `About`. */
@@ -20,6 +22,7 @@ export function aboutRow(object: string, t = 't'): About {
   const linked = (o: string) => `(select array_agg(l.record_id::text) from doc_link l where l.document_id = ${t}.id and l.object = '${o}')`;
   const dated = def.fields.find((f) => f.key === def.dateField && ['date', 'datetime'].includes(f.type));
   return {
+    ...(object === 'document' ? { folder: `${t}.folder_id` } : {}),
     members: object === 'document' ? `(${own} || coalesce(${linked('member')}, '{}'::text[]))` : own,
     episode: object === 'episode' ? `${t}.id::text` : has('episode_id') ? `${t}.episode_id::text` : object === 'document' ? `(${linked('episode')})[1]` : 'null::text',
     days: `array_remove(array[agency_day(${t}.agency_id, ${t}.created_at)${dated ? `, ${dated.type === 'date' ? `${t}."${dated.key}"` : `agency_day(${t}.agency_id, ${t}."${dated.key}")`}` : ''}], null)`,
@@ -46,4 +49,11 @@ export function sayHeld(ctx: Ctx, holds: HoldName[]): string {
 /** Refuses to delete a record that a legal hold keeps, whoever asks. */
 export async function refuseHeld(ctx: Ctx, object: string, record: { id: string }): Promise<void> {
   const holds = (await heldIds(ctx.agency.id, object, [record.id])).get(record.id); if (holds) throw badRequest(sayHeld(ctx, holds));
+}
+
+/** What is inside a held folder stays there: moved out, it would no longer be held, and nobody would notice. */
+export async function refuseLeaving(agencyId: string, from: string | null | undefined, to: string | null | undefined): Promise<void> {
+  if (!from || from === to || !getObject('legal_hold')) return;
+  const held = await openTags('keeping', () => query(`select 1 from o_legal_hold h where h.agency_id = $1 and h.deleted_at is null and ${active('h')} and h.folder_id is not null and ${insideFolder('$2::uuid', 'h.folder_id')} and not ${insideFolder('$3::uuid', 'h.folder_id')} limit 1`, [agencyId, from, to ?? null]));
+  if (held.length) throw badRequest('What is in this folder must stay there for now. Ask your Privacy Officer.');
 }
