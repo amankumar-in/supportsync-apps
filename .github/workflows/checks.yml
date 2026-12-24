@@ -23,20 +23,20 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm, cache-dependency-path: '*/package-lock.json' }
-      - run: npm ci --no-fund
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: api
-      - run: npm ci --no-fund
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: web
       # Stops at high and critical; the smaller ones are only listed.
-      - run: npm audit --audit-level=high
+      - run: bash ../scripts/say-why.sh npm audit --audit-level=high
         working-directory: api
-      - run: npm audit --audit-level=high
+      - run: bash ../scripts/say-why.sh npm audit --audit-level=high
         working-directory: web
-      - run: npm run typecheck
+      - run: bash ../scripts/say-why.sh npm run typecheck
         working-directory: api
-      - run: npm run typecheck
+      - run: bash ../scripts/say-why.sh npm run typecheck
         working-directory: web
-      - run: npm run lint -- --quiet
+      - run: bash ../scripts/say-why.sh npm run lint -- --quiet
         working-directory: web
 
   protections:
@@ -57,14 +57,14 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm, cache-dependency-path: api/package-lock.json }
-      - run: npm ci --no-fund
+      - run: bash ../scripts/say-why.sh npm ci --no-fund
         working-directory: api
       - run: for d in checks checks_reports; do psql "postgres://postgres:only-for-this-run@127.0.0.1:5432/postgres" -c "create database $d"; done
       - name: Tests
         working-directory: api
         run: |
           set -o pipefail
-          npx vitest run --no-file-parallelism test/security test/platform/isolation.db.test.ts test/platform/failed-questions.test.ts test/platform/one-table-one-owner.test.ts test/assistant/catalog.test.ts test/assistant/one-member.db.test.ts test/platform-console/outside.db.test.ts test/no-customer-names.test.ts 2>&1 | tee ../tests.log
+          bash ../scripts/say-why.sh npx vitest run --no-file-parallelism test/security test/platform/isolation.db.test.ts test/platform/failed-questions.test.ts test/platform/one-table-one-owner.test.ts test/assistant/catalog.test.ts test/assistant/one-member.db.test.ts test/platform-console/outside.db.test.ts test/no-customer-names.test.ts 2>&1 | tee ../tests.log
       # What a run writes is read by everybody who can see this page, and later by whoever reads the server's log.
       - name: No secret in the log
         if: always()
@@ -80,8 +80,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 100 }
       - run: bash scripts/get-tool.sh gitleaks
-      - run: ./.tools/gitleaks dir . --no-banner --redact
-      - run: ./.tools/gitleaks git . --no-banner --redact
+      - run: bash scripts/say-why.sh ./.tools/gitleaks dir . -v --no-banner --redact
+      - run: bash scripts/say-why.sh ./.tools/gitleaks git . -v --no-banner --redact
 
   images:
     name: What the host builds
@@ -95,12 +95,12 @@ jobs:
         with: { persist-credentials: false }
       - run: for t in nixpacks grype gitleaks; do bash scripts/get-tool.sh $t; done
       # The same builder as the host, from the same folder.
-      - run: ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
+      - run: bash scripts/say-why.sh ./.tools/nixpacks build ${{ matrix.part }} --name checked-${{ matrix.part }}
       # Stops at a critical fault that has a repair. The full list stands in the log.
-      - run: ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
+      - run: bash scripts/say-why.sh ./.tools/grype docker:checked-${{ matrix.part }} --only-fixed --fail-on critical
       - name: No secret in the image
         run: |
           mkdir image && docker create --name look checked-${{ matrix.part }} && docker cp look:/app image/ && docker rm look
           rm -rf image/app/node_modules image/app/node_modules/.cache
-          ./.tools/gitleaks dir image --no-banner --redact
+          bash scripts/say-why.sh ./.tools/gitleaks dir image -v --no-banner --redact
           docker history --no-trunc --format '{{ '{{' }}.CreatedBy{{ '}}' }}' checked-${{ matrix.part }} | ./.tools/gitleaks stdin --no-banner --redact
