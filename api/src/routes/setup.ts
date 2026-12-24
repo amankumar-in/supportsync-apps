@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { placesOf } from '../auth/places.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
@@ -78,6 +79,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const user = await requireUser(request);
     return { ok: true, user_id: user.id, idle_minutes: IDLE_MINUTES, max_hours: MAX_HOURS };
   });
+
+  /** Where this account may go: the staff app, the member website, the Operator console. Asked after signing in. */
+  app.get('/api/session/places', async (request) => ({ places: await placesOf((await requireUser(request)).id) }));
 
   // ----- People -----
   app.get('/api/setup/users', async (request) => {

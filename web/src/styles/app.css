@@ -29,7 +29,10 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 /* Sign-in: the form on the left, the coast picture on the right. On a narrow screen the picture is a band above the form. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
-.ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
+.ss-auth-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); width: 100%; max-width: 380px; }
+.ss-auth-logo { display: inline-flex; height: 40px; }
+.ss-auth-place.ant-btn { display: flex; flex-direction: column; align-items: flex-start; height: auto; margin-bottom: var(--ss-12); padding: var(--ss-12) var(--ss-16); text-align: start; white-space: normal; }
+.ss-auth-place span span, .ss-auth-place > span + span { color: var(--ant-color-text-secondary); }
 .ss-auth-logo-img { height: 100%; }
 .ss-auth-agency { margin-bottom: var(--ss-24); font-size: var(--ss-text-section); }
 .ss-auth-agency img { display: block; max-width: 100%; height: 56px; object-fit: contain; object-position: left; }
@@ -68,18 +71,20 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
   .ss-auth-panel { order: -1; min-height: 320px; }
   .ss-auth-greeting { max-width: 70%; font-size: 32px; padding: var(--ss-24) var(--ss-24) 0; }
   .ss-auth-main { align-items: center; padding: 40px 40px 24px; }
-  .ss-auth-main > .ss-auth-logo { align-self: center; height: 36px; }
+  .ss-auth-top { max-width: 440px; }
+  .ss-auth-logo { height: 36px; }
   .ss-auth-form-wrap { max-width: 440px; margin: 0 auto auto; }
-  .ss-auth-footer { align-items: center; text-align: center; margin-top: 40px; }
+  .ss-auth-footer { width: 100%; max-width: 440px; margin: 40px auto 0; }
 }
 /* Phone: a low band of the picture, then the form. */
 @media (max-width: 600px) {
   .ss-auth-panel { min-height: 200px; }
   .ss-auth-greeting { max-width: 62%; font-size: 22px; padding: var(--ss-16) var(--ss-16) 0; }
   .ss-auth-main { align-items: stretch; padding: 24px 20px 20px; }
-  .ss-auth-main > .ss-auth-logo { align-self: flex-start; height: 34px; }
+  .ss-auth-top { max-width: none; }
+  .ss-auth-logo { height: 34px; }
   .ss-auth-form-wrap { max-width: none; margin: 0 0 auto; }
-  .ss-auth-footer { align-items: flex-start; text-align: start; margin-top: 0; }
+  .ss-auth-footer { max-width: none; margin-top: 0; }
 }
 
 /* Logo that follows light and dark mode */

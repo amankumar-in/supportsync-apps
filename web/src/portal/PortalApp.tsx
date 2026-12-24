@@ -2,6 +2,7 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
@@ -39,6 +40,11 @@ import { STRINGS, type Lang } from './strings';
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
 
+function Elsewhere({ children }: { children: ReactNode }) {
+  const other = usePlaces().find((p) => p !== 'member');
+  return other ? <Navigate to={HOME[other]} replace /> : <>{children}</>;
+}
+
 /** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
 const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
@@ -63,7 +69,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
   const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label }));
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
+  useBrand(me.agency?.color); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
@@ -73,7 +79,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
-  const out = <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button>;
+  // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
+  const other = mine.find((p) => p !== 'member');
+  const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
   const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
   return (
     <div className="pt-app">
@@ -150,7 +158,9 @@ function SignedIn() {
     const error = me.error as PortalError;
     // Signing in comes back to the page the link was for (PORT-029).
     if (error.status === 401) return <Navigate to={signInFor(window.location)} replace />;
-    return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
+    // Signed in, but with nothing on the member website (staff, an Operator): to where the account belongs.
+    if (error.code === 'no_portal_account') return <Elsewhere><div className="pt-center"><Result status="info" title={t.notSetUp} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div></Elsewhere>;
+    return <div className="pt-center"><Result status="info" title={error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
   }
   const data = me.data!;
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
