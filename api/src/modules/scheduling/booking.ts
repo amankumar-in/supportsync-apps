@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
@@ -407,21 +408,22 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
   await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? 'New online booking' : 'Booking request to approve', body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const demo = await demoOf(agency, page.slug, row);
   if (email && !link?.member_id) {
-    const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
+    const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (demo ? calendarTitle(demo, bookerLang === 'es') : bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
     const es = bookerLang === 'es';
     const instant = page.mode === 'instant';
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, eventId: row.id, kind: 'booking_confirmation', at: now(),
-      subject: es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
+      subject: demo && instant ? capital(`${yours(demo, es)} ${es ? 'con' : 'with'} ${demo.host ?? agency.name}`) : es ? (instant ? `Su cita con ${agency.name}` : `Recibimos su solicitud — ${agency.name}`) : instant ? `Your appointment with ${agency.name}` : `We received your request — ${agency.name}`,
       body: [es ? `Hola ${firstName}:` : `Hello ${firstName},`, '',
-        es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
-        ...(confirmation ? ['', confirmation] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
+        demo && instant ? (es ? `${capital(yours(demo, es))}${withHost(demo, es)} quedó programada para el ${when.text}.` : `${capital(yours(demo, es))}${withHost(demo, es)} is booked for ${when.text}.`) : es ? (instant ? `Su cita quedó programada para el ${when.text}.` : `Recibimos su solicitud para el ${when.text}. Le confirmaremos pronto.`) : instant ? `Your appointment is booked for ${when.text}.` : `We received your request for ${when.text}. We will confirm it soon.`,
+        ...(confirmation ? ['', confirmation] : []), ...(instant && videoLink(row) ? ['', es ? `Para entrar a la visita por video: ${videoLink(row)}` : demo ? `To join the video demo: ${videoLink(row)}` : `To join the video visit: ${videoLink(row)}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`].map(tidyStops).join('\n'),
       attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
     const es = bookerLang === 'es';
     await queueOutbox({ agencyId: agency.id, channel: 'sms', to: phone, eventId: row.id, kind: 'booking_confirmation', at: now(), language: es ? 'es' : 'en',
-      body: tidyStops(page.mode === 'instant'
+      body: tidyStops(demo && page.mode === 'instant' ? `${agency.name}: ${yours(demo, es)}${withHost(demo, es)}, ${when.text}. ${es ? 'Para cambiar o cancelar' : 'Change or cancel'}: ${manage}` : page.mode === 'instant'
         ? (es ? `${agency.name}: su cita quedó programada para el ${when.text}. Para cambiar o cancelar: ${manage}` : `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}`)
         : (es ? `${agency.name}: recibimos su solicitud para el ${when.text} y le confirmaremos pronto. ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}`)) });
   }
@@ -456,7 +458,7 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
 }
 
-function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
+async function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
   const at = now().getTime();
   const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
   const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
@@ -465,6 +467,7 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
   return {
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
     video_url: ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(row.status) && row.end_at.getTime() > at ? videoLink(row) : null,
+    demo: await demoOf(agency, page?.slug, row),
     location_type: row.location_type, place, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
     // A time staff offered for a request: the person accepts or declines it here.
     proposed: open && row.status === 'requested' && Boolean(row.proposed_at),
@@ -488,7 +491,8 @@ export async function officeAddress(agencyId: string, row: EventRow): Promise<st
 export async function publicAppointmentIcs(token: string): Promise<string> {
   const { agency, row, page, language } = await byToken(token);
   // Neutral by default: a shared phone or calendar shows only that there is an appointment.
-  return buildIcs([toIcsEvent(row, agency.timezone, { title: page?.calendar_title || (language === 'es' ? 'Cita' : 'Appointment'), minimal: true })], { now: now() });
+  const demo = await demoOf(agency, page?.slug, row);
+  return buildIcs([toIcsEvent(row, agency.timezone, { title: page?.calendar_title || (demo ? calendarTitle(demo, language === 'es') : language === 'es' ? 'Cita' : 'Appointment'), minimal: true })], { now: now() });
 }
 
 /** A member answered a reminder by text: 1 confirms, 2 asks for a change. It applies to the appointment the member was last
@@ -534,7 +538,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
 
 export async function publicAppointmentAction(token: string, action: 'confirm' | 'cancel' | 'reschedule' | 'accept' | 'decline', input: { reason?: string; start?: string }, ip: string) {
   const { agency, row, page, language } = await byToken(token);
-  const view = publicAppointment(agency, row, page, language);
+  const view = await publicAppointment(agency, row, page, language);
   const who = row.member_id ? 'member' : 'guest';
   const ctx = systemCtx(agency, row.member_id ? 'Member (appointment link)' : 'Guest (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
   const at = now();
@@ -577,7 +581,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
 /** Open times for moving a booking made on a booking page (same staff member, same kind of appointment). */
 export async function publicRescheduleSlots(token: string, input: { from?: string; to?: string }) {
   const { agency, row, page, language } = await byToken(token);
-  if (!page || !publicAppointment(agency, row, page, language).can_reschedule) throw conflict('This appointment can no longer be changed online. Please call us.');
+  if (!page || !(await publicAppointment(agency, row, page, language)).can_reschedule) throw conflict('This appointment can no longer be changed online. Please call us.');
   const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [row.appointment_type_id, agency.id]);
   if (!type) return { time_zone: agency.timezone, slots: [], days: [] };
   const tz = page.time_zone || agency.timezone;
