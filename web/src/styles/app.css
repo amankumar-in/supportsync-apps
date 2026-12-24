@@ -360,8 +360,13 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-table-away { margin: 0; padding: var(--ss-8) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .ss-table-away .ant-btn { padding: 0; height: auto; font-size: inherit; }
 
-/* An empty table says so in readable words. */
-.ant-table-wrapper .ant-table-placeholder .ant-table-cell, .ant-table-wrapper .ant-table-expanded-row-fixed { color: var(--ant-color-text-tertiary); }
+/* A table without rows (platform/DataTable.tsx): its words, and no heads. */
+.dt-empty { padding-block: var(--ss-12); color: var(--ant-color-text-secondary); text-align: start; }
+.dt-empty > p { margin: 0; }
+.dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
+.dt-empty:has(> .pg-nothing) { padding-block: 0; }
+/* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -486,8 +491,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
 /* An empty part of a record page is one quiet line with its button, not a page of its own. */
-td .pg-nothing p { margin-inline: auto; }
-:is(.ss-list-embedded, .crm-tab) > .pg-nothing { padding: var(--ss-8) 0; }
+:is(.ss-list-embedded, .crm-tab) > :is(.pg-nothing, .dt-empty > .pg-nothing) { padding: var(--ss-8) 0; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: 4px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }

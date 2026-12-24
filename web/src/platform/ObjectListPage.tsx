@@ -369,7 +369,11 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
   const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
-  const few = plain && total <= pageSize; const none = plain && Boolean(data) && total === 0 && !error;
+  // A list that never had a record: no view holds one, and nothing is searched or filtered. Then there is nothing to search, sort or switch between.
+  const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && counts.every((c) => c.data === 0);
+  const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
+  // The last record of the last page is gone: the page before it is shown.
+  useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
       {/* A handful of rows needs no search. */}
@@ -411,7 +415,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const body = (
     <>
       {!embedded && <Head title={title ?? def.plural} actions={<>{more}{create}</>} />}
-      {urlState && (
+      {urlState && !never && (
         <Tabs
           className="ss-view-tabs"
           activeKey={activeView.id}
@@ -424,7 +428,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : create || undefined} />
+        <Nothing title={`No ${def.plural.toLowerCase()}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (

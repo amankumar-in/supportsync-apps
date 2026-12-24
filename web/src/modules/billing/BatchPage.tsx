@@ -78,7 +78,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
         ]} /></Side>
       </>}>
         <Section title="Claims" count={claims.length + hidden}>
-          <DataTable<BatchClaim> rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} dataSource={claims} scroll={{ x: 'max-content' }} opens={{ to: (c) => paths.claim(c.claim_id) }} cards={['Member', 'Answer', 'Charged']}
+          <DataTable<BatchClaim> locale={{ emptyText: 'No claims' }} rowKey="id" pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} dataSource={claims} scroll={{ x: 'max-content' }} opens={{ to: (c) => paths.claim(c.claim_id) }} cards={['Member', 'Answer', 'Charged']}
             columns={[
               { title: 'Claim', key: 'c', render: (_, c) => <><b className="ss-keep">{c.claim_number}</b>{c.set_control && <span className="bl-under ss-keep">Transaction {c.set_control}</span>}</> },
               { title: 'Member', key: 'm', render: (_, c) => c.member_name },

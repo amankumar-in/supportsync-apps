@@ -92,7 +92,7 @@ function HistoryTab() {
       </Space>
       {error ? <Alert type="error" showIcon title="Could not load sign-in history." /> : (
         <div className="ss-list ss-list-embedded">
-          <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
+          <DataTable opens={null} rowKey="id" loading={isPending} locale={{ emptyText: 'No sign-ins' }} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
             { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : e.outcome === 'signed_out' ? <Tag>Signed out</Tag> : <Tag color="gold">Pending code</Tag>) },
