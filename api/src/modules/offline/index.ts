@@ -4,6 +4,7 @@ import { z } from 'zod';
 import './items.js';
 import './pack.js';
 import './kinds.js';
+import '../crm/offline.js';
 import { mustErase } from './devices.js';
 
 export async function offlineRoutes(app: FastifyInstance): Promise<void> {

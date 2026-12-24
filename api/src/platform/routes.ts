@@ -78,6 +78,46 @@ function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[]
   return rows.map((r) => ({ ...r, ...Object.fromEntries(hidden.map((k) => [k, null])), _masked: [...((r._masked as string[] | undefined) ?? []), ...hidden] }) as RecordRow);
 }
 
+const activitySchema = z.object({
+  type: z.enum(['note', 'call', 'email', 'sms', 'meeting', 'letter', 'fax', 'visit', 'presentation']),
+  subject: z.string().max(300).optional().nullable(),
+  body: z.string().max(50_000).optional().nullable(),
+  occurredAt: z.string().datetime().optional(),
+  meta: z.record(z.string(), z.unknown()).optional(),
+  pinned: z.boolean().optional(),
+  /** Other records the entry belongs to, the date of the next step, and "let the privacy officer decide" for a note that may hold member details. */
+  also: z.array(z.object({ object: z.string().max(40), id: z.string().uuid() })).max(20).optional(),
+  next_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  hold: z.boolean().optional(),
+  /** A formatted note: its words with simple marks. The plain text is made from it. With it, files of the record and the colleagues it names. */
+  rich: z.string().max(200_000).optional().nullable(),
+  files: z.array(z.string().uuid()).max(20).optional(),
+  mentions: z.array(z.string().max(64)).max(20).optional(),
+  /** The note this answers. */
+  parent_id: z.uuid().optional(),
+});
+
+/** An entry on a record's timeline, written on a screen or kept by a phone without a connection (modules/crm/offline.ts). */
+export async function addActivity(ctx: Ctx, object: string, id: string, input: unknown) {
+  const record = await getRecord(ctx, object, id);
+  if (!ctx.can(`${object}.edit`)) throw forbidden();
+  const body = activitySchema.parse(input); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
+  if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
+  const parent = body.parent_id ? await parentOf(ctx, body.parent_id, object, record.id) : null;
+  const at = now(); const { not_told, ...marks } = await noteMarks(ctx, object, record.id, body.body ?? '', note?.html ?? null, body); const meta = { ...await checkEntry(ctx, object, record, body), ...marks };
+  const rows = await query<{ id: string }>(
+    `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at, parent_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) returning id`,
+    [ctx.agency.id, object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(meta), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at, parent],
+  );
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  for (const on of [{ object: object, id: record.id }, ...(CRM_OBJECTS.includes(object) ? body.also ?? [] : [])]) for (const listener of activityListeners) await listener(ctx.agency.id, on.object, on.id, body.type, body.occurredAt ?? at);
+  await afterEntry(ctx, object, record, rows[0]!.id, body, meta);
+  if (note && !parent) await keepDraft(ctx, object, record.id, '');
+  const label = (await objectFor(ctx, object)).label; await tellMentioned(ctx, object, label, record, meta.mentions);
+  if (parent) await tellReplied(ctx, parent, label, record, object, Array.isArray(meta.mentions) ? meta.mentions as string[] : []);
+  return { ...rows[0], not_told: not_told ?? [] };
+}
+
 export async function platformRoutes(app: FastifyInstance) {
   await shownValueRoutes(app);
   /** Everything the web app needs to draw itself for this person in this agency. */
@@ -302,24 +342,6 @@ export async function platformRoutes(app: FastifyInstance) {
 
   // ----- Timeline (notes, calls, emails, meetings) on any record -----
 
-  const activitySchema = z.object({
-    type: z.enum(['note', 'call', 'email', 'sms', 'meeting', 'letter', 'fax', 'visit', 'presentation']),
-    subject: z.string().max(300).optional().nullable(),
-    body: z.string().max(50_000).optional().nullable(),
-    occurredAt: z.string().datetime().optional(),
-    meta: z.record(z.string(), z.unknown()).optional(),
-    pinned: z.boolean().optional(),
-    /** Other records the entry belongs to, the date of the next step, and "let the privacy officer decide" for a note that may hold member details. */
-    also: z.array(z.object({ object: z.string().max(40), id: z.string().uuid() })).max(20).optional(),
-    next_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-    hold: z.boolean().optional(),
-    /** A formatted note: its words with simple marks. The plain text is made from it. With it, files of the record and the colleagues it names. */
-    rich: z.string().max(200_000).optional().nullable(),
-    files: z.array(z.string().uuid()).max(20).optional(),
-    mentions: z.array(z.string().max(64)).max(20).optional(),
-    /** The note this answers. */
-    parent_id: z.uuid().optional(),
-  });
 
   const byTime = (a: Record<string, unknown>, b: Record<string, unknown>) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime();
   /** Newest first. A busy record hands over the newest part; the whole list is asked for when somebody searches in it. */
@@ -370,24 +392,9 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request, reply) => {
     const ctx = await requireMember(request);
-    const record = await getRecord(ctx, request.params.object, request.params.id);
-    if (!ctx.can(`${request.params.object}.edit`)) throw forbidden();
-    const body = activitySchema.parse(request.body); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
-    if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
-    const parent = body.parent_id ? await parentOf(ctx, body.parent_id, request.params.object, record.id) : null;
-    const at = now(); const { not_told, ...marks } = await noteMarks(ctx, request.params.object, record.id, body.body ?? '', note?.html ?? null, body); const meta = { ...await checkEntry(ctx, request.params.object, record, body), ...marks };
-    const rows = await query<{ id: string }>(
-      `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at, parent_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12) returning id`,
-      [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(meta), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at, parent],
-    );
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: request.params.object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    for (const on of [{ object: request.params.object, id: record.id }, ...(CRM_OBJECTS.includes(request.params.object) ? body.also ?? [] : [])]) for (const listener of activityListeners) await listener(ctx.agency.id, on.object, on.id, body.type, body.occurredAt ?? at);
-    await afterEntry(ctx, request.params.object, record, rows[0]!.id, body, meta);
-    if (note && !parent) await keepDraft(ctx, request.params.object, record.id, '');
-    const label = (await objectFor(ctx, request.params.object)).label; await tellMentioned(ctx, request.params.object, label, record, meta.mentions);
-    if (parent) await tellReplied(ctx, parent, label, record, request.params.object, Array.isArray(meta.mentions) ? meta.mentions as string[] : []);
+    const saved = await addActivity(ctx, request.params.object, request.params.id, request.body);
     reply.code(201);
-    return { ...rows[0], not_told: not_told ?? [] };
+    return saved;
   });
 
   app.patch<{ Params: { id: string } }>('/api/activity/:id', async (request) => {

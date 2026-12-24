@@ -26,7 +26,7 @@ function Reasons({ line }: { line: RemitLine }) {
   const adjustments = line.adjustments ?? []; const remarks = line.remarks ?? []; if (!adjustments.length && !remarks.length) return <span className="bl-under">No adjustments</span>;
   return (
     <ul className="bl-rem-reasons">
-      {adjustments.map((a, i) => <li key={`${a.group}-${a.reason}-${i}`}><Tooltip title={a.meaning ?? undefined}><span className="bl-code">{a.group}-{a.reason}</span></Tooltip> {money(a.amount)} <span className="bl-under">{denied && a.group !== 'PR' && !['45', '253'].includes(a.reason) ? a.meaning ?? 'Denied' : groupWords(a.group, a.reason)}</span></li>)}
+      {adjustments.map((a, i) => <li key={`${a.group}-${a.reason}-${i}`}><Tooltip title={a.meaning ?? undefined} trigger={['hover', 'focus', 'click']}><span className="bl-code" tabIndex={0}>{a.group}-{a.reason}</span></Tooltip> {money(a.amount)} <span className="bl-under">{denied && a.group !== 'PR' && !['45', '253'].includes(a.reason) ? a.meaning ?? 'Denied' : groupWords(a.group, a.reason)}</span></li>)}
       {remarks.map((r) => <li key={r.code}><span className="bl-code">{r.code}</span> <span className="bl-under">{r.meaning ?? 'Remark not on the list'}</span></li>)}
     </ul>
   );

@@ -68,7 +68,41 @@ defineAction({
   run: async (ctx, { object }) => {
     const base = known(object); const config = await configOf(ctx.agency.id, object); const look = { ...lookOf(config, 'record_type'), ...lookOf(config, 'record_layout') }; const [type, page, draft] = await Promise.all([latestNumber(ctx.agency.id, 'record_type', object), latestNumber(ctx.agency.id, 'record_layout', object), draftOf(ctx, 'record_layout', object)]);
     const own = await ownFields(ctx, object); const standard = { label: base.label, plural: base.plural, sections: placeRest(base.sections, own), listColumns: base.listColumns };
-    return { key: object, standard, now: { ...standard, ...look, sections: look.sections ? placeRest(look.sections, own, look.offPage) : standard.sections }, changed: Object.keys(look).filter((k) => k !== 'offPage'), version: type.number, changed_by: type.by, page: { version: page.number, changed_by: page.by }, draft: draft ? { sections: placeRest(draft.body.sections as typeof base.sections, own, draft.body.offPage as string[] | undefined), saved_at: new Date(draft.updated_at).toISOString(), saved_by: draft.updated_by_name, outdated: draft.based_on !== page.number } : null };
+    const roles = await Promise.all(Object.entries(config.roleLayouts ?? {}).map(async ([role_id, l]) => ({ role_id, sections: placeRest(l.sections, own, l.offPage), version: (await latestNumber(ctx.agency.id, 'role_layout', `${object}:${role_id}`)).number })));
+    return { key: object, roles, standard, now: { ...standard, ...look, sections: look.sections ? placeRest(look.sections, own, look.offPage) : standard.sections }, changed: Object.keys(look).filter((k) => k !== 'offPage'), version: type.number, changed_by: type.by, page: { version: page.number, changed_by: page.by }, draft: draft ? { sections: placeRest(draft.body.sections as typeof base.sections, own, draft.body.offPage as string[] | undefined), saved_at: new Date(draft.updated_at).toISOString(), saved_by: draft.updated_by_name, outdated: draft.based_on !== page.number } : null };
+  },
+});
+/** The page of one role. It arranges and leaves out; required and read-only are of the record type and stay on everyone's page. */
+async function applyRoleLayout(ctx: Ctx, item: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
+  const [object = '', roleId = ''] = item.split(':'); const base = known(object); const live = await resolveObject(ctx.agency.id, object);
+  const [role] = await query<{ name: string }>(`select name from role where id::text = $1 and agency_id = $2`, [roleId, ctx.agency.id]); if (!role) throw notFound('Role');
+  const wanted = (state as { sections?: ObjectConfig['sections'] } | null)?.sections; const keys = new Set<string>(); const placed = new Set<string>();
+  const sections = wanted?.map(({ required: _r, locked: _l, ...x }) => {
+    const label = x.label.trim(); if (!label) throw fieldError('sections', 'Section name is required.'); if (keys.has(x.key)) throw badRequest(`Section “${label}” is listed twice.`); keys.add(x.key);
+    return { ...x, label, fields: x.fields.filter((f) => (live.fieldMap.has(f) || SYSTEM_COLUMNS.includes(f)) && !placed.has(f) && placed.add(f)) };
+  });
+  if (sections && !sections.length) throw fieldError('sections', 'A page needs at least one section.');
+  // What keeps a member safe stays on every page that had it.
+  const safe = sections && Object.entries(SAFETY_FIELDS[object] ?? {}).find(([k]) => base.sections.some((x) => x.fields.includes(k)) && live.fieldMap.has(k) && !placed.has(k));
+  if (safe) throw guarded('safety_fields', `${live.fieldMap.get(safe[0])!.label} must stay on the page. ${safe[1]}`);
+  const offPage = sections ? await leftOut(ctx, object, sections) : [];
+  await transaction(async (q) => {
+    const [row] = await q<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2 for update`, [ctx.agency.id, object]); const config: ObjectConfig = { ...(row?.config ?? {}) };
+    const before = config.roleLayouts?.[roleId] ?? null; const layouts = { ...(config.roleLayouts ?? {}) }; if (sections) layouts[roleId] = { sections, offPage }; else delete layouts[roleId];
+    if (Object.keys(layouts).length) config.roleLayouts = layouts; else delete config.roleLayouts;
+    await q(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, object, JSON.stringify(config), now()]);
+    await recordSetupChange(ctx, { kind: 'role_layout', item, label: `${base.plural}: ${role.name}`, before: before as SetupState, after: (layouts[roleId] ?? null) as SetupState, ...how }, q);
+  });
+  invalidateAgencySetup(ctx.agency.id);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Changed the page layout of ${base.plural} for the role ${role.name}` });
+}
+registerSetupItem({ kind: 'role_layout', label: 'Page layout of a role', permission: 'setup.customize', apply: applyRoleLayout, read: async (ctx, item) => { const [object = '', roleId = ''] = item.split(':'); return ((await configOf(ctx.agency.id, object)).roleLayouts?.[roleId] ?? null) as SetupState; } });
+defineAction({
+  name: 'change_role_layout', title: 'Change a record type’s page for one role', effect: 'change', permission: ['setup.customize'], description: 'Arranges the page of a record type for the people of one role. Null gives that role everyone’s page again.',
+  input: z.object({ object: OBJECT, role_id: z.uuid().describe('The role.'), sections: SECTIONS.nullable().describe('All sections of that role’s page, in order, each with its fields.'), version: VERSION }),
+  run: async (ctx, { object, role_id, sections, version }) => {
+    const item = `${object}:${role_id}`; await refuseStale(ctx.agency.id, 'role_layout', item, version);
+    await applyRoleLayout(ctx, item, sections ? ({ sections } as SetupState) : null, { source: 'change' }); return { version: (await latestNumber(ctx.agency.id, 'role_layout', item)).number };
   },
 });
 defineAction({

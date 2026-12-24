@@ -56,6 +56,8 @@ export interface ObjectConfig {
   sections?: SectionDef[];
   /** The agency's own fields that its page layout leaves out on purpose. One that stands in neither was added after the layout. */
   offPage?: string[];
+  /** Another arrangement of the page for one role, by the role's ID (modules/setup/role-layouts.ts). What is required or read-only stays as on everyone's page. */
+  roleLayouts?: Record<string, { sections: SectionDef[]; offPage: string[] }>;
   listColumns?: string[];
   /** Settings on a field of the product (its default, an example, which choices go with another answer). */
   fieldSettings?: Record<string, Partial<Pick<FieldDef, (typeof STANDARD_SETTINGS)[number]>>>;
@@ -76,6 +78,8 @@ export interface ResolvedObject extends Omit<ObjectDef, 'hooks'> {
   locked: boolean;
   /** Standard fields that this person's role does not see (platform/fields.ts). */
   concealed?: string[];
+  /** The page as arranged for one role, ready to use, by the role's ID. */
+  roleSections?: Record<string, SectionDef[]>;
 }
 
 const cache = new Map<string, { objects: Map<string, ResolvedObject>; picklists: Map<string, PicklistOption[]>; timezone: string; words: OwnWords | null }>();
@@ -134,6 +138,9 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     for (const f of fields) if (locked.has(f.key) && !f.readOnly) f.locked = true;
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
+    const page = (of: SectionDef[], offPage: string[] | undefined, always = false) => placeRest(of.map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) })),
+      custom.filter((c) => known.has(c.key)), offPage, visibleFields.filter((f) => !f.readOnly && !off.has(f.key) && (always ? f.required : !f.custom && required.has(f.key))), def.sections);
+    const roleSections = Object.fromEntries(Object.entries(config.roleLayouts ?? {}).map(([role, l]) => [role, page(l.sections, l.offPage, true)]));
     let sections = (config.sections ?? def.sections).map((s) => ({ ...s, ...(words && def.sections.some((x) => x.label === s.label) ? { label: own(s.label) } : {}), fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
     sections = placeRest(sections, custom.filter((c) => known.has(c.key)), config.offPage, visibleFields.filter((f) => !f.custom && !f.readOnly && required.has(f.key) && !off.has(f.key)), def.sections);
     const { hooks: _hooks, ...plain } = def;
@@ -145,6 +152,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
       ...(def.description ? { description: own(def.description) } : {}),
       fields: visibleFields,
       sections,
+      ...(Object.keys(roleSections).length ? { roleSections } : {}),
       listColumns: (config.listColumns ?? def.listColumns).filter((k) => known.has(k) || k === 'owner_id' || k === 'created_at' || k === 'updated_at'),
       base: def,
       fieldMap: new Map(fields.map((f) => [f.key, f])),
@@ -187,8 +195,9 @@ export async function agencyObjects(agencyId: string) {
   return [...(await loadAgencySetup(agencyId)).objects.values()];
 }
 /** The record types as this person's role has them (see `fieldsFor`): for screens, exports, reports and the assistant. */
-export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o));
-export const objectFor = async (ctx: Ctx, key: string) => fieldsFor(ctx, await resolveObject(ctx.agency.id, key));
+const pageOf = (ctx: Ctx, { roleSections, ...o }: ResolvedObject): ResolvedObject => ({ ...o, sections: roleSections?.[ctx.role.id] ?? o.sections });
+export const objectsFor = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).map((o) => fieldsFor(ctx, o.roleSections ? pageOf(ctx, o) : o));
+export const objectFor = async (ctx: Ctx, key: string) => { const o = await resolveObject(ctx.agency.id, key); return fieldsFor(ctx, o.roleSections ? pageOf(ctx, o) : o); };
 
 /** What a person sends from a form for a field that the agency's page only shows. The steps of the product (`updateRecord` in code) still set such a field. */
 export async function refuseLocked(ctx: Ctx, key: string, sent: Record<string, unknown>, id?: string): Promise<void> {

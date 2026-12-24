@@ -116,6 +116,11 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const yes = await call('ana', 'POST', '/api/o/note', mine, h); expect(yes.s, yes.text.slice(0, 300)).toBe(201); expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [yes.b.id]))[0].sensitive_tags).toEqual(['part2']);
     const added = await note({ narrative: `${MARK} later` }); expect((await db.query<any>(`select sensitive_tags, narrative from o_note where id = $1`, [added]))[0]).toEqual({ sensitive_tags: ['part2'], narrative: `${MARK} later` });
   });
+  it('seals the words that the audit trail keeps beside a tagged record', async () => {
+    const h = { 'x-restricted-open': visit }; expect((await call('ana', 'PATCH', `/api/o/note/${tagged}`, { narrative: `${MARK} audited words` }, h)).s).toBe(200);
+    const kept = (await raw.query(`select body from audit_words where object = 'note' and record_id = $1`, [tagged])).rows;
+    expect(kept.length).toBeGreaterThan(0); for (const r of kept) expect(Buffer.from(r.body, 'base64').toString('utf8')).not.toContain(MARK);
+  });
   it('shows work on a tagged case only to who is approved for the tag, and gives it only to them (TASK-116, TASK-232)', async () => {
     // Ana's role is approved for the tag, Nell was refused it by name. Both may open every record otherwise.
     const words = { filters: [{ field: 'subject', op: 'contains', value: 'tagged case follow' }] };

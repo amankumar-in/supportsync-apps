@@ -11,7 +11,7 @@ import { announceChanged } from '../refresh';
 import { restrictedOpening } from '../restricted';
 import * as vault from './vault';
 
-export type Kind = 'outreach' | 'note' | 'form' | 'photo';
+export type Kind = 'outreach' | 'note' | 'form' | 'photo' | 'lead' | 'contact' | 'activity';
 export interface Waiting { id: string; kind: Kind; madeAt: string; sending: boolean; about: string | null; member: string | null; data: Record<string, unknown>; /** The draft on the server, once it was sent. */ record_id?: string | null }
 export interface Visit { id: string; expiresAt: string; content: Record<string, unknown> }
 /** off: this person or browser keeps nothing. locked: there is a store, and it opens with a sign-in while there is a connection. open: ready. */
