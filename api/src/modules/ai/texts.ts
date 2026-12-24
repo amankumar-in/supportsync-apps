@@ -11,7 +11,6 @@ export const AI_TEXTS = {
   writing_failed: { en: 'The AI could not write this from the record. Write it yourself, or try again.' },
   restricted_open: { en: 'Restricted records are open on this screen, and they are never sent to the AI. Close them first, or write this yourself.' },
   restricted_conversation: { en: 'This is a restricted conversation. AI does not read it.' },
-  writing_off: { en: 'Your agency has turned “Write with AI” off.' },
   own_words: { en: 'Only a person writes what the member said.' },
   card_download: { en: 'Select Download to get the file.' },
   card_choose_file: { en: 'Choose the file here.' },

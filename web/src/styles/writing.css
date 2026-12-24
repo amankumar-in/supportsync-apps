@@ -1,0 +1,15 @@
+/* Red lines under unknown words (lib/spelling/marks.ts), the menu's anchor, and the microphone at a text field. */
+.wr-copy { position: absolute; left: 0; top: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; color: transparent; white-space: pre-wrap; overflow-wrap: break-word; z-index: 1; }
+.wr-copy[hidden] { display: none; }
+.wr-bad { text-decoration: underline wavy var(--ant-color-error); text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
+::highlight(wr-bad) { text-decoration: underline wavy var(--ant-color-error); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.wr-anchor { position: fixed; width: 1px; height: 1px; }
+.wr-mic { position: fixed; z-index: 1060; transform: translate(-100%, -50%); display: flex; align-items: center; }
+.wr-mic.is-away { visibility: hidden; }
+.wr-mic .ant-btn { background-color: var(--ant-color-bg-elevated); }
+.wr-mic .ant-btn-primary { background-color: var(--ant-color-error); }
+.wr-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (pointer: coarse) { .wr-mic .ant-btn { width: 36px; height: 36px; min-width: 36px; } }
+.ss-inline-add { display: flex; gap: 8px; }
+.wr-own { display: flex; flex-wrap: wrap; gap: 8px; }
+.wr-own .ant-tag { margin: 0; }

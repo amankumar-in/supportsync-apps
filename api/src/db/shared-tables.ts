@@ -26,6 +26,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   coding_unit_limit: ['everyone', 'National unit limits'],
   ref_icd10_all: ['everyone', 'Diagnosis codes of an edition'],
   guidance_source: ['everyone', 'Public guidance documents'],
+  ai_evaluation: ['ways', 'Test runs of a version of the AI, with made-up people only'],
   guidance_passage: ['everyone', 'Pages of public guidance documents'],
   plan_form_edition_check: ['everyone', 'Whether a plan has a newer edition of its form'],
   pf_rule: ['everyone', 'Which form each health plan asks for, and when'],
@@ -104,4 +105,6 @@ export const APPEND_ONLY: Record<string, string[]> = {
   audit_check: [],
   audit_reading: [],
   pc_audit: [],
+  // Written once more when a request ends, and sealed at night (modules/ai/log.ts).
+  assistant_run: ['status', 'outcome', 'error', 'model', 'input_tokens', 'cached_tokens', 'output_tokens', 'ended_at', 'members', 'cells', 'sources', 'seal'],
 };

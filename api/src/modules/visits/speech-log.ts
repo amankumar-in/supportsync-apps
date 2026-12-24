@@ -1,7 +1,6 @@
 // A use of a speech model, in the same activity log as every other AI call, by feature (TELE-252). No words are kept here.
-import { query } from '../../db/client.js';
-import { now } from '../../lib/clock.js';
+import { endRun, startRun } from '../ai/log.js';
 
 export async function logSpeech(agencyId: string, userId: string, roleKey: string, feature: 'transcription' | 'captions', model: string): Promise<void> {
-  await query(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, kind, model, started_at, ended_at) values ($1, null, $2, $3, 'done', 'speech', $4, $5, $6, $6)`, [agencyId, userId, roleKey, feature, model, now()]);
+  const run = await startRun({ agencyId, userId, role: roleKey, kind: feature, version: 'speech' }); await endRun(agencyId, run, { status: 'done', outcome: 'answered', model, used: { input: 0, cached: 0, output: 0 } });
 }

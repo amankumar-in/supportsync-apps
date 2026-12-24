@@ -11,6 +11,8 @@ export function readsIn(toolResult: string): Read[] {
     return [...(d.hits ?? []).map((h) => ({ source_id: String(h.source_id), page: typeof h.page === 'number' ? h.page : null, text: `${h.title} ${h.edition} ${h.text}` })), ...(d.pages ?? []).map((p) => ({ source_id: d.source!.id, page: p.page, text: `${d.source!.title ?? ''} ${d.source!.edition ?? ''} ${p.text}` }))];
   } catch { return []; }
 }
+/** The pages that an answer cites. */
+export const citedIn = (answer: string): Array<{ source_id: string; page: number | null }> => [...answer.matchAll(LINK)].map((c) => ({ source_id: c[3]!, page: c[4] ? Number(c[4]) : null }));
 const plain = (t: string) => t.toLowerCase().replace(/[‐-―−]/g, '-').replace(/(\d),(?=\d{3}\b)/g, '$1');
 const WORDS: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', twelve: '12', thirty: '30', sixty: '60', ninety: '90' };
 /** The values a reader would act on: numbers, codes, section numbers. A list's own numbering is not one. */

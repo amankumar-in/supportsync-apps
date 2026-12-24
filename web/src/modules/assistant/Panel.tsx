@@ -12,7 +12,7 @@ import { api, ApiError } from '../../lib/api';
 import { act } from '../cards/data';
 import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
-import { startSpeechCapture, type SpeechCapture } from '../visits/speechCapture';
+import { useDictation } from '../../platform/dictation';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { complete, type Answer, type Ask as CardAsk, type Shown } from './browser';
@@ -197,12 +197,11 @@ function AboutRules() {
 }
 
 function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation: boolean; asking: boolean; dropped: { files: FileList } | null }) {
-  const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]); const [listening, setListening] = useState(false);
-  const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const capture = useRef<{ stream: MediaStream; stop: SpeechCapture } | null>(null); const counter = useRef(0);
+  const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]);
+  const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const counter = useRef(0);
   const uploading = files.some((f) => !f.id); const ready = !chat.busy && !uploading && (text.trim() !== '' || files.length > 0);
   useEffect(() => { box.current?.focus(); }, [chat.id]);
-  const hush = () => { capture.current?.stop.stop(); capture.current?.stream.getTracks().forEach((t) => t.stop()); capture.current = null; setListening(false); };
-  useEffect(() => () => { capture.current?.stop.stop(); capture.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
+  const { listening, start, stop: hush } = useDictation((words) => setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${words}`));
   const send = () => { if (!ready) return; hush(); const words = text.trim() || 'Read the attached file.'; const sent = files.map((f) => ({ id: f.id!, name: f.name })); setText(''); setFiles([]); void chat.say(words, sent); };
   const add = (list: FileList | null) => {
     for (const file of Array.from(list ?? []).slice(0, 5)) {
@@ -213,17 +212,9 @@ function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation:
     }
   };
   const took = useRef<object | null>(null); useEffect(() => { if (dropped && took.current !== dropped) { took.current = dropped; add(dropped.files); } });
-  const listen = async () => {
-    if (listening) { hush(); return; }
-    let stream: MediaStream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { void message.error('The microphone is off for this site. Allow it in your browser, and then try again.'); return; }
-    const stop = await startSpeechCapture(stream, (pcm) => {
-      void api<{ text: string }>('/api/assistant/dictation', { method: 'POST', body: pcm, headers: { 'Content-Type': 'audio/l16' } }).then((r) => { if (r.text) setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${r.text}`); }).catch((e: unknown) => { void message.error(said(e)); hush(); });
-    });
-    if (!stop) { stream.getTracks().forEach((t) => t.stop()); void message.error('Voice typing doesn’t work in this browser. Type your message.'); return; }
-    capture.current = { stream, stop }; setListening(true); box.current?.focus();
-  };
+  const listen = () => { if (listening) hush(); else { void start(); box.current?.focus(); } };
   return (
-    <div className="as-foot">
+    <div className="as-foot" data-own-mic>
       <div className="as-box">
         {files.length > 0 && <div className="as-files">{files.map((f) => <Tag key={f.key} closable onClose={() => setFiles((all) => all.filter((x) => x.key !== f.key))} icon={f.id ? <PaperClipOutlined /> : <LoadingOutlined />}>{f.name}</Tag>)}</div>}
         <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : 'Ask a question or give an instruction'}

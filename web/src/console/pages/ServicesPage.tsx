@@ -12,7 +12,7 @@ import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
 type Choice = { value: string; label: string };
-interface Service { id: string; service: string; provider: string; name: string; purpose: string; countries: string[]; region: string | null; in_california: boolean; data: string[]; baa_reference: string | null; baa_signed_on: string | null; baa_ends_on: string | null; no_training: boolean; terms: string | null; approved_at: string | null; approved_by_name: string | null; created_at: string }
+interface Service { id: string; service: string; provider: string; name: string; purpose: string; countries: string[]; region: string | null; in_california: boolean; data: string[]; baa_reference: string | null; baa_signed_on: string | null; baa_ends_on: string | null; no_training: boolean; keeps_nothing: boolean; terms: string | null; approved_at: string | null; approved_by_name: string | null; created_at: string }
 interface Data { services: Choice[]; data: Choice[]; providers: Array<{ service: string; provider: string; name: string }>; processors: Service[] }
 const must = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }];
 const LEARNS = ['media', 'speech', 'ai'];
@@ -53,6 +53,7 @@ function ServiceDrawer({ value, d, may, onClose }: { value: Service | null; d: D
         <Form.Item name="baa_signed_on" label="Agreement signed"><DayInput /></Form.Item><Form.Item name="baa_ends_on" label="Agreement ends"><DayInput /></Form.Item>
         <Form.Item name="terms" label="Contract terms"><Input.TextArea rows={3} maxLength={2000} placeholder="How long data is kept, and how it is deleted" /></Form.Item>
         {LEARNS.includes(service ?? '') && <Form.Item name="no_training" valuePropName="checked"><Checkbox>The contract forbids training on members’ information</Checkbox></Form.Item>}
+        {['ai', 'speech'].includes(service ?? '') && <Form.Item name="keeps_nothing" valuePropName="checked"><Checkbox>The service keeps nothing once it has answered</Checkbox></Form.Item>}
         <Form.Item name="approved" valuePropName="checked"><Checkbox>Approved for members’ information</Checkbox></Form.Item>
         {value?.approved_at && <Typography.Text type="secondary">Approved by {value.approved_by_name}, {formatDateTime(value.approved_at)}</Typography.Text>}
       </Form>

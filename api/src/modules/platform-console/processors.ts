@@ -17,6 +17,7 @@ import { isFictionalOnly } from './tenant-info.js';
 registerDdl(`create table if not exists pc_processor (
   id uuid primary key, service text not null, provider text not null, name text not null, purpose text not null, countries text[] not null default '{}', baa_reference text, baa_signed_on date, baa_ends_on date,
   no_training boolean not null default false, terms text, approved_at timestamptz, approved_by_name text, removed_at timestamptz, created_at timestamptz not null, updated_at timestamptz not null)`,
+  `alter table pc_processor add column if not exists keeps_nothing boolean not null default false`,
 `create unique index if not exists pc_processor_one on pc_processor (service, provider) where removed_at is null`,
 `alter table pc_processor add column if not exists data text[] not null default '{}'`, `alter table pc_processor add column if not exists region text`, `alter table pc_processor add column if not exists in_california boolean not null default false`,
 // The list as it stands in the agreement with one agency, and when somebody last compared it with the register.
@@ -28,16 +29,16 @@ export const DATA = { contact: 'Names and contact details', health: 'Health reco
 export type Service = keyof typeof SERVICES;
 export interface Processor {
   id: string; service: Service; provider: string; name: string; purpose: string; countries: string[]; baa_reference: string | null; baa_signed_on: string | null; baa_ends_on: string | null;
-  data: Array<keyof typeof DATA>; region: string | null; /** Everything it keeps and processes stays in California. */ in_california: boolean; no_training: boolean; terms: string | null; created_at: Date; approved_at: Date | null; approved_by_name: string | null; updated_at: Date;
+  data: Array<keyof typeof DATA>; region: string | null; /** Everything it keeps and processes stays in California. */ in_california: boolean; no_training: boolean; /** It drops what it received once the answer is sent. */ keeps_nothing: boolean; terms: string | null; created_at: Date; approved_at: Date | null; approved_by_name: string | null; updated_at: Date;
 }
-const COLUMNS = `id, service, provider, name, purpose, countries, baa_reference, baa_signed_on::text as baa_signed_on, baa_ends_on::text as baa_ends_on, no_training, terms, data, region, in_california, created_at, approved_at, approved_by_name, updated_at`;
+const COLUMNS = `id, service, provider, name, purpose, countries, baa_reference, baa_signed_on::text as baa_signed_on, baa_ends_on::text as baa_ends_on, no_training, keeps_nothing, terms, data, region, in_california, created_at, approved_at, approved_by_name, updated_at`;
 export const listProcessors = () => query<Processor>(`select ${COLUMNS} from pc_processor where removed_at is null order by service, name`);
 
 export type ProcessorInput = Omit<Processor, 'id' | 'created_at' | 'approved_at' | 'approved_by_name' | 'updated_at'> & { id?: string | null; approved: boolean };
 /** Services that could learn from what they receive. */
 const LEARNS: Service[] = ['media', 'speech', 'ai'];
 /** What still stands between a service and "approved for member data". */
-export function approvalProblem(p: Pick<Processor, 'service' | 'data' | 'region' | 'terms' | 'countries' | 'baa_reference' | 'baa_signed_on' | 'baa_ends_on' | 'no_training'>, today: string): { field: string; text: string } | null {
+export function approvalProblem(p: Pick<Processor, 'service' | 'data' | 'region' | 'terms' | 'countries' | 'baa_reference' | 'baa_signed_on' | 'baa_ends_on' | 'no_training' | 'keeps_nothing'>, today: string): { field: string; text: string } | null {
   if (!p.baa_reference?.trim()) return { field: 'baa_reference', text: 'Agreement reference is required.' };
   if (!p.baa_signed_on || p.baa_signed_on > today) return { field: 'baa_signed_on', text: 'Signed date is required.' };
   if (p.baa_ends_on && p.baa_ends_on < today) return { field: 'baa_ends_on', text: 'The agreement has ended.' };
@@ -45,6 +46,7 @@ export function approvalProblem(p: Pick<Processor, 'service' | 'data' | 'region'
   if (!p.region?.trim()) return { field: 'region', text: 'Hosting region is required.' };
   if (LEARNS.includes(p.service) && !p.terms?.trim()) return { field: 'terms', text: 'Contract terms are required: how long the service keeps what it receives.' };
   if (LEARNS.includes(p.service) && !p.no_training) return { field: 'no_training', text: 'The contract must state that member information is never used to train or tune a model.' };
+  if ((p.service === 'ai' || p.service === 'speech') && !p.keeps_nothing) return { field: 'keeps_nothing', text: 'The contract must state that the service keeps nothing once it has answered.' };
   if (p.countries.length !== 1 || p.countries[0] !== 'US') return { field: 'countries', text: 'Members’ information may be stored and processed in the United States only.' };
   return null;
 }
@@ -58,10 +60,10 @@ export async function saveProcessor(o: Operator, i: ProcessorInput): Promise<str
   const id = i.id ?? randomUUID();
   const approvedAt = i.approved ? before?.approved_at ?? at : null; const approvedBy = i.approved ? before?.approved_by_name ?? o.user.name : null;
   await query(
-    `insert into pc_processor (id, service, provider, name, purpose, countries, baa_reference, baa_signed_on, baa_ends_on, no_training, terms, approved_at, approved_by_name, created_at, updated_at, data, region, in_california) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17)
+    `insert into pc_processor (id, service, provider, name, purpose, countries, baa_reference, baa_signed_on, baa_ends_on, no_training, terms, approved_at, approved_by_name, created_at, updated_at, data, region, in_california, keeps_nothing) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18)
      on conflict (id) do update set service = excluded.service, provider = excluded.provider, name = excluded.name, purpose = excluded.purpose, countries = excluded.countries, baa_reference = excluded.baa_reference, baa_signed_on = excluded.baa_signed_on,
-       baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at, data = excluded.data, region = excluded.region, in_california = excluded.in_california`,
-    [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at, i.data, i.region || null, i.in_california]);
+       baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at, data = excluded.data, region = excluded.region, in_california = excluded.in_california, keeps_nothing = excluded.keeps_nothing`,
+    [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at, i.data, i.region || null, i.in_california, i.keeps_nothing]);
   await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval revoked' : ''}.`, before: before ?? null, after: { ...i, id } });
   return id;
 }

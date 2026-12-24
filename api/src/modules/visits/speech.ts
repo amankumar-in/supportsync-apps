@@ -2,6 +2,8 @@
 // note. Two sources: Whisper on the agency's own hardware (speech/server.py), where no outside service hears anything;
 // and a simulator, which produces clearly marked test text that does NOT come from what was said and works only for
 // an agency that holds no real members. An outside service would need a signed agreement and is not offered.
+import { processorProblem, taggedProblem } from '../platform-console/processors.js';
+import { tagsOfEvent } from './service.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { randomUUID } from 'node:crypto';
@@ -175,6 +177,12 @@ export function speechAdapter(agency: AgencyRow, settings: VisitSettings): Speec
 export const speechStatus = (agency: AgencyRow, settings: VisitSettings) => { const a = speechAdapter(agency, settings); return a ? { connected: true, test: a.test, label: a.label } : { connected: false, test: false, label: 'Not connected' }; };
 
 /** A source of live captions. With the simulator these are numbered test lines, not what anyone said. */
+/** Why this visit's speech may not go to the speech service: the service is not approved for members' information, or it keeps data outside California and the visit is about a sensitive service. */
+export async function captionProblem(agency: AgencyRow, settings: VisitSettings, visit: { event_id: string }): Promise<string | null> {
+  const a = speechAdapter(agency, settings); if (!a || a.test) return null;
+  const problem = await processorProblem(agency, 'speech', a.key); if (problem) return problem;
+  return await taggedProblem(agency, 'speech', a.key, await tagsOfEvent(agency.id, visit.event_id)) ? 'Captions are not available in this visit.' : null;
+}
 export function captionSource(agency: AgencyRow, settings: VisitSettings): { label: string; test: boolean; line: (n: number) => string } | null {
   const a = speechAdapter(agency, settings);
   if (!a) return null;

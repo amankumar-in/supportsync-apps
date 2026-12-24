@@ -181,6 +181,10 @@ p.vv-late { margin: 0; }
 .vv-stage { position: relative; flex: 1 1 0; display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16); min-height: 0; grid-auto-rows: minmax(0, 1fr); grid-template-columns: repeat(var(--vv-cols, 1), minmax(0, 1fr)); }
 .vv-stage:is([data-count='2'], [data-count='3'], [data-count='4']) { --vv-cols: 2; }
 .vv-stage:is([data-count='5'], [data-count='6'], [data-count='7'], [data-count='8'], [data-count='9']) { --vv-cols: 3; }
+.vv-stage:is([data-count='10'], [data-count='11'], [data-count='12'], [data-count='13'], [data-count='14'], [data-count='15'], [data-count='16']) { --vv-cols: 4; }
+.vv-pages { display: flex; justify-content: center; align-items: center; gap: var(--ss-8); color: var(--vv-text); }
+.vv-pages button { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border: 0; border-radius: var(--ss-radius); background: transparent; color: inherit; cursor: pointer; }
+.vv-pages button:disabled { color: var(--vv-dim); cursor: default; opacity: 0.5; }
 .vv-stage.vv-focused { grid-template-columns: minmax(0, 1fr) 200px; grid-template-rows: minmax(0, 1fr); }
 .vv-stage-main { display: grid; min-width: 0; min-height: 0; }
 .vv-strip { display: grid; gap: var(--ss-8); align-content: start; overflow-y: auto; grid-auto-rows: 124px; }
@@ -210,7 +214,7 @@ p.vv-late { margin: 0; }
 .vv-control .ant-badge { color: inherit; }
 .vv-control:hover { background: var(--vv-raised); }
 .vv-control:disabled { opacity: 0.45; cursor: not-allowed; }
-.vv-control:focus-visible, .vv-tile-menu:focus-visible { outline: 2px solid var(--ss-focus-on-dark); outline-offset: -2px; }
+.vv-control:focus-visible, .vv-tile-menu:focus-visible, .vv-pages button:focus-visible { outline: 2px solid var(--ss-focus-on-dark); outline-offset: -2px; }
 .vv-control.is-on { background: var(--vv-raised); }
 .vv-control.is-off { color: var(--vv-red); }
 .vv-control.is-leave { background: var(--vv-red-fill); }

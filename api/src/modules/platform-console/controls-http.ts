@@ -7,6 +7,10 @@ import { gatesOf } from './gates.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { across } from '../../db/scope.js';
+import { CASES, KINDS } from '../ai/evaluation-cases.js';
+import { approveEvaluation, currentVersion, evaluateChange, listEvaluations, startEvaluation } from '../ai/evaluation.js';
+import { processor, providerReady } from '../assistant/provider.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { requireMember } from '../../lib/context.js';
@@ -49,6 +53,14 @@ export async function controlRoutes(app: FastifyInstance) {
   app.post('/api/console/flags', async (request) => { const o = await flags(request); const b = flagBody.extend({ key: z.string().trim().min(3, 'Key is required.').max(61) }).parse(request.body); await saveFlag(o, b.key, b as never, true); return { ok: true }; });
   app.put<P>('/api/console/flags/:key', async (request) => { await saveFlag(await flags(request), request.params.key!, flagBody.parse(request.body) as never, false); return { ok: true }; });
   app.delete<P>('/api/console/flags/:key', async (request) => { await archiveFlag(await flags(request), request.params.key!); return { ok: true }; });
+
+  // ---- versions of the AI ----
+  app.get('/api/console/ai', async (request) => { await requireOperator(request); const v = await currentVersion(); const runs = await listEvaluations(); return { current: { ...v, provider: processor().name, connected: providerReady(), approved: runs.find((r) => r.model === v.model && r.config === v.config && r.approved_at) ?? null }, runs, cases: CASES.map(({ key, name, kind, must }) => ({ key, name, kind: KINDS[kind], must })) }; });
+  const forAll = async (request: FastifyRequest, key: string) => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };
+  app.post('/api/console/ai/evaluations', async (request, reply) => { const o = await forAll(request, 'readiness.manage'); const id = await startEvaluation(app, o.user.name); await consoleAudit(o, { action: 'ai.evaluate', area: 'ai', target: id, summary: 'Started an evaluation of the AI' }); return reply.code(201).send({ id }); });
+  app.post<P>('/api/console/ai/evaluations/:id/approve', async (request) => { const o = await forAll(request, 'readiness.manage'); await requireConfirmed(request, o); await approveEvaluation(o, z.uuid().parse(request.params.id), z.object({ note: z.string().max(1000).default('') }).parse(request.body ?? {}).note); return { ok: true }; });
+  // A new version, or a change of the guidance library, is run by itself.
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test') return; const look = () => void across('jobs', () => evaluateChange(app)).catch((e) => console.error('AI evaluation:', e)); setTimeout(look, 5 * 60_000).unref(); setInterval(look, 60 * 60_000).unref(); });
 
   // ---- sending ----
   app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))), domains: (await agencyDomains(a.id)).map((d) => ({ id: d.id, records: d.records, ready_by: d.ready_by, ready_at: d.ready_at, ...present(d, a) })) }; });
