@@ -1173,8 +1173,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     await sameMember(object, columns, custom, existing, issues, q);
     // A feature that the agency turned off, everywhere or in this program or site. Only work of a person asks: nothing a member does, and no import, is stopped by it (CUST-015, CUST-215).
     if (ctx.role.key !== 'system' && !options.incomplete && featureProblem(ctx.agency, def.key, columns, existing, () => '')) {
+      // Named only when this person chose it just now: the program of a record on file may be one they may not read.
       const names = new Map((await q<{ id: string; name: string }>(`select id::text, name from o_program where agency_id = $1 union all select id::text, name from o_site where agency_id = $1`, [ctx.agency.id])).map((r) => [r.id, r.name]));
-      const no = featureProblem(ctx.agency, def.key, columns, existing, (kind, id) => names.get(id) ?? `this ${kind}`)!; issues.push({ path: no.field, message: no.message });
+      const no = featureProblem(ctx.agency, def.key, columns, existing, (kind, id) => (Object.values(columns).includes(id) ? names.get(id) : null) ?? `this ${kind}`)!; issues.push({ path: no.field, message: no.message });
     }
     // A site that is out of use stays on what already names it and is chosen for nothing new (CUST-013).
     if (!options.system && !options.incomplete) for (const f of object.fields.filter((x) => x.ref === 'site' || x.listOf === 'site')) {
