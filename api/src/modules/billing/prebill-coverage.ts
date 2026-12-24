@@ -7,7 +7,7 @@ import { defineAction } from '../../platform/actions.js';
 import type { Ctx } from '../../lib/context.js';
 import { listRecords } from '../../platform/engine.js';
 
-interface Waiting { member_id: string; service_date: string }
+interface Waiting { id: string; member_id: string; service_date: string; member: string; payer: string }
 
 /** Charges this person may see that wait for a check of the member's coverage. */
 async function waiting(ctx: Ctx): Promise<Waiting[]> {
@@ -17,14 +17,14 @@ async function waiting(ctx: Ctx): Promise<Waiting[]> {
   const mine = new Set(held.map((h) => h.id)); const rows: Waiting[] = [];
   for (let page = 1; page <= 100; page++) {
     const open = await listRecords(ctx, 'service_line', { filters: [{ field: 'status', op: 'eq', value: 'held' }], page, pageSize: 100 });
-    for (const r of open.records) if (mine.has(String(r.id))) rows.push({ member_id: String(r.member_id), service_date: String(r.service_date).slice(0, 10) });
+    for (const r of open.records) if (mine.has(String(r.id))) rows.push({ id: String(r.id), member_id: String(r.member_id), service_date: String(r.service_date).slice(0, 10), member: String((r._labels as Record<string, unknown> | undefined)?.member_id ?? ''), payer: String((r._labels as Record<string, unknown> | undefined)?.payer_id ?? '') });
     if (open.records.length < 100) break;
   }
   return rows;
 }
 
 /** One entry per month of service: who to ask about, and the date to ask for. */
-export function byMonth(rows: Waiting[]): Array<{ serviceDate: string; memberIds: string[] }> {
+export function byMonth(rows: Array<Pick<Waiting, 'member_id' | 'service_date'>>): Array<{ serviceDate: string; memberIds: string[] }> {
   const months = new Map<string, { serviceDate: string; members: Set<string> }>();
   for (const row of rows) {
     const key = row.service_date.slice(0, 7); const m = months.get(key) ?? { serviceDate: row.service_date, members: new Set<string>() };
@@ -36,9 +36,9 @@ export function byMonth(rows: Waiting[]): Array<{ serviceDate: string; memberIds
 
 defineAction({
   name: 'count_charges_waiting_for_coverage', title: 'Count charges waiting for a coverage check', effect: 'read', permission: ['service_line.view'],
-  description: 'How many charges wait because no coverage check covers their date of service, and for how many members.',
+  description: 'The charges that wait because no coverage check covers their date of service: how many, for how many members, and each member, payer and date.',
   input: z.object({}),
-  run: async (ctx) => { const rows = await waiting(ctx); return { charges: rows.length, members: new Set(rows.map((r) => r.member_id)).size }; },
+  run: async (ctx) => { const rows = await waiting(ctx); return { charges: rows.length, members: new Set(rows.map((r) => r.member_id)).size, dates: rows.slice(0, 500) }; },
 });
 
 defineAction({

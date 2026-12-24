@@ -116,7 +116,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone';
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
-  const sideways = Boolean(scroll?.x); const set = !phone && widths && Object.keys(widths.of).length > 0 ? widths.of : null; const fits = sideways && !phone && !set;
+  // A table that did not ask to scroll and stands in a narrow column does the same: nothing is cut off at the edge.
+  const [spills, setSpills] = useState(false); const sideways = Boolean(scroll?.x) || spills; const set = !phone && widths && Object.keys(widths.of).length > 0 ? widths.of : null; const fits = sideways && !phone && !set;
   // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
   const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
@@ -150,6 +151,10 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, ...pro
     look(); const watch = new ResizeObserver(look); watch.observe(box); const inner = box.firstElementChild; if (inner) watch.observe(inner); return () => watch.disconnect();
     // Widths set by hand draw another table, which is watched anew.
   }, [phone, titles, Boolean(set), !props.dataSource?.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || phone || sideways || set) return undefined;
+    const look = () => { if (box.scrollWidth - box.clientWidth > 2) setSpills(true); }; look(); const watch = new ResizeObserver(look); watch.observe(box); return () => watch.disconnect();
+  }, [phone, sideways, Boolean(set), titles, !props.dataSource?.length]); // eslint-disable-line react-hooks/exhaustive-deps
   // A right click opens the row's own menu. On a link, on a field and on chosen text the browser keeps its menu.
   const menuOf = (event: MouseEvent<HTMLElement>) => { const at = event.target as Element; if (!event.currentTarget.contains(at) || at.closest('a, input, textarea, [contenteditable="true"]') || selectingText(event.currentTarget)) return; const own = [...event.currentTarget.querySelectorAll<HTMLElement>('.ss-cell-actions button, td:last-child .ant-dropdown-trigger, button[aria-label^="Actions"], button[aria-label^="More"]')].at(-1); if (!own) return; event.preventDefault(); own.click(); own.focus(); };
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);

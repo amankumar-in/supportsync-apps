@@ -47,12 +47,14 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
   for (const x of summary?.identifiers ?? []) if (x.value !== summary?.memberId) add(`i-${x.label}-${x.value}`, x.label, x.value);
   if (summary?.medicare && (summary.medicare.partA || summary.medicare.partB || summary.medicare.advantagePlan)) {
     const parts = [
-      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` since ${formatDate(summary.medicare.partAStart)}` : ''}` : '',
-      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` since ${formatDate(summary.medicare.partBStart)}` : ''}` : '',
-      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
+      summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` ${summary.medicare.partAEnd ? dateRange(summary.medicare.partAStart, summary.medicare.partAEnd) : `since ${formatDate(summary.medicare.partAStart)}`}` : ''}` : '',
+      summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` ${summary.medicare.partBEnd ? dateRange(summary.medicare.partBStart, summary.medicare.partBEnd) : `since ${formatDate(summary.medicare.partBStart)}`}` : ''}` : '',
+      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}${summary.medicare.advantageStart ? `, ${summary.medicare.advantageEnd ? dateRange(summary.medicare.advantageStart, summary.medicare.advantageEnd) : `since ${formatDate(summary.medicare.advantageStart)}`}` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
       summary.medicare.primaryToMedicare ? 'Another payer comes before Medicare' : '',
     ].filter(Boolean);
     add('medicare', 'Medicare', parts.join(' · '));
+    if (has(summary.medicare.deductibleRemaining)) add('medicare-deductible', 'Part B deductible remaining', formatMoney(summary.medicare.deductibleRemaining));
+    if (summary.qmb) add('qmb', 'Qualified Medicare Beneficiary', dateRange(summary.qmb.from, summary.qmb.to) || 'Yes');
   } else if (!summary && check?.medicare) add('medicare', 'Medicare', 'Yes');
   if (!summary?.otherPayers.length) add('other', 'Other health coverage', check?.other_coverage);
   return facts;

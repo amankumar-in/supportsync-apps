@@ -17,7 +17,8 @@ export interface Summary {
   aidCode: string; countyCode: string; shareOfCost: number | null; shareOfCostRemaining: number | null;
   managedCarePlan: string; primaryCareProvider: string; primaryCareProviderPhone: string;
   otherPayers: OtherPayer[];
-  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageContract?: string; partDPlan?: string; partAEnd?: string | null; partBEnd?: string | null; deductibleRemaining?: number | null; primaryToMedicare?: boolean } | null;
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageContract?: string; partDPlan?: string; partAEnd?: string | null; partBEnd?: string | null; deductibleRemaining?: number | null; primaryToMedicare?: boolean; advantageStart?: string | null; advantageEnd?: string | null } | null;
+  qmb?: { from: string | null; to: string | null } | null;
   costShares: CostShare[];
   periods?: Array<{ plan: string; insuranceType: string; status: 'active' | 'inactive'; from: string | null; to: string | null }>; identifiers?: Array<{ label: string; value: string }>; contacts?: Array<{ role: string; name: string; id: string; phone: string }>;
   serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
@@ -62,7 +63,7 @@ export interface CoverageRow {
   part_a_start?: string | null; part_a_end?: string | null; part_b_start?: string | null; part_b_end?: string | null; advantage_plan?: string | null; advantage_contract?: string | null; advantage_start?: string | null; advantage_end?: string | null; part_d_plan?: string | null; medicare_secondary?: boolean | null; qmb_from?: string | null; qmb_to?: string | null; payer_facts?: Record<string, { value: string; source: string; on: string; check_id?: string | null }> | null; county?: string | null; ohc_code?: string | null; card_issue_date?: string | null; subscriber_name?: string | null; msp_answered_on?: string | null; msp_answers?: { answers: Record<string, string>; answered_by: string; details: string | null } | null;
 }
 export type ChangeRow = RecordRow & { urgent: boolean };
-export interface MemberHistory { memberId: string; coverage: CoverageRow[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
+export interface MemberHistory { memberId: string; coverage: CoverageRow[]; /** Coverage in force whose last answer no longer counts, or that has none. */ unverified: string[]; warnings: Array<{ key: string; message: string }>; changes: ChangeRow[]; checks: Check[] }
 
 export interface BatchItem { member_id: string; member_name: string; state: 'queued' | 'waiting' | 'done' | 'skipped' | 'failed'; check_id: string | null; result: string | null; result_label: string | null; message: string | null; changed: boolean }
 export interface Batch extends RecordRow {

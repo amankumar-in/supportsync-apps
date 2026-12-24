@@ -54,6 +54,14 @@ describe.skipIf(!url)('coverage changes with a database', () => {
     const detail = await step(cm, c.id, 'use', { aid_code: true }); expect(detail.record).toMatchObject({ status: 'resolved', outcome: 'confirmed' }); expect((await read('coverage', other.coverage)).aid_code).toBe('M1');
   });
 
+  it('says Eligible only when every coverage in force was answered this month', async () => {
+    const { coverageStandings, eligibilityMarker } = await import('../../src/modules/eligibility/questions.js'); const p = await person(); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'unverified', on: null, covered: true });
+    await byHand(cm, p, 'active'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'eligible', on: '2026-12-20' }); const second = await make('coverage', { member_id: p.member, payer_id: state, member_number_text: p.cin, effective_date: '2026-01-01', rank: 2, status: 'active' });
+    expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'unverified' }); expect((await coverageStandings(cm, p.member)).map((c) => [c.id, c.state])).toEqual([[p.coverage, 'eligible'], [second.id, 'unverified']]);
+    await byHand(cm, { member: p.member, coverage: second.id }, 'inactive'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'not_eligible' });
+    const before = clock.now().getTime() - Date.now(); clock.setClockOffset(new Date('2027-01-02T18:00:00Z').getTime() - Date.now()); expect((await coverageStandings(cm, p.member)).map((c) => c.state)).toEqual(['unverified', 'unverified']); clock.setClockOffset(before);
+  });
+
   it('counts an answer only for the date of service it speaks about', async () => {
     const p = await person(); const line = await charge( { member_id: p.member, payer_id: plan, coverage_id: p.coverage, program_id: ecm, service_date: '2026-12-10', service_code: 'G9012', units: 1, status: 'held' }); const { recheckLine } = await import('../../src/modules/billing/lines.js'); const held = async () => JSON.stringify((await recheckLine(admin, line.id)).hold_reasons ?? []);
     await byHand(cm, p, 'active', { serviceDate: '2026-12-01' }); expect(await held()).toContain('coverage_not_verified'); await byHand(cm, p, 'active', { serviceDate: '2026-12-15', coverageStart: '2026-12-12' }); expect(await held()).toContain('coverage_not_verified'); await byHand(cm, p, 'active', { serviceDate: '2026-12-15', coverageStart: '2026-01-01' }); expect(await held()).not.toContain('coverage_not_verified');

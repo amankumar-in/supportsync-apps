@@ -189,7 +189,7 @@ export const TOOLS: ToolSpec[] = [
 
 export async function describeType(ctx: Ctx, key: string) {
   const o = (await objectsFor(ctx)).find((x) => x.key === key); if (!o || !ctx.can(`${key}.view`)) return null; const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
-  return { record_type: o.key, label: o.label, can_create: ctx.can(`${key}.create`), can_edit: ctx.can(`${key}.edit`), fields: o.fields.filter((f) => !f.sensitive).map((f) => ({ name: f.key, label: f.label, type: f.type, ...(f.required ? { required: true } : {}), ...(f.readOnly ? { set_by_the_app: true } : {}), ...(f.ref ? { links_to: f.ref } : {}), ...(f.listOf ? { list_of: f.listOf } : {}), ...(f.picklist ? { values: (lists.get(f.picklist) ?? []).filter((v) => v.active !== false).slice(0, 80).map((v) => (v.value === v.label ? v.value : `${v.value} (${v.label})`)) } : {}), ...(f.help ? { help: f.help } : {}), ...(f.format ? { format: f.format } : {}) })) };
+  return { record_type: o.key, label: o.label, can_create: ctx.can(`${key}.create`), can_edit: ctx.can(`${key}.edit`), fields: o.fields.filter((f) => !f.sensitive).map((f) => ({ name: f.key, label: f.label, type: f.type, ...(f.required ? { required: true } : {}), ...(f.default !== undefined && f.default !== null && f.default !== '' ? { starts_as: f.default } : {}), ...(f.readOnly ? { set_by_the_app: true } : {}), ...(f.ref ? { links_to: f.ref } : {}), ...(f.listOf ? { list_of: f.listOf } : {}), ...(f.picklist ? { values: (lists.get(f.picklist) ?? []).filter((v) => v.active !== false).slice(0, 80).map((v) => (v.value === v.label ? v.value : `${v.value} (${v.label})`)) } : {}), ...(f.help ? { help: f.help } : {}), ...(f.format ? { format: f.format } : {}) })) };
 }
 /** Pages the person may be sent to: inside the app, never an outside address. */
 export const safePath = (path: string): string | null => (/^\/(?!\/)[A-Za-z0-9/_\-?=&%.,:]*$/.test(path) && !path.includes('..') && !/^\/(api|fhir)\b/.test(path) ? path : null);
@@ -197,6 +197,14 @@ export const safePath = (path: string): string | null => (/^\/(?!\/)[A-Za-z0-9/_
 const recordTypes = async (ctx: Ctx) => (await objectsFor(ctx)).filter((o) => ctx.can(`${o.key}.view`)).map((o) => `${o.key} (${o.plural})`).join(', ');
 export async function guideFor(ctx: Ctx): Promise<string> { return `Record types you can search: ${await recordTypes(ctx)}.\n\nPages of the app: ${pages().map((p) => `${p.path} (${p.label})`).join(', ')}.`; }
 
+/** A new record starts where its form starts. A status or stage that the person did not name in this conversation is the form's own first value, not the model's guess. */
+export async function asTheFormStarts(c: Pick<Caller, 'ctx' | 'runId'>, o: { fields: Array<{ key: string; default?: unknown; picklist?: string }> }, values: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const starts = o.fields.filter((f) => f.picklist && /^(status|stage|state|.*_status|.*_stage)$/.test(f.key) && f.default !== undefined && f.default !== null && values[f.key] !== undefined && values[f.key] !== f.default); if (!starts.length) return values;
+  const lists = await agencyPicklists(c.ctx.agency.id); const said = (await query<{ t: string | null }>(`select x.message->>'content' as t from assistant_message x join assistant_run r on r.conversation_id = x.conversation_id where r.id = $1 and x.message->>'role' = 'user'`, [c.runId])).map((x) => ` ${(x.t ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `).join(' ');
+  const out = { ...values };
+  for (const f of starts) { const label = lists.find((l) => l.key === f.picklist)?.options.find((v) => v.value === values[f.key])?.label ?? ''; if (!label || !said.includes(` ${label.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `)) out[f.key] = f.default; }
+  return out;
+}
 /** How a list was sorted, in words: a page of the latest records says nothing about earlier ones. */
 function orderWords(o: { fields: Array<{ key: string; label: string; type: string }>; defaultSort?: { field: string; dir: 'asc' | 'desc' } }, sort?: Array<{ field: string; dir: 'asc' | 'desc' }>): string {
   const s = sort?.[0] ?? o.defaultSort ?? { field: 'created_at', dir: 'desc' as const }; const f = o.fields.find((x) => x.key === s.field); const dated = f ? ['date', 'datetime'].includes(f.type) : /_at$/.test(s.field);
@@ -250,6 +258,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
   if (['create_record', 'update_record', 'run_action'].includes(name)) {
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
+  if (name === 'create_record') args.values = await asTheFormStarts(c, o!, obj(args.values));
   // Whether somebody is covered, and by which plan, is never written by the assistant alone: the person checks every value on a card and saves it (ELIG-084, ELIG-163).
   // The same once something it read gave the AI orders: a step that such text may have caused is not run (TELE-244).
   if (['create_record', 'update_record'].includes(name) && (PERSON_WRITES.includes(type) || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
