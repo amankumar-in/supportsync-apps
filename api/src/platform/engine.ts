@@ -419,23 +419,27 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   return parts.length ? parts.join(' and ') : null;
 }
 
-function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (ctx.role.record_access === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+/** Whose records a person reaches by their role: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
+ *  `asIf` narrows it to less than the role allows (the scope of a report); it is never used to widen it. */
+export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+  const access = asIf ?? ctx.role.record_access;
+  if (access === 'all' || (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))))) return null;
   const me = sql.p(ctx.user.id);
-  const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
+  const team = access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
   // database refuse the whole query (record types with no member link, for a person with own or team access).
-  const linked = def ? careTeamClause(def, 't', '$0', 'select null') !== null : false;
+  const linked = def ? careTeamClause(def, alias, '$0', 'select null') !== null : false;
   const agency = team || linked ? sql.p(ctx.agency.id) : '';
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
-  const care = def && linked ? careTeamClause(def, 't', agency, users) : null;
+  const care = def && linked ? careTeamClause(def, alias, agency, users) : null;
+  // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
   const own = team
-    ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
-    : `t.owner_id = ${me} or t.created_by = ${me}`;
-  const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
+    ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
+    : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+  const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-  return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
+  return def?.key === 'referral' && !asIf ? `(${reach} and ${programOfReferralSql(alias, me)})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {

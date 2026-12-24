@@ -9,7 +9,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   const ofMember = (key: string) => (getObject(key).fields as FieldDef[]).some((f) => f.type === 'lookup' && f.ref === 'member');
   const value = async (object: string, f: FieldDef, depth: number): Promise<unknown> => {
     if (f.type === 'lookup') return f.ref === 'member' ? known.member : f.ref ? await one(f.ref, depth + 1) : undefined;
-    if (f.type === 'user') return by; if (f.type === 'date') return day; if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
+    if (f.type === 'user') return by; if (f.type === 'date') return today.slice(0, 10); if (f.type === 'datetime') return today; if (f.type === 'time') return '09:00';
     if (f.type === 'number' || f.type === 'currency' || f.type === 'percent') return Math.max(1, f.min ?? 1); if (f.type === 'boolean') return undefined;
     if (f.type === 'picklist' || f.type === 'multipicklist') { const first = picklistFor(f.picklist!)?.[0]?.value; return f.type === 'picklist' ? first : first ? [first] : undefined; }
     if (f.unique && f.type === 'text' && !f.format) return `zztest-${crypto.randomUUID()}`.slice(0, f.maxLength ?? 200);

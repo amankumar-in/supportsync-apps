@@ -44,7 +44,12 @@ const id = z.string().min(1).max(40).regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Names ins
 const filter = z.object({ field: ref, op: z.string().max(20), value: z.unknown().optional() });
 const format = z.enum(['number', 'currency', 'percent', 'days', 'date', 'text']);
 const group = z.object({ field: ref, grain: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(), label: z.string().max(80).optional() });
-const chartType = z.enum(['table', 'pivot', 'bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter', 'gauge', 'metric', 'heatmap']);
+const chartType = z.enum(['table', 'pivot', 'bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter', 'gauge', 'metric', 'heatmap', 'combo', 'map']);
+const measureSpec = z.object({
+  id, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median', 'p90', 'formula']), field: ref.optional(), formula: z.string().max(2000).optional(), label: z.string().max(80).optional(),
+  format: format.optional(), decimals: z.number().int().min(0).max(4).optional(), filters: z.array(filter).max(10).optional(), show: z.enum(['value', 'pct_row', 'pct_col', 'pct_total']).optional(), metric: z.object({ key: z.string().max(80), version: z.number().int().min(1) }).optional(),
+});
+const scope = z.enum(['all', 'team', 'mine']);
 const definitionSchema = z.object({
   object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'),
   columns: z.array(z.object({ field: ref, label: z.string().max(80).optional() })).max(40).default([]),
@@ -53,10 +58,7 @@ const definitionSchema = z.object({
   logic: z.string().max(200).optional().nullable().transform((v) => v ?? undefined),
   rows: z.array(group).max(3, 'A report can group rows by three fields at most.').default([]),
   cols: z.array(group).max(2, 'A report can group columns by two fields at most.').default([]),
-  measures: z.array(z.object({
-    id, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median', 'p90', 'formula']), field: ref.optional(), formula: z.string().max(2000).optional(), label: z.string().max(80).optional(),
-    format: format.optional(), decimals: z.number().int().min(0).max(4).optional(), filters: z.array(filter).max(10).optional(), show: z.enum(['value', 'pct_row', 'pct_col', 'pct_total']).optional(), metric: z.object({ key: z.string().max(80), version: z.number().int().min(1) }).optional(),
-  })).max(12).default([]),
+  measures: z.array(measureSpec).max(12).default([]),
   calcs: z.array(z.object({ id, label: z.string().min(1).max(80), formula: z.string().min(1).max(2000), format: format.optional(), decimals: z.number().int().min(0).max(4).optional() })).max(20).default([]),
   buckets: z.array(z.object({
     id, label: z.string().min(1).max(80), source: ref, other: z.string().max(80).optional(), steps: z.literal('aging').optional(),
@@ -78,8 +80,14 @@ const definitionSchema = z.object({
   // back the resolved fields (null where none applies), so nulls are dropped here rather than refused.
   dashboardFields: z.preprocess(
     (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== undefined)) : v),
-    z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager']), z.union([ref, z.literal('none')])).optional(),
+    z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager', 'site']), z.union([ref, z.literal('none')])).optional(),
   ),
+  prompts: z.array(z.object({ field: ref, label: z.string().max(80).optional(), op: z.string().max(20).optional(), value: z.unknown().optional() })).max(12, 'A report can ask the reader for twelve things at most.').optional(),
+  scope: scope.optional(),
+  blocks: z.array(z.object({
+    id, label: z.string().trim().min(1, 'Give each block a name.').max(60), object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'), row: group, measures: z.array(measureSpec).min(1, 'Each block needs a figure.').max(6),
+    filters: z.array(filter).max(15).optional(), match: z.enum(['and', 'or']).optional(),
+  })).max(4, 'A report can put five kinds of records side by side at most.').optional(),
 });
 const packSchema = z.object({ object: z.literal('pack'), period: z.string().max(40).default('last_month'), items: z.array(z.string().uuid()).max(40), yearItems: z.array(z.string().uuid()).max(40).optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.');
@@ -90,6 +98,9 @@ const dashFilters = z.object({
   payerCategory: z.array(z.string().max(60)).max(30).optional(),
   careManager: z.array(z.string().max(80)).max(100).optional(),
   team: z.string().uuid().nullable().optional(),
+  site: z.array(z.string().uuid()).max(50).optional(),
+  scope: scope.optional(),
+  asks: z.array(filter).max(12).optional(),
 }).optional().nullable();
 const runOptions = z.object({
   dashboard: dashFilters,
@@ -99,6 +110,7 @@ const runOptions = z.object({
   details: z.boolean().optional(),
   drill: z.object({ rows: z.array(z.string().nullable()).max(3).optional(), cols: z.array(z.string().nullable()).max(2).optional(), measure: z.string().max(60).optional() }).optional().nullable(),
   compare: z.boolean().optional(),
+  search: z.string().trim().max(120).optional(),
 });
 const sharing = { visibility: z.enum(['private', 'shared']).optional(), sharedRoles: z.array(z.string().max(60)).max(50).optional() };
 const reportInput = z.object({
@@ -106,11 +118,13 @@ const reportInput = z.object({
   definition: z.unknown(), outsideSharing: z.boolean().optional(), audience: z.enum(AUDIENCES).optional(), kind: z.enum(['report', 'pack']).optional(), note: z.string().max(300).nullable().optional(), ...sharing,
 });
 const widget = z.object({
-  id: z.string().min(1).max(40), title: z.string().max(120).optional(), kind: z.enum(['report', 'metric', 'text', 'tasks']), reportId: z.string().uuid().optional(), libraryKey: z.string().max(80).optional(),
+  id: z.string().min(1).max(40), title: z.string().max(120).optional(), kind: z.enum(['report', 'metric', 'text', 'tasks', 'image']), reportId: z.string().uuid().optional(), libraryKey: z.string().max(80).optional(),
   definition: definitionSchema.optional(), chart: chartType.optional(), text: z.string().max(4000).optional(), compare: z.boolean().optional(),
+  trend: z.enum(['week', 'month', 'quarter']).optional(), measure: z.string().max(60).optional(), group: group.optional(), sort: z.object({ by: z.string().max(60), dir: z.enum(['asc', 'desc']) }).optional(), limit: z.number().int().min(1).max(200).optional(),
+  target: z.number().optional(), goal: z.enum(['at_least', 'at_most']).optional(), image: z.string().uuid().optional(), alt: z.string().trim().max(200).optional(),
   x: z.number().int().min(0).max(11), y: z.number().int().min(0).max(2000), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(40),
 });
-const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional() });
+const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional() });
 const dashboardInput = z.object({ name: z.string().trim().min(1, 'Give the dashboard a name.').max(120), description: z.string().max(1000).nullable().optional(), definition: dashboardDefinition, defaultRoles: z.array(z.string().max(60)).max(50).optional(), ...sharing });
 const scheduleInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),
@@ -136,7 +150,7 @@ function parseDefinition(input: unknown): ReportDefinition {
   const definition = definitionSchema.parse(input) as ReportDefinition;
   for (const calc of definition.calcs) parseFormula(calc.formula);
   for (const measure of definition.measures) if (measure.fn === 'formula') parseFormula(measure.formula ?? '');
-  const ids = [...definition.calcs.map((c) => `calc:${c.id}`), ...definition.buckets.map((b) => `bucket:${b.id}`), ...definition.measures.map((m) => `measure:${m.id}`), ...(definition.related ?? []).map((r) => `rel:${r.id}`)];
+  const ids = [...definition.calcs.map((c) => `calc:${c.id}`), ...definition.buckets.map((b) => `bucket:${b.id}`), ...definition.measures.map((m) => `measure:${m.id}`), ...(definition.related ?? []).map((r) => `rel:${r.id}`), ...(definition.blocks ?? []).map((b) => `block:${b.id}`)];
   if (new Set(ids).size !== ids.length) throw badRequest('Two calculated columns, range sets, related records or measures in this report have the same name.');
   return definition;
 }
