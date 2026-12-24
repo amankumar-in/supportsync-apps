@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { assertOurs } from '../platform/ours.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { assertExport } from '../platform/record-rights.js';
 import { moduleOpen } from '../modules/platform-console/holdings.js';
@@ -297,6 +298,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       // A method without a value is not confirmed: its contacts are listed as gaps and are in no count.
       crosswalks: z.object({ outreachMethod: z.record(z.string(), z.enum(['In-Person', 'Telephonic/electronic']).nullable()).optional(), interactionMethod: z.record(z.string(), z.enum(['in_person', 'remote']).nullable()).optional() }).strict().optional(),
     }).strict().parse(request.body);
+    for (const [field, kind, ids] of [['taskAssigneeId', 'user', body.taskAssigneeId], ['backupId', 'user', body.backupId], ['staff', 'user', Object.keys(body.staff ?? {})], ['csServiceByProgram', 'program', Object.keys(body.csServiceByProgram ?? {})], ['repeatReferralStatus', 'payer', Object.keys(body.repeatReferralStatus ?? {})], ['ackDays', 'payer', Object.keys(body.ackDays ?? {})]] as const) await assertOurs(ctx.agency.id, field, kind, ids);
     const before = await getSettings(ctx.agency.id);
     const saved = await saveSettings(ctx, body as never);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'exchange_settings', summary: 'Changed plan data file settings', changes: Object.fromEntries(Object.keys(body).map((k) => [k, { from: (before as never)[k], to: (saved as never)[k] }])), ip: ctx.ip, userAgent: ctx.userAgent });

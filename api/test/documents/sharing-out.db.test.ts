@@ -133,7 +133,7 @@ describe.skipIf(!url)('documents shared and arriving', () => {
     const was = (await db.query(`select settings from agency where id = $1`, [agencyId]))[0].settings; const env = process.env.ENVIRONMENT;
     storage.setVirusScanner(storage.noScanner); process.env.ENVIRONMENT = 'production'; await db.query(`update agency set settings = coalesce(settings, '{}') || '{"platform": {"kind": "production"}}' where id = $1`, [agencyId]);
     await expect(storage.keepBlob(agencyId, await receive('unchecked'), 'text/plain')).rejects.toThrow(/could not accept/);
-    if (env === undefined) delete process.env.ENVIRONMENT; else process.env.ENVIRONMENT = env; await db.query(`update agency set settings = $2 where id = $1`, [agencyId, was]); storage.setVirusScanner(clamav.clamav('127.0.0.1', port));
+    if (env === undefined) delete process.env.ENVIRONMENT; else process.env.ENVIRONMENT = env; await db.query(`update agency set settings = $2 where id = $1`, [agencyId, was]); storage.setVirusScanner(clamav.clamav(`tcp://127.0.0.1:${port}`));
     // The agency's own size limit.
     await save({ max_file_mb: 1 }); await expect(storage.keepBlob(agencyId, await receive('x'.repeat(1_100_000)), 'text/plain')).rejects.toThrow(/larger than 1 MB/); await save({ max_file_mb: 25 });
     const list = await act(admin, 'list_stopped_files', {}); expect(list.files).toHaveLength(3); const stopped = list.files.find((f: any) => f.name === 'invoice.txt'); expect(stopped).toMatchObject({ found: 'Eicar-Test-Signature', removed_at: null, unchecked: false }); expect(list.files.filter((f: any) => f.unchecked)).toHaveLength(2);

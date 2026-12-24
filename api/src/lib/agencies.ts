@@ -1,6 +1,6 @@
 import { ensureProfiles } from '../modules/workforce/identity.js';
 import { seedFederalHolidays } from './us-holidays.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { inAgency } from '../db/scope.js';
 import { passwordProblem } from '../auth/passwords.js';
 import { auth } from '../auth/auth.js';
@@ -42,7 +42,7 @@ export async function createAgency(input: { name: string; slug: string; timezone
 /** Creates the sign-in for a person (or finds it) and links them to an agency with a role. */
 export async function addUserToAgency(input: { agencyId: string; roleId: string; name: string; email: string; password?: string; title?: string; credentials?: string }): Promise<string> {
   const email = input.email.trim().toLowerCase();
-  let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  let [user] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [email]);
   if (!user) {
     if (!input.password) throw conflict('Password is required for a new user.');
     const problem = await passwordProblem(input.password, { name: input.name, email });

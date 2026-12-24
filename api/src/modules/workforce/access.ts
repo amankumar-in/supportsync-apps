@@ -46,7 +46,7 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
   const [row] = await query<{ id: string; token: string; expires_at: string }>(
     `insert into invitation (agency_id, email, name, role_id, token, invited_by, expires_at, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, token, expires_at`,
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
-  const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  const [person] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [email]);
   // The email names no role and no work of the agency, and says that the code comes another way.
   await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true, product: true }, at, subject: `${ctx.user.name} invited you to SupportSync`,
     body: { lang: 'en', title: `Join ${ctx.agency.name} on SupportSync`, preview: 'Set up your account to get started.', blocks: [hello(name.split(' ')[0]), text(`${ctx.user.name} invited you to join ${ctx.agency.name} on SupportSync. Set up your account to get started.`), button('Set up your account', `${publicBaseUrl()}/invite/${row!.token}`, true),
@@ -85,7 +85,7 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
   if (input.profile?.is_external && !input.profile.external_organization?.trim()) throw badRequest('Organization is required for an external person.');
   const [existing] = await query<{ user_id: string; status: string }>(`select m.user_id, m.status from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [ctx.agency.id, email]);
   if (existing) throw conflict(existing.status === 'deactivated' ? 'This email belongs to an inactive staff member. Open their staff record and restore access on the Access tab.' : 'This email already belongs to a staff member.');
-  let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  let [user] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [email]);
   if (!user) {
     const created = await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' });
     user = { id: created.id };
@@ -171,7 +171,7 @@ export async function correctEmail(ctx: Ctx, userId: string, next: string): Prom
   if (email === account.email) return;
   if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so you can no longer change their sign-in email here.');
   if ((await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await queryAs('sign-in', `select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
-  if ((await query(`select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
+  if ((await queryAs('sign-in', `select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
   await query(`update "user" set email = $2, updated_at = $3 where id = $1`, [userId, email, now()]);
   await query(`update invitation set email = $3 where agency_id = $1 and email = $2`, [ctx.agency.id, account.email, email]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: userId, recordLabel: account.name, summary: `Changed the sign-in email of ${account.name} before they joined`, ip: ctx.ip });
@@ -210,20 +210,20 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!signsInAlready && !input.password) throw badRequest('Password is required.');
   if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email, agencyId: found.agency_id }); if (why) throw fieldError('password', why); }
   // The link alone activates nothing. Asked last, so that a refused password costs no try.
-  const [invited] = await query<{ id: string }>(`select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
+  const [invited] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
   if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');
   if (!invited || !(await checkCode(invited.id, input.code, ['join']))) throw fieldError('code', 'That code did not work. Ask your administrator for a new one.');
   // Claimed first, in one statement: two clicks on the same link cannot both go through.
   const at = now();
   const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $2 where id = $1 and accepted_at is null and revoked_at is null returning *`, [found.id, at]);
   if (!inv) throw notFound('Invitation');
-  let [user] = await query<{ id: string; name: string }>(`select id, name from "user" where email = $1`, [inv.email]);
+  let [user] = await queryAs<{ id: string; name: string }>('sign-in', `select id, name from "user" where email = $1`, [inv.email]);
   try {
     const signIn = await auth.$context;
     if (!user) { const created = await signIn.internalAdapter.createUser({ name: input.name ?? inv.name, email: inv.email, emailVerified: false }, { method: 'email-password' }); user = { id: created.id, name: created.name }; }
     if (!signsInAlready) {
       await signIn.internalAdapter.createAccount({ userId: user.id, providerId: 'credential', accountId: user.id, password: await signIn.password.hash(input.password!) });
-      if (input.name && input.name.trim() !== user.name) await query(`update "user" set name = $2, updated_at = $3 where id = $1`, [user.id, input.name.trim(), at]);
+      if (input.name && input.name.trim() !== user.name) await queryAs('sign-in', `update "user" set name = $2, updated_at = $3 where id = $1`, [user.id, input.name.trim(), at]);
     }
   } catch (error) {
     await query(`update invitation set accepted_at = null where id = $1`, [inv.id]);
@@ -249,7 +249,7 @@ export async function adoptOpenInvitations(): Promise<number> {
     `select distinct on (i.agency_id, i.email) i.* from invitation i where i.accepted_at is null and i.revoked_at is null and i.expires_at > $1
         and not exists (select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = i.agency_id and u.email = i.email) order by i.agency_id, i.email, i.created_at desc`, [now()]);
   for (const inv of open) await inAgency(inv.agency_id, async () => {
-    let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [inv.email]);
+    let [user] = await queryAs<{ id: string }>('sign-in', `select id from "user" where email = $1`, [inv.email]);
     if (!user) user = { id: (await (await auth.$context).internalAdapter.createUser({ name: inv.name, email: inv.email, emailVerified: false }, { method: 'email-password' })).id };
     await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) values ($1,$2,$3,'invited',$4,$4) on conflict do nothing`, [inv.agency_id, user.id, inv.role_id, now()]);
     await ensureProfiles(inv.agency_id);

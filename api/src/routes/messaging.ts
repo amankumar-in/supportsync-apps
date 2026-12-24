@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { assertOurs } from '../platform/ours.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { settingWords } from '../lib/words.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
@@ -343,11 +344,12 @@ export async function messagingRoutes(app: FastifyInstance) {
   };
   // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
   const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
+  const ruleOurs = async (ctx: Ctx, then: { userId?: string | null; queueId?: string | null; replyTemplateId?: string | null } | undefined) => { await assertOurs(ctx.agency.id, 'then.userId', 'user', then?.userId); await assertOurs(ctx.agency.id, 'then.queueId', 'message_queue', then?.queueId); await assertOurs(ctx.agency.id, 'then.replyTemplateId', 'message_template', then?.replyTemplateId); };
   const ruleHistory = (ctx: Ctx, id: string, name: string, before: Record<string, unknown> | null, after: Record<string, unknown> | null) => recordSetupChange(ctx, { kind: 'inbox_rule', item: id, label: `Inbox rule: ${name}`, before, after });
   app.post('/api/messaging/rules', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = newRule.parse(request.body);
+    const body = newRule.parse(request.body); await ruleOurs(ctx, body.then);
     const [row] = await query<{ id: string }>(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, body.name, body.position, body.active, JSON.stringify(body.when), JSON.stringify(body.then), ctx.user.id, now()]);
     await ruleHistory(ctx, row!.id, body.name, null, body); reply.code(201);
     return row;
@@ -355,7 +357,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>('/api/messaging/rules/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = ruleChange.parse(request.body);
+    const body = ruleChange.parse(request.body); await ruleOurs(ctx, body.then);
     const [current] = await query<{ name: string; position: number; active: boolean; when: object; then: object }>(`select name, position, active, "when", "then" from msg_rule where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!current) throw notFound('Rule');
     await query(`update msg_rule set name = $3, position = $4, active = $5, "when" = $6, "then" = $7 where id = $1 and agency_id = $2`,

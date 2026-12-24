@@ -67,7 +67,7 @@ export async function protectTables(): Promise<void> {
     if (!(await q(`select 1 where to_regprocedure('public.ss_no_operator(uuid)') is not null`)).length) await q(TAG_FUNCTIONS);
     for (const t of await tables()) {
       const table = `public.${id(t.name)}`;
-      if (!t.key) { const who = SHARED[t.name]?.[0]; if (who && !(who === 'everyone' ? t.app : t.system)) await q(`grant select, insert, update, delete on ${table} to ${who === 'everyone' ? both : id(SYSTEM_ROLE)}`);
+      if (!t.key) { const who = SHARED[t.name]?.[0]; if (who === 'people') { await protectPeople(t, both); continue; } if (who && !(who === 'everyone' ? t.app : t.system)) await q(`grant select, insert, update, delete on ${table} to ${who === 'everyone' ? both : id(SYSTEM_ROLE)}`);
         if (who === 'read' && (!t.app || t.writes)) await q(`revoke insert, update, delete on ${table} from ${id(APP_ROLE)}; grant select on ${table} to ${id(APP_ROLE)}`); continue; }
       const rule = `${id(t.key)} = ${AGENCY}`;
       if (t.secured && t.app && ruleStands(t)) continue;
@@ -92,6 +92,21 @@ export async function protectTables(): Promise<void> {
     // A view reads with the rights of whoever made it unless it is told not to: then the rule of the tables under it counts.
     for (const v of await q<{ name: string; asks: boolean; app: boolean }>(VIEWS, [APP_ROLE])) { if (!v.asks) await q(`alter view public.${id(v.name)} set (security_invoker = true)`); if (!v.app) await q(`grant select on public.${id(v.name)} to ${both}`); }
   } finally { await lock.query(`select pg_advisory_unlock_all()`).catch(() => undefined); lock.release(); }
+}
+/** A sign-in can belong to people of several agencies, so its table has no agency. Work inside one sees who works there or did, the people of its member website, the person who asks and the product
+ *  itself: a name asked for by any other ID is not there. Finding an account by its email is work of the sign-in, with that way. The membership is looked up under its own agency rule. */
+const PEOPLE = `(id = current_setting('app.user', true)) or (id = 'system-automation') or (exists (select 1 from public.membership m where m.user_id = "user".id and m.agency_id = ${AGENCY})) or case when coalesce(current_setting('app.operator', true), '') = '' then exists (select 1 from public.portal_account p where p.user_id = "user".id and p.agency_id = ${AGENCY}) else false end`;
+const peopleStand = (t: Table) => t.secured && t.rules.length === 2 && t.rules.some((r) => /^named_way true true \*true$/.test(r)) && t.rules.some((r) => r.startsWith('people_of_agency ') && /membership/.test(r) && /portal_account/.test(r) && /app\.user/.test(r));
+async function protectPeople(t: Table, both: string): Promise<void> {
+  const table = `public.${id(t.name)}`; if (peopleStand(t) && t.app && t.system) return;
+  // The first start makes the member website's table after this ran; the rule follows when this runs again.
+  if (!(await q(`select 1 where to_regclass('public.portal_account') is not null and to_regclass('public.membership') is not null`)).length) return;
+  await q(`do $$ begin
+    drop policy if exists people_of_agency on ${table}; drop policy if exists named_way on ${table};
+    create policy people_of_agency on ${table} for all to ${id(APP_ROLE)} using (${PEOPLE}) with check (${PEOPLE});
+    create policy named_way on ${table} for all to ${id(SYSTEM_ROLE)} using (true) with check (true);
+    alter table ${table} enable row level security; grant select, insert, update, delete on ${table} to ${both};
+  end $$`);
 }
 const VIEWS = `select c.relname as name, coalesce('security_invoker=true' = any(c.reloptions), false) as asks, has_table_privilege($1, c.oid, 'select') as app from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'`;
 /** Most rows have no tag, and are done with the first half. */
@@ -146,7 +161,7 @@ export async function checkServingAccount(url = appUrl()): Promise<void> {
 export async function isolationProblems(): Promise<string[]> {
   const out: string[] = [];
   for (const t of await tables()) {
-    if (!t.key) { if (!SHARED[t.name]) out.push(`Table ${t.name} has no agency_id. Add "agency_id uuid not null references agency(id) on delete cascade", or, when its rows belong to no agency, name it with the reason in src/db/shared-tables.ts.`); else if (SHARED[t.name]![0] === 'ways' && t.app) out.push(`Table ${t.name} is open to work inside an agency, and should not be.`); else if (SHARED[t.name]![0] === 'read' && t.writes) out.push(`Table ${t.name} can be changed by work inside an agency, and should only be read there.`); }
+    if (!t.key) { if (!SHARED[t.name]) out.push(`Table ${t.name} has no agency_id. Add "agency_id uuid not null references agency(id) on delete cascade", or, when its rows belong to no agency, name it with the reason in src/db/shared-tables.ts.`); else if (SHARED[t.name]![0] === 'people' && !peopleStand(t)) out.push(`Table ${t.name} does not have the rule for people of an agency.`); else if (SHARED[t.name]![0] === 'ways' && t.app) out.push(`Table ${t.name} is open to work inside an agency, and should not be.`); else if (SHARED[t.name]![0] === 'read' && t.writes) out.push(`Table ${t.name} can be changed by work inside an agency, and should only be read there.`); }
     else { if (SHARED[t.name]) out.push(`Table ${t.name} has an agency_id and is also named as shared.`); if (!t.secured || !ruleStands(t)) out.push(`Table ${t.name} does not have the agency rule.`); }
   }
   for (const name of Object.keys(APPEND_ONLY)) for (const role of [APP_ROLE, SYSTEM_ROLE]) {

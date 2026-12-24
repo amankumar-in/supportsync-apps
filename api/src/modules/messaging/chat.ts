@@ -4,6 +4,7 @@
 // Precedent: Microsoft Teams chats and channels (without calls and meetings).
 // A member is named by a link to the record, never by name: each reader sees the name only when they may open that record.
 // Nothing is erased: a deleted message and the earlier words of an edited one stay with the record.
+import { assertOurs } from '../../platform/ours.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -82,6 +83,7 @@ export async function createChannel(ctx: Ctx, input: { name: string; topic?: str
   if (name.length < 2) throw badRequest('Give the channel a name of at least two letters.');
   const clash = await query(`select 1 from chat_channel where agency_id = $1 and kind = 'channel' and name = $2 and archived_at is null`, [ctx.agency.id, name]);
   if (clash.length) throw badRequest('There is already a channel with this name.');
+  await assertOurs(ctx.agency.id, 'teamId', 'team', input.teamId); await assertOurs(ctx.agency.id, 'programId', 'program', input.programId);
   const at = now();
   let members = [...new Set([ctx.user.id, ...(input.memberIds ?? [])])];
   if (input.teamId) members = [...new Set([...members, ...(await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and team_id = $2 and status = 'active'`, [ctx.agency.id, input.teamId])).map((r) => r.user_id)])];

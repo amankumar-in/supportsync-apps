@@ -58,13 +58,13 @@ async function twins(tables: string[], sides: Side[]): Promise<void> {
 }
 
 /** Answers for the inputs a route or an action names in its schema: a known ID wherever an ID is asked for, and something that fits everywhere else. */
-export function filled(schema: any, side: Side, key = '', more = true, root = schema): unknown {
-  if (!schema || typeof schema !== 'object') return undefined; const s = schema.$ref ? String(schema.$ref).replace(/^#\/?/, '').split('/').filter(Boolean).reduce((o: any, k: string) => o?.[k], root) : schema; if (s !== schema && key.length > 200) return undefined;
+export function filled(schema: any, side: Side, key = '', more = true, root = schema, deep = 0): unknown {
+  if (!schema || typeof schema !== 'object' || deep > 14) return undefined; /* a schema that holds itself ends here */ const s = schema.$ref ? String(schema.$ref).replace(/^#\/?/, '').split('/').filter(Boolean).reduce((o: any, k: string) => o?.[k], root) : schema; 
   if (s.const !== undefined) return s.const; if (Array.isArray(s.enum)) return /object/.test(key) && s.enum.includes('member') ? 'member' : s.enum.find((v: unknown) => v !== null);
-  const some = s.anyOf ?? s.oneOf; if (some) return filled(some.find((x: any) => /uuid/.test(JSON.stringify(x).slice(0, 300))) ?? some.find((x: any) => x.type !== 'null') ?? some[0], side, key, more, root); if (s.allOf) return Object.assign({}, ...s.allOf.map((x: any) => filled(x, side, key, more, root)));
+  const some = s.anyOf ?? s.oneOf; if (some) return filled(some.find((x: any) => /uuid/.test(JSON.stringify(x).slice(0, 300))) ?? some.find((x: any) => x.type !== 'null') ?? some[0], side, key, more, root, deep + 1); if (s.allOf) return Object.assign({}, ...s.allOf.map((x: any) => filled(x, side, key, more, root, deep + 1)));
   const type = Array.isArray(s.type) ? s.type.find((t: string) => t !== 'null') : s.type;
-  if (type === 'object' || s.properties) return Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => more || (s.required ?? []).includes(k)).map(([k, v]) => [k, filled(v, side, k, more, root)]).filter(([, v]) => v !== undefined));
-  if (type === 'array') { const one = filled(s.items ?? {}, side, key.replace(/s$/, ''), more, root); return one === undefined ? [] : Array.from({ length: Math.max(1, Math.min(s.minItems ?? 1, 3)) }, () => one); }
+  if (type === 'object' || s.properties) return Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => more || (s.required ?? []).includes(k)).map(([k, v]) => [k, filled(v, side, k, more, root, deep + 1)]).filter(([, v]) => v !== undefined));
+  if (type === 'array') { const one = filled(s.items ?? {}, side, key.replace(/s$/, ''), more, root, deep + 1); return one === undefined ? [] : Array.from({ length: Math.max(1, Math.min(s.minItems ?? 1, 3)) }, () => one); }
   if (type === 'integer' || type === 'number') return Math.min(s.maximum ?? 1e9, Math.max(1, s.minimum ?? 1)); if (type === 'boolean') return true;
   if (type !== 'string') return /id$|ids$/i.test(key) ? side.twin : undefined;
   const p = String(s.pattern ?? ''); const today = new Date().toISOString();

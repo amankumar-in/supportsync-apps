@@ -107,6 +107,16 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
     // The same inside a transaction, a rehearsal, and work that is saved together.
     await scope.inAgency(B.id, async () => { await db.transaction(async (q) => { expect(await q(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); await db.rehearse(async () => { expect(await db.query(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); await db.atOnce(async () => { expect(await db.query(`select id from o_member where id = $1`, [A.member])).toEqual([]); }); });
   });
+  it('shows an agency the names of its own people only, and lets the sign-in find everybody', async () => {
+    const { rows } = await owner.ownerPool.query(`select user_id as id from membership where agency_id = $1 and not exists (select 1 from membership o where o.user_id = membership.user_id and o.agency_id = $2) limit 1`, [B.id, A.id]);
+    const theirs = rows[0]?.id ?? `zztest-${Math.random()}`; if (!rows[0]) { await owner.ownerPool.query(`insert into "user" (id, name, email, email_verified, created_at, updated_at) values ($1, 'ZZTEST Elsewhere', $1 || '@zztest.example', false, now(), now())`, [theirs]); await owner.ownerPool.query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1, $2, (select id from role where agency_id = $1 limit 1), now(), now())`, [B.id, theirs]).catch(() => undefined); }
+    const names = () => db.query<{ id: string }>(`select id from "user" where id = $1`, [theirs]);
+    expect(await scope.inAgency(A.id, names)).toEqual([]); expect(await scope.across('sign-in', names)).toEqual([{ id: theirs }]);
+    expect(await scope.inAgency(A.id, () => db.query(`update "user" set name = 'ZZTEST changed' where id = $1 returning id`, [theirs]))).toEqual([]);
+    if (rows[0]) expect(await scope.inAgency(B.id, names)).toEqual([{ id: theirs }]);
+    const { assertOurs } = await import('../../src/platform/ours.js'); await expect(scope.inAgency(A.id, () => assertOurs(A.id, 'who', 'user', theirs))).rejects.toMatchObject({ statusCode: 400 }); await scope.inAgency(A.id, () => assertOurs(A.id, 'who', 'user', null));
+  });
+
   it('never mixes up agencies that work at the same moment', async () => {
     const one = (x: typeof A) => scope.inAgency(x.id, async () => { const seen = await db.query<{ agency_id: string }>(`select agency_id, pg_sleep(random() * 0.01) from o_member`); await new Promise((r) => { setTimeout(r, 1); }); const [again] = await db.transaction((q) => q<{ a: string }>(`select current_setting('app.agency') as a`)); return seen.every((r) => r.agency_id === x.id) && seen.length > 0 && again!.a === x.id; });
     expect((await Promise.all(Array.from({ length: 200 }, (_, i) => one(i % 2 ? A : B)))).every(Boolean)).toBe(true);

@@ -1,6 +1,7 @@
 // Working through charges: what a member's charge starts with, the diagnosis codes on file and where each comes from, steps on many
 // charges at once, services that share time, and the lists that show what is missing or was left out. Precedent: the charge review,
 // missing charge and claim hold worklists of ambulatory billing systems.
+import { assertOurs } from '../../platform/ours.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { titleFor } from '../scheduling/access.js';
 import { programName, programNameSql } from '../../platform/program-name.js';
@@ -281,7 +282,7 @@ defineAction({
 defineAction({
   name: 'finish_staff_review', title: 'Finish a staff member’s monthly review', effect: 'final', permission: ['service_line.view', 'notes.cosign'], description: 'Records that a supervisor went through one staff member’s services of a month.', input: z.object({ month: month.describe('YYYY-MM.'), user_id: z.string().min(1, 'Staff member is required.').max(64).describe('The staff member.'), note: z.string().trim().max(500).nullish().describe('What was found.') }),
   run: async (ctx, i) => {
-    if (i.user_id === ctx.user.id) throw forbidden('Another person must review your services.'); if (i.month > today(ctx).slice(0, 7)) throw fieldError('month', 'This month has not started.');
+    if (i.user_id === ctx.user.id) throw forbidden('Another person must review your services.'); if (i.month > today(ctx).slice(0, 7)) throw fieldError('month', 'This month has not started.'); await assertOurs(ctx.agency.id, 'user_id', 'user', i.user_id);
     await query(`insert into billing_staff_review (agency_id, user_id, month, reviewed_by, by_name, reviewed_at, note) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, user_id, month) do update set reviewed_by = excluded.reviewed_by, by_name = excluded.by_name, reviewed_at = excluded.reviewed_at, note = excluded.note`, [ctx.agency.id, i.user_id, i.month, ctx.user.id, ctx.user.name, now(), i.note || null]);
     await logBilling(ctx, `Reviewed the services of ${i.month} of one staff member${i.note ? `: ${i.note}` : ''}`); return { ok: true };
   },

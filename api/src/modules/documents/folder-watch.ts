@@ -1,6 +1,7 @@
 // Notices about a folder, set by each person for themselves as in Box: when somebody opens, downloads, adds, comments on or
 // shares a document in it. They count for everything under the folder, name no document, and go only to people who may
 // open that document today.
+import { assertOurs } from '../../platform/ours.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -49,6 +50,7 @@ defineAction({
   run: async (ctx: Ctx, i) => {
     const level = folderAccess(ctx, await allFolders(ctx.agency.id), i.folder_id).level;
     if (!atLeast(level, 'previewer')) assertLevel(null, 'previewer', 'that folder');
+    await assertOurs(ctx.agency.id, 'folder_id', 'document_folder', i.folder_id);
     if (i.events.length) await query(`insert into doc_folder_watch (agency_id, folder_id, user_id, events) values ($1,$2,$3,$4) on conflict (folder_id, user_id) do update set events = excluded.events`, [ctx.agency.id, i.folder_id, ctx.user.id, [...new Set(i.events)]]);
     else await query(`delete from doc_folder_watch where agency_id = $1 and folder_id = $2 and user_id = $3`, [ctx.agency.id, i.folder_id, ctx.user.id]);
     return { events: i.events };
