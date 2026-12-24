@@ -218,7 +218,7 @@ export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {
   const rows = await query<{ snapshot: Record<string, unknown>; version: number }>(`select snapshot, version from o_note_version where agency_id = $1 and note_id = $2 and id = $3 and deleted_at is null`, [ctx.agency.id, id, versionId]);
   if (!rows[0]) throw notFound('Version');
   await snapshot(ctx, note, 'before restore');
-  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'encounter_status'];
+  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'mobile_team', 'encounter_status'];
   const restored = await updateRecord(ctx, 'note', id, Object.fromEntries(editable.map((k) => [k, rows[0]!.snapshot[k] ?? null])));
   await keepWords(ctx, id, Object.entries((rows[0].snapshot.words ?? {}) as Record<string, NotePart['doc']>).map(([field, doc]) => ({ field, doc })));
   await snapshot(ctx, restored, `restored version ${rows[0].version}`);

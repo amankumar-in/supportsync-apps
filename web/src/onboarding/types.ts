@@ -21,7 +21,11 @@ export interface Cell {
   id: string; agencyId: string; agencyName: string; planName: string; program: string; programName: string; level: 0 | 1 | 2 | 3; levelName: string; steps: Array<{ level: number; name: string; met: boolean; missing: string[] }>; capped: string | null; facts: Record<FactKey, Fact>;
   goLive: { status: 'in_progress' | 'approved' | 'reopened'; statusLabel: string; production: 'hold' | 'on'; live: boolean; checked: number; total: number; approvals: { agency: { name: string; at: string } | null; supportsync: { name: string; at: string } | null } };
 }
-export interface CellDetail { cell: Cell; approver: string | null; intact: boolean; items: Array<{ id: string; area: string; item: string; owner: 'agency' | 'supportsync' | 'both'; evidence: string; check: { by: string; at: string; evidenceRef: string } | null }>; levels: Array<{ at: string; from_level: number; to_level: number; reason: string; by_name: string }> }
+export interface PlanTerm { key: string; label: string; value: string | null; confirmed: boolean; documentRef: string | null; locks: string; path: string | null }
+export interface PlanRoute { transaction: string; label: string; way: string | null; stage: string; active: boolean; path: string | null }
+/** A plan and program on the agency's setup list: what is open, what is locked by it and what to do next. */
+export interface SetupCell extends Cell { researchLabel: string; open: string[]; locked: string[]; openRules: number; next: { text: string; who: 'agency' | 'supportsync'; path: string | null } | null }
+export interface CellDetail { terms: PlanTerm[]; routes: PlanRoute[]; openRules: number; rulesPath: string | null; cell: Cell; approver: string | null; intact: boolean; items: Array<{ id: string; area: string; item: string; owner: 'agency' | 'supportsync' | 'both'; evidence: string; check: { by: string; at: string; evidenceRef: string } | null }>; levels: Array<{ at: string; from_level: number; to_level: number; reason: string; by_name: string }> }
 export interface CellRequest { id: string; agency_id: string; agency_name?: string; plan_id: string; program: string; note: string | null; requested_by_name: string | null; requested_at: string; status: string }
 
 export const STATUS_LABEL: Record<TaskStatus, string> = { not_started: 'Not started', in_progress: 'In progress', done: 'Done', not_needed: 'Not needed' };

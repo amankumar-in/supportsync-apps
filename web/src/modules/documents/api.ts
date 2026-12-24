@@ -20,7 +20,7 @@ export interface Overview {
   settings: DocumentSettings; fax: { connected: boolean; label: string; detail: string };
 }
 export interface ListResult { documents: DocumentRow[]; total: number; totalSize: number; page: number; pageSize: number }
-export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; service?: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
 export interface VersionRow { id: string; version: number; sha256: string; size: number; mime: string; name: string; note: string | null; restored_from: number | null; created_by: string | null; created_by_name: string | null; created_at: string }
 export interface EarlierCopy { id: string; number: string; name: string; created_at: string }
 export interface DocumentDetail {

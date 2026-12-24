@@ -204,7 +204,10 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const plan = mif.get(cin) ?? null;
     const values: Row = {};
     const homeless = e.no_fixed_address === true || (x.homelessHousingStatuses as string[]).includes(String(e.housing_status ?? ''));
-    values[R('Member Homelessness Indicator')] = homeless ? '1' : '0';
+    // "Unknown" is never sent as "no" (PROG-035): a person records the housing status, or enters the value with a reason that stays on the file.
+    const status = String(e.housing_status ?? ''); const housingKnown = homeless || (status ? status !== 'unknown' : Boolean(e.street));
+    values[R('Member Homelessness Indicator')] = homeless ? '1' : housingKnown ? '0' : '';
+    hints[R('Member Homelessness Indicator')] = { message: 'It is not known whether the member is homeless. Record the housing status or an address, or enter the value here with a reason.', fix: memberLink };
 
     // New means the member's record changed in the period, and is not what the plan itself last sent.
     const street = [e.street, e.unit].filter(Boolean).join(' ').trim();

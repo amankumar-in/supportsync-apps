@@ -90,6 +90,12 @@ async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; inter
 const stepsToReview = (g: Row, actions: Row[]): boolean => Boolean(g.steps_for) && !['met', 'discontinued'].includes(String(g.status)) && !sameGoal(String(g.steps_for), String(g.goal ?? ''))
   && ((Array.isArray(g.objectives) && g.objectives.length > 0) || actions.some((a) => a.goal_id === g.id && a.status !== 'cancelled'));
 
+/** ECM goals are in the member's words and answer something the assessment found (PROG-078). */
+const goalProblems = async (ctx: Ctx, goals: Row[], areas: boolean, episodeId: unknown): Promise<string[]> => {
+  const open = areas ? goals.filter((g) => !['met', 'discontinued'].includes(String(g.status))) : []; if (!open.length) return [];
+  const { findingsOf } = await import('./plan-start.js'); const found = (await findingsOf(ctx, String(episodeId))).length > 0;
+  return open.flatMap((g) => [...(String(g.member_words ?? '').trim() ? [] : [`“${shortGoal(g.goal)}”: add the member’s words.`]), ...(found && !(Array.isArray(g.found_in) && g.found_in.length) ? [`“${shortGoal(g.goal)}”: choose what the assessment found.`] : [])]);
+};
 const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions. They were made for another wording.`);
 
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
@@ -131,7 +137,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
     goals: goals.map((g): Row & { interventions: Row[]; notes: Row[]; tasks: Row[]; referrals: Row[]; steps_to_review: boolean } => ({ ...g, tasks: work.tasks.filter((t) => t.goal_id === g.id), referrals: work.referrals.filter((r) => r.lineage === String(g.lineage_id ?? g.id)), steps_to_review: stepsToReview(g, interventions), interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })).filter((d) => areas || d.state !== 'missing'),
-    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...undecided(openSuggestions(words))] : [],
+    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...undecided(openSuggestions(words))] : [],
     review: { due: plan.review_due ?? null, overdue: Boolean(plan.review_due && String(plan.review_due) < today && plan.status === 'active') },
     locked: !['draft', 'returned'].includes(String(plan.status)),
     can: { edit: ['draft', 'returned'].includes(String(plan.status)) && ctx.can('care_plan.edit'), approve: plan.status === 'in_review' && ctx.can('notes.cosign') && plan.author_id !== ctx.user.id && plan.submitted_by !== ctx.user.id },
@@ -228,7 +234,8 @@ export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: stri
   if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already sent for approval.');
   await refuseOthersPen(ctx, 'care_plan', planId);
   const { goals, interventions } = await children(ctx, planId);
-  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), await asksAreas(ctx, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
+  const areas = await asksAreas(ctx, plan.episode_id);
+  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
   if (settingsOf(ctx).carePlanRequiresAssessment) { const a = await assessmentOf(ctx, await getRecord(ctx, 'episode', String(plan.episode_id), { system: true })); if (a.missing) problems.unshift(a.missing); else if (a.id && !plan.assessment_id) await sysUpdate(ctx, 'care_plan', planId, { assessment_id: a.id }); }
   if (problems.length) throw badRequest(`Before sending for approval: ${problems.join(' ')}`);
   if (plan.member_participated === null || plan.member_participated === undefined) throw badRequest('Record whether the member took part in making this plan.');

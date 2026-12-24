@@ -35,7 +35,7 @@ describe.skipIf(!url)('one contact log', () => {
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
-    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'CenCal Health', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Contacto', date_of_birth: '1980-02-02', phone: '8055550111', ok_text: true, best_time: 'Mornings', spoken_language: 'spanish' }, { system: true });
     memberId = member.id;
     await engine.createRecord(admin, 'member_contact', { member_id: memberId, first_name: 'Hilda', last_name: 'Contacto', relationship: 'sibling', phone: '8055550112', may_discuss: false }, { system: true });

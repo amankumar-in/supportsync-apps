@@ -179,10 +179,26 @@ export type Action =
   | { type: 'start_workflow'; definitionKey: string; onlyIf?: ConditionGroup }
   /** `templateKey` is how older rules named the letter; new ones keep the template itself. */
   | { type: 'generate_document'; templateId?: string; templateKey?: string; title?: string; onlyIf?: ConditionGroup }
-  | { type: 'webhook'; url: string; event?: string; onlyIf?: ConditionGroup }
+  /** `destinationId` names a registered destination (destinations.ts). `url` alone is how older rules named it. */
+  | { type: 'webhook'; destinationId?: string; url?: string; event?: string; onlyIf?: ConditionGroup }
+  | { type: 'delete_record'; onlyIf?: ConditionGroup }
+  | { type: 'start_approval'; processKey: string; comment?: string; onlyIf?: ConditionGroup }
+  | { type: 'request_signature'; templateId: string; onlyIf?: ConditionGroup }
+  | { type: 'run_rule'; ruleId: string; onlyIf?: ConditionGroup }
+  // On a task only.
+  | { type: 'add_subtasks'; subjects: string[]; assignTo?: AssigneeRule; onlyIf?: ConditionGroup }
+  | { type: 'add_comment'; body: string; onlyIf?: ConditionGroup }
+  | { type: 'add_follower'; who: AssigneeRule; onlyIf?: ConditionGroup }
+  | { type: 'set_due_date'; dueIn: Duration; from?: 'now' | 'due_date'; onlyIf?: ConditionGroup }
+  | { type: 'move_section'; section: 'recent' | 'today' | 'upcoming' | 'later'; onlyIf?: ConditionGroup }
   | { type: 'wait'; duration: Duration };
+export type ActionType = Action['type'];
+/** What happens when an action of a rule fails for good: the next action (as always before), nothing more, or other actions first and then nothing more. */
+export interface OnFail { do: 'continue' | 'stop' | 'actions'; actions?: Action[] }
+export const onFailOf = (action: Action): OnFail => (action as { onFail?: OnFail }).onFail ?? { do: 'continue' };
 
-const onlyIf = { onlyIf: conditionGroupSchema.optional() };
+const onFailSchema: z.ZodType<OnFail> = z.lazy(() => z.object({ do: z.enum(['continue', 'stop', 'actions']), actions: z.array(actionSchema).max(10).optional() }));
+const onlyIf = { onlyIf: conditionGroupSchema.optional(), onFail: onFailSchema.optional() };
 const text = (max: number) => z.string().min(1).max(max);
 /** What is still missing in the messages among these actions. A saved draft may have gaps; a rule or a published workflow may not. */
 export function messageProblems(actions: Action[] | undefined): string[] {
@@ -199,7 +215,16 @@ export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('create_record'), object: text(60), values: z.record(z.string(), z.unknown()), ...onlyIf }),
   z.object({ type: z.literal('start_workflow'), definitionKey: text(120), ...onlyIf }),
   z.object({ type: z.literal('generate_document'), templateId: z.uuid().optional(), templateKey: z.string().max(120).optional(), title: z.string().max(200).optional(), ...onlyIf }),
-  z.object({ type: z.literal('webhook'), url: z.string().url().max(500), event: z.string().max(80).optional(), ...onlyIf }),
+  z.object({ type: z.literal('webhook'), destinationId: z.uuid().optional(), url: z.string().url().max(500).optional(), event: z.string().max(80).optional(), ...onlyIf }),
+  z.object({ type: z.literal('delete_record'), ...onlyIf }),
+  z.object({ type: z.literal('start_approval'), processKey: text(120), comment: z.string().max(1000).optional(), ...onlyIf }),
+  z.object({ type: z.literal('request_signature'), templateId: z.uuid(), ...onlyIf }),
+  z.object({ type: z.literal('run_rule'), ruleId: z.uuid(), ...onlyIf }),
+  z.object({ type: z.literal('add_subtasks'), subjects: z.array(text(255)).min(1).max(30), assignTo: assigneeRuleSchema.optional(), ...onlyIf }),
+  z.object({ type: z.literal('add_comment'), body: text(2000), ...onlyIf }),
+  z.object({ type: z.literal('add_follower'), who: assigneeRuleSchema, ...onlyIf }),
+  z.object({ type: z.literal('set_due_date'), dueIn: durationSchema, from: z.enum(['now', 'due_date']).optional(), ...onlyIf }),
+  z.object({ type: z.literal('move_section'), section: z.enum(['recent', 'today', 'upcoming', 'later']), ...onlyIf }),
   z.object({ type: z.literal('wait'), duration: durationSchema }),
 ]);
 
@@ -449,7 +474,15 @@ export type Trigger =
   | { type: 'stage_changed'; to?: string; from?: string }
   | { type: 'date_reached'; field: string; offset?: { amount: number; unit: 'calendar_days' | 'business_days' | 'hours'; direction: 'before' | 'after' } }
   | { type: 'schedule'; frequency: 'daily' | 'weekly'; time: string; weekday?: number }
-  | { type: 'inactivity'; days: number };
+  | { type: 'inactivity'; days: number }
+  | { type: 'record_deleted' }
+  /** The conditions were not met before the save and are met after it. */
+  | { type: 'conditions_met' }
+  /** Something the product did, by its name in rule-events.ts. `form`: only this form. */
+  | { type: 'platform_event'; event: string; form?: string }
+  | { type: 'comment_added' }
+  | { type: 'button'; label: string }
+  | { type: 'incoming_call' };
 
 export const triggerSchema: z.ZodType<Trigger> = z.union([
   z.object({ type: z.literal('record_created') }), z.object({ type: z.literal('record_updated') }),
@@ -458,10 +491,29 @@ export const triggerSchema: z.ZodType<Trigger> = z.union([
   z.object({ type: z.literal('date_reached'), field: text(80), offset: z.object({ amount: z.number().min(0).max(3650), unit: z.enum(['calendar_days', 'business_days', 'hours']), direction: z.enum(['before', 'after']) }).optional() }),
   z.object({ type: z.literal('schedule'), frequency: z.enum(['daily', 'weekly']), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a time such as 08:00.'), weekday: z.number().int().min(0).max(6).optional() }),
   z.object({ type: z.literal('inactivity'), days: z.number().int().min(1).max(3650) }),
+  z.object({ type: z.literal('record_deleted') }), z.object({ type: z.literal('conditions_met') }), z.object({ type: z.literal('comment_added') }), z.object({ type: z.literal('incoming_call') }),
+  z.object({ type: z.literal('platform_event'), event: text(60), form: z.string().max(120).optional() }), z.object({ type: z.literal('button'), label: text(40) }),
 ]);
 
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[] }
-export const ruleBodySchema = z.object({ trigger: triggerSchema, conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(30) });
+/** How a rule runs. Kept with the version, so a run that waits keeps the settings it started with. */
+export interface RuleSettings {
+  /** Whether a record may go through the rule again. */
+  entry?: 'every' | 'once' | 'not_waiting';
+  /** Whose access the actions use: the person who set the rule off, or one of the agency's named accesses (rule-access.ts). Left out: every record type and field. */
+  runAs?: { type: 'person' } | { type: 'access'; id: string };
+  /** How often an outside call is tried before the action counts as failed. */
+  tries?: number;
+  runsPerHour?: number; messagesPerDay?: number;
+  /** Who hears when the rule fails or is stopped. Left out: whoever changed it last. */
+  alertUserId?: string;
+}
+export const RULE_DEFAULTS = { entry: 'every', tries: 3, runsPerHour: 1000, messagesPerDay: 500, actionsPerRun: 30 } as const;
+const ruleSettingsSchema = z.object({
+  entry: z.enum(['every', 'once', 'not_waiting']).optional(), runAs: z.union([z.object({ type: z.literal('person') }), z.object({ type: z.literal('access'), id: z.uuid() })]).optional(),
+  tries: z.number().int().min(1).max(6).optional(), runsPerHour: z.number().int().min(1).max(10000).optional(), messagesPerDay: z.number().int().min(1).max(10000).optional(), alertUserId: z.string().max(100).optional(),
+});
+export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[]; settings?: RuleSettings }
+export const ruleBodySchema = z.object({ trigger: triggerSchema, conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(RULE_DEFAULTS.actionsPerRun), settings: ruleSettingsSchema.optional() });
 
 // ---------- Approval processes ----------
 

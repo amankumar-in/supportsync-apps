@@ -111,7 +111,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     decision_late: String(a.status) === 'submitted' && Boolean(a.decision_due) && day(a.decision_due)! < today, info_late: String(a.status) === 'pended' && Boolean(a.info_due) && !a.info_replied_on && day(a.info_due)! < today,
   });
   return {
-    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null, route: await (await import('../planforms/hand.js')).requestRoute(ctx.agency.id, String(payer.id)) } : null,
+    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null, route: await (await import('../planforms/hand.js')).requestRoute(ctx.agency.id, String(payer.id)), portal_people: [...new Set(await portalPeople(ctx.agency.id, String(payer.id)))] } : null,
     // The plan's form for this request was already sent by hand: its date, method and number are offered, so that nobody types them twice.
     sent_form: payer && !(open && ['submitted', 'pended'].includes(String(open.status))) ? await (await import('../planforms/hand.js')).sentRequestForm(ctx.agency.id, String(episode.id)) : null,
     required: payer ? payer.requires_auth_ecm !== false : null, kind,
@@ -230,12 +230,18 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
 
 /** A label inside a sentence: its first letter small, ECM and DHCS as they are. */
 const inText = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1);
-export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
+export interface SubmitInput { /** The plan's form, worked by hand, that carried this request. */ planFormId?: string | null; proofDocumentId?: string | null; /** Who put it into the plan's portal, by name (PROG-095). */ portalUser?: string | null; route: string; requestedOn?: string | null; expedited?: boolean; unitsRequested?: number | null; startDate?: string | null; endDate?: string | null; reference?: string | null; overrideReason?: string | null }
 
 /** Staff send it themselves, so what was sent has proof: a number, who took the call, or a file. The plan's own form brings its proof with it. */
 export function requireProof(i: { planFormId?: string | null; reference?: string | null; proofDocumentId?: string | null }): void { if (!i.planFormId && !i.reference?.trim() && !i.proofDocumentId) throw fieldError('reference', 'Proof is required: a confirmation number, who took the call, or a file such as the fax report.'); }
 async function proofOf(ctx: Ctx, memberId: string, id: string): Promise<string> { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, id, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'member' and record_id = $2`, [id, memberId]); if (!linked) throw badRequest('Upload the file on this member.'); return id; }
 
+/** The people who use the plan's portal, as its route names them. */
+const portalPeople = async (agencyId: string, payerId: string): Promise<string[]> => (await query<{ users: unknown }>(`select portal_users as users from o_billing_route where agency_id = $1 and payer_id = $2 and deleted_at is null and route_type = 'portal' and transaction in ('authorization', 'plan_forms') and status = 'approved' order by (transaction = 'authorization') desc`, [agencyId, payerId])).flatMap((r) => (Array.isArray(r.users) ? r.users.map(String) : []));
+async function portalPerson(ctx: Ctx, payerId: string, input: SubmitInput): Promise<string> {
+  const people = [...new Set(await portalPeople(ctx.agency.id, payerId))]; const named = input.portalUser?.trim() || (people.length && !people.includes(ctx.user.name) ? null : ctx.user.name);
+  if (!named) throw fieldError('portalUser', 'Submitted by is required.'); if (people.length && !people.includes(named)) throw fieldError('portalUser', 'Choose a person who has an account on the plan’s portal.'); return named;
+}
 /** Records that the request went to the plan, and starts the plan's decision clock. */
 export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInput) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
@@ -258,8 +264,9 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   if (requestedOn > today) throw badRequest('The date sent cannot be in the future.');
   const calendar = await calendarFor(ctx.agency.id);
   const decisionDue = input.expedited ? addCalendarDays(requestedOn, 3) : addBusinessDays(requestedOn, 5, calendar);
+  const by = input.route === 'portal' ? await portalPerson(ctx, String(payer.id), input) : null;
   const values = {
-    status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
+    submitted_by_name: by, status: 'submitted', requested_on: requestedOn, expedited: input.expedited === true, decision_due: decisionDue, submitted_via: input.route, request_reference: input.reference?.trim() || null, request_proof_id: input.proofDocumentId ? await proofOf(ctx, memberId, input.proofDocumentId) : null,
     units_requested: input.unitsRequested ?? null, ...(input.startDate ? { start_date: input.startDate } : {}), ...(input.endDate ? { end_date: input.endDate } : {}),
     info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, decision_overdue_flagged_at: null,
     ...(missing.length ? { notes: [String(draft?.notes ?? '').trim(), `Sent without: ${missing.map((i) => inText(i.label)).join('; ')}. Reason: ${input.overrideReason!.trim()} (${ctx.user.name}, ${today})`].filter(Boolean).join('\n') } : {}),

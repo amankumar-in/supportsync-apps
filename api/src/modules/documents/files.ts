@@ -107,6 +107,11 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
   if (options.via && options.via.object !== 'member' && reachOf(ctx, 'document') !== 'all') where.push(memberFileSql(ctx, params, options.via));
+  // A file on a case, a note, a care plan or an assessment opens to the people of that case, also in the member's list of files (PROG-038).
+  if (reachOf(ctx, 'document') !== 'all') {
+    const p = (v: unknown) => params.p(v); const me = p(ctx.user.id);
+    for (const object of ['episode', 'note', 'care_plan', 'form_response']) where.push(`(d.created_by = ${me} or d.owner_id = ${me} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = '${object}' and not (${openSql(ctx, object, 'cl.record_id', p)})))`);
+  }
   if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
@@ -542,7 +547,7 @@ export async function restoreDocument(ctx: Ctx, id: string): Promise<DocumentRow
 
 // ---------- Required documents ----------
 
-export interface ChecklistItem { id: string; label: string; category: string; program: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
+export interface ChecklistItem { id: string; label: string; category: string; program: string | null; /** Asked for by one service only. */ service: string | null; state: 'present' | 'missing' | 'expired' | 'expiring'; help: string | null; document: { id: string; name: string; expires_on: string | null } | null }
 
 /** What a member must have on file (by the programs of their open episodes) and what is there, missing or expired. */
 export async function memberChecklist(ctx: Ctx, memberId: string): Promise<ChecklistItem[]> {
@@ -550,9 +555,10 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
   const today = todayIn(ctx.agency.timezone);
   const programs = await query<{ program_id: string; name: string }>(
     `select distinct e.program_id, ${programNameSql('p', 'e.member_id', 'e')} as name from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.closed_on is null and e.program_id is not null`, [ctx.agency.id, memberId]);
-  const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
-    `select id, label, category, program_id, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[])) order by position nulls last, label`,
-    [ctx.agency.id, programs.map((p) => p.program_id)]);
+  const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; service_key: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
+    `select id, label, category, program_id, service_key, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[]))
+        and (service_key is null or exists (select 1 from o_episode e where e.agency_id = $1 and e.member_id = $3 and e.deleted_at is null and e.closed_on is null and e.service_key = o_document_requirement.service_key and (o_document_requirement.program_id is null or e.program_id = o_document_requirement.program_id))) order by position nulls last, label`,
+    [ctx.agency.id, programs.map((p) => p.program_id), memberId]);
   if (!requirements.length) return [];
   const { documents } = await listDocuments(ctx, { memberId, pageSize: 500, viaRecord: true, sort: 'created_at', dir: 'desc' });
   return requirements.map((req) => {
@@ -565,7 +571,7 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
       const soon = Boolean(chosen.expires_on && !expired && chosen.expires_on <= new Date(new Date(`${today}T00:00:00Z`).getTime() + 30 * 86400_000).toISOString().slice(0, 10));
       state = expired ? (req.must_be_current === false ? 'present' : 'expired') : soon ? 'expiring' : 'present';
     }
-    return { id: req.id, label: req.label, category: req.category, program: programs.find((p) => p.program_id === req.program_id)?.name ?? null, state, help: req.help, document: chosen ? { id: chosen.id, name: chosen.name, expires_on: chosen.expires_on } : null };
+    return { id: req.id, label: req.label, category: req.category, program: programs.find((p) => p.program_id === req.program_id)?.name ?? null, service: req.service_key, state, help: req.help, document: chosen ? { id: chosen.id, name: chosen.name, expires_on: chosen.expires_on } : null };
   });
 }
 

@@ -21,12 +21,12 @@ export interface ContactContext {
   member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; mail_returned_on?: string | null; safety_hold: boolean };
   notes: string[]; cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null }>;
   episode: null | { id: string; number: string; stage: string; agreed: boolean; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
-  referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean;
+  referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean; startable?: Array<{ id: string; name: string; type: string }>;
   unableToReach: { applies: boolean; eligible: boolean; needs: string[]; review: null | { id: string; status: string; comment: string | null } };
   cadence: null | { attempts: number; days: number | null; spacing: number | null; methods: number | null; confirmed: boolean; source: string | null };
   attempts: Array<{ id: string; attempted_at: string; method: string; outcome: string; outcome_own?: string | null; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null; consent_exception: string | null; corrects_id: string | null }>;
 }
-interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
+interface Values { declinedBy?: 'member' | 'representative'; declinedContactId?: string; wantsOtherPrograms?: boolean; mobileTeam?: boolean; startPrograms?: string[]; startReason?: string; tookPlace?: string; consentException?: string; agreed?: 'yes' | 'not_yet'; consentBasis?: string; placeOfService?: string | null; method: string; outcome: string; attemptedAt: string; minutes?: number | null; contactUsed?: string; nextAttemptOn?: Dayjs | null; comment?: string }
 
 const METHODS = ['phone', 'text', 'email', 'in_person', 'street', 'video', 'mail', 'collateral'];
 const OUTCOMES = ['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'do_not_call', 'booked', 'deceased', 'refused_contact', 'other'];
@@ -81,7 +81,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     setBusy(true); setProblem(null);
     try {
       const result = await api<{ next: Array<{ label: string; path: string }> }>(`/api/members/${memberId}/contact`, { json: {
-        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null,
+        agreed: askAgreedNow ? values.agreed ?? null : null, consentBasis: askAgreedNow && values.agreed === 'yes' ? values.consentBasis ?? null : null, method: values.method, tookPlace: values.method === 'collateral' ? values.tookPlace ?? null : null, outcome: values.outcome, attemptedAt: new Date(values.attemptedAt).toISOString(), minutes: values.minutes ?? null, contactUsed: values.contactUsed?.trim() || null, placeOfService: inPerson ? values.placeOfService ?? null : null, startPrograms: inPerson ? values.startPrograms ?? [] : [], startReason: inPerson && values.startPrograms?.length ? values.startReason?.trim() || null : null, mobileTeam: inPerson ? values.mobileTeam === true : null,
         nextAttemptOn: values.nextAttemptOn ? values.nextAttemptOn.format('YYYY-MM-DD') : null, comment: values.comment?.trim() || null, source: 'quick_capture', correctsId: correcting, declinedBy: meaningOf(values.outcome) === 'declined' ? values.declinedBy ?? 'member' : null, declinedContactId: values.declinedBy === 'representative' ? values.declinedContactId ?? null : null, wantsOtherPrograms: values.outcome === 'declined' ? values.wantsOtherPrograms ?? false : null, consentException: gap ? values.consentException?.trim() || null : null,
       } });
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
@@ -233,9 +233,14 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
               </div>
               {inPerson && (
+                <>
+                <Form.Item name="mobileTeam" valuePropName="checked"><Checkbox onChange={(e) => { if (e.target.checked && !form.getFieldValue('placeOfService')) form.setFieldValue('placeOfService', '15'); }}>A mobile team went to the member</Checkbox></Form.Item>
                 <Form.Item name="placeOfService" label="Place of service" rules={[{ required: true, message: 'Place of service is required.' }]}>
                   <Select showSearch optionFilterProp="label" placeholder="Select" options={(picklist('place_of_service')?.options ?? []).filter((o) => o.active !== false && !['02', '10'].includes(o.value)).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>
+                {(d.startable?.length ?? 0) > 0 && <Form.Item name="startPrograms" label="Start a referral to"><Select mode="multiple" allowClear placeholder="Select" optionFilterProp="label" options={d.startable!.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+                <Form.Item noStyle shouldUpdate={(a, b) => a.startPrograms !== b.startPrograms}>{({ getFieldValue }) => ((getFieldValue('startPrograms') as string[] | undefined)?.length ? <Form.Item name="startReason" label="Reason for referral" rules={[{ required: true, whitespace: true, message: 'Reason for referral is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item> : null)}</Form.Item>
+                </>
               )}
               <div className="cs-contact-row">
                 {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices" options={used.options} /> : <Input />}</Form.Item>}

@@ -2,6 +2,8 @@
 // (start, save, complete, verify, sign, amend, review, member link).
 import { licenseOf } from '../workforce/license.js';
 import { isEcmType } from '../casework/program-rules.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { rulesForType } from '../programs/rule-catalog.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -30,7 +32,7 @@ import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
-import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
+import { assertMaySee, careManagerOf, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
@@ -341,6 +343,10 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   if (def.key === toc.TOOL_KEY && !decision) throw badRequest('Record the clinician’s decision to transition or add services first, on the member’s assessments.');
   // The plan's own answer on who may run the state's screening tools comes before the agency's general setting (PROG-074).
   const designated = practiceSetting === 'screeningDesignated' ? await ruleFor(query, ctx.agency.id, facts.episode as Record<string, unknown>, 'mh_screening_designated', todayOf(ctx)) : null;
+  // Where a plan's rule decides, the agency's own setting does not: without the plan's designation the tool is not offered for a real member.
+  const [program] = practiceSetting === 'screeningDesignated' && (facts.episode as Record<string, unknown>).program_id ? await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [(facts.episode as Record<string, unknown>).program_id, ctx.agency.id]) : [];
+  const planDecides = Boolean(program && rulesForType(program.type).some((x) => x.key === 'mh_screening_designated')); const mayScreen = designated?.value === 'yes' && designated.confirmed === true;
+  if (planDecides && !mayScreen && !isFictionalOnly(ctx.agency)) throw conflict('The health plan has not designated your agency’s staff to use this tool. When it does, an administrator records it on the program’s Rules tab.');
   const rules = rulesOf(formRecord);
   const closed = input.priorResponseId ? null : await closedReason(ctx.agency.id, formRecord.id, rules, input.memberId, todayOf(ctx));
   if (closed) throw conflict(closed);
@@ -351,7 +357,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
     member_id: input.memberId, episode_id: input.episodeId ?? (decision?.episode_id as string | null | undefined) ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', answer_source: input.answerSource ?? null, carried,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
-    practice_mode: practiceSetting ? !(designated?.value ? designated.value === 'yes' && designated.confirmed : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
+    practice_mode: practiceSetting ? !(planDecides ? mayScreen : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
   if (decision) await toc.started(ctx, decision, response);
   return presentResponse(ctx, response, def, evaluateResponse(ctx, def, answers, facts, language));
@@ -546,6 +552,9 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
   const months = (caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'reassess_months', todayOf(ctx))) : null) ?? (['assessment', 'instrument'].includes(String(response.category)) ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null);
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
+  // Beside the plan's interval the agency reminds itself once a year; the state sets no timeframe (PROG-206).
+  const yearly = caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'annual_review_months', todayOf(ctx))) : null;
+  if (yearly) { const key = `episode:${String(response.episode_id)}:annual`; await closeTask(ctx, key); await createTask(ctx, { subject: 'Complete the annual reassessment (agency policy)', assignee_id: await careManagerOf(ctx, response.episode_id as string), due_date: addMonths(toDay(response.administered_on) ?? todayOf(ctx), yearly), member_id: String(response.member_id), episode_id: String(response.episode_id), source: 'Case', source_key: key }); }
   const saved = await sysUpdate(ctx, 'form_response', id, {
     level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome), ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),

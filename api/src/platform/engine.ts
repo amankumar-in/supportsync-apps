@@ -86,6 +86,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   for (const list of allPicklists()) picklists.set(list.key, words ? list.options.map((o) => ({ ...o, label: own(o.label) })) : list.options);
   // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
   for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => { const b = base.find((x) => x.value === v.value); return { ...b, ...v, ...(b && v.label === getPicklist(o.key)?.options.find((x) => x.value === v.value)?.label ? { label: b.label } : {}) }; }) : o.options); }
+  // A program added in the console after the agency made the list its own joins the end of its list.
+  for (const o of picklistOverrides) { const more = (getPicklist(o.key)?.options ?? []).filter((b) => b.added && !o.options.some((v) => v.value === b.value)); if (more.length) picklists.set(o.key, [...picklists.get(o.key)!, ...more]); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -1103,12 +1105,14 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     let customChanged = false;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
 
+    // An agency's field that shows only for some answers, or some programs, is not asked for elsewhere.
+    const asked = (f: FieldDef) => { const w = f.custom ? f.visibleWhen : undefined; if (!w) return true; const on = object.fieldMap.get(w.field); const v = next[w.field] !== undefined ? next[w.field] : on ? currentValue(on) : null; return w.in.includes(v ?? null) || w.in.includes(String(v)); };
     for (const field of object.fields) {
       if (field.type === 'autonumber') { if (field.custom && !existing) custom[field.key] = await nextOf(q, ctx.agency.id, `${def.key}.${field.key}`, field.numbering?.prefix ?? '', field.numbering?.digits ?? 4); continue; }
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete && asked(field)) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
@@ -1119,7 +1123,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

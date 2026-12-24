@@ -80,7 +80,8 @@ describe.skipIf(!url)('a connected service', () => {
   });
   it('webhooks: not called', async () => {
 const { executeActions } = await import('../../src/modules/workflow/actions.js'); const { agencySetup } = await import('../../src/modules/workflow/store.js');
-    const run = async (k: 'none' | 'demo' | 'practice' | 'real') => (await executeActions([{ type: 'webhook', url: 'https://hooks.example.test/zz' }], { ctx: ctx[k], object: 'task', record: { id: '00000000-0000-4000-8000-000000000002' }, scope: {} as any, options: {} as any, calendar: (await agencySetup(agency[k])).calendar, timezone: 'America/Los_Angeles', source: { kind: 'automation', key: 'zz', label: 'ZZTEST' } })).results[0]!;
+    const { query } = await import('../../src/db/client.js'); for (const k of [...HELD, 'real' as const]) await query(`insert into auto_destination (agency_id, name, url) values ($1, 'ZZTEST', 'https://hooks.example.test/zz')`, [agency[k]]);
+    const run = async (k: 'none' | 'demo' | 'practice' | 'real') => (await executeActions([{ type: 'webhook', url: 'https://hooks.example.test/zz' }], { ctx: ctx[k], object: 'organization', record: { id: '00000000-0000-4000-8000-000000000002' }, scope: {} as any, options: {} as any, calendar: (await agencySetup(agency[k])).calendar, timezone: 'America/Los_Angeles', source: { kind: 'automation', key: 'zz', label: 'ZZTEST' } })).results[0]!;
     for (const k of HELD) { const r = await run(k); expect([r.status, r.detail], k).toEqual(['skipped', 'This agency holds fictional records only, so hooks.example.test was not called.']); } expect(net).not.toHaveBeenCalled(); expect((await run('real')).status).toBe('done'); expect(net).toHaveBeenCalledTimes(1);
   });
 });

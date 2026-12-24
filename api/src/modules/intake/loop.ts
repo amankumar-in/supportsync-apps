@@ -50,6 +50,7 @@ export const entriesOf = (agencyId: string, referralId: string) => query<StatusE
 /** Tracked by the plan: an ECM or Community Supports referral to this agency for a plan's member. */
 async function tracked(ctx: Ctx, r: RecordRow): Promise<boolean> {
   if (r.direction === 'out' || !r.payer_id || !r.program_id || r.status === 'duplicate') return false;
+  if (r.service_key === 'sobering') return false;
   const [p] = await query<{ type: string; sobering: boolean }>(
     `select type, (exists (select 1 from o_episode e where e.agency_id = $1 and e.deleted_at is null and (e.referral_id = $3 or e.id = $4) and e.service_key = 'sobering')
         or (cardinality(services_offered) > 0 and not exists (select 1 from unnest(services_offered) x where x !~* 'sobering'))) as sobering from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id, r.id, r.episode_id ?? null]);
@@ -65,9 +66,9 @@ async function decisionOn(ctx: Ctx, r: RecordRow): Promise<Decision> {
   // The first decision the plan made on or after the referral. An outreach authorization is a decision too: it lets the agency start.
   const rows = await query<{ number: string; status: string; on: string | null }>(
     `select a.number, a.status, coalesce(a.decision_on, case when a.status in ('approved','partial') then a.start_date end)::text as on from o_authorization a
-      where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('approved','partial','denied') and (a.program_id is null or a.program_id = $4)
+      where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('approved','partial','denied') and (a.program_id is null or a.program_id = $4) and ($6::text is null or a.episode_id is null or not exists (select 1 from o_episode x where x.id = a.episode_id and x.service_key is not null and x.service_key <> $6))
         and coalesce(a.decision_on, a.start_date) >= $5::date - 31 order by coalesce(a.decision_on, a.start_date), a.created_at`,
-    [ctx.agency.id, r.member_id, r.payer_id, r.program_id, day(r.referral_date) ?? day(r.received_at) ?? todayOf(ctx)]);
+    [ctx.agency.id, r.member_id, r.payer_id, r.program_id, day(r.referral_date) ?? day(r.received_at) ?? todayOf(ctx), r.service_key ?? null]);
   const yes = rows.find((a) => a.status !== 'denied'); if (yes) return { needed: true, on: yes.on, denied: false, number: yes.number };
   // An answer that staff wrote down before there is an authorization record: the last decision counts.
   const said = (await planLines(ctx.agency.id, 'referral', r.id)).filter((l) => l.kind === 'authorization' && ['approved', 'denied'].includes(String(l.status))).at(-1);
@@ -112,8 +113,9 @@ export async function addStatus(ctx: Ctx, id: string, input: { status: string; o
 /** The plan denied the service: its denial closes the loop, and the agency never reports that reason (guidance p. 33). */
 export async function closeForDenial(ctx: Ctx, a: RecordRow): Promise<number> {
   const rows = await query<{ id: string }>(
-    `select r.id from o_referral r where r.agency_id = $1 and r.member_id = $2 and r.payer_id = $3 and r.program_id = $4 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.needs_authorization is not false and coalesce(r.loop_status, '') <> 'loop_closed' and r.status <> 'duplicate'`,
-    [ctx.agency.id, a.member_id, a.payer_id, a.program_id]);
+    `select r.id from o_referral r where r.agency_id = $1 and r.member_id = $2 and r.payer_id = $3 and r.program_id = $4 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.needs_authorization is not false and coalesce(r.loop_status, '') <> 'loop_closed' and r.status <> 'duplicate'
+        and (r.service_key is null or $5::uuid is null or not exists (select 1 from o_episode x where x.id = $5 and x.service_key is not null and x.service_key <> r.service_key))`,
+    [ctx.agency.id, a.member_id, a.payer_id, a.program_id, a.episode_id ?? null]);
   let n = 0;
   for (const { id } of rows) {
     const r = await getRecord(ctx, 'referral', id, { system: true }); const d = await decisionOn(ctx, r); if (!d.denied) continue;

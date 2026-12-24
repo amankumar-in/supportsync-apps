@@ -137,12 +137,12 @@ defineObject({
   nameField: 'label',
   fields: [
     text('label', 'Requirement', { required: true, searchable: true, placeholder: 'Signed consent to participate' }), pick('category', 'Category', 'document_category', { required: true }),
-    ref('program_id', 'Program', 'program', { }),
+    ref('program_id', 'Program', 'program', { }), pick('service_key', 'Only for the service', 'plan_service', { help: 'For a document that only one service asks for.' }),
     bool('must_be_current', 'Must be current', { default: true }), bool('must_be_signed', 'Must be signed'),
     bool('active', 'Active', { default: true }), area('help', 'Staff note'), num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Required document', columns: 2, fields: ['label', 'category', 'program_id', 'must_be_current', 'must_be_signed', 'active', 'position', 'help'] }],
-  listColumns: ['label', 'category', 'program_id', 'must_be_current', 'must_be_signed', 'active'],
+  sections: [{ key: 'main', label: 'Required document', columns: 2, fields: ['label', 'category', 'program_id', 'service_key', 'must_be_current', 'must_be_signed', 'active', 'position', 'help'] }],
+  listColumns: ['label', 'category', 'program_id', 'service_key', 'must_be_current', 'must_be_signed', 'active'],
   defaultSort: { field: 'position', dir: 'asc' },
 });
 

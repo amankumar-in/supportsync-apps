@@ -116,7 +116,7 @@ defineAction({
     if (i.outcome === 'add_to_team') {
       if (!(await picklistOptions(ctx.agency.id, 'care_team_role')).some((o) => o.value === i.team_role)) throw fieldError('team_role', 'Care team role is required.');
       const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [row.user_id]);
-      await createRecord(ctx, 'care_team_member', { member_id: row.member_id, user_id: row.user_id, name: person?.name ?? 'Staff', kind: 'internal', role: i.team_role, sharing_basis: 'treatment', active: true, start_date: agencyToday(ctx) });
+      await createRecord(ctx, 'care_team_member', { member_id: row.member_id, user_id: row.user_id, name: person?.name ?? 'Staff', kind: 'internal', role: i.team_role, sharing_basis: 'treatment', active: true, start_date: agencyToday(ctx) }, { system: true });
     }
     const [saved] = await query<Row>(`update emergency_access set reviewed_by = $2, reviewed_at = $3, outcome = $4, review_note = $5, ended_at = case when $4 = 'not_appropriate' and ended_at is null and expires_at > $3 then $3 else ended_at end where id = $1 returning *`, [row.id, ctx.user.id, now(), i.outcome, i.note ?? null]);
     await closeTask(ctx, `emergency_access:${row.id}:review`);

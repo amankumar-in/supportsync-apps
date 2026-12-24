@@ -15,7 +15,7 @@ import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { supervisorsOn } from '../workforce/supervision.js';
 import { mayHear, noticeWords } from './access.js';
 import { addComment } from './service.js';
-import { supervises, todoSettingsOf } from './my.js';
+import { ESCALATE, supervises, todoSettingsOf } from './my.js';
 import type { RecordRow } from '../../platform/types.js';
 
 registerNotificationEvent({ key: 'task.escalated', group: 'Tasks', label: 'A task of someone I cover or supervise is overdue' });
@@ -102,12 +102,14 @@ export async function escalateTasks(agencyId: string, settings: Record<string, u
   const rules = todoSettingsOf(settings).escalation;
   if (!Object.keys(rules).length) return 0;
   const today = dayIn(timezone, now());
+  // Days nobody chose do not reach back: old tasks would otherwise all be reported on one day.
+  const since = rules === ESCALATE ? addDays(today, -14) : '1900-01-01';
   const rows = await query<Late>(
     `select t.id, t.number, t.subject, t.type, t.assignee_id, t.backup_assignee_id, t.member_id, t.episode_id, t.referral_id, t.lead_id, t.contact_id, t.opportunity_id,
             to_char(coalesce(t.working_date, t.due_date), 'YYYY-MM-DD') as counted_from, t.escalated_backup_at, t.escalated_supervisor_at
        from o_task t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','in_progress','waiting') and t.assignee_id is not null
-        and coalesce(t.working_date, t.due_date) < $2::date and (t.escalated_backup_at is null or t.escalated_supervisor_at is null)
-        and not exists (select 1 from wf_step s where s.task_id = t.id and s.agency_id = t.agency_id)`, [agencyId, today]);
+        and coalesce(t.working_date, t.due_date) < $2::date and coalesce(t.working_date, t.due_date) >= $3::date and (t.escalated_backup_at is null or t.escalated_supervisor_at is null)
+        and not exists (select 1 from wf_step s where s.task_id = t.id and s.agency_id = t.agency_id)`, [agencyId, today, since]);
   let told = 0;
   for (const task of rows) {
     const rule = { ...rules['*'], ...rules[task.type ?? ''] };

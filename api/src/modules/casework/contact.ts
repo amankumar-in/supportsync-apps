@@ -14,7 +14,7 @@ import { picklistOptions } from '../../platform/engine.js';
 import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord, listRecords } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord, listRecords, openSql } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
@@ -27,9 +27,11 @@ import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
-async function openCase(agencyId: string, memberId: string) {
+/** The case a contact counts for: one this person works on, so that work in one program never lands on another program's case (PROG-038). */
+async function openCase(ctx: Ctx, memberId: string) {
+  const agencyId = ctx.agency.id; const params: unknown[] = [agencyId, memberId];
   const [episode] = await query<RecordRow>(
-    `select e.* from o_episode e where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' order by (e.stage in ('referral', 'outreach')) desc, e.created_at desc limit 1`, [agencyId, memberId]);
+    `select e.* from o_episode e where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and ${openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`)} order by (e.stage in ('referral', 'outreach')) desc, e.created_at desc limit 1`, params);
   const [referral] = episode?.referral_id ? [] : await query<{ id: string }>(
     `select id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('new', 'in_review', 'waiting') and coalesce(direction, 'in') <> 'out' order by received_at desc limit 1`, [agencyId, memberId]);
   return { episode: episode ?? null, referralId: (episode?.referral_id as string | null) ?? referral?.id ?? null };
@@ -56,7 +58,7 @@ async function withSharing<T extends { id?: unknown }>(ctx: Ctx, memberId: strin
 export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string, early?: string | null) {
   if (!ctx.can('outreach_attempt.create')) throw forbidden('Your role cannot propose this.');
   await getRecord(ctx, 'member', memberId);
-  const { episode } = await openCase(ctx.agency.id, memberId);
+  const { episode } = await openCase(ctx, memberId);
   const state = await unableToReach(ctx.agency.id, episode);
   if (!episode || !state.applies) throw badRequest('“Unable to reach” is proposed for a member in outreach.');
   if (state.review?.status === 'pending') throw badRequest('A proposal is already waiting for the supervisor.');
@@ -77,7 +79,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
  *  contact, the numbers on file, what has been tried, and when the next attempt is due. */
 export async function contactContext(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
-  const { episode, referralId } = await openCase(ctx.agency.id, memberId);
+  const { episode, referralId } = await openCase(ctx, memberId);
   const helpers = ctx.can('member_contact.view') ? await query<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>(
     `select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
   const attempts = ctx.can('outreach_attempt.view') ? await query<{ id: string; attempted_at: Date; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>(
@@ -101,11 +103,14 @@ export async function contactContext(ctx: Ctx, memberId: string) {
     notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { agreed: hasAgreed(episode), id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), cadence: episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null, today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
+    startable: await (await import('../programs/from-contact.js')).startable(ctx, memberId),
   };
 }
 
 export interface ContactInput {
-  tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
+  /** Programs to start a referral to, from a contact in person, and why. */
+  startPrograms?: string[] | null; startReason?: string | null;
+  tookPlace?: 'in_person' | 'phone' | 'electronic' | null; method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null; mobileTeam?: boolean | null;
   source?: string; messageId?: string | null; staffId?: string | null;
   /** Why a contact was made a way the member had not agreed to. */
   consentException?: string | null;
@@ -136,7 +141,8 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
   const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
   if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
-  const { episode, referralId } = await openCase(ctx.agency.id, memberId);
+  if (input.startPrograms?.length && !['in_person', 'street'].includes(input.method)) throw badRequest('A referral is started here from a contact in person.');
+  const { episode, referralId } = await openCase(ctx, memberId);
   // The program's spacing between attempts gives the next date when the person names none (MEMB-193).
   const cadence = episode ? await outreachRule(query, ctx.agency.id, episode, agencyToday(ctx)) : null;
   const born = String(member.date_of_birth ?? '').slice(0, 10); const today = agencyToday(ctx);
@@ -149,7 +155,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome_own: own, took_place: input.method === 'collateral' ? input.tookPlace ?? null : null, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
     consent_exception: gap ? input.consentException!.trim() : null,
-    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
+    place_of_service: input.placeOfService ?? null, mobile_team: input.method === 'in_person' || input.method === 'street' ? input.mobileTeam ?? false : null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
     declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
   }, { system: true });
   // “Do not call me” is kept on the number that was called, at once: every place that shows the number then says so.
@@ -169,6 +175,8 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.outcome === 'declined' && episode && ['referral', 'outreach'].includes(stage)) next.push({ label: 'Continue closing the case', path: `/closing/${String(episode.id)}` });
   if (input.outcome === 'wrong_number') next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });
   if (input.outcome === 'deceased') next.push({ label: 'Record the date of death', path: `/o/member/${memberId}?edit=1` });
+  // From a contact in the field, a referral to another program (PROG-177).
+  if (input.startPrograms?.length && !options.system) for (const r of await (await import('../programs/from-contact.js')).startFromContact(ctx, member, input.startPrograms, input.startReason?.trim() || null)) next.push({ label: `Referral ${r.number} to ${r.program}`, path: `/referrals/${r.id}` });
   return { attempt, next, episodeId: episode?.id ?? null };
 }
 
@@ -196,7 +204,7 @@ export function installContactLog(): void {
     // Nothing is counted for a bulk send (DHCS: a mass text or email is not outreach), a system message, or a message
     // that did not leave because the channel is not connected.
     if (!event.memberId || event.broadcast || event.simulated || event.kind !== 'conversation') return;
-    const { episode } = await openCase(event.agencyId, event.memberId);
+    const { episode } = await openCase(await systemCtx(event.agencyId), event.memberId);
     if (!episode || !['referral', 'outreach'].includes(String(episode.stage))) return;
     if (event.messageId && (await openTags('messages', () => query(`select 1 from o_outreach_attempt where agency_id = $1 and message_id = $2 and deleted_at is null limit 1`, [event.agencyId, event.messageId]))).length) return;
     const ctx = await systemCtx(event.agencyId);

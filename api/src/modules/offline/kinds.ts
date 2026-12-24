@@ -43,7 +43,7 @@ registerOfflineKind({
 });
 
 /** The words of a note and what the writing page keeps beside them. A tag, a restriction and everything that finishes the note need a connection. */
-const NOTE_FIELDS = ['narrative', 'member_response', 'plan', 'content', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'participants', 'goal_links', 'next_steps'] as const;
+const NOTE_FIELDS = ['narrative', 'member_response', 'plan', 'content', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'mobile_team', 'participants', 'goal_links', 'next_steps'] as const;
 registerOfflineKind({
   key: 'note', label: 'note draft',
   input: z.object({ ...draft, member_id: z.uuid(), event_id: z.uuid().nullish(), occurrence: z.string().max(40).nullish(), patch: z.partialRecord(z.enum(NOTE_FIELDS), z.unknown()), parts: z.array(NotePart).max(80).optional() }),
