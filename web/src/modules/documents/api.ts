@@ -145,10 +145,15 @@ export async function sendInParts(item: { file: File; upload?: string }, fields:
   return state.id;
 }
 
+/** Sends a file in parts for another part of the app (chat, data import, migration), which then takes it by its number. */
+export const handOver = (file: File, signal: AbortSignal = new AbortController().signal, onProgress: (percent: number) => void = () => undefined): Promise<string> =>
+  sendInParts({ file }, { purpose: 'transfer', mime: file.type }, signal, () => undefined, onProgress);
+
 /** Uploads one file with progress. Returns a handle that can cancel it. */
 export function uploadFile(path: string, file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void): { done: Promise<{ results?: UploadResult[] } & Record<string, unknown>>; cancel: () => void } {
   // A file for the documents goes in parts, so that a lost connection does not mean sending it again from the start.
   if (path === '/api/documents/upload') return inParts(file, fields, onProgress);
+  if (/^\/api\/migrations\/[^/]+\/files(\?|$)/.test(path)) return taken(path, file, onProgress);
   const xhr = new XMLHttpRequest();
   const form = new FormData();
   // Text fields go first so the server knows where the file belongs before it arrives.
@@ -173,6 +178,14 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
     xhr.send(form);
   });
   return { done, cancel: () => xhr.abort() };
+}
+
+function taken(path: string, file: File, onProgress: (percent: number) => void) {
+  const stop = new AbortController();
+  const done = handOver(file, stop.signal, onProgress)
+    .then((upload_id) => api<{ results?: UploadResult[] } & Record<string, unknown>>(path, { json: { upload_id }, signal: stop.signal }))
+    .catch((error: unknown) => { throw stop.signal.aborted ? new ApiError(0, 'cancelled', 'Upload canceled.') : error; });
+  return { done, cancel: () => stop.abort() };
 }
 
 function inParts(file: File, fields: UploadFields | Record<string, string>, onProgress: (percent: number) => void) {

@@ -247,7 +247,7 @@ export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   const askingNpi = asker?.npi || providerNpi;
   // A Medicare check goes out only for an NPI registered for it on the approved route (ELIG-139).
   if (medicare && transport !== 'manual' && transport !== 'simulator') {
-    const { approvedRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, String(payer.id), 'eligibility');
+    const { sendingRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await sendingRoute(ctx, String(payer.id), 'eligibility');
     if (!route || !registeredNpis(route).includes(askingNpi)) throw badRequest(`NPI ${askingNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
   }
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
@@ -354,7 +354,7 @@ export async function mayAsk(ctx: Ctx, payer: Row, transport: TransportName, set
   }
   // A real agency asks a payer electronically only over a route that was approved with its evidence (ELIG-020, ELIG-021).
   if (transport !== 'simulator' && !settings.simulatorAllowed) {
-    const { approvedRoute, routeTakes } = await import('../billing/route-register.js'); route = await approvedRoute(ctx, String(payer.id), 'eligibility');
+    const { sendingRoute, routeTakes } = await import('../billing/route-register.js'); route = await sendingRoute(ctx, String(payer.id), 'eligibility');
     if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`);
     if (!routeTakes(route, 'real_time', str(payer.type))) throw new HttpError(409, 'manual_check', `Route ${str(route.number)} is approved for batch files only. Run a batch, or check with the payer and record the result.`);
   }

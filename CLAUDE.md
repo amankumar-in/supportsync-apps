@@ -261,7 +261,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
 - **An agency's own domains** (Admin > Texting and email > Domains; `messaging/own-domain.ts`): emails leave from its domain (`fromAddressOf`) and its member website answers at its address only while the DNS records are right; two wrong checks fall back by themselves. A link to the member website is `memberLink`;
   words that must not show whose they are go through `neutralLinks`. At such an address only `MEMBER_ROUTES` answer (`lib/own-addresses.ts`), and a passkey is offered only where `passkeysHere()` says so. Setting up the servers: `docs/setup/own-domains.md`.
-- **Texting numbers** (Admin > Texting and email > Numbers; `messaging/numbers.ts`): a person is answered from the number they last wrote to. A text without a written agreement goes only from a number confirmed free to the member, at most 1 a day and 3 a week (fixed in code).
+- **Texting numbers** (Admin > Texting and email > Numbers; `messaging/numbers.ts`): a person is answered from the number they last wrote to. A text without a written agreement goes only from a number confirmed free to the member, at most 1 a day and 3 a week (state rules `text_day_limit`, `text_week_limit`; no agency can change them).
 - **Discreet notifications** (`discreet_notices` on the member; a safety hold turns them on): `decide` and the last door in `sender.ts` replace the words, subject, sender name, link and files of every text and email
   (`messaging/discreet.ts`). Each use in `uses.ts` says what stands in their place. Words that would be lost do not go at all. `test/messaging/discreet.db.test.ts` runs every use.
 - **Who gets notices**: a member marked “No app: staff-assisted” gets none; `sendToPerson`, appointments and classes make one task instead (`tellInstead` in `messaging/call-instead.ts`, with `callFacts`: number, hours, voicemail, language). What the member turned off is `notices_off` (`messaging/notices.ts`);
@@ -269,7 +269,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Safe contact**: a member of a domestic violence group is asked about each phone number, email and address (`programs/safe-contact.ts`). Without a check in the last 30 days, or after any of them changed, nothing reaches the person and a task asks for a new check.
   Any other way to reach a member (a call, a visit) asks `safeContactProblem(agency, member, today, address?)`; with the number or address it also says whether that one is safe. A message is checked again as it leaves. The places a contact detail can stand are in
   `programs/reach.ts`; a new field that holds a professional's number is named in `PROFESSIONAL`. The dialog is `modules/county/SafetyCheck.tsx`.
-- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
+- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). New behavior that changes what an agency already does ships behind a release flag: the server asks `assertReleased('<key>', who)`, the web `can('release.<key>')`,
+  and it is off until an Operator creates the flag in the console and turns it on for an agency (logged). A protection is never behind a flag. A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
@@ -353,6 +354,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Every cost on a grant passes `awardProblem` (`award-room.ts`): the period, the budget line and the award. A report already sent whose figures change is marked with `markReports`.
 - **Who may give a preventive benefit** (`workforce/worker-rules.ts`, `worker-files.ts`): how a community health worker, doula or asthma worker qualifies is one record, `program_qualification`; certificates, CPR, training and enrollments are read from where they are kept.
   The staff page, the assignment dialog and the charge check ask there. A picker that offers only the records of a person chosen in the same form sets `offers` on the field.
+- **State and federal numbers** (clocks, limits, billing codes): never typed into the code that uses them. Each is one line in `lib/state-values.ts` (the value there is the first edition), read with
+  `stateNumber` or `stateCodes` for the day it concerns. A later edition is entered in console > Controls > State rules and used after a second Operator approved it (`platform-console/state-rules.ts`). Logic stays in code.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.

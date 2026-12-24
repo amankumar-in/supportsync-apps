@@ -1,4 +1,5 @@
 import { spanishIn } from '../languages/review.js';
+import { stateNumber } from '../../lib/state-values.js';
 import { count } from '../../lib/words.js';
 // The sending rules. Everything here is pure (no database, no clock of its own) so it can be tested
 // with fictional data. The rules run when a message is about to leave, not when it is drafted.
@@ -123,7 +124,7 @@ export const helpReply = (agencyName: string, phone: string | null | undefined) 
 
 export interface FrequencyCaps { perDay: number | null; perWeek: number | null }
 /** Texts to a number given for care, without a written agreement: 47 CFR 64.1200(a)(9)(iv), one a day and three a week. An agency can only be stricter. */
-export const GIVEN_CAPS = { perDay: 1, perWeek: 3 } as const; const GIVEN_LENGTH = 160;
+export const givenCaps = () => ({ perDay: stateNumber('text_day_limit'), perWeek: stateNumber('text_week_limit') });
 /** Money may not be a subject of such a text. */
 const MONEY = /\$\s?\d|(?<![\p{L}\p{N}])(?:(?<!utility |electric |electricity |water |gas |phone )bills?|billing|invoices?|payments?|co-?pays?|account balance|balance due|your balance|(?:billing|account) statements?|you owe|past due|amount due|facturas?|pagos?|saldo|adeuda|debe pagar|su estado de cuenta)(?![\p{L}\p{N}])/iu;
 export const moneyIn = (text: string): string | null => MONEY.exec(text)?.[0] ?? null;
@@ -131,6 +132,7 @@ export const moneyIn = (text: string): string | null => MONEY.exec(text)?.[0] ??
 /** Counts are messages already sent or waiting for this phone number or email address. */
 /** `given`: the text rests on a number that the person gave for their care. The federal limits then hold, whatever the agency allows. */
 export function frequencyCheck(sentLastDay: number, sentLastWeek: number, caps: FrequencyCaps, given = false): { allowed: boolean; reason: string | null } {
+  const GIVEN_CAPS = givenCaps();
   if (given && sentLastDay >= GIVEN_CAPS.perDay) return { allowed: false, reason: `This number already got a text in the last 24 hours. Without a written agreement the limit is ${GIVEN_CAPS.perDay} a day.` };
   if (given && sentLastWeek >= GIVEN_CAPS.perWeek) return { allowed: false, reason: `This number already got ${count(sentLastWeek, 'text')} in the last 7 days. Without a written agreement the limit is ${GIVEN_CAPS.perWeek} a week.` };
   if (caps.perDay !== null && caps.perDay >= 0 && sentLastDay >= caps.perDay) {
@@ -299,7 +301,7 @@ export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopic
   if (!restsOnNumber(facts, topic)) return null;
   if ('never' in t || !givenTopics.includes(topic)) return facts.basis === 'written' ? `The person’s agreement to texts does not cover ${about}.` : `Texts about ${about} need a written agreement that names them.`;
   // Answers in a conversation are written by a person, one at a time.
-  if (topic !== 'conversation' && text.length >= GIVEN_LENGTH) return `Without a written agreement a text must be under ${GIVEN_LENGTH} characters. This one is ${text.length}.`;
+  if (topic !== 'conversation' && text.length >= stateNumber('text_length')) return `Without a written agreement a text must be under ${stateNumber('text_length')} characters. This one is ${text.length}.`;
   const money = moneyIn(text); if (money) return `Without a written agreement a text may not be about bills or payments (“${money}”). Take it out, or ask for the agreement.`;
   if (!callable) return 'Without a written agreement a text must say which number to call, and your agency has none on file. Add “Phone number for help” in Setup, Texting and email.';
   return paid;

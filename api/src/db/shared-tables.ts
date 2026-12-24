@@ -47,6 +47,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   request_key: ['ways', 'Which change was already made, for a request that arrives twice; the answer is sealed'],
   outside_call: ['ways', 'Which signed calls of other systems were taken already, as a fingerprint; the call comes before its agency is known'],
   pc_flag: ['ways', 'Feature flags'],
+  pc_rule_edition: ['ways', 'Editions of the state and federal numbers, for every agency'],
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],
   pc_backup: ['ways', 'When the backups of the whole service last ran'],

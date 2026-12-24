@@ -11,6 +11,7 @@ import { DayInput } from '../DayInput';
 import type { Tenant } from './AgenciesPage';
 import { AiVersions } from './AiVersions';
 import { useSave } from '../useSave';
+import { StateRules } from './StateRules';
 import { Page, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 
@@ -22,7 +23,7 @@ export function ControlsPage() {
   return (
     <Page><PageHead title="Controls" />
       <QueryState query={query}>{(c) => <Tabs activeKey={params.get('tab') ?? 'switches'} onChange={(tab) => setParams(tab === 'switches' ? {} : { tab }, { replace: true })} destroyOnHidden items={[
-        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, { key: 'ai', label: 'AI versions', children: <AiVersions /> }, { key: 'packages', label: 'Packages', children: <Holdings kind="packages" /> }, { key: 'gates', label: 'Sending gates', children: <Holdings kind="gates" /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Requested, not in package', children: <Denied c={c} /> },
+        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, { key: 'ai', label: 'AI versions', children: <AiVersions /> }, { key: 'packages', label: 'Packages', children: <Holdings kind="packages" /> }, { key: 'gates', label: 'Sending gates', children: <Holdings kind="gates" /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'state', label: 'State rules', children: <StateRules may={may} /> }, { key: 'asked', label: 'Requested, not in package', children: <Denied c={c} /> },
       ]} />}</QueryState>
     </Page>
   );

@@ -229,6 +229,13 @@ export async function approvedRoute(ctx: Ctx, payerId: string, transaction: Tran
   return (day(found.starts_on) && day(found.starts_on) > today) || (day(found.ends_on) && day(found.ends_on) < today) ? null : found;
 }
 
+/** A real agency's approved route with no written approval on record (PLAT-219): entries approved before it was asked for. */
+export const unwritten = (ctx: Ctx, route: RecordRow): boolean => !isFictionalOnly(ctx.agency) && route.transaction !== 'plan_forms' && !(String(route.confirmation_reference ?? '').trim() && route.confirmed_on);
+/** The route something may be sent over now: approved, inside its dates and, at a real agency, with its written approval on record. Until then what would go is held. */
+export async function sendingRoute(ctx: Ctx, payerId: string, transaction: Transaction): Promise<RecordRow | null> {
+  const route = await approvedRoute(ctx, payerId, transaction); return route && unwritten(ctx, route) ? null : route;
+}
+
 /**
  * Refuses when no approved route of a fitting kind is on the register, naming what is missing (BILL-029).
  * `kinds` narrows it: a file sent electronically needs an electronic route; a submission typed into a portal needs a portal route.
@@ -242,6 +249,7 @@ export async function requireRoute(ctx: Ctx, payerId: string, transaction: Trans
     const at = !open ? '' : open.status === 'suspended' ? ` ${open.number} is suspended.` : ` ${open.number} is at the step “${ROUTE_STAGE_LABEL[stageOf(open, await typeOfPayer(ctx, payerId))]}”.`;
     throw badRequest(`There’s no approved route for ${what}.${at} In Billing setup, Routes, complete the entry and get it approved.`);
   }
+  if (unwritten(ctx, route)) throw badRequest(`${route.number}, the route for ${what}, has no written approval on record, so nothing is sent over it. Enter the approval and its date on the route.`);
   if (kinds && !kinds.includes(route.route_type as RouteType)) throw badRequest(`The approved route for ${what} is “${label('route_type', route.route_type)}” (${route.number}), which doesn’t cover this submission method. Change the route or use the approved method.`);
   return route;
 }

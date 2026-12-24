@@ -12,7 +12,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { buildClaims, scrub } from './claims.js';
 import { createCharge, recheckLine } from './lines.js';
 import { providerFor } from './payer-rules.js';
-import { approvedRoute } from './route-register.js';
+import { sendingRoute } from './route-register.js';
 import { create, find, isoDate, n, round2, rows, update, type Row } from './store.js';
 
 const usd = (v: number) => `$${v.toFixed(2)}`;
@@ -29,7 +29,7 @@ const correctionOf = async (ctx: Ctx, ids: string[]) => (await query<{ claim_id:
 async function stopOf(ctx: Ctx, list: RecordRow[]): Promise<string | null> {
   const c = list[0]!; if (list.every((x) => x.status === 'void')) return 'This claim was voided in the prior system.'; if (!c.payer_id) return 'The payer of this claim is not known.';
   const payer = await find(ctx, 'payer', c.payer_id); if ((payer?.correction_method ?? 'not_confirmed') === 'not_confirmed') return `How ${payer?.name ?? 'this payer'} takes corrections is not confirmed. Set the correction method on the payer first.`;
-  if (!(await approvedRoute(ctx, String(c.payer_id), 'claims_out'))) return `${payer?.name ?? 'This payer'} has no approved way to send claims yet.`; return null;
+  if (!(await sendingRoute(ctx, String(c.payer_id), 'claims_out'))) return `${payer?.name ?? 'This payer'} has no approved way to send claims yet.`; return null;
 }
 
 /** All charges of one prior claim must be ready together. */

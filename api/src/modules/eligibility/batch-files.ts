@@ -156,7 +156,7 @@ async function buildAndSend(ctx: Ctx, batch: Row, items: BatchItem[], payerId: s
     const gaps = readiness(partner, '270');
     if (gaps.length) stop = `The connection is not complete. Missing: ${gaps.join('; ')}.`;
     else if (!settings.simulatorAllowed) {
-      const { approvedRoute, routeTakes } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, payerId, 'eligibility'); approver = str(route?.approved_by) || null;
+      const { sendingRoute, routeTakes } = await import('../billing/route-register.js'); const route = await sendingRoute(ctx, payerId, 'eligibility'); approver = str(route?.approved_by) || null;
       if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) stop = 'No approved electronic eligibility route is on file for this payer. Complete it under Billing setup, Routes.';
       else if (!routeTakes(route, 'batch', str(members[0]!.prepared.payer.type))) stop = `Route ${str(route.number)} is approved for real-time checks only. Batch files need their own approval under Billing setup, Routes.`;
     }

@@ -12,7 +12,7 @@ import { badRequest, conflict, ifRefused } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notWaiting } from './batch-work.js';
-import { approvedRoute, requireRoute, type RouteType } from './route-register.js';
+import { approvedRoute, requireRoute, sendingRoute, unwritten, type RouteType } from './route-register.js';
 import { find, get, rows, today, update, type Row } from './store.js';
 
 export type Way = 'edi_837p' | 'portal' | 'invoice' | 'paper';
@@ -66,14 +66,14 @@ export async function rememberRoute(ctx: Ctx, route: RecordRow): Promise<void> {
 export async function routeForHand(ctx: Ctx, claim: Row, way: Exclude<Way, 'edi_837p'>, sentAt: string): Promise<RecordRow | null> {
   const past = async () => (await query(`select 1 from billing_route_past where agency_id = $1 and payer_id = $2 and transaction = 'claims_out' and route_type = $3 and (($4::timestamptz between from_at and until_at) or ($5::timestamptz between from_at and until_at)) limit 1`, [ctx.agency.id, claim.payer_id, way, sentAt, claim.approved_at ?? sentAt])).length > 0;
   const current = await approvedRoute(ctx, String(claim.payer_id), 'claims_out');
-  if (current?.route_type === way) return current;
+  if (current?.route_type === way && !unwritten(ctx, current)) return current;
   if (await past()) return null;
   return requireRoute(ctx, String(claim.payer_id), 'claims_out', claim.frequency === '7' || claim.frequency === '8' || claim.send_by === way ? undefined : [way as RouteType]);
 }
 /** The payer's name when nothing on the register lets this claim go, so that the page says so before anybody mails it or types it in. */
 export async function routeMissing(ctx: Ctx, claim: Row, way: Way): Promise<string | null> {
   if (!OPEN.includes(String(claim.status)) || !claim.payer_id) return null;
-  const may = way === 'edi_837p' ? Boolean(await approvedRoute(ctx, String(claim.payer_id), 'claims_out')) : await routeForHand(ctx, claim, way, now().toISOString()).then(() => true).catch(ifRefused(false));
+  const may = way === 'edi_837p' ? Boolean(await sendingRoute(ctx, String(claim.payer_id), 'claims_out')) : await routeForHand(ctx, claim, way, now().toISOString()).then(() => true).catch(ifRefused(false));
   if (may) return null; const payer = await find(ctx, 'payer', claim.payer_id as string); return String(payer?.short_name ?? payer?.name ?? 'The payer');
 }
 

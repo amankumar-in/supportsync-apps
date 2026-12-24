@@ -62,10 +62,10 @@ interface On { key: SwitchKey; agency_id: string | null; reason: string; feature
 /** How long an answer is kept in memory. A change is felt everywhere within this time, and at once on the server that made it. */
 export const FRESH_MS = 15_000;
 let cache: { at: number; on: On[]; flags: Map<string, FlagState> } | null = null;
-interface FlagState { on_for_all: boolean; percent: number; rules: Array<{ scope: string; value: string; is_on: boolean }> }
+interface FlagState { type: string; on_for_all: boolean; percent: number; rules: Array<{ scope: string; value: string; is_on: boolean }> }
 export const forgetSwitches = () => { cache = null; };
 async function state() {
-  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason, feature, plan_id, program, own from pc_switch where off_at is null`), queryAs<{ key: string; on_for_all: boolean; percent: number }>('controls', `select key, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
+  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason, feature, plan_id, program, own from pc_switch where off_at is null`), queryAs<{ key: string; type: string; on_for_all: boolean; percent: number }>('controls', `select key, type, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
   // After a backup was brought back the switch is as old as the backup: the server's own setting starts it read-only (docs/setup/recovery.md).
   if (process.env.READ_ONLY === 'on') on.push({ key: 'read_only', agency_id: null, reason: 'Set on the server', feature: null, plan_id: null, program: null, own: false });
   cache = { at: Date.now(), on, flags: new Map(flags.map((f) => [f.key, { ...f, rules: rules.filter((r) => r.flag === f.key) }])) }; return cache;
@@ -85,6 +85,11 @@ export async function flagOn(key: string, who: Who): Promise<boolean> {
   return rule('user', who.userId) ?? rule('role', who.role) ?? rule('cell', who.cell) ?? rule('agency', who.agencyId) ?? (f.on_for_all || share(`${key}:${who.agencyId}`) < f.percent);
 }
 export async function assertReleased(key: string, who: Who): Promise<void> { if (!(await flagOn(key, who))) throw new HttpError(404, 'not_released', 'This feature is not available yet.'); }
+
+/** The release flags that are on for this person, as `release.<key>` beside their permissions: new behavior ships behind one, and the web asks `can('release.<key>')` (NFR-230). */
+export async function releasedFor(who: Who): Promise<string[]> {
+  const out: string[] = []; for (const [key, f] of (await state()).flags) if (f.type === 'release' && await flagOn(key, who)) out.push(`release.${key}`); return out;
+}
 
 // ---------- Changing them ----------
 

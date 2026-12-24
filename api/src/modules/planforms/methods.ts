@@ -2,7 +2,7 @@
 // electronic for one and by hand for another. Changing a method says how the next item goes; what is open keeps the way it went and is
 // finished there. Each kind of work keeps its own page; this is the one place that shows them together. Precedent: Availity's payer list
 // (which transactions a payer takes electronically). CONS-098, CONS-106.
-import { ALLOWED, choosePayerRoute, chosenRoutes } from '../billing/route-register.js';
+import { ALLOWED, choosePayerRoute, chosenRoutes, sendingRoute } from '../billing/route-register.js';
 import { getPicklist } from '../../platform/registry.js';
 import { freshLibrary } from './library/store.js';
 import { planOfPayer, sendGate, type Sending } from '../platform-console/send-gate.js';
@@ -27,16 +27,16 @@ export async function methodsOf(ctx: Ctx, payerId: string): Promise<MethodRow[]>
   const manual = s('eligibility_transport') === 'manual'; const route = s('claim_route'); const live = s('eligibility_transport') && s('eligibility_transport') !== 'default' ? true : env.ELIGIBILITY_TRANSPORT !== 'simulator';
   const chosen = await chosenRoutes(A, payerId); const kind = (v: string) => getPicklist('route_type')?.options.find((x) => x.value === v)?.label ?? v; const choices = (t: 'authorization' | 'remit_in' | 'plan_forms') => ALLOWED[t].map((v) => ({ value: v, label: kind(v) }));
   // Electronic is only said where the product may really send to this plan today.
-  const gate = async (what: Sending) => (await sendGate(ctx.agency, { what, payerId })).go === 'real' ? 'electronic' as const : 'waiting' as const;
+  const gate = async (what: Sending, over?: 'claims_out' | 'authorization') => (await sendGate(ctx.agency, { what, payerId })).go === 'real' && (!over || await sendingRoute(ctx, payerId, over)) ? 'electronic' as const : 'waiting' as const;
   // An electronic request leaves by the plan's own 278 connection, and a real one only by an approved route. A payer's API is not connected.
   const asks = chosen.authorization; const { partnerFor, readiness } = await import('../edi/adapter.js'); const line = asks?.electronic && asks.approved && asks.type !== 'payer_api' ? await partnerFor(ctx, payerId, '278') : null;
-  const asking = !asks ? 'none' as const : !asks.electronic ? 'by_hand' as const : line && !readiness(line, '278').length ? await gate('authorizations') : 'waiting' as const;
+  const asking = !asks ? 'none' as const : !asks.electronic ? 'by_hand' as const : line && !readiness(line, '278').length ? await gate('authorizations', 'authorization') : 'waiting' as const;
   return [
     { key: 'eligibility', label: 'Eligibility', way: manual ? 'by_hand' : live ? 'electronic' : 'waiting', detail: manual ? 'Looked up on the portal and recorded' : null, field: 'eligibility_transport', open: 0, path: '/eligibility' },
     { key: 'forms', label: 'Plan forms', way: set && !o!.blanks ? 'electronic' : set || o!.blanks ? 'by_hand' : 'none', detail: [set ? `Completed on the screen${o!.blanks ? `, and ${o!.blanks} manually` : ''}` : null, chosen.plan_forms ? `${kind(chosen.plan_forms.type)}${chosen.plan_forms.approved ? '' : '. Route not approved'}` : null].filter(Boolean).join('. ') || null, field: null, transaction: 'plan_forms', value: chosen.plan_forms?.type ?? null, choices: choices('plan_forms'), open: o!.forms, path: '/o/plan_form' },
     { key: 'authorizations', label: 'Authorization requests', way: asking, detail: asks ? `${kind(asks.type)}${asks.electronic && !asks.approved ? '. Route not approved' : ''}` : null, field: null, transaction: 'authorization', value: chosen.authorization?.type ?? null, choices: choices('authorization'), open: o!.auths, path: '/authorizations' },
     { key: 'referral_status', label: 'Referral status', way: s('status_route') === 'return_file' ? await gate('plan_files') : s('status_route') ? 'by_hand' : 'none', detail: s('status_route') === 'return_file' ? 'Monthly return file' : VIA[s('status_route')] ?? null, field: 'status_route', open: o!.statuses, path: '/referrals?queue=status' },
-    { key: 'claims', label: 'Claims', way: route === 'edi_837p' ? await gate('claims') : route ? 'by_hand' : 'none', detail: { portal: 'Typed into the payer’s portal', paper: 'Paper claim form', invoice: 'Invoice', edi_837p: null }[route] ?? null, field: 'claim_route', open: o!.claims, path: '/billing/claims' },
+    { key: 'claims', label: 'Claims', way: route === 'edi_837p' ? await gate('claims', 'claims_out') : route ? 'by_hand' : 'none', detail: { portal: 'Typed into the payer’s portal', paper: 'Paper claim form', invoice: 'Invoice', edi_837p: null }[route] ?? null, field: 'claim_route', open: o!.claims, path: '/billing/claims' },
     { key: 'payments', label: 'Payment advice', way: !chosen.remit_in ? 'none' : !chosen.remit_in.electronic ? 'by_hand' : chosen.remit_in.approved ? 'electronic' : 'waiting', detail: chosen.remit_in ? `${kind(chosen.remit_in.type)}${chosen.remit_in.electronic && !chosen.remit_in.approved ? '. Route not approved' : ''}` : null, field: null, transaction: 'remit_in', value: chosen.remit_in?.type ?? null, choices: choices('remit_in'), open: 0, path: '/billing/remittances' },
     { key: 'reports', label: 'Required reports', way: 'by_hand', detail: 'Sent by staff and recorded with proof', field: null, open: 0, path: '/reports/required' },
   ];
