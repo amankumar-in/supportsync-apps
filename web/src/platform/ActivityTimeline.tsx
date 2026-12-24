@@ -116,7 +116,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { await api(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } }); } catch (e) { failed(e); throw null; } setWriting(false); void refresh(); };
   const amend = async (entry: Entry, note: object) => { await api(`/api/activity/${entry.id}`, { method: 'PATCH', json: note }); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
-  const begun = htmlToText(data?.draft); const start = begun ? <>Draft: <span className="at-draft">{begun}</span></> : crm ? 'Write a note' : 'Log a note, call or text';
+  const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : 'Log a note, call or text';
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
