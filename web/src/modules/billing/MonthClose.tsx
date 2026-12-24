@@ -55,7 +55,7 @@ export function MonthClosePage() {
   const outOfOrder = picked?.status === 'open' && months.data?.next_to_close && period !== months.data.next_to_close ? months.data.next_to_close : null; const canClose = mayClose && picked?.status === 'open' && !outOfOrder;
   const more = [
     ...(mayExport ? [{ key: 'packet', label: closed ? 'Month-end packet' : 'Draft of the packet', onClick: () => save({ kind: 'packet' }) }] : []), ...(mayExport && f && !f.lists_hidden ? (files(`/api/billing/months/${period}/file`, () => ({ kind: 'unbilled' })).map((m) => ({ ...m, key: 'unbilled', label: 'Export unbilled services' }))) : []),
-    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Fiscal year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else must reopen it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
+    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Fiscal year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
   return (
     <Page className="ss-list">
@@ -66,7 +66,7 @@ export function MonthClosePage() {
         <Notice of={[
           nobody,
           outOfOrder && { tone: 'info', title: `Close ${monthName(outOfOrder)} first`, action: <Button type="link" onClick={() => set({ month: outOfOrder })}>Go to {monthName(outOfOrder)}</Button> },
-          canClose && left > 0 && { tone: 'warn', title: `${count(left, 'item')} items to resolve or accept before ${name} can close` },
+          canClose && left > 0 && { tone: 'warn', title: `Resolve or accept ${count(left, 'item')} before ${name} can close` },
           closed && { tone: 'info', title: `Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`, why: c.acceptedExceptions ?? undefined },
           c.closed_with && { tone: 'info', title: `Closed with ${monthName(c.closed_with)}`, action: <Button type="link" onClick={() => set({ month: c.closed_with })}>Go to {monthName(c.closed_with)}</Button> },
           !over && picked?.reopen_reason && { tone: 'info', title: 'This month was reopened', why: picked.reopen_reason },
@@ -82,7 +82,7 @@ export function MonthClosePage() {
       </>}
       {asking?.kind === 'accept' && <ReasonModal onClose={() => setAsking(null)} request={{ title: 'Accept open item', okText: 'Accept', label: 'Note', about: `${asking.item.label}: ${asking.item.count}. If more is added, the item reopens.`, onSubmit: async (note) => { await act('accept_month_item', { period, item: asking.item.key, note }); done('Item accepted'); } }} />}
       {asking?.kind === 'reopen' && <ReasonModal onClose={() => setAsking(null)} request={{ title: `Reopen ${name}`, okText: 'Reopen month', about: 'Entries can then be dated in this month again. The packet it was closed with is kept.', onSubmit: async (reason) => { await act('reopen_billing_month', { period, reason }); done('Month reopened'); } }} />}
-      {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'All earlier months close too. Nothing can be posted to closed months.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
+      {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'Every month before it closes with it. Nothing can be posted with a date in these months after that.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
         <AiText place="month" name="comment" label="Comment for the packet" max={2000} canStartEmpty around={() => ({ period: period ?? '' })} /></FormDialog>}
       {asking?.kind === 'year' && <FormDialog<{ first_month: number; late_entries: 'refuse' | 'move' }> title="Fiscal year" ok="Save" initial={{ first_month: months.data?.financial_year_start ?? 1, late_entries: months.data?.late_entries ?? 'refuse' }} onClose={() => setAsking(null)} onSave={async (v) => { await act('save_financial_year', v); done('Fiscal year saved'); }}>
         <Form.Item name="first_month" label="First month" extra="Each month is one period." rules={[required('First month')]}><Select options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: monthName(`2026-${String(i + 1).padStart(2, '0')}`).split(' ')[0] }))} /></Form.Item>

@@ -3,5 +3,5 @@ import { StarFilled, StarOutlined } from '@ant-design/icons';
 import { Rate, type RateProps } from 'antd';
 
 export function Stars(props: RateProps) {
-  return <Rate {...props} character={({ index = 0, value = 0 }) => (index < value ? <StarFilled /> : <StarOutlined />)} />;
+  return <Rate {...props} character={({ index = 0, value = 0 }) => <>{index < value ? <StarFilled /> : <StarOutlined />}<span className="ss-sr-only">{index + 1}</span></>} />;
 }

@@ -79,7 +79,7 @@ export interface Item {
 }
 
 export type DenyReason = 'not_this_member' | 'minor_consent' | 'safety_hold' | 'no_grant' | 'grant_revoked' | 'grant_not_started' | 'grant_expired' | 'turned_18' | 'authority_ended' | 'outside_scope' | 'outside_episode' | 'not_approved' | 'sensitive' | 'not_shown';
-export type Decision = { allow: true; reason: 'own_record' | 'grant' } | { allow: false; reason: DenyReason };
+export type Decision = { allow: true; reason: 'own_record' | 'grant' | 'on_file' } | { allow: false; reason: DenyReason };
 
 const day = (value: string | Date | null | undefined): string | null => {
   if (!value) return null;
@@ -199,6 +199,23 @@ export function decide(viewer: Viewer, member: MemberFacts, item: Item, today: s
   const ceiling = scopeCeiling(viewer.contact);
   if (!viewer.grant.scopes.includes(item.scope) || !ceiling.includes(item.scope)) return { allow: false, reason: 'outside_scope' };
   return { allow: true, reason: 'grant' };
+}
+
+/**
+ * The same check for a helper who is reached away from the website: a notice, an invitation, a records request. There may be no account and no grant, so the
+ * helper's record is the limit. `inPlace`: a legal guardian who stands in the member's place (45 CFR 164.502(g)). `episodes`: those a grant was limited to.
+ */
+export function decideContact(contact: (ContactFacts & { outside_safety_hold?: boolean | null }) | null, member: MemberFacts, item: Item, today: string, more: { inPlace?: boolean; episodes?: string[] } = {}): Decision {
+  const no = (reason: DenyReason): Decision => ({ allow: false, reason });
+  if (item.minorConsent || member.is_minor_consent) return no('minor_consent');
+  if (!contact) return no('no_grant');
+  if (contact.member_id !== member.id) return no('not_this_member');
+  if (member.safety_hold && !contact.outside_safety_hold) return no('safety_hold');
+  const issue = contactProblem(contact, today); if (issue) return no(issue);
+  if (item.sensitive || item.episodeSensitive) return no('sensitive');
+  if (item.episodeId && more.episodes?.length && !more.episodes.includes(item.episodeId)) return no('outside_episode');
+  if (!more.inPlace && !scopeCeiling(contact).includes(item.scope)) return no('outside_scope');
+  return { allow: true, reason: 'on_file' };
 }
 
 /**

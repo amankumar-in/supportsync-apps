@@ -21,6 +21,7 @@ import { officerFor } from '../compliance/settings.js';
 import { proofWays, prove } from '../portal/step-up.js';
 import { systemCtx } from '../workflow/store.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists pc_support_access (
@@ -213,9 +214,9 @@ export async function supportRoutes(app: FastifyInstance) {
     const { name, ...before } = was; await consoleAudit(o, { action: 'operator.papers', area: 'operators', target: user, summary: `Training and agreements of ${name} were recorded.`, before, after: b }); return { ok: true };
   });
 
-  let timer: NodeJS.Timeout | null = null;
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = setInterval(() => void runSupportJobs().catch(logFailure('Support access could not be checked')), 60_000); timer.unref(); });
-  app.addHook('onClose', async () => { if (timer) clearInterval(timer); timer = null; });
+  let timer: Job | null = null;
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => void runSupportJobs().catch(logFailure('Support access could not be checked')), 60_000); });
+  app.addHook('onClose', async () => { if (timer) timer.stop(); timer = null; });
 }
 
 // ---------- The agency's side ----------

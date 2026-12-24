@@ -39,7 +39,9 @@ export async function standInFor(q: Q, agencyId: string, leadId: string): Promis
 /** Why ECM may not apply: the coverage says the member may be in a plan for people with both Medicare and Medi-Cal (PROG-247). */
 export async function dualPlan(q: Q, agencyId: string, memberId: string | null, programId: unknown): Promise<string | null> {
   if (!memberId || !isEcmType((await rulesFor(q, agencyId, programId)).type)) return null;
-  const found = await q(`select 1 from o_coverage_change where agency_id = $1 and member_id = $2 and deleted_at is null and 'dsnp' = any(kinds) limit 1`, [agencyId, memberId]);
+  // A payer's answer says it, or the plan name written on the member's coverage at intake does (ELIG-128).
+  const found = await q(`select 1 from o_coverage_change where agency_id = $1 and member_id = $2 and deleted_at is null and 'dsnp' = any(kinds)
+     union all select 1 from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' and plan_name ~* 'D-?SNP|DUAL (ELIGIBLE )?SPECIAL NEEDS|\\mDUAL COMPLETE\\M' limit 1`, [agencyId, memberId]);
   return found.length ? 'The member may be in a Dual Eligible Special Needs Plan (D-SNP), which usually provides care management itself.' : null;
 }
 /** Facts a plan's program rests on that nobody recorded yet: which health plan, and the member's age. */

@@ -1,5 +1,6 @@
 // Texting safety: the agency's numbers, what comes in from the provider, opt-outs with how they were said, a call when a text cannot go, and numbers that belong to several people.
 // Nothing leaves this computer; every person is fictional.
+import { phoneWords } from '../../src/modules/messaging/call-instead.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL; const NOW = '2026-12-23T18:00:00Z';
@@ -24,7 +25,7 @@ describe.skipIf(!url)('texting', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', TWILIO_ACCOUNT_SID: 'ACzztest', TWILIO_AUTH_TOKEN: token });
     const { buildApp } = await import('../../src/app.js'); db = await import('../../src/db/client.js'); clock = await import('../../src/lib/clock.js'); svc = await import('../../src/modules/messaging/service.js'); adapters = await import('../../src/modules/messaging/adapters.js'); textIn = await import('../../src/modules/messaging/text-in.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
-    const agency = await createAgency({ name: 'ZZTEST Texting Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id; await addUserToAgency({ agencyId, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password });
+    const agency = await createAgency({ name: 'ZZTEST Texting Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id; await db.query(`update agency set phone = '+18055550100' where id = $1`, [agencyId]); await addUserToAgency({ agencyId, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password });
     app = await buildApp(); setNow(NOW); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${slug}.test`, password } });
     headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId };
     const q = await post('/api/o/message_queue', { name: 'ZZTEST Outreach texts', assignment_method: 'manual', active: true }); expect(q.code, JSON.stringify(q.body)).toBe(201); queue = q.body.id;
@@ -64,7 +65,7 @@ describe.skipIf(!url)('texting', () => {
     const m = await member(); const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); let asked = '';
     const fake = (async (u: string, init: RequestInit) => { asked = String((init.headers as Record<string, string>).authorization); return u.endsWith('/1') ? new Response(png) : new Response('gone', { status: 404 }); }) as unknown as typeof fetch;
     const r = await textIn.receiveText({ From: m.phone, To: MAIN, Body: '', MessageSid: `SMd${line}`, NumMedia: '2', MediaUrl0: 'https://api.twilio.com/m/1', MediaContentType0: 'image/png', MediaUrl1: 'https://api.twilio.com/m/2', MediaContentType1: 'image/jpeg' }, fake);
-    expect(asked).toMatch(/^Basic /); const [msg] = await db.query<any>(`select * from msg_message where id = $1`, [r!.messageId]); expect(msg.attachments).toMatchObject([{ name: 'Picture 1.png' }]); expect(msg.meta.warnings).toEqual(['Picture 2.jpg could not be read. Ask the person to send it again.']);
+    expect(asked).toMatch(/^Basic /); const [msg] = await db.query<any>(`select * from msg_message where id = $1`, [r!.messageId]); expect(msg.attachments).toMatchObject([{ name: 'Picture 1.png' }]); expect(msg.meta.warnings).toEqual(['Picture 2.jpg was not kept: it could not be read. Ask the person to send it again.']);
     expect((await db.query<any>(`select last_preview from o_conversation where id = $1`, [r!.threadId]))[0].last_preview).toBe('Picture 1.png');
     // Never from another place on the internet, whatever the request says.
     expect(await adapters.fetchTextMedia('https://example.test/m/1', fake)).toBeNull();
@@ -81,7 +82,9 @@ describe.skipIf(!url)('texting', () => {
     const inbound = await textIn.receiveText({ From: m.phone, To: MAIN, Body: 'Question', MessageSid: `SMe${line}` }); const [p] = await db.query<any>(`select id from msg_participant where thread_id = $1 and kind = 'member'`, [inbound!.threadId]);
     const [failed] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, recipient_participant_id, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,$4,'ZZTEST','failed','["The phone is off."]','[]','{}',$5) returning id`, [agencyId, inbound!.threadId, p.id, m.phone, new Date(NOW)]);
     const one = await act('call_instead_of_message', { message_id: failed!.id }); expect(one.code, JSON.stringify(one.body)).toBe(200); expect((await act('call_instead_of_message', { message_id: failed!.id })).body.task_id).toBe(one.body.task_id);
-    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Do not leave voicemail'); expect(task.description).toContain(m.phone);
+    const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Not allowed'); expect(task.description).toContain(phoneWords(m.phone));
+    expect(task.subject).toMatch(/^Call ZZTEST .+: text not delivered$/); expect(task.description_rich).toContain('<strong>Delivery error:</strong> The phone is off.'); expect(task.description_rich).toMatch(/<a href="\/inbox\?c=[0-9a-f-]{36}">Open conversation<\/a>/); expect(task.description).not.toContain('/inbox');
+    if (process.env.PRINT) console.log(JSON.stringify({ subject: task.subject, rich: task.description_rich }));
   });
 
   it('changes nothing when a “1” comes from a phone where two people have a reminder waiting (COMM-195)', async () => {
@@ -103,7 +106,7 @@ describe.skipIf(!url)('texting', () => {
     const [msg] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,'ZZTEST','sent','[]','[]','{}',$4) returning id`, [agencyId, inbound!.threadId, m.phone, NOW]);
     await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, provider_id, meta, scheduled_at, created_at) values ($1,'sms',$2,$2,'ZZTEST','sent',$3,$4,$5,$5)`, [agencyId, m.phone, `SMf${line}`, JSON.stringify({ message_id: msg!.id }), NOW]);
     expect(await (await import('../../src/modules/messaging/sender.js')).recordDeliveryStatus(`SMf${line}`, 'failed', 'The phone is off.')).toBe(true);
-    const [note] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title = 'A message could not be delivered'`, [agencyId, me!.id]); expect(note).toBeDefined();
+    const [note] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title = 'Text not delivered'`, [agencyId, me!.id]); expect(note).toBeDefined();
   });
 
   it('turns an urgent text that meets the limit into a call task (COMM-203)', async () => {

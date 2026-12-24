@@ -1,7 +1,7 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
+import { Alert, App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
 import { getDocument } from 'pdfjs-dist';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
@@ -24,7 +24,7 @@ import { ApproveTemplate } from '../../../shell/TemplateApproval';
 import { approvalOf, KINDS, STATUS } from './TemplatesPage';
 
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
-interface Template { id: string; name: string; kind: string; status: string; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; consent_type: string | null; approved_at: string | null; approved_by: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
+interface Template { id: string; name: string; kind: string; status: string; folder: string | null; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; consent_type: string | null; approved_at: string | null; approved_by: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
 interface State { next: { values: Partial<Template>; starts_on: string | null; written_by_name: string | null; written_at: string } | null; versions: Array<{ version: number; created_at: string; created_by_name: string | null }>; uses: Array<{ kind: string; name: string; to: string | null }> }
 const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'Entered manually' }, { value: 'attested', label: 'Checked by reviewer' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
@@ -66,6 +66,7 @@ export function TemplatePage() {
     queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
   });
 
+  const filed = useQuery({ queryKey: ['template-folders'], enabled: editable, queryFn: () => api<{ records: Array<{ folder: string | null }> }>('/api/o/document_template/query', { json: { pageSize: 200 } }).then((r) => [...new Set(r.records.flatMap((x) => (x.folder ? [x.folder] : [])))].sort((a, b) => a.localeCompare(b))) }); const folders = filed.data ?? [];
   const link = useQuery({ queryKey: ['template-open-link', id], enabled: t?.status === 'active' && editable && t.kind !== 'pdf_form', queryFn: () => api<{ active: boolean; used: number }>(`/api/esign/templates/${id}/link`) });
   // The same page that is printed, sent or signed.
   const paper = useQuery({
@@ -76,8 +77,10 @@ export function TemplatePage() {
   const save = async (patch: Partial<Template>, done: string) => {
     setBusy(true); setProblem(null); setRefused({});
     try {
-      const { mapping, ...rest } = patch;
-      if (beside && !('status' in rest)) await act('save_document_template_draft', { template_id: id, values: rest });
+      const { mapping, folder, ...rest } = patch;
+      // Where a template is filed is no part of its text: it moves at once, also when the text waits as a draft.
+      if (folder !== undefined) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: { folder } });
+      if (beside && !('status' in rest)) { if (Object.keys(rest).length) await act('save_document_template_draft', { template_id: id, values: rest }); }
       else if (Object.keys(rest).length) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: rest });
       if (mapping) await api(`/api/documents/templates/${id}/mapping`, { method: 'PUT', json: { mapping } });
       await client.invalidateQueries({ queryKey: ['document-template', id] });
@@ -155,6 +158,7 @@ export function TemplatePage() {
         )}>
           <Form layout="vertical" disabled={!editable}>
             <Form.Item label="Name" required {...red('name')}><Input value={t.name} onChange={(e) => set({ name: e.target.value })} maxLength={160} /></Form.Item>
+            <Form.Item label="Folder"><AutoComplete allowClear value={t.folder ?? ''} onChange={(v?: string) => set({ folder: v || null })} options={folders.map((f) => ({ value: f }))}><Input maxLength={80} /></AutoComplete></Form.Item>
             <Form.Item label="Category"><Select allowClear value={t.category ?? undefined} onChange={(v) => set({ category: v ?? null })} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             {t.kind === 'letter' && <Form.Item label="Used for"><Select allowClear value={t.letter_use ?? undefined} onChange={(v) => set({ letter_use: v ?? null })} options={(picklist('letter_use')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
             {t.kind === 'letter' && <Form.Item label="Language"><Select showSearch={{ optionFilterProp: 'label' }} value={t.language ?? 'English'} onChange={(v) => set({ language: v })} options={(picklist('language')?.options ?? []).map((o) => ({ value: o.label, label: o.label }))} /></Form.Item>}

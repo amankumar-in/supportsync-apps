@@ -8,9 +8,14 @@
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { App as Whole, Form as Library, InputNumber as Numbers, Tabs as Strip, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { App as Whole, Checkbox as Ticks, Drawer as Side, Modal as Box, type DrawerProps, type ModalProps, Form as Library, InputNumber as Numbers, Result as Told, Tabs as Strip, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
+import { watchTyped, type Part } from '../lib/typed';
+import { PageMessageTitle } from './heading';
 import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
+
+import { SAVED } from '../lib/refresh';
 
 export * from 'antd';
 
@@ -53,12 +58,24 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
     const said = form.getFieldsError().filter((f) => f.errors.length && changedAt(values, f.name)); if (said.length) form.setFields(said.map((f) => ({ name: f.name as never, errors: [] })));
     onValuesChange?.(values, all);
   };
+  // 8. What was typed stays when the session ends, and stands here again after signing in (lib/typed.ts).
+  const heard = useRef(onValuesChange); useEffect(() => { heard.current = onValuesChange; });
+  const fill = (parts: Part[]) => { form.setFields(parts.map((p) => ({ name: p.name as never, value: p.value as never, touched: true }))); heard.current?.(Object.fromEntries(parts.filter((p) => p.name.length === 1).map((p) => [p.name[0], p.value])) as never, form.getFieldsValue(true) as Values); };
+  const [back, setBack] = useState<Part[] | null>(null);
+  useEffect(() => {
+    const names = () => form.getFieldsError().map((f) => f.name as Part['name']); const text = (name: Part['name']) => name.join('.');
+    return watchTyped({ id: 'form', read: () => names().filter((n) => form.isFieldTouched(n as never)).map((n) => ({ name: n, value: form.getFieldValue(n as never) as unknown })) },
+      (id, parts) => { const here = new Set(names().map(text)); return id === 'form' && here.size > 0 && parts.filter((p) => here.has(text(p.name))).length >= parts.length / 2; },
+      (parts) => { setBack(parts.map((p) => ({ name: p.name, value: form.getFieldValue(p.name as never) as unknown }))); fill(parts); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `fill` works on the form alone.
+  }, [form]);
   const { children, ...props } = rest as Omit<FormProps<Values>, 'children'> & { children?: ReactNode };
   return (
     <Library<Values> validateTrigger={TRIGGERS} {...props} name={name ?? own} form={form} onValuesChange={changed}
       onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
       onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
       {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} />}
+      {back && <p className="ss-kept" role="status"><span>{document.documentElement.lang === 'es' ? 'Se recuperó lo que había escrito.' : 'Your unsaved changes were restored.'}</span><button type="button" onClick={() => { fill(back); setBack(null); }}>{document.documentElement.lang === 'es' ? 'Borrar' : 'Clear'}</button></p>}
       {children}
     </Library>
   );
@@ -72,15 +89,18 @@ export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList
 
 /** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
 function useOneApp(): ReturnType<typeof Whole.useApp> {
-  const app = Whole.useApp(); const { message, notification } = app;
+  const app = Whole.useApp(); const { message, modal, notification } = app;
   return useMemo(() => {
     const error = ((said: unknown, ...rest: unknown[]) => {
       const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
       const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
       notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
     }) as unknown as typeof message.error;
-    return { ...app, message: { ...message, error } };
-  }, [app, message, notification]);
+    // Enter never deletes: the button that cannot be taken back is not the one in focus.
+    // The person has just said that it may go, so a screen that asks the same does not ask again.
+    const confirm: typeof modal.confirm = (config) => { if (!letGo) return modal.confirm(config.okButtonProps?.danger && !config.autoFocusButton ? { ...config, autoFocusButton: 'cancel' } : config); void config.onOk?.(); return Object.assign(Promise.resolve(true), { destroy: () => undefined, update: () => undefined }) as unknown as ReturnType<typeof modal.confirm>; };
+    return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
+  }, [app, message, modal, notification]);
 }
 export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
 
@@ -92,5 +112,42 @@ function OneNumber<T extends string | number = string | number>(props: InputNumb
 }
 export const InputNumber = OneNumber as unknown as typeof Numbers;
 
+/** 9. A message that fills a page has a heading like any page. */
+const OneResult = ({ title, ...rest }: ResultProps): ReactElement => <Told {...rest} title={title ? <PageMessageTitle>{title}</PageMessageTitle> : undefined} />;
+export const Result = Object.assign(OneResult, { PRESENTED_IMAGE_403: Told.PRESENTED_IMAGE_403, PRESENTED_IMAGE_404: Told.PRESENTED_IMAGE_404, PRESENTED_IMAGE_500: Told.PRESENTED_IMAGE_500 }) as unknown as typeof Told;
+
+/** 10. The field around a group of checkboxes calls it required, which a group cannot carry (ARIA 1.2); the label says it. */
+type GroupProps = Parameters<typeof Ticks.Group>[0];
+const OneGroup = ({ 'aria-required': _, ...rest }: GroupProps & { 'aria-required'?: unknown }): ReactElement => <Ticks.Group {...(rest as GroupProps)} />;
+export const Checkbox = Object.assign((props: Parameters<typeof Ticks>[0]) => <Ticks {...props} />, { Group: OneGroup }) as unknown as typeof Ticks;
+
 const OneTabs = (props: TabsProps): ReactElement => <Strip {...props} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;
+
+/** 8. Whether something was typed here since the last save. Fields that only search count for nothing. */
+let letGo = false;
+const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
+function useTyped(open: boolean | undefined) {
+  const typed = useRef(false); const { modal } = Whole.useApp();
+  useEffect(() => { typed.current = false; if (!open) return undefined; const saved = () => { typed.current = false; }; window.addEventListener(SAVED, saved); return () => window.removeEventListener(SAVED, saved); }, [open]);
+  const note = (e: { target: EventTarget; nativeEvent: Event }) => { const at = e.target as HTMLElement; if (e.nativeEvent.isTrusted && at.matches?.(TYPED) && !/^search/i.test(at.getAttribute('placeholder') ?? '')) typed.current = true; };
+  const ask = (close: () => void) => {
+    if (!typed.current) { close(); return; } const spanish = document.documentElement.lang === 'es';
+    void modal.confirm({ title: spanish ? '¿Descartar lo que escribió?' : 'Discard what you typed?', content: spanish ? 'No está guardado.' : 'It is not saved.', okText: spanish ? 'Descartar' : 'Discard', cancelText: spanish ? 'Seguir escribiendo' : 'Keep editing', okButtonProps: { danger: true }, onOk: () => { typed.current = false; letGo = true; try { close(); } finally { letGo = false; } } });
+  };
+  return { note, ask };
+}
+/** These keep what is typed by themselves, or ask in their own way. */
+const OWN_WAY = /ss-asks/;
+function OneModal(props: ModalProps): ReactElement {
+  const { note, ask } = useTyped(props.open); const { children, onCancel } = props;
+  // The button "Cancel" says what it does; Escape, the cross and a press beside the dialog happen by mistake.
+  const cancel: ModalProps['onCancel'] = onCancel && ((e) => { const button = (e.target as HTMLElement | null)?.closest?.('.ant-modal-footer'); if (button || OWN_WAY.test(props.className ?? '')) onCancel(e); else ask(() => onCancel(e)); });
+  return <Box {...props} onCancel={cancel}><div className="ss-contents" onInputCapture={note}>{children}</div></Box>;
+}
+export const Modal = Object.assign(OneModal, Box) as unknown as typeof Box;
+function OneDrawer(props: DrawerProps): ReactElement {
+  const { note, ask } = useTyped(props.open); const { children, onClose } = props;
+  return <Side {...props} onClose={onClose && ((e) => (OWN_WAY.test(`${props.className ?? ''} ${props.rootClassName ?? ''}`) ? onClose(e) : ask(() => onClose(e))))}><div className="ss-contents" onInputCapture={note}>{children}</div></Side>;
+}
+export const Drawer = Object.assign(OneDrawer, Side) as unknown as typeof Side;

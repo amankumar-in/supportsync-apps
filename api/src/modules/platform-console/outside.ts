@@ -7,10 +7,10 @@ import { processorProblem, type Service } from './processors.js';
 import { assertNotOff, type SwitchKey } from './switches.js';
 import { isFictionalOnly, platformInfo } from './tenant-info.js';
 
-export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' | 'eligibility' | 'registry' | 'webhook' | 'prescribing';
+export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' | 'eligibility' | 'registry' | 'webhook' | 'prescribing' | 'identity' | 'seal';
 
 /** The off switch at each door. It is asked here, so that no way of sending can forget it. */
-export const SWITCH_AT: Record<Door, SwitchKey> = { text: 'texting', email: 'email', call: 'calls', fax: 'fax', plan_files: 'plan_files', claims: 'claims', eligibility: 'eligibility', registry: 'immunizations', webhook: 'webhooks', prescribing: 'prescribing' };
+export const SWITCH_AT: Record<Door, SwitchKey> = { text: 'texting', email: 'email', call: 'calls', fax: 'fax', plan_files: 'plan_files', claims: 'claims', eligibility: 'eligibility', registry: 'immunizations', webhook: 'webhooks', prescribing: 'prescribing', identity: 'identity', seal: 'seal' };
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {

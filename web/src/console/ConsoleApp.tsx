@@ -1,7 +1,9 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
+import { FileBar } from '../shell/BulkBar';
+import { StoppedPage } from '../platform/Stopped';
 import { usePlaces } from '../lib/sign-in';
-import { Alert, App, Avatar, Button, Dropdown, Result, Space, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Dropdown, Space, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
@@ -37,7 +39,9 @@ const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage
 const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
 const ControlsPage = page(() => import('./pages/ControlsPage'), 'ControlsPage');
 const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
+const BarriersPage = page(() => import('./pages/BarriersPage'), 'BarriersPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
+const WordingPage = page(() => import('./pages/WordingPage'), 'WordingPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
 const ServicesPage = page(() => import('./pages/ServicesPage'), 'ServicesPage');
@@ -59,7 +63,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' }, { path: '/console/plan-file-layouts', label: 'Plan file layouts' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
-    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' },
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/accessibility', label: 'Accessibility reports' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' }, { path: '/console/wording', label: 'Spanish wording' },
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
@@ -99,7 +103,7 @@ export function ConsoleApp() {
   );
   const sales = (operator.company || can('sales.settings')) && <Button icon={<Icon name="shop" />} loading={busy} onClick={() => void openSales()}>{operator.company ? 'Sales workspace' : 'Create sales workspace'}</Button>;
   return (
-    <Frame
+    <Frame going={<FileBar />}
       mainId="pc-main"
       menu={{ label: 'Console', area: area?.key, page: page?.path, areas }}
       brand={{ to: '/console', label: 'Console home', full: <BrandLogo tone="auto" />, mark: <BrandMark />, place: <div><span>Console</span></div> }}
@@ -139,6 +143,8 @@ export function ConsoleApp() {
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />
               <Route path="health" element={<HealthPage />} />
               <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="accessibility" element={<BarriersPage />} />
+              <Route path="wording" element={<WordingPage />} />
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />
@@ -146,7 +152,7 @@ export function ConsoleApp() {
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />
-              <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/console"><Button type="primary">Agencies</Button></Link>} />} />
+              <Route path="*" element={<StoppedPage kind="missing" why="The address may be wrong, or the page has moved." to={{ path: '/console', label: 'Agencies' }} />} />
             </Routes>
           </Suspense>
     </Frame>

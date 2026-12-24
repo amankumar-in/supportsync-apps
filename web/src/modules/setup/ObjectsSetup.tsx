@@ -1,7 +1,8 @@
 // Record types and how an agency shapes each: fields, page layout, list columns and names. Precedent: Salesforce Object Manager, one list of record types and
 // one page for each, with its parts as tabs.
+import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Result, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
 import { useCallback, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
@@ -41,7 +42,7 @@ export function ObjectSetup() {
   const { object = '' } = useParams(); const { modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [dirty, setDirty] = useState(false); const onDirty = useCallback((d: boolean) => setDirty(d), []);
   const type = useQuery({ queryKey: ['record-type', object], queryFn: () => act<RecordTypeData>('get_record_type', { object }) }); const fields = useQuery({ queryKey: ['record-fields', object], queryFn: () => act<FieldsData>('get_record_fields', { object }) });
   const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'fields'; const go = (key: string) => setParams(key === 'fields' ? {} : { tab: key }, { replace: true }); const d = type.data; const error = type.error ?? fields.error;
-  if (error) return <Result status="404" title={(error as Error).message || 'Record type not found'} extra={<Link to="/setup/objects"><Button type="primary">Object manager</Button></Link>} />;
+  if (error) return <Stopped error={error} to={{ path: '/setup/objects', label: 'Object manager' }} />;
   if (!d || !fields.data) return <Page><Skeleton active /></Page>;
   const reload = () => Promise.all([type.refetch(), fields.refetch()]);
   return <Page>

@@ -576,6 +576,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
       return <figure key={field.key} className="cl-ff-video cl-span-4"><figcaption id={`${id}-l`}>{label}</figcaption><video controls preload="metadata" playsInline crossOrigin="use-credentials" aria-labelledby={`${id}-l`} src={assets ? assets.pdf(field.key) : at(field.video.id)}>{captions && <track kind="captions" default src={captions} srcLang={languageTag(lang)} label={label} />}</video></figure>;
     }
     if (field.type === 'image') return <figure key={field.key} className="cl-ff-image cl-span-4"><img src={field.image} alt={label} /></figure>;
+    // What the product fills in by itself is no question for the person who answers.
+    if (['unique_id', 'sequence', 'timestamp'].includes(field.type) && isEmpty(evaluation?.values[field.key] ?? answers[field.key])) return null;
     const required = evaluation?.required[field.key] ?? field.required;
     const error = errorFor(field);
     const locked = !editable || Boolean(field.readOnly) || Boolean(evaluation?.readOnly?.[field.key]) || ['unique_id', 'sequence', 'timestamp'].includes(field.type) || (prefill.get(field.key)?.editable === false && !isEmpty(answers[field.key]));

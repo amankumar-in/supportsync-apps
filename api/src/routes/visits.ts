@@ -1,5 +1,6 @@
 // Video visits: the staff screens, the public join page and the live room connection.
 import { callIsOver, REPEATED } from '../modules/integrations/repeated-calls.js';
+import { settingWords } from '../lib/words.js';
 import { answerCall, phoneAgreed, pinEntered } from '../modules/visits/dial-in.js';
 import { validTwilioSignature } from '../modules/messaging/adapters.js';
 import { publicApiUrl } from '../modules/messaging/service.js';
@@ -133,7 +134,7 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/visits/:id/seat', async (request) => visits.staffSeat(await requireMember(request), id.parse(request.params).id, request.headers['user-agent'], z.object({ ask_consent: z.boolean().optional() }).parse(request.body ?? {}).ask_consent === true));
   app.post<{ Params: { id: string } }>('/api/visits/:id/lock', async (request) => visits.setLock(await requireMember(request), id.parse(request.params).id, z.object({ locked: z.boolean() }).parse(request.body).locked));
   app.post<{ Params: { id: string } }>('/api/visits/:id/passcode', async (request) => visits.setPasscode(await requireMember(request), id.parse(request.params).id, z.object({ code: z.string().max(12).nullable() }).parse(request.body).code));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => visits.guestLink(await requireMember(request), id.parse(request.params).id, z.object({ role: z.string().min(1).max(60) }).parse(request.body).role));
+  app.post<{ Params: { id: string } }>('/api/visits/:id/guest-links', async (request) => { const b = z.object({ role: z.string().min(1).max(60), contact_id: z.string().uuid().nullable().optional() }).parse(request.body); return visits.guestLink(await requireMember(request), id.parse(request.params).id, b.role, b.contact_id); });
   app.post<{ Params: { id: string } }>('/api/visits/:id/checks', async (request) => visits.saveChecks(await requireMember(request), id.parse(request.params).id, z.object({
     identity: z.object({ identifiers: z.array(z.string().max(200)).max(20) }).nullable().optional(),
     location: z.object({ description: z.string().max(300), state: z.string().max(2), atHome: z.boolean().optional() }).nullable().optional(),
@@ -182,7 +183,7 @@ export async function visitRoutes(app: FastifyInstance) {
     // Consent wording is shown to members only with a named approval and its date. Changing the wording clears an earlier approval unless a new one comes with it.
     if (body.consentText && JSON.stringify(body.consentText) !== JSON.stringify(current.consentText ?? VISIT_DEFAULTS.consentText) && body.consentApprovedBy === undefined) { next.consentApprovedBy = null; next.consentApprovedOn = null; }
     await query(`update agency set settings = jsonb_set(settings, '{visits}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed video visit settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed video visit settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { settings: visitSettings({ settings: { ...ctx.agency.settings, visits: next } }) };
   });
 

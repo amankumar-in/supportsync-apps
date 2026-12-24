@@ -12,7 +12,7 @@ export interface CallNumber { phone: string | null; notes: string[]; why: string
 export async function numberToCall(ctx: Ctx, member: Record<string, unknown> & { id?: unknown }): Promise<CallNumber> {
   const reach = memberReach(member, 'screen'); const reasons = new Set<string>();
   for (const [phone, noCalls, voicemail] of [[reach.phone, member.phone_no_calls === true, member.ok_voicemail], [reach.phoneAlt, member.phone_alt_no_calls === true, member.phone_alt_ok_voicemail]] as const) {
-    if (!phone) continue; if (noCalls) { reasons.add('The number on file is marked “Do not call”.'); continue; }
+    if (!phone) continue; if (noCalls) { reasons.add('Don’t call the number on file.'); continue; }
     const unsafe = await safeContactProblem(ctx.agency.id, String(member.id), agencyToday(ctx), phone); if (unsafe) { reasons.add(unsafe); continue; }
     return { phone, notes: [voicemail === false && 'No voicemail', member.confidential_phone === true && 'Confidential', member.safety_hold === true && 'Safety hold'].filter((x): x is string => Boolean(x)), why: null };
   }

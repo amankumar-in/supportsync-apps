@@ -4,6 +4,7 @@ import { Navigate, useParams } from 'react-router';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/billing.css';
 import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
+import { PriorClaimButton } from './PriorClaim';
 import { MemberBillingTab, NoteChargeBanner, PayerContractsTab } from './RecordExtras';
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
@@ -11,6 +12,7 @@ const page = <T extends string>(load: () => Promise<Record<T, React.ComponentTyp
 registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'Billing', children: <MemberBillingTab member={record} /> }] }));
 registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
 registerRecordExtras('authorization', (record) => ({ actions: <AuthRequestButton authorization={record} />, tabs: [{ key: 'billing-use', label: 'Requests to the plan', children: <AuthRequestHistory authorization={record} /> }] }));
+registerRecordExtras('legacy_claim', (record) => ({ actions: <PriorClaimButton claim={record} /> }));
 registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'billing-contracts', label: 'Contracts and rates', children: <PayerContractsTab payer={record} /> }] }));
 
 /** A billing record has one page: tasks, search and links that name the record lead there. */

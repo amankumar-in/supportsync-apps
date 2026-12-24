@@ -21,6 +21,7 @@ import { NOT_IN_CHART, type NoteRow, type UnsignedView } from './data';
 import { FavoritePicks } from './FavoritePicks';
 import { NoteList, PersonFilter, PickFilter, rowFromNote, rowFromUnsigned } from './NoteList';
 import { PsychotherapyTab } from './PsychotherapyTab';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
 const STATUSES = [{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }];
@@ -127,7 +128,7 @@ export function NotesPage() {
       )} />
       {picks && <FavoritePicks onClose={() => setPicks(false)} />}
       {tabs.length ? <Tabs activeKey={tab} onChange={(key) => setParams(key === tabs[0]!.key ? {} : { tab: key }, { replace: true })} className="ss-view-tabs" destroyOnHidden items={tabs} />
-        : <Nothing title="Access denied">Your role does not open notes. An administrator can give access.</Nothing>}
+        : <Nothing title="Access denied">Your role does not open notes. <AskAdmin /></Nothing>}
     </Page>
   );
 }

@@ -12,7 +12,7 @@ import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Side, Stages, Status, type Situation } from '../../ui/Page';
 import { useSize } from '../../ui/size';
-import { useAssistantAnswers } from '../assistant/filled';
+import { proposedSituation, useAssistantAnswers } from '../assistant/filled';
 import { act } from '../cards/data';
 import { errorText, fetchBytes, saveBytes } from '../documents/api';
 import { MemberFacts } from '../members/Head';
@@ -77,6 +77,7 @@ export function PlanFormPage() {
   // A hold whose cause is still there is said by its cause. Once the cause is gone, a person clears it.
   const there: Record<string, boolean> = { conflicting_facts: conflicts.length > 0, form_rule: v.rules.some((r) => r.level === 'hold'), unverified_plan: !v.identity.ok, missing_fact: Boolean(v.refusal), unknown_age: Boolean(v.refusal) };
   const situations: Array<Situation | null | false | undefined | ''> = [
+    draft && proposedSituation(assistant.size),
     problem && !ask && { tone: 'bad', title: problem, action: <Button size="small" onClick={() => setProblem(null)}>Dismiss</Button> },
     draft && v.refusal && { tone: 'bad', title: 'This form no longer fits the case', why: v.refusal },
     ...(draft ? conflicts.map((t): Situation => ({ tone: 'bad', title: `${t.label}: two records disagree`, why: t.message, action: t.fact && v.can.resolve ? <Button size="small" onClick={() => void open({ conflict: t.fact! })}>Decide</Button> : t.fix && <Link to={t.fix.path}><Button size="small">{t.fix.label}</Button></Link> })) : []),

@@ -293,7 +293,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if (openSuggestions(await noteWords(ctx, note))) problems.push('Accept or reject every suggestion first.');
   // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
   const ruled = await ruleProblems(ctx, note);
-  const all = [...problems.map((message) => ({ path: 'note', message })), ...ruled];
+  const all = [...problems.map((message) => ({ path: message === 'Contact method is required.' ? 'contact_method' : 'note', message })), ...ruled];
   if (all.length) {
     const error = new HttpError(400, 'invalid_input', all.length === 1 ? all[0]!.message : `Before signing: ${all.map((p) => p.message).join(' ')}`);
     (error as HttpError & { fields?: unknown }).fields = all;

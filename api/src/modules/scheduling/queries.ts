@@ -1,7 +1,7 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
-import { taskSeenSql } from '../tasks/sensitive.js';
 import { HEALTH_TYPES } from '../workforce/objects-people.js';
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';

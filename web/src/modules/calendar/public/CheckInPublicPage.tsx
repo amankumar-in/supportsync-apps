@@ -12,11 +12,11 @@ import { buildTheme } from '../../../theme';
 import { LanguageSwitch, PublicFrame } from './PublicFrame';
 
 const W = {
-  en: { gone: 'This check-in page is not available', goneSub: 'Please see the front desk.', title: 'Check in', last: 'Last name', dob: 'Date of birth', needLast: 'Last name is required.', needDob: 'Date of birth is required.', go: 'Check in', done: 'You are checked in', at: (t: string) => `Your appointment is at ${t}. Please have a seat.`, early: 'You are early. The front desk can help if you need something while you wait.', paper: 'Please see the front desk. There are forms to finish.', none: 'We could not find an appointment for today', noneSub: 'Please see the front desk.', again: 'Done', retry: 'Try again', wrong: 'Something went wrong. Please see the front desk.' },
-  es: { gone: 'Esta página de registro no está disponible', goneSub: 'Pase a la recepción.', title: 'Registrar mi llegada', last: 'Apellido', dob: 'Fecha de nacimiento', needLast: 'El apellido es obligatorio.', needDob: 'La fecha de nacimiento es obligatoria.', go: 'Registrar mi llegada', done: 'Ya registramos su llegada', at: (t: string) => `Su cita es a las ${t}. Tome asiento, por favor.`, early: 'Llegó temprano. La recepción puede ayudarle si necesita algo mientras espera.', paper: 'Pase a la recepción. Hay formularios por terminar.', none: 'No encontramos una cita para hoy', noneSub: 'Pase a la recepción.', again: 'Listo', retry: 'Intentar de nuevo', wrong: 'Algo salió mal. Pase a la recepción.' },
+  en: { gone: 'This check-in page is not available', goneSub: 'Please see the front desk.', title: 'Check in', last: 'Last name', dob: 'Date of birth', needLast: 'Last name is required.', needDob: 'Date of birth is required.', go: 'Check in', done: 'You are checked in', at: (t: string) => `Your appointment is at ${t}. Please have a seat.`, early: 'You are early. The front desk can help if you need something while you wait.', paper: 'Please see the front desk. There are forms to finish.', yours: 'Finish these before your visit. Nobody fills them in for you.', fill: 'Fill in forms', sign: 'Read and sign', none: 'We could not find an appointment for today', noneSub: 'Please see the front desk.', again: 'Done', retry: 'Try again', wrong: 'Something went wrong. Please see the front desk.' },
+  es: { gone: 'Esta página de registro no está disponible', goneSub: 'Pase a la recepción.', title: 'Registrar mi llegada', last: 'Apellido', dob: 'Fecha de nacimiento', needLast: 'El apellido es obligatorio.', needDob: 'La fecha de nacimiento es obligatoria.', go: 'Registrar mi llegada', done: 'Ya registramos su llegada', at: (t: string) => `Su cita es a las ${t}. Tome asiento, por favor.`, early: 'Llegó temprano. La recepción puede ayudarle si necesita algo mientras espera.', paper: 'Pase a la recepción. Hay formularios por terminar.', yours: 'Complete esto antes de su cita. Nadie lo llena por usted.', fill: 'Llenar formularios', sign: 'Leer y firmar', none: 'No encontramos una cita para hoy', noneSub: 'Pase a la recepción.', again: 'Listo', retry: 'Intentar de nuevo', wrong: 'Algo salió mal. Pase a la recepción.' },
 };
 interface Page { agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null } }
-interface Answer { found: boolean; time: string | null; early: boolean; paperwork: boolean }
+interface Answer { found: boolean; time: string | null; early: boolean; paperwork: boolean; /** What the person can finish here and now, and whether something is left for the front desk. */ own?: { forms_path: string | null; sign_path: string | null; desk: boolean } }
 
 export function CheckInPublicPage() {
   const { token } = useParams();
@@ -51,7 +51,11 @@ export function CheckInPublicPage() {
         <div className="calb-checkin">
           {answer ? (
             answer.found
-              ? <Result status="success" title={t.done} subTitle={<>{t.at(answer.time ?? '')}{answer.paperwork ? <><br />{t.paper}</> : answer.early ? <><br />{t.early}</> : null}</>} extra={<Button type="primary" size="large" onClick={restart}>{t.again}</Button>} />
+              ? <Result status="success" title={t.done} subTitle={<>{t.at(answer.time ?? '')}{answer.own?.forms_path || answer.own?.sign_path ? <><br />{t.yours}</> : null}{answer.paperwork && (answer.own?.desk ?? true) ? <><br />{t.paper}</> : null}{!answer.paperwork && answer.early ? <><br />{t.early}</> : null}</>} extra={[
+                answer.own?.forms_path && <Button key="forms" type="primary" size="large" href={answer.own.forms_path}>{t.fill}</Button>,
+                answer.own?.sign_path && <Button key="sign" type={answer.own.forms_path ? 'default' : 'primary'} size="large" href={answer.own.sign_path}>{t.sign}</Button>,
+                <Button key="done" type={answer.own?.forms_path || answer.own?.sign_path ? 'text' : 'primary'} size="large" onClick={restart}>{t.again}</Button>,
+              ]} />
               : <Result status="info" title={t.none} subTitle={t.noneSub} extra={<Button type="primary" size="large" onClick={restart}>{t.retry}</Button>} />
           ) : (
             <>

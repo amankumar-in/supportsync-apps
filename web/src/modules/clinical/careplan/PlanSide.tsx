@@ -9,6 +9,7 @@ import { Side } from '../../../ui/Page';
 import { cPost, useToday } from '../api';
 import { usePickLabel } from '../shared';
 import { isOpenGoal, overdue, type GoalRow, type PlanView } from './data';
+import { Why } from '../../../platform/Why';
 
 const SHARED_WAYS = ['Reviewed in person', 'Reviewed by phone', 'Reviewed by video', 'Printed copy given', 'Printed copy mailed'];
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
@@ -33,7 +34,7 @@ export function PlanNext({ view, blockers, soon, asks }: { view: PlanView; block
   const { plan, review } = view; const { personName } = useMeta(); const today = useToday();
   const late = view.goals.filter((g) => isOpenGoal(g) && overdue(g.target_date, today)).length;
   const todo = gathered(blockers);
-  const next = view.can.edit ? (blockers.length ? <>{step(todo.length === 1 ? 'Finish 1 thing, then submit' : `Finish ${todo.length} things, then submit`, undefined, 'warn')}<ul className="pl-todo">{todo.map((b) => <li key={b.words}><Fix words={b.first} shown={b.words} view={view} /></li>)}</ul></> : step('Submit for approval', plan.member_signed_at || plan.member_declined_signature ? 'The plan is complete' : 'The member has not signed yet. That can follow later.'))
+  const next = view.can.edit ? (blockers.length ? <>{step(todo.length === 1 ? 'Finish 1 thing, then submit' : `Finish ${todo.length} things, then submit`, undefined, 'warn')}<ul className="pl-todo">{todo.map((b) => <li key={b.words}><Fix words={b.first} shown={b.words} view={view} /></li>)}</ul><Why rule="care_plan.complete" /></> : step('Submit for approval', plan.member_signed_at || plan.member_declined_signature ? 'The plan is complete' : 'The member has not signed yet. That can follow later.'))
     : plan.status === 'in_review' ? (view.can.approve ? step('Read the plan, then approve or return it', `Submitted by ${personName(plan.submitted_by)} on ${formatDateTime(plan.submitted_at)}`) : step(plan.reviewer_id ? `${personName(plan.reviewer_id)} approves or returns it` : 'A supervisor approves or returns it', `Submitted ${formatDateTime(plan.submitted_at)}`))
     : plan.status === 'active' ? (review.overdue ? step('Review the plan with the member', `Was due ${formatDate(review.due)}`, 'late') : soon ? step('Review the plan with the member', `Due ${formatDate(review.due)}`, 'warn') : !plan.member_signed_at && !plan.member_declined_signature ? step('Get the member’s signature', 'The plan is approved. The member has not signed it.') : step(review.due ? `Review the plan by ${formatDate(review.due)}` : 'No review date', review.due ? undefined : 'Record a review to set one'))
     : plan.status === 'superseded' ? step('A newer version is in effect', plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}` : undefined) : null;

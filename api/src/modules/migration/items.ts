@@ -1,6 +1,7 @@
 // The review queue: what the import could not decide. A person compares the row with what is already here and says what happens;
 // who, when and why are kept. Restricted items are seen by people with that access and released by the privacy approver alone.
 // Precedent: Salesforce duplicate record sets; research PL-224.
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -13,6 +14,8 @@ import type { Candidate, Decision } from './run.js';
 import { log, openProject, REASONS, slotsOf, type Project, type Reason, type FileRow } from './tables.js';
 import { shownRow, TARGETS, targetOf } from './targets.js';
 
+/** What was decided, as the log says it. */
+const DONE: Record<string, string> = { link: 'linked to a record', create: 'added as new', skip: 'left out', export: 'new export requested', release: 'sensitivity set', take: 'prior system used', keep: 'ours kept' };
 export interface Item { id: string; project_id: string; number: number; object: string; external_id: string; reason: Reason; detail: string | null; critical: boolean; restricted: boolean; file_id: string; n: number; candidates: Candidate[]; owner_id: string | null; state: 'open' | 'decided' | 'released'; decision: Decision | null; decided_by_name: string | null; decided_at: Date | null; first_seen: Date }
 export interface ItemFilter { reason?: Reason | null; owner_id?: string | null; state?: 'open' | 'decided' | null; object?: string | null; older_than_days?: number | null; ids?: string[] | null }
 /** What a person may answer, by reason. */
@@ -41,7 +44,7 @@ export async function decideItems(ctx: Ctx, projectId: string, f: ItemFilter, d:
   if (d.do === 'skip' && !d.reason?.trim()) throw badRequest('Reason is required.'); if (d.do === 'link') { if (items.length > 1) throw badRequest('Link one item at a time.'); if (!d.id) throw badRequest('Record is required.'); const object = items[0]!.reason === 'orphan' ? 'member' : items[0]!.object; if (!(await visibleIds(ctx, object, [d.id])).has(d.id)) throw badRequest('Choose a record you can open.'); }
   if (d.do === 'release' && !getPicklist('legacy_sensitivity')!.options.some((o) => o.value === d.sensitivity)) throw badRequest('Sensitivity is required.');
   for (const i of items) { const decision: Decision = { do: d.do, id: d.id ?? null, reason: d.reason?.trim() || null, sensitivity: d.sensitivity ?? null, ...(i.reason === 'conflict' ? { row: i.candidates[0]?.name } : {}) }; await query(`update mig_item set state = 'decided', decision = $2, decided_by_name = $3, decided_at = $4 where id = $1`, [i.id, JSON.stringify(decision), ctx.user.name, now()]); }
-  await log(ctx, p.id, 'decide', `${items.length} items: ${d.do}${d.reason ? `, ${d.reason}` : ''}`); return { changed: items.length };
+  await log(ctx, p.id, 'decide', `${count(items.length, 'item')}: ${DONE[d.do] ?? d.do}${d.reason ? `, ${d.reason}` : ''}`); return { changed: items.length };
 }
 export async function reopenItem(ctx: Ctx, projectId: string, id: string): Promise<void> { const p = await openProject(ctx, projectId); const [i] = await query<Item>(`update mig_item set state = 'open', decision = null, decided_by_name = null, decided_at = null where id = $1 and project_id = $2 and state = 'decided' returning *`, [id, p.id]); if (!i) throw notFound('Item'); await log(ctx, p.id, 'reopen', `Item ${i.number}`); }
 export async function assignItems(ctx: Ctx, projectId: string, f: ItemFilter, userId: string): Promise<{ changed: number }> {

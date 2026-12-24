@@ -1,15 +1,19 @@
 import { timingSafeEqual } from 'node:crypto';
-import { reportBackup } from './health.js';
+import { reportBackup, reportOutside } from './health.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { query } from '../../db/client.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { now } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
+import { limitTries } from '../../lib/tries.js';
 import { csvCell } from '../export/agency-export.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, workAlert } from './health.js';
 import { DATA, listDifference, listProcessors, removeProcessor, saveList, saveProcessor, SERVICES, type Service } from './processors.js';
+import { currentReviews, PARTS, recordReview, type Part } from './wording-review.js';
 import { correctDrill, endWindow, listDrills, listWindows, noticeFor, planWindow, recordDrill, saveOnCall, saveTarget, serviceLevels, TARGETS, type TargetKey } from './service.js';
 import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, releasesWithoutNote, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
 
@@ -34,6 +38,12 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.post('/api/console/incidents', async (request) => ({ id: await openIncident(await all(request, 'operations.manage'), z.object({ title: words('Title', 200), severity: z.number().int().min(1).max(3), component: z.enum(keys(COMPONENTS)), everyone: z.boolean().default(false), agencies: z.array(z.uuid()).max(1000).default([]), public: z.boolean().default(false), text: words('First update', 2000), started_at: z.iso.datetime({ offset: true }).nullish(), alert_id: z.uuid().nullish() }).parse(request.body) as Parameters<typeof openIncident>[1] & { component: Component }) }));
   app.post<P>('/api/console/incidents/:id/updates', async (request) => ({ told: await updateIncident(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ state: z.enum(keys(STATES)), text: words('Update', 2000), tell: z.boolean().default(false), cause: z.string().max(2000).nullish(), follow_up: z.string().max(2000).nullish() }).parse(request.body) as { state: State; text: string; tell: boolean }) }));
   app.post<P>('/api/console/incidents/:id/privacy', async (request) => { const b = z.object({ answer: z.enum(['yes', 'no']), note: words('Explanation', 1000) }).parse(request.body); await answerPrivacy(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), b.answer, b.note); return { ok: true }; });
+  app.get('/api/console/wording', async (request) => { await all(request); return { reviews: await currentReviews() }; });
+  app.post('/api/console/wording', async (request) => {
+    const o = await all(request, 'operations.manage'); const b = z.object({ part: z.enum(keys(PARTS) as [Part, ...Part[]]), fingerprint: z.string().regex(/^[0-9a-f]{14}$/), words: z.array(z.object({ key: z.string().max(80), en: z.string().max(4000), es: z.string().max(4000) })).min(1).max(300), reviewer: words('Reviewer', 160), qualification: words('Qualification', 300), reviewed_on: day }).parse(request.body);
+    if (b.reviewed_on > dayIn('America/Los_Angeles', now())) throw badRequest('The day of the review cannot be later than today.');
+    await recordReview({ id: o.user.id, name: o.user.name }, b); await consoleAudit(o, { action: 'wording.review', area: 'operations', summary: `Recorded that ${b.reviewer} read the Spanish of “${PARTS[b.part]}”.` }); return { ok: true };
+  });
   app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes(), without_note: await releasesWithoutNote() }; });
   app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
   // Maintenance, targets, who is on call, and restore drills.
@@ -53,10 +63,16 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.get<P>('/api/console/audit/evidence', async (request, reply) => { const o = await requireOperator(request, 'audit.view'); const q = z.object({ from: day, to: day, agency: z.uuid().optional() }).parse(request.query); if (q.from > q.to) throw badRequest('The end date must be after the start date.'); const e = await evidence(q.from, q.to, o.scopeAgencyId ?? q.agency ?? null); await consoleAudit(o, { action: 'audit.evidence', area: 'operators', agencyId: o.scopeAgencyId ?? q.agency ?? null, summary: `Exported the evidence from ${q.from} to ${q.to}.` }); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="console-evidence-${q.from}-${q.to}.csv"`).send(`\uFEFF${[e.head, ...e.rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}`); });
   // Anybody may read these.
   // The backup job of the server reports here, with the server's own key (CONS-241). Without a key set, nothing is accepted.
-  app.post('/api/public/ops/backup', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request) => {
+  app.post('/api/public/ops/backup', async (request) => { limitTries(request, 'ops-backup', 20);
     const key = process.env.BACKUP_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-backup-token'] ?? '');
     if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s backup key.');
     await reportBackup(z.object({ kind: z.enum(['backup', 'restore_test']), ok: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
+  });
+  // A monitor outside our network reports whether it reached the public address (PLAT-205). Closed until the server has a key for it.
+  app.post('/api/public/ops/uptime', async (request) => { limitTries(request, 'ops-uptime', 60);
+    const key = process.env.UPTIME_REPORT_TOKEN ?? ''; const sent = String(request.headers['x-uptime-token'] ?? '');
+    if (key.length < 24 || sent.length !== key.length || !timingSafeEqual(Buffer.from(sent), Buffer.from(key))) throw forbidden('This needs the server’s monitoring key.');
+    await reportOutside(z.object({ up: z.boolean(), detail: z.string().max(300).nullish() }).parse(request.body)); return { ok: true };
   });
   app.get('/api/status', async () => publicStatus());
   /** What the member website and the sign-in page show at their top. Small, and asked often. */

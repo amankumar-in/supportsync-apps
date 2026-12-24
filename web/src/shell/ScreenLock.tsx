@@ -8,14 +8,17 @@ import { activeAgency, api, ApiError } from '../lib/api';
 import { lastActivity, markActivity, signInUrl, watchActivity } from '../lib/activity';
 import { isLocked, lockScreen, screenUnlocked, useLocked } from '../lib/lock';
 import { askPasskey, passkeysWork, type PasskeyRequest } from '../lib/passkey';
+import { leave, people, useAlone } from '../lib/offline';
+import { dropTyped, holdTyped, keepTyped } from '../lib/typed';
+import { useOnline } from '../lib/connection';
 import { askSso } from '../lib/sso';
 import '../styles/lock.css';
 
 export function ScreenLock() {
-  const locked = useLocked(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null); const ends = useRef<number | null>(null); const told = useRef(0); const [ending, setEnding] = useState<number | null>(null);
+  const locked = useLocked(); const alone = useAlone(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null); const ends = useRef<number | null>(null); const told = useRef(0); const [ending, setEnding] = useState<number | null>(null);
   useEffect(() => {
     watchActivity(); if (!isLocked()) markActivity();
-    void api<{ idle_minutes: number; warn_seconds?: number; ends_at?: string | null }>('/api/session').then((s) => { minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; ends.current = s.ends_at ? new Date(s.ends_at).getTime() : null; }).catch(() => undefined);
+    void api<{ idle_minutes: number; warn_seconds?: number; typed_key: string; ends_at?: string | null }>('/api/session').then((s) => { void holdTyped(s.typed_key, activeAgency.get() ?? '').catch(() => undefined); minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; ends.current = s.ends_at ? new Date(s.ends_at).getTime() : null; localStorage.setItem('supportsync.idle', String(s.idle_minutes)); }).catch(() => undefined);
     const timer = window.setInterval(() => {
       // The end after the longest time comes whatever the person does: told 10 minutes before, and once more at 2.
       const until = ends.current === null ? null : Math.ceil((ends.current - Date.now()) / 60_000); const step = until === null || until > 10 ? 0 : until > 2 ? 1 : 2;
@@ -26,6 +29,8 @@ export function ScreenLock() {
     return () => window.clearInterval(timer);
   }, []);
   const stay = () => { markActivity(); setLeft(null); void api('/api/session').catch(() => undefined); };
+  // The page for offline work has a lock of its own: this one needs the server.
+  if (alone) return null;
   if (locked) return <Locked />;
   const again = async () => { await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); location.assign(signInUrl('session_expired')); };
   if (ending !== null && left === null) return <Modal open title="Your sign-in ends soon" closable={false} mask={{ closable: false }} onCancel={() => setEnding(null)} footer={<><Button onClick={() => void again()}>Sign in again now</Button><Button type="primary" autoFocus onClick={() => setEnding(null)}>Keep working</Button></>}>
@@ -41,11 +46,8 @@ export function ScreenLock() {
 interface Ways { name: string; passkey: PasskeyRequest | null; password: boolean; sso: { id: string; name: string } | null }
 function Locked() {
   const client = useQueryClient(); const [ways, setWays] = useState<Ways | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm<{ password: string }>();
-  const gone = () => { screenUnlocked(); location.assign(signInUrl('session_expired')); };
-  const load = () => api<Ways>('/api/session/unlock').then(setWays).catch((e: unknown) => { if (e instanceof ApiError && e.status === 401) gone(); else setProblem(e instanceof Error ? e.message : 'Could not reach the server.'); });
-  // Asked once, when the lock appears.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { void load(); }, []);
+  const gone = () => { const to = signInUrl('session_expired'); void keepTyped().finally(() => { screenUnlocked(); location.assign(to); }); };
+  const load = () => api<Ways>('/api/session/unlock').then((w) => { setProblem(null); setWays(w); }).catch((e: unknown) => { if (e instanceof ApiError && e.status === 401) gone(); else setProblem(e instanceof Error ? e.message : 'Could not reach the server.'); });
   useEffect(() => {
     // Everything else on the page is out of sight and out of reach, also for a screen reader and for printing.
     const root = document.documentElement; const title = document.title; root.classList.add('ss-is-locked'); document.title = 'Locked';
@@ -61,7 +63,9 @@ function Locked() {
   };
   const touch = async () => { try { const answer = await askPasskey(ways!.passkey!); if (answer) await open({ passkey: answer }); } catch (e) { setProblem((e as Error).message); } };
   const work = async () => { setBusy(true); setProblem(null); try { const a = await askSso(ways!.sso!, 'unlock'); if (a?.ok) { markActivity(); screenUnlocked(); void client.invalidateQueries(); } else if (a) setProblem(a.message); } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); } };
-  const other = async () => { await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); activeAgency.clear(); screenUnlocked(); location.assign('/sign-in'); };
+  const other = async () => { dropTyped(); await leave(false); await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); activeAgency.clear(); screenUnlocked(); location.assign('/sign-in'); };
+  // Without a connection nobody can unlock the app. The offline work of this device opens alone, with its own password, and the app behind it stays locked.
+  const online = useOnline(); const [kept, setKept] = useState(false); useEffect(() => { if (!online) void people().then((list) => setKept(list.length > 0), () => undefined); else void load(); }, [online]); // eslint-disable-line react-hooks/exhaustive-deps -- asked again when the connection is back
   const byKey = Boolean(ways?.passkey) && passkeysWork();
   return createPortal(
     <div className="ss-lock" role="dialog" aria-modal="true" aria-labelledby="ss-lock-title">
@@ -69,6 +73,7 @@ function Locked() {
         <h1 id="ss-lock-title">Screen locked</h1>
         {ways && <p className="ss-lock-who">Signed in as <strong>{ways.name}</strong></p>}
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+        {!online && kept && <Button type="primary" size="large" block onClick={() => location.assign('/offline')} className="ss-gap-bottom">Open offline work</Button>}
         {byKey && <Button type="primary" size="large" block autoFocus loading={busy} onClick={() => void touch()} className="ss-gap-bottom">Unlock with passkey</Button>}
         {ways && !ways.password && !ways.sso && !passkeysWork() && <Alert type="info" showIcon title="This browser cannot use your passkey. Sign out, or open SupportSync in a current version of Chrome, Edge, Safari or Firefox." />}
         {ways?.password && <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void open(v)}>

@@ -17,6 +17,7 @@ import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
 import { exportWorkflow, readWorkflowFile, unconfirmCopy, type ImportFile } from './files';
 import { errorText, sameStart, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
 import { WorkflowSettings } from './Settings';
+import { AskAdmin } from '../../../platform/denied';
 
 const DefinitionEditor = lazy(() => import('./DefinitionEditor').then((m) => ({ default: m.DefinitionEditor })));
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -115,7 +116,7 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
         { title: 'Status', key: 'status', render: (_, r) => (r.status === 'archived' ? <Status tone="none">Archived</Status> : <>{r.published_version ? <Status tone="good">In use</Status> : null}{r.draft_version ? <>{r.published_version ? ' ' : ''}<Status tone="info">Draft</Status></> : null}{!r.published_version && !r.draft_version ? <Status tone="none">Empty</Status> : null}</>) },
         ...origin,
         { title: 'Active cases', key: 'running', align: 'right', render: (_, r) => r.running },
-        { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts automatically`} onChange={(on) => auto(r, on)} /> },
+        { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts by itself`} onChange={(on) => auto(r, on)} /> },
         { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [
           { key: 'copy', label: 'Copy', onClick: () => onNew({ mode: 'copy', source: r }) }, { key: 'export', label: 'Export', onClick: () => void save(r) }, { type: 'divider' },
           r.status === 'archived' ? { key: 'restore', label: 'Restore', onClick: () => patch.mutate({ row: r, json: { status: 'active' }, done: 'Workflow restored' }) } : { key: 'archive', label: 'Archive', onClick: () => archive(r) },
@@ -144,6 +145,6 @@ function Home() {
 
 export function WorkflowsSetup() {
   const { can } = useMeta();
-  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page"><AskAdmin /></Nothing></Page>;
   return <Suspense fallback={<Page><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
 }

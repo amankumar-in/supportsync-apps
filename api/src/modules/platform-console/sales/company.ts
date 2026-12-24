@@ -17,6 +17,7 @@ import { onOpportunitySave } from '../../crm/pipelines.js';
 import { crmSettings } from '../../crm/settings.js';
 import { entitlementsOf } from '../entitlements.js';
 import { setVisitorHandler, type VisitorDetails } from '../../scheduling/booking.js';
+import { planSale } from './onboarding-plan.js';
 import { ensureSalesReports } from './reports.js';
 import { answerValues } from '../../scheduling/booking-routing.js';
 import { systemCtx } from '../../workflow/store.js';
@@ -276,7 +277,10 @@ onOpportunitySave(async (ctx, next, existing) => {
 
 onRecordEvent(async ({ type, object, record, changes, ctx }) => {
   if (type !== 'updated' || !isCompany(ctx.agency)) return;
-  if (object === 'opportunity' && changes.result?.to === 'won' && record.pipeline === NEW) await openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name });
+  if (object === 'opportunity' && changes.result?.to === 'won' && record.pipeline === NEW) {
+    await planSale(ctx, record);
+    await openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name });
+  }
   if (object === 'calendar_event' && changes.status && record.opportunity_id) {
     const id = String(record.opportunity_id);
     const [opp] = await query<{ stage: string; name: string }>(`select stage, name from o_opportunity where id = $1 and deleted_at is null`, [id]);

@@ -1,8 +1,9 @@
 // Admin home: the steps of a new agency, every setting with a search that also finds a single field, what is shipped and what the agency changed, and requests to SupportSync.
 // Precedents: Shopify and Stripe (a setup guide that ticks itself off), Google Workspace Admin and Salesforce Setup (one place, found by typing).
+import { Stopped } from '../../platform/Stopped';
 import { useQuery } from '@tanstack/react-query';
-import { Result, Tabs } from 'antd';
-import { Link, useSearchParams } from 'react-router';
+import { Tabs } from 'antd';
+import { useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import { isAdmin, seesSetup } from '../../shell/nav';
@@ -17,7 +18,7 @@ const TABS = ['steps', 'settings', 'items', 'requests'];
 export function AdminHomePage() {
   const { can, meta } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = isAdmin(can); const setsUp = seesSetup(can);
   const steps = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps'), enabled: setsUp });
-  if (!allowed) return <Page><Result status="403" title="Access denied" subTitle="Only administrators can open Admin." extra={<Link to="/settings/profile">Open Settings</Link>} /></Page>;
+  if (!allowed) return <Stopped kind="refused" title="Only administrators can open Admin" to={{ path: '/settings/profile', label: 'Your settings' }} />;
   if (!setsUp) return <Page><Head title="Admin" about={meta.agency.name} tab="Admin" /><AllSettings /></Page>;
   const open = steps.data ? steps.data.total - steps.data.done : 0; const asked = params.get('tab'); const tab = asked && TABS.includes(asked) ? asked : steps.data && !open ? 'settings' : 'steps';
   return <Page>

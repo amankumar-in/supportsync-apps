@@ -42,10 +42,10 @@ export function PostingRulesPage() {
         ]} />
       )}
       <ReasonModal request={reason} onClose={() => setReason(null)} />
-      {adding && <FormDialog<{ payer_id?: string | null; reason: string; action: Action; note: string }> title="New posting rule" ok="Ask for approval" about="It is used after a second person approves it." onClose={() => setAdding(false)} onSave={(v) => run('ask_posting_rule', { payer_id: v.payer_id ?? null, reason: v.reason, action: v.action, note: v.note.trim() }, 'Rule sent for approval')}><SecondPerson step="setup_change" />
-        <Form.Item name="reason" label="Reason code" rules={[required('Reason code')]}><CodeField /></Form.Item><Form.Item name="payer_id" label="Payer" extra="If blank, the rule applies to every payer."><LookupInput object="payer" /></Form.Item>
+      {adding && <FormDialog<{ payer_id?: string | null; reason: string; action: Action; note: string }> title="New posting rule" ok="Submit for approval" about="A second person must approve the rule before it applies." onClose={() => setAdding(false)} onSave={(v) => run('ask_posting_rule', { payer_id: v.payer_id ?? null, reason: v.reason, action: v.action, note: v.note.trim() }, 'Rule sent for approval')}><SecondPerson step="setup_change" />
+        <Form.Item name="reason" label="Reason code" rules={[required('Reason code')]}><CodeField /></Form.Item><Form.Item name="payer_id" label="Payer" extra="Leave blank to apply the rule to all payers."><LookupInput object="payer" /></Form.Item>
         <Form.Item name="action" label="Posted as" rules={[required('Posted as')]}><Select placeholder="Select" options={ACTIONS} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} /></Form.Item>
-        <Form.Item name="note" label="Source" extra="Source: contract, letter, or remittance" rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
+        <Form.Item name="note" label="Source" extra="Where the payer states this, such as a contract, letter or remittance." rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
       </FormDialog>}
     </Page>
   );

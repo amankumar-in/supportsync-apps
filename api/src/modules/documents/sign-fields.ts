@@ -3,18 +3,18 @@
 import { badRequest } from '../../lib/errors.js';
 import { evalFormula, parseFormula, testCondition } from '../clinical/forms-eval.js';
 
-export const FIELD_TYPES = ['signature', 'initials', 'date', 'name', 'email', 'company', 'title', 'text', 'number', 'checkbox', 'radio', 'dropdown', 'attachment', 'formula', 'approval', 'note'] as const;
+export const FIELD_TYPES = ['signature', 'initials', 'date', 'name', 'email', 'company', 'title', 'text', 'number', 'checkbox', 'radio', 'dropdown', 'attachment', 'formula', 'approval', 'note', 'drawing', 'payment'] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 export const VALIDATIONS = ['email', 'date', 'number', 'ssn4', 'zip', 'pattern'] as const;
 export interface FieldProps {
   readOnly?: boolean; /** What the box starts with; never for a signature, initials or name. */ value?: string; /** A record value, such as member.phone. */ prefill?: string; /** Offer the finished value back to that record. */ writeback?: boolean;
-  validation?: (typeof VALIDATIONS)[number] | null; pattern?: string; maxLength?: number; tooltip?: string; showWhen?: { field: string; value: string } | null; options?: string[]; formula?: string;
+  validation?: (typeof VALIDATIONS)[number] | null; pattern?: string; maxLength?: number; tooltip?: string; showWhen?: { field: string; value: string } | null; options?: string[]; formula?: string; /** What a payment box asks for, in dollars. */ amount?: number;
 }
 export interface FieldShape { id: string; type: FieldType; required: boolean; label: string | null; name: string | null; choice: string | null; value: string | null; props: FieldProps | null }
 
 /** Record values a signer's answer may be proposed back into. Plain facts only: nothing that decides eligibility or money. */
 export const WRITABLE = ['member.phone', 'member.phone_alt', 'member.email', 'member.preferred_name', 'member.street', 'member.unit', 'member.city', 'member.zip', 'member.employer_name', 'member.occupation', 'member.school_name'];
-const EMPTY_START: FieldType[] = ['signature', 'initials', 'name', 'date', 'attachment', 'approval', 'formula', 'checkbox'];
+const EMPTY_START: FieldType[] = ['signature', 'initials', 'name', 'date', 'attachment', 'approval', 'formula', 'checkbox', 'drawing', 'payment'];
 
 /** Why a field's properties cannot be right, or null. */
 export function fieldProblem(f: { type: FieldType; label?: string | null; props?: FieldProps | null; required?: boolean }): string | null {
@@ -22,6 +22,7 @@ export function fieldProblem(f: { type: FieldType; label?: string | null; props?
   if (EMPTY_START.includes(f.type) && (p.value || p.prefill)) return `${what}: This field type can’t have a default value.`;
   if ((f.type === 'radio' || f.type === 'dropdown') && (p.options ?? []).filter((o) => o.trim()).length < 2) return `${what}: Options needs at least two choices.`;
   if (f.type === 'formula') { if (!p.formula?.trim()) return `${what}: Formula is required.`; try { parseFormula(p.formula); } catch { return `${what}: Formula is not valid.`; } }
+  if (f.type === 'payment' && !(Number(p.amount) > 0 && Number(p.amount) <= 100_000)) return `${what}: Amount is required.`;
   if (f.type === 'note' && !p.value?.trim()) return `${what}: Note text is required.`;
   if (p.validation === 'pattern') { if (!p.pattern) return `${what}: Pattern is required.`; try { new RegExp(p.pattern); } catch { return `${what}: Pattern is not valid.`; } }
   if (p.writeback && !WRITABLE.includes(p.prefill ?? '')) return `${what}: that record value cannot be updated from a signature request.`;
@@ -55,7 +56,7 @@ export function fillFields(mine: FieldShape[], others: FieldShape[], given: Reco
   for (const f of mine) {
     if (!isShown(f, answers())) { result.set(f.id, ''); continue; }
     const value = values.get(f.id) ?? '';
-    if (f.required && !value && !f.choice && f.type !== 'formula' && f.type !== 'note') throw badRequest(f.type === 'checkbox' ? `Tick the box${f.label ? ` “${f.label}”` : ''} to continue.` : f.type === 'initials' ? 'Enter your initials where required.' : f.type === 'attachment' ? `Attach ${f.label ? `“${f.label}”` : 'the requested file'}.` : `Fill in ${f.label ? `“${f.label}”` : 'every required box'}.`);
+    if (f.required && !value && !f.choice && f.type !== 'formula' && f.type !== 'note') throw badRequest(f.type === 'checkbox' ? `Tick the box${f.label ? ` “${f.label}”` : ''} to continue.` : f.type === 'drawing' ? `Draw ${f.label ? `“${f.label}”` : 'in the box'} to continue.` : f.type === 'payment' ? `Make the payment${f.label ? ` “${f.label}”` : ''} before finishing.` : f.type === 'initials' ? 'Enter your initials where required.' : f.type === 'attachment' ? `Attach ${f.label ? `“${f.label}”` : 'the requested file'}.` : `Fill in ${f.label ? `“${f.label}”` : 'every required box'}.`);
     if (value && !f.props?.readOnly && f.type !== 'signature' && f.type !== 'date') {
       if ((f.type === 'radio' || f.type === 'dropdown') && !(f.props?.options ?? []).includes(value)) throw badRequest(`Choose one of the answers for ${f.label || 'the question'}.`);
       if (f.type === 'approval' && value !== 'Approved' && value !== 'Not approved') throw badRequest('Choose Approve or Do not approve.');

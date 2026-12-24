@@ -6,7 +6,7 @@ import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import {
-  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicScan, publicSignedCopy, publicState,
+  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicIdentityStart, publicSample, publicSendCode, publicSign, publicScan, publicSignedCopy, publicState,
   documentSettings, placeHelp, recordVerbal, remind, requestDetail, saveSetup, sendRequest, SIGNER_ROLES, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
 } from './esign.js';
 import { lockHandedOver, unlockRoute } from './handover.js';
@@ -15,6 +15,11 @@ import {
   selfLinkState, sendMany, signingReport, signingReportCsv, transferRequest, writeBackOffers,
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
+import { IDENTITY_CHECKS } from './sign-identity.js';
+import { STANDARD, wordingSchema } from './sign-wording.js';
+import { publicPaid, publicPay } from './sign-marks.js';
+import { askNow, finishEditing } from './sign-path.js';
+import './sign-suggest.js';
 import { faxAdapter } from './fax.js';
 import { assertSubject, getDocument, logAccess, mayName } from './files.js';
 import { disposition } from './http-files.js';
@@ -27,11 +32,12 @@ const signer = z.object({
   position: z.number().int().min(1).max(20).optional(), language: z.enum(['en', 'es']).optional(),
   role: z.enum(SIGNER_ROLES).optional(), message: z.string().max(2000).nullable().optional(), sees: z.array(z.number().int().min(0).max(9)).max(10).nullable().optional(),
   wants: z.array(z.object({ key: z.string().max(40).optional(), label: z.string().max(120), required: z.boolean().optional() })).max(5).nullable().optional(),
-  identity: z.enum(['none', 'dob_phone', 'code']).nullable().optional(), host_id: z.string().nullable().optional(),
+  identity: z.enum(IDENTITY_CHECKS).nullable().optional(), host_id: z.string().nullable().optional(), access_code: z.string().max(40).nullable().optional(),
+  only_when: z.object({ field: z.string().max(40), value: z.string().max(200) }).nullable().optional(), wait_days: z.number().int().min(1).max(90).nullable().optional(),
 });
 const props = z.object({
   readOnly: z.boolean(), value: z.string().max(500), prefill: z.string().max(80), writeback: z.boolean(), validation: z.enum(VALIDATIONS).nullable(), pattern: z.string().max(120), maxLength: z.number().int().min(1).max(500),
-  tooltip: z.string().max(200), showWhen: z.object({ field: z.string().max(40), value: z.string().max(200) }).nullable(), options: z.array(z.string().max(120)).max(30), formula: z.string().max(300),
+  tooltip: z.string().max(200), showWhen: z.object({ field: z.string().max(40), value: z.string().max(200) }).nullable(), options: z.array(z.string().max(120)).max(30), formula: z.string().max(300), amount: z.number().positive().max(100_000),
 }).partial();
 const field = z.object({
   signer: z.union([z.string(), z.number()]), type: z.enum(FIELD_TYPES), page: z.number().int().min(1), x: z.number(), y: z.number(), w: z.number(), h: z.number(),
@@ -87,7 +93,7 @@ export async function esignRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/esign/requests/:id', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      title: z.string().trim().min(1).max(200).optional(), order_mode: z.enum(['sequential', 'parallel']).optional(), identity_check: z.enum(['none', 'dob_phone', 'code']).optional(), message: z.string().max(2000).nullable().optional(),
+      title: z.string().trim().min(1).max(200).optional(), order_mode: z.enum(['sequential', 'parallel']).optional(), identity_check: z.enum(IDENTITY_CHECKS).optional(), message: z.string().max(2000).nullable().optional(),
       expires_at: z.string().datetime({ offset: true }).nullable().optional(), remind_every_days: z.number().int().min(0).max(30).nullable().optional(), require_explanation: z.boolean().optional(), verbal_allowed: z.boolean().optional(),
       category: z.string().max(60).nullable().optional(), signers: z.array(signer).max(20).optional(), fields: z.array(field).max(200).optional(),
       first_reminder_days: z.number().int().min(0).max(60).nullable().optional(), expiry_warning_days: z.number().int().min(0).max(60).nullable().optional(), may_pass_on: z.boolean().optional(),
@@ -132,8 +138,18 @@ export async function esignRoutes(app: FastifyInstance) {
     return requestDetail(ctx, request.params.id);
   });
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/correct', async (request) => {
-    const body = z.object({ name: z.string().max(160).optional(), email: z.string().max(200).nullable().optional(), phone: z.string().max(40).nullable().optional(), language: z.enum(['en', 'es']).optional(), message: z.string().max(2000).nullable().optional(), identity: z.enum(['none', 'dob_phone', 'code']).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().max(160).optional(), email: z.string().max(200).nullable().optional(), phone: z.string().max(40).nullable().optional(), language: z.enum(['en', 'es']).optional(), message: z.string().max(2000).nullable().optional(), identity: z.enum(IDENTITY_CHECKS).optional(), access_code: z.string().max(40).nullable().optional() }).parse(request.body);
     return correctSigner(await requireMember(request), request.params.id, request.params.signer, body);
+  });
+  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/pass-on', async (request) => {
+    const ctx = await requireMember(request);
+    await finishEditing(ctx, request.params.id);
+    return requestDetail(ctx, request.params.id);
+  });
+  app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/ask-now', async (request) => {
+    const ctx = await requireMember(request);
+    await askNow(ctx, request.params.id, z.string().uuid().parse(request.params.signer));
+    return requestDetail(ctx, request.params.id);
   });
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/transfer', async (request) => {
     const ctx = await requireMember(request);
@@ -148,11 +164,11 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/offers', async (request) => acceptOffers(await requireMember(request), request.params.id, z.object({ field_ids: z.array(z.string().uuid()).max(100) }).parse(request.body).field_ids));
   app.get('/api/esign/my-signature', async (request) => mySignature(await requireMember(request)));
   app.put('/api/esign/my-signature', { bodyLimit: 1_500_000 }, async (request) => saveMySignature(await requireMember(request), z.object({ image: z.string().max(900_000).nullable() }).parse(request.body).image));
-  app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return documentSettings(ctx.agency); });
+  app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return { ...documentSettings(ctx.agency), standard_wording: STANDARD }; });
   app.put('/api/esign/settings', async (request) => {
     const body = z.object({
       signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
-      expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300),
+      expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300), law_confirmed: z.string().trim().max(300), wording: wordingSchema,
     }).partial().parse(request.body);
     return saveSigningSettings(await requireMember(request), body);
   });
@@ -201,9 +217,12 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/code', async (request) => { throttle(request); return publicSendCode(request.params.token, request.ip); });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/identity', async (request) => {
     throttle(request);
-    const body = z.object({ date_of_birth: z.string().max(10).optional(), phone_last4: z.string().max(10).optional(), code: z.string().max(10).optional(), password: z.string().max(200).optional() }).parse(request.body ?? {});
+    const body = z.object({ date_of_birth: z.string().max(10).optional(), phone_last4: z.string().max(10).optional(), code: z.string().max(4000).optional(), password: z.string().max(200).optional(), access_code: z.string().max(40).optional(), state: z.string().max(200).optional() }).parse(request.body ?? {});
     return publicIdentity(request.params.token, body, request.ip);
   });
+  app.post<{ Params: { token: string } }>('/api/public/sign/:token/identity/start', async (request) => { throttle(request); return publicIdentityStart(request.params.token); });
+  app.post<{ Params: { token: string; field: string } }>('/api/public/sign/:token/pay/:field', async (request) => { throttle(request); return publicPay(request.params.token, z.string().uuid().parse(request.params.field), request.ip); });
+  app.get<{ Params: { token: string; field: string } }>('/api/public/sign/:token/pay/:field', async (request) => { throttle(request); return publicPaid(request.params.token, z.string().uuid().parse(request.params.field)); });
   app.get<{ Params: { token: string } }>('/api/public/sign/:token/sample', async (request, reply) => {
     throttle(request);
     const bytes = await publicSample(request.params.token, request.ip);
@@ -228,9 +247,9 @@ export async function esignRoutes(app: FastifyInstance) {
     const bytes = await publicDocument(request.params.token, request.ip, agent(request));
     return reply.header('content-type', 'application/pdf').header('content-disposition', disposition('Document.pdf', true)).header('cache-control', 'private, no-store').send(bytes);
   });
-  app.post<{ Params: { token: string } }>('/api/public/sign/:token/sign', async (request) => {
+  app.post<{ Params: { token: string } }>('/api/public/sign/:token/sign', { bodyLimit: 6_000_000 }, async (request) => {
     throttle(request);
-    const body = z.object({ method: z.enum(['draw', 'type', 'upload', 'tap', 'saved', 'approve', 'seen']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional(), language: z.enum(['en', 'es']).optional(), secret: z.string().max(200).optional(), meaning: z.enum(['author', 'reviewer', 'approver']).optional() }).parse(request.body);
+    const body = z.object({ method: z.enum(['draw', 'type', 'upload', 'tap', 'saved', 'approve', 'seen']), image: z.string().max(900_000).nullable().optional(), typed: z.string().max(200).nullable().optional(), style: z.number().int().min(1).max(3).nullable().optional(), values: z.record(z.string(), z.string().max(600)).optional(), drawings: z.record(z.string(), z.string().max(900_000)).optional(), language: z.enum(['en', 'es']).optional(), secret: z.string().max(200).optional(), meaning: z.enum(['author', 'reviewer', 'approver']).optional() }).parse(request.body);
     return publicSign(request.params.token, body, request.ip, agent(request));
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/decline', async (request) => {

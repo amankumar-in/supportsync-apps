@@ -91,10 +91,11 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
               locale={{ emptyText: 'No calls' }}
               columns={[
                 { title: 'Date and time', dataIndex: 'attempted_at', render: (v: string) => formatDateTime(v) },
-                { title: 'Outcome', dataIndex: 'outcome', render: (v: string) => outcome(v) },
+                { title: 'Direction', dataIndex: 'direction', render: (v: string) => (v === 'in' ? 'Incoming' : 'Outgoing') },
+                { title: 'Outcome', dataIndex: 'outcome', render: (v: string, row) => row.outcome_label ?? outcome(v) },
                 { title: 'Number', dataIndex: 'contact_used', render: (v: string | null) => (v ? shownAddress('sms', v) : 'Not recorded') },
                 { title: 'Minutes', dataIndex: 'duration_minutes', render: (v: number | null) => v ?? 'Not recorded' },
-                { title: 'Called by', dataIndex: 'by_name', render: (v: string | null) => v ?? 'Not recorded' },
+                { title: 'Caller', dataIndex: 'by_name', render: (v: string | null) => v ?? 'Not recorded' },
                 { title: 'Comment', dataIndex: 'comment', render: (v: string | null) => <span className="msg-cell-body">{v}</span> },
               ]} />
           ) }] : []),

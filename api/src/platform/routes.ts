@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { recentOutages } from '../modules/compliance/outages.js';
 import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
@@ -6,6 +7,7 @@ import { objectsOff } from './features.js';
 import { assertExport } from './record-rights.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
+import { importsOf } from '../modules/imports/types.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
 import { holding } from '../modules/platform-console/holdings.js';
@@ -38,9 +40,9 @@ import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
 
-const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
+export const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
 /** Filters in brackets, up to three deep. */
-const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
+export const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
 const listSchema = z.object({
   q: z.string().max(200).optional(),
   filters: z.array(filterSchema).max(30).optional(),
@@ -65,6 +67,8 @@ type ActivityListener = (agencyId: string, object: string, recordId: string, typ
 const activityListeners: ActivityListener[] = [];
 /** Modules react to timeline entries (for example to keep "last contact" current). */
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
+/** For entries the product writes itself, such as logged mail: last-contact dates and follow-ups count them too. */
+export const activityLogged: ActivityListener = async (...entry) => { for (const listener of activityListeners) await listener(...entry); };
 
 const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
 const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
@@ -101,11 +105,13 @@ export async function platformRoutes(app: FastifyInstance) {
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
-      role: ctx.role,
+      role: { ...ctx.role, trainee: isTrainee(ctx) },
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends, setup: ctx.support.setup === true } } : {}),
       notCleared: ctx.notCleared ?? null,
+      /** Times in which staff worked on paper: what took place then and was saved later says so. */
+      outages: await recentOutages(ctx.agency.id),
       permissions: [...ctx.permissions, ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
+      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
       off: objectsOff(ctx.agency), formats: formatsOf(ctx),

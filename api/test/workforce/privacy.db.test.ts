@@ -113,7 +113,6 @@ describe.skipIf(!url)('workforce: who reads staff records, and a trainee’s dis
   it('gives the executive director and the grants manager their steps and nobody else', async () => {
     const roles = await db.query<{ key: string; permissions: string[] }>(`select key, permissions from role where agency_id = $1`, [admin.agency.id]); const who = (p: string) => roles.filter((r) => r.permissions.includes(p)).map((r) => r.key).sort();
     expect(who('contracts.manage')).toContain('executive_director'); expect(who('grants.budget')).toContain('grants_manager');
-    // Approving a required report stays with whoever could approve one before it became a right of its own, a clinician among them.
-    expect(who('reports.approve')).not.toContain('trainee'); for (const p of ['funding.manage', 'grants.budget', 'contracts.manage']) expect(who(p).filter((k) => ['care_manager', 'trainee', 'outreach_marketing', 'auditor', ...(p === 'reports.approve' ? [] : ['clinician'])].includes(k))).toEqual([]); // who co-signs notes could always approve a report, and still can
+    for (const p of ['funding.manage', 'grants.budget', 'contracts.manage', 'reports.approve']) expect(who(p).filter((k) => ['care_manager', 'trainee', 'outreach_marketing', 'auditor', ...(p === 'reports.approve' ? [] : ['clinician'])].includes(k))).toEqual([]); // who co-signs notes could always approve a report, and still can
   });
 });

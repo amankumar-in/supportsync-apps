@@ -1,6 +1,9 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
 import { hasRole } from '../platform/by-role.js';
+import { assertClean } from '../modules/documents/storage.js';
+import { typedKey } from '../lib/typed-key.js';
+import { settingWords } from '../lib/words.js';
 import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
@@ -90,7 +93,7 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   app.post('/api/setup/agency/logo', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
-    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); await assertClean(data); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
   });
   // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
   app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
@@ -106,7 +109,7 @@ export async function setupRoutes(app: FastifyInstance) {
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
   app.get('/api/session', async (request) => {
     const user = await requireUser(request);
-    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, ends_at: request.staff?.signedInAt ? new Date(fromServerClock(request.staff.signedInAt).getTime() + maxHours * 3_600_000).toISOString() : null, locks: staff };
+    const limits = await sessionLimitsFor(user.id); const { maxHours, staff } = limits; return { ok: true, user_id: user.id, idle_minutes: idleOn(limits, request.headers['user-agent']), warn_seconds: limits.warnSeconds, max_hours: maxHours, ends_at: request.staff?.signedInAt ? new Date(fromServerClock(request.staff.signedInAt).getTime() + maxHours * 3_600_000).toISOString() : null, locks: staff, typed_key: typedKey(user.id) };
   });
   // The lock of the screen. The session goes on, nothing is answered until the person proves who they are, and the page keeps what was typed.
   app.post('/api/session/lock', async (request) => { const user = await requireUserLocked(request); if (!(await sessionLimitsFor(user.id)).staff) throw badRequest('Sign out instead.'); await lockSession(request.staff!.sessionId); return { ok: true }; });
@@ -403,7 +406,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).join(', ') || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${settingWords(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before]))) || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
     return { policy: next };
   });
   app.get<{ Querystring: { outcome?: string; userId?: string; before?: string } }>('/api/admin/sign-ins', async (request) => {
@@ -553,6 +556,12 @@ export async function setupRoutes(app: FastifyInstance) {
     const auth = await import('../modules/casework/authorization.js'); const ctx = await requireMember(request); auth.requireProof(body);
     reply.code(201);
     return auth.submitRequest(ctx, z.string().uuid().parse(request.params.id), body);
+  });
+  /** The request packet to upload to a plan's form or portal (ELIG-180). */
+  app.post<{ Params: { id: string } }>('/api/authorizations/:id/packet', async (request, reply) => {
+    const body = z.object({ documentIds: z.array(z.string().uuid()).max(30), reason: z.string().max(300).optional() }).parse(request.body);
+    const packet = await (await import('../modules/casework/auth-packet.js')).requestPacket(await requireMember(request), z.string().uuid().parse(request.params.id), body.documentIds, body.reason);
+    return reply.header('content-type', 'application/zip').header('content-disposition', `attachment; filename="${packet.name.replace(/[^\w. -]/g, '')}"`).send(packet.zip);
   });
   /** Closing a case (flow phase 14). */
   const closing = async () => closingModule;

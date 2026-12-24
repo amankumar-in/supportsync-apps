@@ -9,15 +9,17 @@ import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
 import { inOwnWords, picklistOptions } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
+import { fieldErrors } from '../lib/errors.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { authorizationListFields, caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
-import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
+import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { careManaged, outreachGaps, refuseSecondCareManagement, standInFor } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { checkOwners, checkRecordTag, mayWork, quietTask } from '../modules/intake/restricted.js';
+import { namedSubject } from '../modules/tasks/subject.js';
 import { badRequest, forbidden } from '../lib/errors.js';
 import { count, plainWords } from '../lib/words.js';
 import { guardSetup } from './setup-guard.js';
@@ -112,7 +114,7 @@ defineObject({
     text('eligibility_credential_key', 'Eligibility credential name', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),
     num('eligibility_recheck_days', 'Eligibility recheck interval (days)', { min: 1, max: 365 }),
     // How this payer wants to be asked (its companion guide), and what happens when the connection does not answer.
-    bool('eligibility_test_mode', 'Eligibility: test messages only', { default: false, help: 'A test check doesn’t verify coverage.' }), pick('eligibility_transport_next', 'New eligibility check method', 'eligibility_transport', {}), date('eligibility_transport_from', 'New method from'), pick('eligibility_core_form', 'Direct connection envelope', 'eligibility_core_form', { default: 'soap', help: 'The form of the CAQH CORE envelope the payer’s guide asks for.' }), num('eligibility_batch_limit', 'Most members in one batch file', { min: 1, max: 10000, help: 'From the payer’s guide. Empty: 500.' }), pick('eligibility_fallback', 'Method when there is no connection', 'eligibility_transport', { help: 'Used only when the first connection fails or times out, never after a refusal.' }), num('eligibility_alert_after', 'Alert an administrator after this many consecutive failures', { default: 5, min: 1, max: 50 }),
+    bool('eligibility_test_mode', 'Eligibility: test messages only', { default: false, help: 'A test check doesn’t verify coverage.' }), pick('eligibility_transport_next', 'New eligibility check method', 'eligibility_transport', {}), date('eligibility_transport_from', 'New method from'), pick('eligibility_core_form', 'Direct connection envelope', 'eligibility_core_form', { default: 'soap', help: 'The CAQH CORE envelope named in the payer’s guide.' }), num('eligibility_batch_limit', 'Most members in one batch file', { min: 1, max: 10000, help: 'From the payer’s guide. Leave blank to use 500.' }), pick('eligibility_fallback', 'Method when there is no connection', 'eligibility_transport', { help: 'Used only when the first connection fails or times out, never after a refusal.' }), num('eligibility_alert_after', 'Alert an administrator after this many consecutive failures', { default: 5, min: 1, max: 50 }),
     pick('eligibility_search', 'Details needed to find a member', 'eligibility_search', { default: 'any' }), text('eligibility_provider_npi', 'NPI sent with eligibility checks', { format: 'npi', help: 'Leave blank to use the billing provider’s NPI.' }), text('eligibility_provider_number', 'Provider number issued by the payer', { maxLength: 50 }), text('eligibility_service_types', 'Service types asked about', { maxLength: 60, help: 'Comma-separated codes. Leave blank to use the agency list.' }),
     num('eligibility_days_back', 'Earliest date of service to check (days back)', { min: 0, max: 3650 }), num('eligibility_days_ahead', 'Latest date of service to check (days ahead)', { min: 0, max: 730 }), bool('eligibility_no_dependents', 'Each member has a unique ID', { default: false }), text('eligibility_rules_source', 'Source of the eligibility rules', { maxLength: 200 }),
     pick('claim_route', 'Claim submission method', 'claim_route'), pick('coding_edits', 'National coding edits (NCCI)', 'coding_edits', { default: 'not_confirmed', help: 'CMS lets each managed care plan decide whether to use these edits.' }), bool('edi_test_mode', 'Test files only', { default: false, help: 'Test files only. Not counted as submitted claims.' }), pick('correction_method', 'Correction method', 'correction_method', { default: 'not_confirmed' }), num('timely_filing_days', 'Timely filing limit (days)', { }), text('change_source', 'Change source', { help: 'Required when you change a field that decides what is billed or paid. Name the document and page.' }),
@@ -232,7 +234,8 @@ defineObject({
       if (next.first_name !== undefined || next.last_name !== undefined || !existing) {
         const [tenant] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
-        if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('Real member records need a signed business associate agreement on file with SupportSync. Until then, only fictional members: start the first name with ZZTEST.');
+        // Not in a demo or trial: people show those to customers, type ordinary names, and nothing leaves them (outside.ts).
+        if (tenant && mustBeFictional(tenant) && !['demo', 'trial'].includes(platformInfo(tenant).kind) && !/\bZZTEST\b/.test(name)) throw badRequest('Real member records need a signed business associate agreement on file with SupportSync. Until then, only fictional members: start the first name with ZZTEST.');
       }
       // A phone number or email is how a member gets back into the member website, so staff who change one for a member with an
       // account record how they checked who asked (PORT-037). Each change needs its own check.
@@ -290,7 +293,7 @@ defineObject({
       // A confidential address needs the address that stands for it (COMP-154).
       if (!ctx.system && marks.includes('confidential_address') && !String(next.mailing_street ?? existing?.mailing_street ?? '').trim()) throw fieldError('mailing_street', 'Enter the substitute mailing address used in place of the confidential one.');
       // "Unsafe to text" is the member's word: texts are not turned back on over it (COMP-162).
-      if (!ctx.system && next.ok_text === true && existing?.ok_text !== true && (next.unsafe_to_text ?? existing?.unsafe_to_text) === true) throw fieldError('ok_text', 'The member is marked “Unsafe to text”. Clear that first if the member says it is safe now.');
+      if (!ctx.system && next.ok_text === true && existing?.ok_text !== true && (next.unsafe_to_text ?? existing?.unsafe_to_text) === true) throw fieldError('ok_text', 'The member said it isn’t safe to text them. If they now say it is, change “Unsafe to text” first.');
       // Declining an email is an answer: the address is cleared and nothing is sent by email.
       if (next.email_declined === true) { next.email = null; next.ok_email = false; }
       else if (typeof next.email === 'string' && next.email && existing?.email_declined === true && next.email_declined === undefined) next.email_declined = false;
@@ -448,7 +451,7 @@ defineObject({
     text('aid_code', 'Aid code', { readOnly: true }), text('county_code', 'County code', { readOnly: true }), money('share_of_cost', 'Share of cost', { readOnly: true }),
     text('pcp', 'Primary care provider', { readOnly: true }), text('other_coverage', 'Other coverage', { readOnly: true }),
     text('trace_number', 'Trace number', { readOnly: true }), text('reject_reason', 'Rejection reason', { readOnly: true }),
-    area('request_x12', '270 request', { readOnly: true }), area('response_x12', '271 response', { readOnly: true }),
+    area('request_x12', '270 request', { readOnly: true, seenWith: 'eligibility.messages' }), area('response_x12', '271 response', { readOnly: true, seenWith: 'eligibility.messages' }),
     { key: 'benefits', label: 'Benefit details', type: 'json', readOnly: true },
     user('run_by', 'Run by', { readOnly: true }), text('scheduled_by', 'Scheduled check, approved by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note', { readOnly: true }),
     text('evidence_reference', 'Evidence reference', { readOnly: true }), ref('evidence_document_id', 'Evidence file', 'document', { readOnly: true }), ref('corrects_id', 'Corrects', 'eligibility_check', { readOnly: true }), text('correction_reason', 'Reason for the correction', { readOnly: true }), ref('replaced_by_id', 'Corrected by', 'eligibility_check', { readOnly: true }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
@@ -487,7 +490,7 @@ defineObject({
     pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
-    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'Tick when the person has no number on file. The state form then prints 0000000000 in its place.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
+    date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'Tick when the person has no number on file. The state form then prints 0000000000 in its place.' }), text('person_address', 'Address'), pick('person_county', 'County', 'county_ca'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), multi('reasons', 'Reason categories', 'referral_reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
     json('not_same_ids', 'Members marked as different people', { readOnly: true }), json('criteria_ticks', 'Eligibility checkboxes', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
@@ -504,7 +507,7 @@ defineObject({
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'member_agrees', 'member_agreed_on', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
+    { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_county', 'person_language', 'member_aware', 'member_agrees', 'member_agreed_on', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
     { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'service_key', 'same_request_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_contracted'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reasons', 'reason', 'needs', 'other_programs'] },
@@ -798,11 +801,11 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('renews_id', 'Renews', 'authorization', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
-    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
+    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true, help: 'One code. Modifiers go in Modifiers.' }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), ...authorizationListFields, text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Leave blank to use the agency setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true, withProgram: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true, withProgram: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
-    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('requested_time', 'Time submitted', { maxLength: 5 }), text('submitted_by_name', 'Submitted by', { readOnly: true }), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
+    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('requested_time', 'Time submitted', { maxLength: 8, help: 'For example 2:30 PM or 14:30.' }), text('submitted_by_name', 'Submitted by', { readOnly: true }), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { withProgram: true }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
@@ -823,19 +826,34 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.
       const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
-      if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
+      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+      // Everything an answer from the plan needs is asked for at once, not one refusal at a time.
+      const missing: Array<{ path: string; message: string }> = []; const said: string[] = [];
+      if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) { said.push('Enter the date of the plan’s decision.'); missing.push({ path: 'decision_on', message: 'Enter the date of the plan’s decision.' }); }
       // An approval says where it was seen, and has the plan's number or its notice behind it (ELIG-164).
-      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw fieldError(now_('evidence_source') ? 'plan_reference' : 'evidence_source', 'Enter the evidence source and the plan reference or notice.');
+      if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? ''))) {
+        const unsaid: typeof missing = [];
+        if (!now_('evidence_source')) unsaid.push({ path: 'evidence_source', message: 'Choose where the approval was seen.' });
+        if (!(now_('plan_reference') || now_('evidence_document_id'))) unsaid.push({ path: 'plan_reference', message: 'Enter the plan’s reference, or add the plan’s notice.' });
+        if (unsaid.length) { said.push('Enter the evidence source and the plan reference or notice.'); missing.push(...unsaid); }
+      }
+      if (missing.length) throw fieldErrors(said.join(' '), missing);
+      // A time may be typed either way; it is kept as hours and minutes.
+      if (typeof next.requested_time === 'string' && next.requested_time.trim()) {
+        const t = /^(\d{1,2}):([0-5]\d)\s*(?:([ap])\.?m?\.?)?$/i.exec(next.requested_time.trim()); const h = t ? Number(t[1]) : -1;
+        if (!t || h > (t[3] ? 12 : 23) || (t[3] && h < 1)) throw fieldError('requested_time', 'Enter the time like 2:30 PM or 14:30.');
+        next.requested_time = `${String(t[3] ? (h % 12) + (t[3].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0')}:${t[2]}`;
+      }
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
-      if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
+      if (start && end && end < start) throw fieldError('end_date', 'The authorization cannot end before it starts.');
       // Community Supports and the other contracted services: nobody asks for, or records, an authorization for a service the agency has no contract to give (PROG-130), and an approval carries its units (PROG-139).
       const program = (next.program_id ?? existing?.program_id) as string | undefined; const kind = String(next.type ?? existing?.type ?? 'initial');
       if (!ctx.system && program && kind !== 'outreach') {
         const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
         if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`This authorization can’t be requested yet: ${contract.why}.`); } }
-        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw badRequest('Units approved is required for a Community Supports authorization.');
+        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw fieldError('units_authorized', 'Units approved is required for a Community Supports authorization.');
       }
       // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
       if (next.units_used_prior !== undefined) {
@@ -898,9 +916,9 @@ defineObject({
     ref('from_task_id', 'From task', 'task'), ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
     { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
     { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),
-    text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
+    text('signer_name', 'Signer name', { readOnly: true }), pick('signed_as', 'Signed as', 'signature_meaning', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     bool('cosign_requested', 'Co-signature requested'), bool('cosign_required', 'Co-signature required', { readOnly: true }), text('cosign_reason', 'Co-signature reason', { readOnly: true }),
-    text('cosigner_name', 'Co-signer name', { readOnly: true }), text('cosigner_credentials', 'Co-signer credentials', { readOnly: true }), area('cosign_comment', 'Co-signer comment', { readOnly: true }),
+    text('cosigner_name', 'Co-signer name', { readOnly: true }), pick('cosigned_as', 'Co-signed as', 'signature_meaning', { readOnly: true }), text('cosigner_credentials', 'Co-signer credentials', { readOnly: true }), area('cosign_comment', 'Co-signer comment', { readOnly: true }),
     datetime('returned_at', 'Returned date', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }),
     datetime('entered_at', 'Entered date', { readOnly: true }), bool('late_entry', 'Late entry', { readOnly: true }), text('late_entry_reason', 'Late entry reason'), datetime('sign_due_at', 'Signature due', { readOnly: true }),
     pick('restriction_reason', 'Restriction reason', 'note_restriction_reason'),
@@ -1046,7 +1064,7 @@ defineObject({
       const [callsLead, callsContact] = ['lead_id', 'contact_id'].map((k) => next[k] ?? existing?.[k] ?? null);
       if (type === 'call' && (callsLead || callsContact) && (!existing || next.type !== undefined || next.lead_id !== undefined || next.contact_id !== undefined)) {
         const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
-        if (no) throw badRequest('This person is marked “Do not contact”. You can’t schedule a call.');
+        if (no) throw badRequest('This person asked not to be contacted. You can’t schedule a call.');
       }
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Cancellation reason is required.');
@@ -1090,6 +1108,7 @@ defineObject({
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
       await quietTask(ctx, next, existing);
+      if (!existing && ctx.system && next.member_id && next.subject && next.source && next.source !== 'person') next.subject = await namedSubject(ctx, next);
       await taskOfCase(ctx, next, existing);
       await checkTaskLinks(ctx, next, existing);
     },

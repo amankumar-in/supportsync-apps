@@ -23,9 +23,14 @@ import { toneOf } from '../../../ui/tone';
 interface Access {
   membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; passkeys: number; added_at: string;
   site_id: string | null; site: string | null; program_ids: string[]; programs: string[]; can_change_places: boolean;
+  limit_program_ids: string[]; limit_counties: string[]; limit_site_ids: string[]; limit_programs: string[]; limit_sites: string[];
   last_active: string | null; joined_at: string | null; never_joined: boolean; self: boolean; can_change_role: boolean;
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
+
+/** Which leads and referrals the limit leaves, in words. */
+const limitWords = (a: { limit_programs: string[]; limit_counties: string[]; limit_sites: string[] }, county: (value: string) => string) =>
+  [a.limit_programs.join(', '), a.limit_counties.map(county).join(', '), a.limit_sites.join(', ')].filter(Boolean).join(' · ') || 'All the role allows';
 
 export const useRoles = () => useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; name: string; key?: string; based_on?: string | null; /** False: a role the agency has not turned on. */ in_use?: boolean }> }>('/api/setup/roles') });
 
@@ -110,9 +115,15 @@ export function AccessTab({ userId }: { userId: string }) {
       {panel === 'rights' && <RightsPanel userId={userId} name={a.name} onClose={() => setPanel(null)} />}
       {panel === 'history' && <AccessHistory userId={userId} name={a.name} onClose={() => setPanel(null)} />}
       {panel === 'copy' && <CopyAccess userId={userId} name={a.name} onClose={() => { setPanel(null); void refresh(); }} />}
-      {panel === 'places' && <Ask title="Site and programs" ok="Save" done="Site and programs saved" onClose={() => setPanel(null)} initial={{ site_id: a.site_id, program_ids: a.program_ids }} run={(v) => act('set_staff_places', { user_id: userId, site_id: v.site_id ?? null, program_ids: v.program_ids ?? [] })}>
+      {panel === 'places' && <Ask title="Site and programs" ok="Save" done="Site and programs saved" onClose={() => setPanel(null)} initial={{ site_id: a.site_id, program_ids: a.program_ids, ...(a.self ? {} : { limit_program_ids: a.limit_program_ids, limit_counties: a.limit_counties, limit_site_ids: a.limit_site_ids }) }} run={(v) => act('set_staff_places', { user_id: userId, site_id: v.site_id ?? null, program_ids: v.program_ids ?? [], ...(a.self ? {} : { limit_program_ids: v.limit_program_ids ?? [], limit_counties: v.limit_counties ?? [], limit_site_ids: v.limit_site_ids ?? [] }) })}>
         <Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={a.site ?? undefined} /></Form.Item>
         <Form.Item name="program_ids" label="Programs"><ListInput listOf="program" placeholder="None" /></Form.Item>
+        {!a.self && <>
+          <Typography.Title level={5}>Leads and referrals this person sees</Typography.Title>
+          <Form.Item name="limit_program_ids" label="Only these programs"><ListInput listOf="program" placeholder="All programs" /></Form.Item>
+          <Form.Item name="limit_counties" label="Only these counties"><Select mode="multiple" placeholder="All counties" optionFilterProp="label" options={(meta.picklists.find((l) => l.key === 'county_ca')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item name="limit_site_ids" label="Only programs at these sites" extra="With a limit, records without a program or county are hidden unless assigned to this person."><ListInput listOf="site" placeholder="All sites" /></Form.Item>
+        </>}
       </Ask>}
       {panel === 'limits' && held.data && <Ask title="Limit to programs and sites" ok="Save" done="Limit saved" onClose={() => setPanel(null)} initial={{ program_ids: held.data.limits.programs.map((p) => p.id), site_ids: held.data.limits.sites.map((s) => s.id) }} run={(v) => act('set_access_limits', { user_id: userId, program_ids: v.program_ids ?? [], site_ids: v.site_ids ?? [] })}>
         <Form.Item name="program_ids" label="Programs"><ListInput listOf="program" placeholder="All programs" /></Form.Item>
@@ -149,6 +160,7 @@ export function AccessTab({ userId }: { userId: string }) {
         { key: 'rights', label: 'Rights', children: <Space wrap><Button size="small" onClick={() => setPanel('rights')}>What this person can do</Button><Button size="small" onClick={() => setPanel('history')}>History</Button>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('copy')}>Copy access from a colleague</Button>}</Space> },
         ...(held.data ? [{ key: 'limits', label: 'Limited to', children: <Space wrap><span>{[...held.data.limits.programs, ...held.data.limits.sites].map((x) => x.name).join(', ') || 'No limit'}</span>{!a.self && a.status !== 'deactivated' && <Button size="small" onClick={() => setPanel('limits')}>Edit limit</Button>}</Space> }] : []),
         { key: 'places', label: 'Site and programs', children: <Space wrap><span>{[a.site, ...a.programs].filter(Boolean).join(', ') || 'None'}</span>{a.can_change_places && <Button size="small" onClick={() => setPanel('places')}>Edit</Button>}</Space> },
+        { key: 'limits', label: 'Leads and referrals', children: limitWords(a, (v) => meta.picklists.find((l) => l.key === 'county_ca')?.options.find((o) => o.value === v)?.label ?? v) },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
           { key: 'password', label: 'Password', children: a.self ? 'Change it in your settings' : <Button size="small" loading={busy === 'reset'} onClick={() => setResetting(true)}>Reset password</Button> },

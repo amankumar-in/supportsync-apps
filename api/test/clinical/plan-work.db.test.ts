@@ -24,7 +24,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
   afterAll(async () => { await db?.pool.end().catch(() => undefined); });
 
   it('asks for a core service on every goal of an ECM plan', async () => {
-    await expect(plans.submitCarePlan(ana, planId)).rejects.toThrow(/choose at least one ECM core service/); await engine.updateRecord(ana, 'care_plan_goal', goalId, { core_services: ['coordination'] });
+    await expect(plans.submitCarePlan(ana, planId)).rejects.toThrow(/choose at least one ECM core service/); await engine.updateRecord(ana, 'care_plan_goal', goalId, { core_services: ['coordination'], member_words: 'I want my own place.' });
     expect((await plans.getCarePlan(ana, planId)).problems).toEqual([]);
   });
   it('takes no goal that says there is no need, and repairs drafts that have one', async () => {

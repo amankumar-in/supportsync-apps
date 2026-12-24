@@ -76,9 +76,10 @@ export function ChargeStepDialog({ step, charges, finding, onClose, onDone }: { 
 }
 
 function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]; finding: Finding | null; onClose: () => void; onSave: (code: string, reason: string, basis?: string) => Promise<void> }) {
+  const { can } = useMeta();
   // The checks that a person may accept, with how many of the chosen charges each one holds.
   const found = new Map<string, { message: string; n: number }>();
-  for (const c of charges) for (const f of blocking(c)) if (f.overridable) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
+  for (const c of charges) for (const f of blocking(c)) if (f.overridable && (f.code !== 'no_authorization' || can('billing.release_held'))) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
   const list = [...found].map(([value, x]) => ({ value, label: x.message, note: charges.length > 1 ? count(x.n, 'charge') : undefined }));
   return (
     <FormDialog<{ code: string; reason: string; basis?: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the selected charges has a check you can accept.')} disabled={!finding && !list.length}

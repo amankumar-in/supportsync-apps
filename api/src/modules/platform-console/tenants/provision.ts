@@ -130,7 +130,9 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.onboarding !== false && input.kind === 'production') {
       const token = await createLink(id, operator);
       questionnaireUrl = `${publicBaseUrl()}/questionnaire/${token}`;
-      await startProject({ agencyId: id, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
+      const company = request?.opportunity_id ? await (await import('../sales/company.js')).companyAgency() : null;
+      const sold = company ? await (await import('../sales/onboarding-plan.js')).salePlan(company.id, request!.opportunity_id!) : null;
+      await startProject({ agencyId: id, startOn: sold?.started_on ?? null, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
       onboardingUrl = (await projectView({ agencyId: id }, 'supportsync')).link;
     }
     if (request) {
@@ -188,7 +190,7 @@ export async function resetDemo(agencyId: string, confirmName: string, operator:
 }
 
 const AGREEMENT_WORDS: Record<keyof Agreements, string> = { baaSignedOn: 'date of the business associate agreement', baaExhibits: 'exhibits of the business associate agreement', servicesReference: 'services agreement', servicesSignedOn: 'date of the services agreement', part2Reference: 'Part 2 clause', part2SignedOn: 'date of the Part 2 clause', textVendorSignedOn: 'date of the texting vendor agreement', textRegisteredOn: 'date the texting number was registered', textReviewedOn: 'date of the legal review of texting', emailVendorSignedOn: 'date of the email vendor agreement' };
-export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
+export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; graceDays?: number | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const reason = patch.reason?.trim() || null;
@@ -209,6 +211,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   }
   if (patch.orderReference !== undefined && (patch.orderReference?.trim() || null) !== info.orderReference) said.push(`order reference ${patch.orderReference?.trim() || 'removed'}`);
   if (patch.endsOn !== undefined && patch.endsOn !== info.trialEndsOn) said.push(patch.endsOn ? `end date set to ${patch.endsOn}` : 'end date removed');
+  if (patch.graceDays !== undefined && patch.graceDays !== info.graceDays) said.push(patch.graceDays === null ? 'ended packages stay readable' : `ended packages are hidden after ${patch.graceDays} days`);
   if (patch.status && patch.status !== agency.status) {
     if (patch.status !== 'active' && !reason) throw badRequest('Reason is required.');
     said.push(patch.status === 'active' ? 'access restored' : `status set to ${STATUSES[patch.status].toLowerCase()}`);
@@ -225,7 +228,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   if (clauseMissing(next) && !clauseMissing(agency.settings)) throw badRequest('This agency uses Part 2 mode. Record the reference and date of the service organization clause (42 CFR Part 2) first.');
   await patchPlatformInfo(agencyId, {
     ...(changed.length ? { agreements: agreed } : {}),
-    ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}),
+    ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}), ...(patch.graceDays !== undefined ? { graceDays: patch.graceDays } : {}),
     ...(patch.baaReference !== undefined ? { baaReference: patch.baaReference?.trim() || null, baaRecordedBy: patch.baaReference?.trim() ? operator.user.name : null, baaRecordedAt: patch.baaReference?.trim() ? now().toISOString() : null } : {}),
     ...(patch.status ? { suspendedReason: patch.status === 'active' ? null : reason } : {}),
   });

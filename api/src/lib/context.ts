@@ -1,4 +1,5 @@
 import { assertTraineeStays } from '../platform/trainee-limits.js';
+import { refuseWhileReadOnly } from '../modules/platform-console/read-only.js';
 import type { SensitiveTag } from '../platform/sensitive.js';
 import { dayIn } from './agency-date.js';
 import { MORE_ROLES, OWN_MEMBERS, type Reach, type RolePart, together } from '../platform/staff-roles.js';
@@ -24,6 +25,9 @@ import { forbidden, HttpError, unauthenticated } from './errors.js';
 
 declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Somebody on the member website or a partner's page, for the entry of a refusal (platform/audit-requests.ts). */ outsider?: { agencyId: string; id: string; name: string; kind: 'member website' | 'partner page' }; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; signedInAt?: Date | string; device?: string | null; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
+
+/** What the device's own clock said when it sent a change. The server's time decides; this one stands beside it in the audit trail. */
+const deviceTime = (request: FastifyRequest): Date | null => { const at = new Date(String(request.headers['x-device-time'] ?? '')); return Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 400 * 86_400_000 ? null : at; };
 
 export interface AgencyRow {
   id: string; name: string; slug: string; legal_name: string | null; npi: string | null; tax_id: string | null;
@@ -51,6 +55,8 @@ export interface Ctx {
   /** The programs and sites this person is held to, beside their role (platform/within.ts). */
   within?: Within | null;
   support?: { id: string; name: string; /** True: they work in Admin and see no member. */ setup?: boolean; members: string[] | null; tags: SensitiveTag[]; ends: Date };
+  /** A system that calls the agency's API with a key (modules/developer). It never sees a tagged record or a code that gives one away. */
+  api?: { keyId: string };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
   sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
@@ -83,9 +89,9 @@ export const sessionMark = (id: string): string => createHash('sha256').update(i
 
 /** The signed-in person's access inside one agency. The web app names the agency in the x-agency-id header. */
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
-  const ctx = await across('sign-in', () => memberOf(request));
+  const ctx = await across('sign-in', () => memberOf(request)); await refuseWhileReadOnly(request, ctx.agency.id);
   // From here on the database shows this request nothing but this agency.
-  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, ...(ctx.support ? { support: ctx.support.name } : {}) });
+  enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, clock: deviceTime(request), ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;
@@ -117,10 +123,10 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   if (row.access_ends_on && String(row.access_ends_on) < dayIn(agency.timezone, now())) throw new HttpError(403, 'access_ended', 'Your access to this agency has ended. Your administrator can extend it.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
   const held = heldPermissions(agency, all.permissions.filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  withoutOff(agency, held.permissions, held.withheld);
   assertTraineeStays(roleOfRow(row, all), request.url, user.id);
   // A person not yet cleared to work with members keeps their own pages and loses member records (workforce/clearance.ts).
   const { permissions, notCleared } = await (await import('../modules/workforce/clearance.js')).accessAfterClearance(agency, user.id, held.permissions); const withheld = held.withheld;
-  withoutOff(agency, permissions, withheld);
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.
@@ -164,7 +170,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 /** All roles of a person put together, from a row with the columns of `role` and `MORE_ROLES`. */
 export const rolesOfRow = (row: Record<string, unknown>, timezone: string) => together({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, based_on: (row.based_on as string | null) ?? null, permissions: row.permissions as string[], record_access: row.record_access as Reach }, row.more_roles as RolePart[], timezone);
 /** The main role names the person's work; the others only add to what they may do. */
-export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: row.within ? heldTo(all.record_access) : all.record_access, held: all.roles.map(({ id, key, name, based_on }) => ({ id, key, name, based_on })), ...(all.roles.length > 1 ? { reach: row.within ? (object: string) => heldTo(all.reach(object)) : all.reach } : {}) });
+export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: row.within ? heldTo(all.record_access) : all.record_access, held: all.roles.map(({ id, key, name, based_on }) => ({ id, key, name, based_on: based_on ?? null })), ...(all.roles.length > 1 ? { reach: row.within ? (object: string) => heldTo(all.reach(object)) : all.reach } : {}) });
 const heldTo = (reach: Reach): Reach => (reach === 'all' ? 'within' : reach);
 
 /** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
@@ -177,7 +183,7 @@ export function assertCan(ctx: Ctx, permission: string): void {
 /** For duties by law or contract: the person's role allows it, and only the package or a suspension took it away. An off switch still stops it. */
 export const mayStill = (ctx: Ctx, permission: string): boolean => ctx.can(permission) || ['read_only', 'not_in_package', 'suspended'].includes(ctx.withheld?.get(permission)?.code ?? '');
 /** The person doing this, or nobody when it is the system's own work. */
-export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) ? null : ctx.user.id);
+export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) || ctx.api ? null : ctx.user.id);
 
 export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
   const user = await requireUser(request);

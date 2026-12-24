@@ -678,3 +678,5 @@
 .cal-qr { text-align: center; padding: 16px 0; }
 .cal-qr .ant-qrcode { margin: 16px auto 0; }
 .cal-qr p { margin: 0; font-size: 18px; }
+
+.cal-notice { margin: 0 0 var(--ss-16); padding: var(--ss-12) var(--ss-16); white-space: pre-wrap; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
