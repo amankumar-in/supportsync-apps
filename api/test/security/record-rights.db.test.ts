@@ -37,14 +37,14 @@ describe.skipIf(!url)('rights per record type', () => {
   });
 
   it('opens a limited document category only to those named, and to whoever added the document', async () => {
-    const add = async (name: string, by: string) => (await db.query<{ id: string }>(`insert into o_document (agency_id, name, category, owner_id, created_by, created_at, updated_at) values ($1, $2, 'identification', $3, $3, now(), now()) returning id`, [agencyId, name, by]))[0]!.id;
+    const add = async (name: string, by: string) => (await db.query<{ id: string }>(`insert into o_document (agency_id, name, category, owner_id, created_by, created_at, updated_at) values ($1, $2, 'id', $3, $3, now(), now()) returning id`, [agencyId, name, by]))[0]!.id;
     const id = await add('ZZTEST Card', people.sam!.id); const sees = async (who: string) => { const { ctxForUser } = await import('../../src/modules/reports/store.js'); const { copyClause } = await import('../../src/modules/documents/copy-access.js'); void copyClause; const { listRecords } = await import('../../src/platform/engine.js'); const ctx = (await ctxForUser(agencyId, people[who]!.id))!; return (await listRecords(ctx, 'document', { q: 'ZZTEST Card' })).records.some((r) => r.id === id); };
     const before = await sees('cam');
-    expect((await act('cam', 'set_document_category_access', { category: 'identification', access: [] })).s).toBe(403);
-    const set = (access: object[]) => act('ada', 'set_document_category_access', { category: 'identification', access });
+    expect((await act('cam', 'set_document_category_access', { category: 'id', access: [] })).s).toBe(403);
+    const set = (access: object[]) => act('ada', 'set_document_category_access', { category: 'id', access });
     expect((await set([{ type: 'user', id: 'nobody' }])).s).toBe(400); const r = await set([{ type: 'user', id: people.cat!.id }]); expect(r.s, JSON.stringify(r.b)).toBe(200);
     expect([await sees('cam'), await sees('sam')]).toEqual([false, true]); expect(await sees('cat')).toBe(before);
-    const shown = (await act('ada', 'show_staff_permissions', { user_id: people.cam!.id })).b; expect((shown.result ?? shown).closed_categories).toEqual(['identification']);
+    const shown = (await act('ada', 'show_staff_permissions', { user_id: people.cam!.id })).b; expect((shown.result ?? shown).closed_categories).toEqual(['id']);
     expect((await set([])).s).toBe(200); expect(await sees('cam')).toBe(before);
   });
 
@@ -64,7 +64,8 @@ describe.skipIf(!url)('rights per record type', () => {
     const check = (await act('ada', 'check_role_for_staff', { user_id: people.sam!.id, role_id: both })).b; expect((check.result ?? check).both_sides).toContain('Ask for write-offs and approve them');
     expect((await act('ada', 'add_staff_role', { user_id: people.sam!.id, role_id: asks })).s).toBe(200); const refused = await send('ada', 'DELETE', `/api/setup/roles/${asks}`); expect(refused.s).toBe(409); expect(refused.b.message).toMatch(/ZZTEST sam/);
     expect((await act('ada', 'move_role_holders', { role_id: asks, to_role_id: both })).s).toBe(200); expect((await db.query<{ role_id: string }>(`select role_id from staff_role where agency_id = $1 and user_id = $2`, [agencyId, people.sam!.id])).map((r) => r.role_id)).toEqual([both]);
-    expect((await send('ada', 'PATCH', `/api/setup/users/${people.cam!.id}`, { roleId: roles.supervisor })).s).toBeLessThan(300);
+    const [seat] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agencyId, people.cam!.id]);
+    expect((await send('ada', 'PATCH', `/api/setup/users/${seat!.id}`, { roleId: roles.supervisor })).s).toBeLessThan(300);
     const [log] = await db.query<{ changes: unknown }>(`select changes from audit_log where agency_id = $1 and object = 'user' and record_id = $2 order by at desc limit 1`, [agencyId, people.cam!.id]); expect(JSON.stringify(log!.changes)).toMatch(/Care Manager.*Supervisor/);
   });
 });

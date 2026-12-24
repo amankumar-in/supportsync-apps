@@ -92,6 +92,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Each record type has view, create, edit and delete; anything else is a named permission in `platform/permissions.ts`,
   given to roles in `platform/default-roles.ts` (existing agencies receive it through a start-up step like
   `modules/compliance/role-sync.ts`).
+- Export, print and approve are rights of each record type too (`<type>.export`, `.print`, `.approve`), beside `data.export`: code that makes a file of records calls `assertExport`, a printed record `assertPrint`, a decision `assertApprove`
+  (`platform/record-rights.ts`), and the web asks `can('data.export&<type>.export')`. A document category can be closed to all but some roles, teams and people (`doc_category_access`, in `copyClause`).
 - The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
 - "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
   every record type without a member link is in one of its two lists, or a test fails.
