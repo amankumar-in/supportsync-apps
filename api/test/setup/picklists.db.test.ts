@@ -36,6 +36,15 @@ describe.skipIf(!url)('picklists', () => {
     expect((await usesOfValue(admin, 'marital_status', 'zz_named')).map((u) => u.name)).toContain('ZZ report'); await expect(at.act(admin, 'delete_picklist_value', { key: 'marital_status', value: 'zz_named' })).rejects.toThrow(/used in 1 other place/); expect(await usesOfValue(admin, 'pronouns', 'zz_named')).toEqual([]);
     expect(((await at.act(admin, 'get_picklist_value_uses', { key: 'pronouns', value: 'zz_one' })) as any).records).toEqual([{ name: 'Member: Pronouns', n: 1 }]);
   });
+  it('replaces a value on every record that holds it, in one step', async () => {
+    await at.act(admin, 'add_picklist_values', { key: 'marital_status', labels: ['ZZ old', 'ZZ new'] });
+    const holders = [await member({ marital_status: 'zz_old' }), await member({ marital_status: 'zz_old' })]; const other = await member({ marital_status: 'zz_named' });
+    await expect(at.act(admin, 'replace_picklist_value', { key: 'marital_status', value: 'zz_old', with: 'zz_old' })).rejects.toThrow(/another active value/);
+    await expect(at.act(worker, 'replace_picklist_value', { key: 'marital_status', value: 'zz_old', with: 'zz_new' })).rejects.toThrow(/permission/);
+    expect(await at.act(admin, 'replace_picklist_value', { key: 'marital_status', value: 'zz_old', with: 'zz_new' })).toEqual({ changed: 2, left: 0 });
+    for (const m of holders) expect((await at.engine.getRecord(admin, 'member', String(m.id))).marital_status).toBe('zz_new');
+    expect((await at.engine.getRecord(admin, 'member', String(other.id))).marital_status).toBe('zz_named');
+  });
   it('keeps an inactive value on its record and refuses it on another, also where several can be chosen', async () => {
     await at.act(admin, 'change_picklist_value', { key: 'pronouns', value: 'zz_one', active: false }); await expect(member({ pronouns: 'zz_one' })).rejects.toThrow(/no longer in use/);
     const race = (await get('race')).options[0].value; const m = await member({ race: [race] }); await at.act(admin, 'change_picklist_value', { key: 'race', value: race, active: false }); const other = (await get('race')).options[1].value;

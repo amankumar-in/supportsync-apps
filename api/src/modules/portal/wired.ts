@@ -229,12 +229,12 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   }
   // A ride or an interpreter for this visit (PORT-219): one task per visit and need, which opens the appointment.
   if (ask === 'ride' || ask === 'interpreter') {
-    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`);
+    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up');
+  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
@@ -347,7 +347,7 @@ export async function callMeAboutForm(view: View, id: string) {
   // Staff read the task, so it names the form as they know it.
   const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
-  await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call');
+  await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call', `form_help:${form.id}`);
   return { ok: true };
 }
 

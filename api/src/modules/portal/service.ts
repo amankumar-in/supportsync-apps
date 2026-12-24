@@ -396,12 +396,16 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null, again?: string | null): Promise<string | null> {
   // "queue:<id>" puts the task in a team's queue, for whoever of them takes it.
   const queue = to?.startsWith('queue:') ? to.slice(6) : null;
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member. Entered by proxy`;
-    if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
+    if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) {
+      // Asked again while the task is open: one task, and new words are added to it.
+      if (again?.trim()) { const system = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id); const task = await getRecord(system, 'task', open.id, { system: true }); const words = String(task.description ?? ''); if (!words.includes(again.trim())) await updateRecord(system, 'task', open.id, { description: `${words}\n\nAsked again by ${who}: ${again.trim().slice(0, 1000)}` }, { system: true }); }
+      return open.id;
+    } }
     const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
@@ -816,7 +820,7 @@ export async function stopHelper(view: View, grantId: string) {
 export async function askAboutHelpers(view: View, note: string | null) {
   noPreview(view);
   if (!view.self) throw neutral();
-  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.');
+  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.', 'follow_up', `helper_talk:${view.member.id}`, null, null, clip(note, 1000));
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'helper_follow_up_requested' });
   return { ok: true };
 }
