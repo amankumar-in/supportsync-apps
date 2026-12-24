@@ -49,7 +49,7 @@ export async function receive(ctx: Ctx, deviceId: string | null, item: { id: str
     `insert into offline_item (id, agency_id, user_id, device_id, kind, state, reason, payload, object, record_id, member_id, made_at, received_at, reviewer_id, version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict (id) do nothing returning *`,
     [item.id, ctx.agency.id, ctx.user.id, deviceId, item.kind, state, more.reason ?? null, more.payload ?? null, more.object ?? null, more.record ?? null, member, madeAt, at, more.reviewer ?? null, more.version ?? null]);
   try {
-    if (!kind) throw new HttpError(400, 'invalid_input', 'This version of SupportSync does not know this kind of entry.');
+    if (!kind) throw new HttpError(400, 'invalid_input', 'This version of SupportSync doesn’t support this entry type.');
     const data = kind.input.parse(item.data); member = await kind.member(ctx, data);
     // Not theirs to open any more: that is for a supervisor, whatever sentence the save itself would give.
     if (member) await getRecord(ctx, 'member', member, { audit: false });
@@ -62,16 +62,16 @@ export async function receive(ctx: Ctx, deviceId: string | null, item: { id: str
     });
   } catch (error) {
     // Only an answer of ours is a decision. A fault of the server or the database leaves the item on the device, to be sent again.
-    if (error instanceof z.ZodError) problem = new HttpError(400, 'invalid_input', error.issues[0]?.message ?? 'Something in this entry is not right.'); else if (error instanceof HttpError && error.statusCode < 500) problem = error; else throw error;
+    if (error instanceof z.ZodError) problem = new HttpError(400, 'invalid_input', error.issues[0]?.message ?? 'This entry has an error.'); else if (error instanceof HttpError && error.statusCode < 500) problem = error; else throw error;
   }
   const state = stateOf(problem); const reviewer = state === 'held' ? ((await supervisorOf(ctx, ctx.user.id)) ?? (await administrator(ctx.agency.id, ctx.user.id))) : null;
-  const [r] = await line(state, { reason: state === 'held' ? 'You can no longer change this record. A supervisor decides about what you wrote.' : problem.message, payload: await sealJson(ctx.agency.id, item.data ?? null), reviewer }); if (!r) return (await seen())!;
-  await createTask(ctx, { subject: state === 'held' ? 'Decide about an entry that was written offline' : `Check an ${kind?.label ?? 'entry'} that was written offline`, assignee_id: reviewer ?? ctx.user.id, source: 'Offline', source_key: `offline:${item.id}:decide` });
+  const [r] = await line(state, { reason: state === 'held' ? 'You can no longer change this record. A supervisor will review what you wrote.' : problem.message, payload: await sealJson(ctx.agency.id, item.data ?? null), reviewer }); if (!r) return (await seen())!;
+  await createTask(ctx, { subject: state === 'held' ? 'Review an offline entry' : `Check an ${kind?.label ?? 'entry'} that was written offline`, assignee_id: reviewer ?? ctx.user.id, source: 'Offline', source_key: `offline:${item.id}:decide` });
   return answerOf(r);
 }
 
 defineAction({
-  name: 'send_offline_items', title: 'Send work done offline', effect: 'change', permission: [], description: 'Receives what a device kept while it had no connection. Each item is saved exactly once with the rights the person has now.',
+  name: 'send_offline_items', title: 'Send work done offline', effect: 'change', permission: [], description: 'Sync offline work'kept while it had no connection. Each item is saved exactly once with the rights the person has now.',
   input: z.object({ ...deviceInput, items: z.array(z.object({ id: z.uuid(), kind: z.string().max(40), made_at: z.iso.datetime({ offset: true }), data: z.unknown() })).min(1).max(50).describe('The items in the order they were made.') }),
   run: async (ctx, i) => { const d = await myDevice(ctx, i.device_id, i.device_token); const items: Answer[] = []; for (const item of i.items) items.push(await receive(ctx, d.id, { ...item, data: item.data })); return { items }; },
 });
@@ -98,12 +98,12 @@ defineAction({
 });
 
 defineAction({
-  name: 'decide_offline_item', title: 'Decide about an offline entry', effect: 'change', permission: [], description: 'Saves an entry that was written without a connection, or leaves it out with a reason. An author saves it over the newer version only after reading that one.',
+  name: 'decide_offline_item', title: 'Review an offline entry', effect: 'change', permission: [], description: 'Saves an entry that was written without a connection, or leaves it out with a reason. An author saves it over the newer version only after reading that one.',
   input: z.object({ id: z.uuid().describe('The entry.'), decision: z.enum(['save', 'leave_out']).describe('save: put it in the record. leave_out: do not keep it.'), data: z.unknown().optional().describe('The corrected entry, when something in it was wrong.'), reason: z.string().trim().max(500).optional().describe('Why it is left out.') }),
   run: async (ctx, i) => {
     const r = await openItem(ctx, i.id); const kind = kinds.get(r.kind); if (i.decision === 'leave_out' && !i.reason) throw new HttpError(400, 'invalid_input', 'Reason is required.');
     const done = await atOnce(async () => {
-      const [still] = await query<Row>(`select * from offline_item where id = $1 and ${OPEN} for update`, [r.id]); if (!still) throw conflict('Somebody already decided about this entry.');
+      const [still] = await query<Row>(`select * from offline_item where id = $1 and ${OPEN} for update`, [r.id]); if (!still) throw conflict('Someone already reviewed this entry.');
       const saved = i.decision === 'save' ? await kind!.run(ctx, kind!.input.parse(i.data ?? (await openJson(ctx.agency.id, r.payload!))), { madeAt: new Date(r.made_at), over: true, author: r.user_id }) : null;
       // The words are in the record now, or were left out on purpose: the list keeps only who decided what.
       await query(`update offline_item set state = $2, payload = null, object = $3, record_id = $4, decided_by = $5, decided_at = $6, decision = $7 where id = $1`, [r.id, saved ? 'saved' : 'dropped', saved?.object ?? null, saved?.id ?? null, ctx.user.id, now(), i.reason ?? null]); return saved;
