@@ -215,6 +215,8 @@ export async function openCell(input: { agencyId: string; planId: string; progra
     const [existing] = await query<{ id: string }>(`select id from pc_cell where agency_id = $1 and plan_id = $2 and program = $3`, [input.agencyId, input.planId, input.program]);
     return { id: existing!.id, created: false };
   }
+  // The plan arrives with it: its payer and the setup of its files, as SupportSync set the plan up once (exchange/plan-catalog.ts).
+  await inAgency(input.agencyId, async () => (await import('../../exchange/plan-catalog.js')).arrivePlan(input.agencyId, input.planId));
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
   await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Added at level 0.', who?.user.id ?? null, who?.user.name ?? 'System']);
   await recordChange(who, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `${label} added at readiness level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `${input.member ? 'Added' : 'SupportSync added'} ${label} at readiness level 0. You can work manually starting today.` }, Boolean(input.member));

@@ -37,6 +37,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pf_log: ['ways', 'Changes to the library of forms'],
   exchange_layout_edition: ['read', 'Editions of the state’s layouts for plan files'],
   exchange_value_list: ['read', 'Code lists the state names in its layouts for plan files'],
+  plan_catalog: ['read', 'Health plans as SupportSync set them up once: payer details and file settings'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
   platform_admin: ['ways', 'Operators'],

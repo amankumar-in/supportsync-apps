@@ -20,5 +20,6 @@ export async function consoleRoutes(app: FastifyInstance) {
   await app.register((await import('../modules/platform-console/sales/demos-http.js')).demoRoutes);
   await app.register((await import('../modules/guidance/http.js')).guidanceConsoleRoutes);
   await app.register((await import('../modules/exchange/console.js')).planFileLayoutRoutes);
+  await app.register((await import('../modules/exchange/plan-catalog.js')).planCatalogRoutes);
   await app.register((await import('../modules/planforms/library/http.js')).formLibraryRoutes);
 }

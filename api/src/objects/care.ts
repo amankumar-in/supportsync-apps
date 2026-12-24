@@ -108,6 +108,8 @@ defineObject({
     ref('organization_id', 'Organization', 'organization'),
     text('payer_id', 'Payer ID (claims)', { searchable: true }), text('eligibility_payer_id', 'Payer ID (eligibility)', { searchable: true }),
     text('edi_receiver_id', 'Receiver ID (ISA08)'), text('dhcs_plan_code', 'Plan code'),
+    // The plan of SupportSync's own catalog this payer was added from (exchange/plan-catalog.ts). It names no plan when the agency made the payer itself.
+    text('catalog_plan_id', 'Health plan in the catalog', { readOnly: true }),
     pick('incident_to_reporting', 'Incident-to reporting', 'incident_to_reporting'),
     pick('eligibility_transport', 'Eligibility check method', 'eligibility_transport', { default: 'default' }),
     text('eligibility_endpoint', 'Eligibility endpoint', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),

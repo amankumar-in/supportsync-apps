@@ -47,6 +47,8 @@ defineObject({
     num('version', 'Version', { readOnly: true }), json('holidays', 'Holidays of the plan', { readOnly: true }),
     // Changed only through the setup page, which checks the layout and keeps every version.
     text('schema_version', 'Layout version', { readOnly: true }), json('files', 'File packaging', { readOnly: true }), ref('copied_from_id', 'Cloned from', 'exchange_profile', { readOnly: true }),
+    // A setup that arrived from SupportSync's catalog of health plans, and the version of the catalog it holds (exchange/plan-catalog.ts).
+    text('catalog_plan_id', 'Health plan in the catalog', { readOnly: true }), num('catalog_version', 'Catalog version', { readOnly: true }),
     bool('is_reference', 'DHCS statewide layout', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Plan file setup', columns: 2, fields: ['name', 'payer_id', 'status', 'delivery_route', 'confirmation_ref', 'confirmed_on', 'confirmed_by', 'schema_version', 'copied_from_id', 'notes'] }],
