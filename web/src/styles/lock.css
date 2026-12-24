@@ -1,7 +1,7 @@
 /* The locked screen of staff (shell/ScreenLock.tsx). */
 .ss-is-locked body > *:not(.ss-lock) { visibility: hidden !important; }
 .ss-lock { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: var(--ss-24); overflow: auto; background: var(--ant-color-bg-layout); }
-.ss-lock-box { width: 100%; max-width: 380px; }
+.ss-lock-box { width: 100%; max-width: 24rem; }
 .ss-lock-box h1 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
 .ss-lock-who { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }
 .ss-lock-other.ant-btn { margin-top: var(--ss-16); padding: 0; }

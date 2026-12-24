@@ -25,7 +25,7 @@ describe.skipIf(!url)('receiving plan files', () => {
 
   beforeAll(async () => {
     uploads = mkdtempSync(path.join(tmpdir(), 'zztest-receiving-')); Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: uploads, EXCHANGE_SFTP_ZZTEST: 'zztest-not-a-real-secret' });
-    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); inbound = await import('../../src/modules/exchange/inbound.js'); profiles = await import('../../src/modules/exchange/profiles.js');
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); (await import('../../src/env.js')).env.UPLOAD_DIR = uploads; inbound = await import('../../src/modules/exchange/inbound.js'); profiles = await import('../../src/modules/exchange/profiles.js');
     packaging = await import('../../src/modules/exchange/packaging.js'); sftp = await import('../../src/modules/exchange/sftp.js'); pickup = await import('../../src/modules/exchange/pickup.js'); settings = await import('../../src/modules/exchange/settings.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const slug = `zztest-recv-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Receiving', slug, legalName: 'ZZTEST Receiving', npi: '1234567893' }); const pw = 'violet-Harbor-lamp-1!';

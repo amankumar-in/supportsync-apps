@@ -55,7 +55,7 @@ export function together(main: RolePart, more: RolePart[], timezone: string): { 
 export const reachOf = (ctx: { role: { record_access: Reach; reach?: (object: string) => Reach } }, object: string): Reach => ctx.role.reach?.(object) ?? ctx.role.record_access;
 
 /** The IDs of every role a person holds today. */
-export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> } }): string[] => ctx.role.held?.map((r) => r.id) ?? [ctx.role.id];
+export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> } }): string[] => (ctx.role.held?.map((r) => r.id) ?? [ctx.role.id]).filter(Boolean); // The system's own work holds no role.
 
 // ---------- What a role cannot be given ----------
 /** Decisions that must stay with a standard role, because the person who makes them must not be the one who asks. */

@@ -39,6 +39,8 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     companyId = (await company.ensureCompanyWorkspace(operator)).id;
     const agency = await one<Ctx['agency'] & Record<string, unknown>>(`select * from agency where id = $1`, [companyId]);
     sales = { ...(await (await import('../../src/modules/workflow/store.js')).systemCtx(companyId)), agency, user: operator.user } as Ctx;
+    // The code by email that a page for everybody asks for has its own test (scheduling/booking.db.test.ts).
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [companyId]);
     // An earlier run of this test may have left a page that points at another operator.
     await db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, JSON.stringify([userId])]).catch(() => db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, [userId]]));
   }, 180_000);

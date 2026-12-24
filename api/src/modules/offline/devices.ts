@@ -27,7 +27,7 @@ export interface Device { id: string; user_id: string; name: string; secret: Buf
 export const hashOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** A trainee's device keeps nothing (WORK-135), whatever a role was given; everybody else needs the permission, which no role has by itself (NFR-171). */
-export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && ctx.role.key !== 'trainee';
+export const mayKeep = (ctx: Ctx): boolean => ctx.can('offline.use') && !isTrainee(ctx);
 export function assertMayKeep(ctx: Ctx): void { if (!mayKeep(ctx)) throw forbidden(isTrainee(ctx) ? 'A trainee’s device keeps no member information.' : 'Your role cannot work offline. An administrator can allow it under Roles.'); }
 
 /** The device this request names, when it is this person's and still allowed. */

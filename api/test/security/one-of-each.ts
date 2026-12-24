@@ -41,6 +41,8 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
   const [workflow] = await query<{ id: string; version: string }>(`select definition_id as id, id as version from wf_definition_version where agency_id = $1 limit 1`, [sys.agency.id]); if (workflow) Object.assign(known, { definition: workflow.id, version: workflow.version });
   // A visit kept on a device belongs to a device, which names no member.
   known.device = (await query<{ id: string }>(`insert into offline_device (agency_id, user_id, name, token_hash, created_at, last_seen_at) values ($1, $2, 'ZZTEST', $3, $4, $4) returning id`, [sys.agency.id, by, crypto.randomUUID(), today]))[0]!.id;
+  // The basis for sharing between two programs names both, in the order of their numbers.
+  [known.program_a, known.program_b] = [await make('program', {}, 0), await make('program', {}, 0)].sort() as [string, string];
   // Whoever signs in to the member website has one account of their own.
   const reader = crypto.randomUUID(); await query(`insert into "user" (id, name, email) values ($1, 'ZZTEST reader', $2)`, [reader, `${reader}@zztest.example`]);
   for (const { t, cols } of own) {
@@ -50,5 +52,5 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
     await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, fill.map(([, v]) => v)).then(([row]) => { const id = (row as { id?: unknown } | undefined)?.id; if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) known[t] ??= id; }).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
     if (t === 'video_visit' && known.video_visit) known.visit = known.video_visit; // The tables of a visit come after it.
   }
-  delete known.visit; delete known.definition; delete known.version; delete known.device; return { all, failed };
+  delete known.visit; delete known.definition; delete known.version; delete known.device; delete known.program_a; delete known.program_b; return { all, failed };
 }

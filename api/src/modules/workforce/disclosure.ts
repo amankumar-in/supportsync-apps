@@ -23,7 +23,7 @@ const supervisorsOf = async (agencyId: string, userId: string) => (await query<{
 
 /** Refuses a trainee's note about a member who has not been told, or who asked for somebody else. */
 export async function assertDisclosed(ctx: Ctx, memberId: string): Promise<void> {
-  if (ctx.role.key !== 'trainee') return;
+  if (!inTraining(ctx)) return;
   const found = await answerOf(ctx.agency.id, memberId, ctx.user.id);
   if (!found) throw badRequest('Tell this member that you are a trainee and record their answer on the member’s page first.');
   if (found.answer !== 'accepts') throw badRequest('This member asked not to work with a trainee. Your supervisor reassigns them.');

@@ -96,7 +96,7 @@ export function checklistOf(ctx: Ctx, r: RecordRow, set: CriteriaSet = CRITERIA_
   }));
   return {
     version: set.version, notLoaded: CRITERIA_SETS.filter((x) => !x.loaded).map((x) => x.version), age, dateUsed: usedDate, ageGroup: age === null ? null : adult ? 'adult' : 'child', locked: (r.criteria_locked as { byName: string; at: string } | null) ?? null,
-    may: ctx.can('plan_form.attest') && ctx.role.key !== 'trainee', tables,
+    may: ctx.can('plan_form.attest') && !isTrainee(ctx), tables,
     otherPrograms: OTHER.map((e) => ({ id: e.id, label: e.label.replace('Individuals for Individuals', 'Individuals'), answer: (answers[e.id] ?? null) as 'yes' | 'no' | 'unsure' | null })),
     reviews: Array.isArray(r.criteria_history) ? (r.criteria_history as unknown[]).length : 0,
   };

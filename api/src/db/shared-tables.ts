@@ -43,6 +43,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_flag: ['ways', 'Feature flags'],
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],
+  pc_backup: ['ways', 'When the backups of the whole service last ran'],
   pc_incident: ['ways', 'Incidents of the service'],
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],

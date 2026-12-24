@@ -2,7 +2,7 @@
 
 /* PDF pages */
 .ss-pdf-pages { display: flex; flex-direction: column; gap: 12px; align-items: center; width: 100%; }
-.ss-pdf-page { position: relative; width: 100%; background: #fff; border: 1px solid var(--ant-color-border); box-shadow: var(--ant-box-shadow-tertiary); line-height: 0; }
+.ss-pdf-page { position: relative; width: 100%; background: white; border: 1px solid var(--ant-color-border); box-shadow: var(--ant-box-shadow-tertiary); line-height: 0; }
 .ss-pdf-zoom-125 .ss-pdf-page { width: 125%; }
 .ss-pdf-zoom-150 .ss-pdf-page { width: 150%; }
 .ss-pdf-zoom-200 .ss-pdf-page { width: 200%; }
@@ -31,10 +31,10 @@
 .ss-pdf-body > .ss-pdf-pages { flex: 1; min-width: 0; scroll-margin-top: var(--ss-48); }
 .ss-pdf-page { scroll-margin-top: calc(var(--ss-48) * 2); }
 .ss-pdf-thumbs { display: flex; flex-direction: column; gap: var(--ss-8); flex: 0 0 calc(var(--ss-48) * 2 + var(--ss-16)); position: sticky; top: calc(var(--ss-48) + var(--ss-8)); max-height: 65vh; overflow-y: auto; padding: var(--ss-4); }
-.ss-pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: var(--ss-4); padding: var(--ss-4); border: 2px solid transparent; border-radius: var(--ant-border-radius); background: var(--ss-surface-raised); color: var(--ss-ink); cursor: pointer; font-size: var(--ss-text-small, 12px); }
+.ss-pdf-thumb { display: flex; flex-direction: column; align-items: center; gap: var(--ss-4); padding: var(--ss-4); border: 2px solid transparent; border-radius: var(--ant-border-radius); background: var(--ss-surface-raised); color: var(--ss-ink); cursor: pointer; font-size: var(--ss-text-small); }
 .ss-pdf-thumb[aria-current] { border-color: var(--ant-color-primary); color: var(--ant-color-primary); }
-.ss-pdf-thumb-page { position: relative; display: block; width: 100%; background: #fff; border: 1px solid var(--ant-color-border); line-height: 0; }
+.ss-pdf-thumb-page { position: relative; display: block; width: 100%; background: white; border: 1px solid var(--ant-color-border); line-height: 0; }
 /* Where there is no room beside the page, the page number and its arrows do the jumping. */
-@container (max-width: 640px) { .ss-pdf-thumbs { display: none; } }
+@container (max-width: 40rem) { .ss-pdf-thumbs { display: none; } }
 .ss-pdf-zoom-125, .ss-pdf-zoom-150, .ss-pdf-zoom-200 { overflow-x: auto; align-items: flex-start; }
 .ss-pdf-scroll { overflow: auto; max-height: 70vh; background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }
