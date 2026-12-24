@@ -25,6 +25,7 @@ import { openRequest } from '../portal/wired.js';
 import { gate, linkRow, proveIdentity, splitToken } from './access.js';
 import { signNow } from './after.js';
 import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
+import { listEntries, openDefinition, openState, sendOpen, showEntry, showOpen, whoInput } from './open.js';
 import { qrCode, readCode, storeAnswerFile } from './files.js';
 import { ACCENTS, BACKGROUNDS, CHART_PLACES, reviewRecord, saveFormSettings, settingsNow, themeOf } from './governance.js';
 import { exportDictionary, listBlocks, proposeFromPdf, readDictionary, removeBlock, saveBlock } from './library.js';
@@ -191,10 +192,22 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/pdf-questions/:id', async (r) => proposeFromPdf(await requireMember(r), idParam(r)));
   app.post('/api/forms/qr', async (r) => {
     await requireMember(r);
-    const { url } = z.object({ url: z.string().max(400).regex(/^https?:\/\/[^\s]+\/form\/[A-Za-z0-9_-]+(\?kiosk=1)?$/) }).parse(r.body);
+    const { url } = z.object({ url: z.string().max(400).regex(/^https?:\/\/[^\s]+\/(?:form|web-form)\/[A-Za-z0-9_-]+(\?kiosk=1)?$/) }).parse(r.body);
     return qrCode(url);
   });
   app.post('/api/forms/scan-code', async (r) => { await requireMember(r); return oneFile(r, async (_name, received) => readCode(await (await import('node:fs/promises')).readFile(received.tmpPath))); });
+
+  // ----- Open to everybody -----
+  app.get('/api/forms/:id/open', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return openState(ctx, idParam(r)); });
+  app.get('/api/forms/received', async (r) => listEntries(await requireMember(r), z.object({ status: z.enum(['new', 'filed', 'discarded']).default('new') }).parse(r.query).status));
+  app.get('/api/forms/received/:id', async (r) => showEntry(await requireMember(r), idParam(r)));
+  const openToken = (r: FastifyRequest) => z.string().max(80).parse((r.params as { token: string }).token);
+  app.get('/api/public/open-forms/:token', async (r) => { limit(r, 300); return showOpen(openToken(r), z.object({ lang: langInput.optional() }).parse(r.query).lang); });
+  app.post('/api/public/open-forms/:token', async (r) => {
+    limit(r, 40);
+    return sendOpen(openToken(r), z.object({ who: whoInput, answers: answersInput, language: langInput.optional(), challenge: z.unknown().optional(), website: z.string().max(200).optional() }).parse(r.body));
+  });
+  app.get('/api/public/open-forms/:token/pdf/:field', async (r, reply) => { limit(r, 120); const { agencyId, def } = await openDefinition(openToken(r)); return inline(reply, await fileFor(agencyId, def, z.string().max(60).parse((r.params as { field: string }).field), z.object({ part: z.literal('captions').optional() }).parse(r.query).part), r.headers.range); });
 
   // ----- Filling in through a private link -----
   type T = { token: string };

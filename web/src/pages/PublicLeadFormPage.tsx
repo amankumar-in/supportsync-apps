@@ -2,15 +2,16 @@
 // and nothing of another company is loaded.
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
+import { solving, type Challenge } from '../lib/challenge';
 import { LeadFormFields, type AskedQuestion } from '../modules/crm/LeadFormFields';
 import { buildTheme } from '../theme';
 import { Nothing, Notice } from '../ui/Page';
 import '../styles/crm.css';
 
-interface PublicForm { agency: string; primaryColor: string | null; kind: 'member' | 'partner'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[] }
+interface PublicForm { agency: string; primaryColor: string | null; kind: 'member' | 'partner'; heading: string | null; intro: string | null; thanks: string | null; redirectUrl: string | null; consentText: string; privacyNoticeUrl: string | null; questions: AskedQuestion[]; challenge: Challenge }
 
 /** Which questions this device answered on this form before. Only their names are kept, never an answer. */
 const remembered = (token: string): string[] => { try { const v = JSON.parse(localStorage.getItem(`supportsync.form.${token}`) ?? '[]') as unknown; return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []; } catch { return []; } };
@@ -19,6 +20,8 @@ export function PublicLeadFormPage() {
   const { token = '' } = useParams(); const [params] = useSearchParams(); const [form] = Form.useForm();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['public-form', token], queryFn: () => api<PublicForm>(`/api/public/lead-forms/${token}`), retry: false });
   const [done, setDone] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [before] = useState(() => remembered(token));
+  // Worked out while the visitor is typing. One that ran out, or was used by a try that was refused, is replaced.
+  const sum = useRef<ReturnType<typeof solving> | null>(null); useEffect(() => { if (data && !sum.current) sum.current = solving(data.challenge); }, [data]);
   if (isLoading) return <main className="crm-public"><Skeleton active /></main>;
   if (error || !data) return <main className="crm-public">{error instanceof ApiError && error.status === 404 ? <Nothing title="This form is not available" /> : <Nothing title="The form could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />}</main>;
   const questions = data.questions.filter((q) => !(q.once && before.includes(q.key)));
@@ -26,7 +29,8 @@ export function PublicLeadFormPage() {
     setBusy(true); setProblem(null);
     const hidden = Object.fromEntries(data.questions.filter((q) => q.hidden && q.param && params.get(q.param)).map((q) => [q.key, params.get(q.param!)]));
     try {
-      await api(`/api/public/lead-forms/${token}`, { json: { ...values, ...hidden, answered: before } });
+      const send = async () => api(`/api/public/lead-forms/${token}`, { json: { ...values, ...hidden, answered: before, challenge: await sum.current } });
+      try { await send(); } catch (e) { if (!(e instanceof ApiError) || e.code !== 'challenge') throw e; sum.current = solving((await api<PublicForm>(`/api/public/lead-forms/${token}`)).challenge); await send(); }
       const answered = data.questions.filter((q) => q.once && values[q.key] !== undefined && values[q.key] !== null && values[q.key] !== '').map((q) => q.key);
       if (answered.length) try { localStorage.setItem(`supportsync.form.${token}`, JSON.stringify([...new Set([...before, ...answered])])); } catch { /* a browser that keeps nothing asks again */ }
       // Inside the agency's own page the whole window goes there, not only the frame.

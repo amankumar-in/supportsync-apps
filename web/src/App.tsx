@@ -38,6 +38,7 @@ const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then(
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
 const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const OpenFormPage = lazy(() => import('./modules/clinical/forms/OpenFormPage').then((m) => ({ default: m.OpenFormPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPublicPage').then((m) => ({ default: m.CheckInPublicPage })));
@@ -166,6 +167,7 @@ export function App() {
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/connect/:id" element={<ConnectPage />} />
             <Route path="/shared/:slug" element={<SharedRecordPage />} />
+            <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />

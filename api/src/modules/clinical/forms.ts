@@ -866,12 +866,16 @@ export function formFor(row: FillRow, def: FormDefinition, known = false, /** Th
 export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
 export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
+/** What somebody outside the agency sent, kept to the questions of the form: no signature, no value the server gives and nothing that was not asked. */
+export function cleanAnswers(def: FormDefinition, answers: Answers): Answers {
+  const known = new Set(allFields(def).map((f) => f.key));
+  return wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
+}
 export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[]; /** A helper filling it on the member website, by name. */ helper?: string | null; /** Their own record facts they were shown (ownFacts). */ facts?: Answers } = {}) {
   const lang = asLang(row.language);
   const at = now();
-  const known = new Set(allFields(def).map((f) => f.key));
   const before = memberAnswers(row);
-  const clean: Answers = wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
+  const clean = cleanAnswers(def, answers);
   // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));

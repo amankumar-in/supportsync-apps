@@ -97,3 +97,17 @@
 .cl-foot-left { margin-inline-end: auto; }
 @media (max-width: 600px) { .cl-foot .ant-btn { flex: 1; } }
 .cl-days.ant-input-number { width: calc(var(--ss-48) * 3.5); }
+
+/* A form open to everybody: who it is about, before its questions. */
+.cl-who > h2 { margin: 0 0 var(--ss-16); font-size: var(--ant-font-size-xl); }
+.cl-who-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+.cl-who-foot { color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) { .cl-who-pair { grid-template-columns: minmax(0, 1fr); } }
+/* What came in from outside, beside the members it can belong to. */
+.cl-got-rows { display: grid; gap: var(--ss-12); margin: 0 0 var(--ss-16); }
+.cl-got-rows > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cl-got-rows dt { color: var(--ant-color-text-secondary); }
+.cl-got-rows dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-match { display: flex; width: 100%; align-items: flex-start; margin: 0; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cl-match small { display: block; color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) { .cl-got-rows > div { grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); } }

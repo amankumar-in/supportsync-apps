@@ -62,6 +62,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'plan_form' && step === 'blank') return `/plan-forms/${id}?page=${day}`;
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
+  if (kind === 'form_entry') return `/forms?tab=received&entry=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if (kind === 'restricted_opening') return '/compliance?tab=restricted-access';
   if (kind === 'sensitive_tag') return '/compliance?tab=restricted-access&view=tags';

@@ -27,6 +27,8 @@ export interface FillingProps {
   storageKey: string;
   /** A staff device handed to the person for this one turn: nothing of theirs stays on it, so no printed or saved copy either. */
   shared?: boolean;
+  /** Nothing is saved before it is sent (a form open to everybody), so the page does not say that it is. */
+  transient?: boolean;
   lang: Lang;
   save: (answers: Answers, submit: boolean, confirmed: string[]) => Promise<Sent>;
   upload?: (field: string, file: File) => Promise<FileValue>;
@@ -44,7 +46,7 @@ export interface FillingProps {
 type Words = Record<'saved' | 'saving' | 'offline' | 'review' | 'send' | 'next' | 'back' | 'edit' | 'done' | 'doneSub' | 'sign' | 'print' | 'fix' | 'expires' | 'checkTitle' | 'step' | 'carried' | 'confirmed' | 'yes', string>;
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, shared, lang, save, upload, findAddress, assets, onSent, onSign, after }: FillingProps) {
+export function Filling({ view, storageKey, shared, transient, lang, save, upload, findAddress, assets, onSent, onSign, after }: FillingProps) {
   const def = view.definition; const t = useMemo(() => formWords(def, lang) as Words, [def, lang]);
   const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
@@ -139,7 +141,7 @@ export function Filling({ view, storageKey, shared, lang, save, upload, findAddr
   return (
     <div className="cl-fill" lang={languageTag(lang)} dir={directionOf(lang)}>
       <Progress percent={percent} size="small" showInfo={false} aria-label={`${percent}%`} />
-      <div className="cl-fill-state" role="status" aria-live="polite">{state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'en' || lang === 'es' ? `${lang}-US` : languageTag(lang), { month: 'short', day: 'numeric', year: 'numeric' })}`}{oneByOne && !review && steps.length > 1 && ` · ${at + 1} ${t.step} ${steps.length}`}</div>
+      <div className="cl-fill-state" role="status" aria-live="polite">{transient ? '' : state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'en' || lang === 'es' ? `${lang}-US` : languageTag(lang), { month: 'short', day: 'numeric', year: 'numeric' })}`}{oneByOne && !review && steps.length > 1 && `${transient ? '' : ' · '}${at + 1} ${t.step} ${steps.length}`}</div>
       <Notice of={[
         problem && { tone: 'bad', title: problem },
         showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },

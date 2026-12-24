@@ -1,5 +1,6 @@
 // A person who asks about a program with a sensitive tag before anybody made a referral: the lead from a website form, its eligibility checks, tasks, requests and
 // appointments are closed like a restricted referral, until it becomes a member. Every person is fictional.
+import { solved } from '../challenge.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { fixture, type Fixture } from '../compliance/fixture.js';
 
@@ -10,7 +11,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a lead about a sensitive progra
   const ask = async (person: string, method: string, url: string, payload?: unknown, open?: string) => { const r = await app.inject({ method, url, payload, headers: { origin: 'http://localhost:5173', cookie: who[person]?.cookie ?? '', ...(open ? { 'x-restricted-open': open } : {}) } }); let body: any = null; try { body = r.json(); } catch { /* a file */ } return { status: r.statusCode as number, body, text: r.body as string }; };
   const act = async (person: string, name: string, input: unknown, open?: string) => { const r = await ask(person, 'POST', `/api/actions/${name}`, input, open); return { ...r, out: r.body?.result ?? r.body }; };
   const open = async (person: string, record: string) => { const r = await act(person, 'open_restricted_records', { object: 'lead', record_id: record, reason: 'care_coordination', details: 'ZZTEST calling the person back' }); expect(r.status, r.text).toBe(200); return r.out.id as string; };
-  const send = (extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, headers: { origin: 'http://localhost:5173' }, payload: { first_name: NAME, last_name: 'Zztestlast', phone: '8055550188', need: NEED, consent: true, ...extra } });
+  const send = async (extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/public/lead-forms/${token}`, headers: { origin: 'http://localhost:5173' }, payload: { challenge: await solved(app, `/api/public/lead-forms/${token}`), first_name: NAME, last_name: 'Zztestlast', phone: '8055550188', need: NEED, consent: true, ...extra } });
   const row = async (id = lead) => (await f.db.query<any>(`select * from o_lead where id = $1`, [id]))[0];
   beforeAll(async () => {
     f = await fixture(process.env.TEST_DATABASE_URL!); scope = await import('../../src/db/scope.js'); app = await (await import('../../src/app.js')).buildApp({ logger: false }); (await import('../../src/modules/casework/engine.js')).installCasework();
