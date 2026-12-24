@@ -85,7 +85,7 @@ export function AppointmentPublicPage() {
             </Space>
           )}
           {!a.can_cancel && !cancelled && !a.proposed && <Typography.Paragraph type="secondary" className="calp-note">{t.call} {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a> : t.agency}.</Typography.Paragraph>}
-          {a.language_help && <Typography.Paragraph type="secondary" className="calp-note calb-desc">{a.language_help}</Typography.Paragraph>}
+          {a.language_help && <Typography.Paragraph type="secondary" className="calp-note calb-desc ss-gap-top">{a.language_help}</Typography.Paragraph>}
         </div>
         )}
         <Modal open={cancelOpen} title={t.sure} okText={t.cancel} okButtonProps={{ danger: true, loading: busy }} cancelText={t.keep} onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>

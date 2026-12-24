@@ -376,11 +376,11 @@ function MemberWork({ task }: { task: TaskRow }) {
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
   // Known before the call starts, so that an interpreter is on the line (NFR-194).
-  const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? label('language', spoken) : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
+  const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? `Speaks ${label('language', spoken)}` : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
   return (
     <div className="tk-work">
       {phone ? <span className={notes.length ? 'tk-work-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a> {notes.join(', ')}</span> : <span>No phone</span>}
-      {speaks && <span className="tk-work-alert">{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
+      {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
       <Link to={`/o/member/${task.member_id}`}>Open member</Link>
       {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}
     </div>
