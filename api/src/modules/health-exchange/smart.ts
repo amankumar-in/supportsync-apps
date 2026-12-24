@@ -67,10 +67,10 @@ export interface AppInput { name: string; kind: AppKind; redirect_uris: string[]
 const mayManage = (ctx: Ctx) => { if (!ctx.can('setup.integrations')) throw forbidden('Only an administrator can manage connected apps.'); };
 
 export async function saveApp(ctx: Ctx, id: string | null, input: AppInput): Promise<{ app: AppRow; secret: string | null }> {
-  mayManage(ctx); const before = id ? await appById(ctx.agency.id, id) : null; if (before && before.kind !== input.kind) throw badRequest('The kind of app cannot be changed. Add a new app.');
+  mayManage(ctx); const before = id ? await appById(ctx.agency.id, id) : null; if (before && before.kind !== input.kind) throw badRequest('The app type can’t be changed. Add a new app.');
   const system = input.kind === 'system'; if (!system && !input.redirect_uris.length) throw badRequest('Enter at least one redirect address.');
   for (const u of [...input.redirect_uris, ...(input.launch_url ? [input.launch_url] : [])]) { const problem = redirectProblem(u); if (problem) throw badRequest(problem); }
-  if (system && !input.organization_id) throw badRequest('Choose the organization that runs this system. The sharing check needs it.'); if (system && !input.purpose) throw badRequest('Choose the purpose.');
+  if (system && !input.organization_id) throw badRequest('Choose the organization that runs this system. It’s required for sharing checks.'); if (system && !input.purpose) throw badRequest('Choose the purpose.');
   if (input.organization_id && !(await query(`select 1 from o_organization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.organization_id])).length) throw badRequest('Choose an organization on file.');
   if (!input.resources.length) throw badRequest('Choose what this app may read.'); const keys = input.keys ? publicKeysOf(input.keys) : before?.keys ?? null;
   const scopes = input.resources.map((r) => `${context[input.kind]}/${r}.rs`).join(' '); const wantsSecret = !before && !keys && (system || input.confidential === true); const plain = wantsSecret ? secret() : null; const at = now();
@@ -84,7 +84,7 @@ export async function saveApp(ctx: Ctx, id: string | null, input: AppInput): Pro
 }
 export async function newSecret(ctx: Ctx, id: string): Promise<string> {
   mayManage(ctx); const app = await appById(ctx.agency.id, id); if (!app.secret_hash) throw badRequest('This app does not use a client secret.'); const plain = secret();
-  await query(`update fhir_app set secret_hash = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, id, hashOf(plain)]); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'connected_app', recordId: id, recordLabel: app.name, summary: 'New client secret made. The old one stopped working.' }); return plain;
+  await query(`update fhir_app set secret_hash = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, id, hashOf(plain)]); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'connected_app', recordId: id, recordLabel: app.name, summary: 'New client secret created. The old one no longer works.' }); return plain;
 }
 export async function setAppStatus(ctx: Ctx, id: string, on: boolean): Promise<void> {
   mayManage(ctx); const app = await appById(ctx.agency.id, id); await query(`update fhir_app set status = $3, disabled_at = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, id, on ? 'active' : 'off', on ? null : now()]);

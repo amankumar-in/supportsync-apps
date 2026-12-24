@@ -95,7 +95,7 @@ export async function decideItems(ctx: Ctx, id: string, decisions: Decision[]) {
         await setItem(ctx, i, 'open', null, null, null); changed += 1; continue;
       }
       if (i.state !== 'open') throw conflict('Someone already decided this entry.');
-      const object = OBJECT_OF[i.kind]; if (!object) throw badRequest('This entry is kept with the original only.');
+      const object = OBJECT_OF[i.kind]; if (!object) throw badRequest('This entry can only be kept with the original.');
       if (d.choice === 'leave_out') { await setItem(ctx, i, 'left_out', null, null, d.reason ?? null); changed += 1; continue; }
       if (i.entry.data.cancelled && d.choice === 'add') throw badRequest('The sender canceled this.');
       const compared: Compared = compareEntry(i.entry, (await chartOf(ctx, String(r.member_id), new Set([i.kind]))).get(i.kind) ?? []);
@@ -136,8 +136,8 @@ async function setItem(ctx: Ctx, i: ItemRow, state: ItemRow['state'], object: st
 export async function finishReview(ctx: Ctx, id: string, reason: string | null): Promise<RecordRow> {
   const r = await assertOpenRecord(ctx, id); if (!r.member_id) throw badRequest('Confirm the member first.');
   const items = await itemsOf(ctx, id); const open = items.filter((i) => i.state === 'open' && OBJECT_OF[i.kind]);
-  if (open.some((i) => i.restricted) && !ctx.can('phi.sensitive')) throw forbidden('This record has restricted entries. Someone who may see them finishes the review.');
-  if (open.length && !reason?.trim()) throw badRequest(`${count(open.length, 'entry has', 'entries have')} no decision. Give a reason for leaving them out.`);
+  if (open.some((i) => i.restricted) && !ctx.can('phi.sensitive')) throw forbidden('This record has restricted entries. Someone with access must finish the review.');
+  if (open.length && !reason?.trim()) throw badRequest(`${count(open.length, 'entry has', 'entries have')} no decision. Enter a reason for leaving them out.`);
   for (const i of open) await setItem(ctx, i, 'left_out', null, null, reason!.trim());
   await closeTask(ctx, `${RECORD}:${id}:review`); const n = (s: ItemRow['state']) => items.filter((i) => i.state === s).length;
   return sysUpdate(ctx, RECORD, id, { status: 'done', to_review: 0, reviewed_by: ctx.user.id, reviewed_at: now().toISOString() }, `Reviewed: ${n('added')} added, ${n('updated')} updated, ${n('in_chart')} already in the chart, ${n('left_out')} left out`);
