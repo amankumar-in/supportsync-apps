@@ -41,11 +41,11 @@ export function SettingsPage() {
         <Form.Item name="community_care" valuePropName="checked"><Checkbox>The agency is a licensed community care facility (Title 22, section 80075)</Checkbox></Form.Item>
       </Section>
       <Section title="Orders and results">
-        <div className="md-two"><Form.Item name="results_reviewer_id" label="Reviewer for results ordered outside the agency"><Select allowClear showSearch={searchBox(d.prescribers.length)} options={options(d.prescribers)} /></Form.Item><Form.Item name="overdue_days" required rules={[{ required: true, message: 'A result is overdue after is required.' }]} label="A result is overdue after"><InputNumber min={1} max={365} suffix="days" className="ss-full" /></Form.Item></div>
+        <div className="md-two"><Form.Item name="results_reviewer_id" label="Reviewer for results ordered outside the agency"><Select allowClear showSearch={searchBox(d.prescribers.length)} options={options(d.prescribers)} /></Form.Item><Form.Item name="overdue_days" required rules={[{ required: true, message: 'Enter when a result becomes overdue.' }]} label="A result is overdue after"><InputNumber min={1} max={365} suffix="days" className="ss-full" /></Form.Item></div>
       </Section>
       <Section title="When members see results in the app">
-        <div className="md-three"><Form.Item name="result_release" required label="Usual rule"><Select aria-label="Usual rule" options={RELEASE} /></Form.Item></div>
-        <div className="md-three">{BY_TYPE.map(([k, label]) => <Form.Item key={k} name={['by_type', k]} label={label} required><Select options={[{ value: 'default', label: 'Usual rule' }, ...RELEASE]} /></Form.Item>)}</div>
+        <div className="md-three"><Form.Item name="result_release" required label="Default rule"><Select aria-label="Default rule" options={RELEASE} /></Form.Item></div>
+        <div className="md-three">{BY_TYPE.map(([k, label]) => <Form.Item key={k} name={['by_type', k]} label={label} required><Select options={[{ value: 'default', label: 'Default rule' }, ...RELEASE]} /></Form.Item>)}</div>
         <p className="md-quiet">A restricted result is shared only after a provider reviews it and chooses to share it.</p>
       </Section>
     </Form>
