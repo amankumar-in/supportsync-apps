@@ -460,8 +460,9 @@ export const triggerSchema: z.ZodType<Trigger> = z.union([
   z.object({ type: z.literal('inactivity'), days: z.number().int().min(1).max(3650) }),
 ]);
 
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[] }
-export const ruleBodySchema = z.object({ trigger: triggerSchema, conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(30) });
+/** `more`: other things that also start the rule. `otherwise`: the other branch, run when the conditions are not met. */
+export interface RuleBody { trigger: Trigger; more?: Trigger[]; conditions?: ConditionGroup; actions: Action[]; otherwise?: Action[] }
+export const ruleBodySchema = z.object({ trigger: triggerSchema, more: z.array(triggerSchema).max(4).optional(), conditions: conditionGroupSchema.optional(), actions: z.array(actionSchema).min(1).max(30), otherwise: z.array(actionSchema).max(30).optional() });
 
 // ---------- Approval processes ----------
 

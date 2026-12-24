@@ -83,7 +83,7 @@ export type Trigger =
   | { type: 'record_created' } | { type: 'record_updated' } | { type: 'field_changed'; field: string; to?: unknown; from?: unknown } | { type: 'stage_changed'; to?: string; from?: string }
   | { type: 'date_reached'; field: string; offset?: { amount: number; unit: 'calendar_days' | 'business_days' | 'hours'; direction: 'before' | 'after' } }
   | { type: 'schedule'; frequency: 'daily' | 'weekly'; time: string; weekday?: number } | { type: 'inactivity'; days: number };
-export interface RuleBody { trigger: Trigger; conditions?: ConditionGroup; actions: Action[] }
+export interface RuleBody { trigger: Trigger; more?: Trigger[]; conditions?: ConditionGroup; actions: Action[]; otherwise?: Action[] }
 export interface Rule { id: string; name: string; description: string | null; object: string; category: 'automation' | 'assignment' | 'escalation'; enabled: boolean; version: number; body: RuleBody; run_count: number; last_run_at: string | null; last_status: string | null; triggerSummary: string; objectLabel: string; seed_key?: string | null; updated_at?: string }
 export interface ActionResult { index: number; type: string; status: 'would_do' | 'done' | 'skipped' | 'failed' | string; detail: string; data?: unknown }
 export interface TestResult { status: 'dry_run' | 'conditions_not_met'; conditionsMet: boolean; conditions: Array<{ field: string; op: string; expected: unknown; actual: unknown; passed: boolean }>; results: ActionResult[]; triggerNote: string | null }
