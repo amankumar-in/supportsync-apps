@@ -18,7 +18,7 @@ export interface FieldDef {
   sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
   visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
   /** Settings of the agency's own fields (api/src/platform/types.ts says what each means). */
-  decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; display?: 'rating' | 'duration'; formula?: string; rollup?: object; problem?: string;
+  decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; offers?: { key: string; from: string }; display?: 'rating' | 'duration'; formula?: string; rollup?: object; problem?: string;
 }
 export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }

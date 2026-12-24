@@ -231,7 +231,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
       id: String(r.id), number: r.number, kind: r.kind, user_id: r.user_id, person: r.person ?? (r.kind === 'individual' ? null : 'The agency'), payer_id: r.payer_id, payer: r.payer, status: r.status, submitted_date: submitted, decision_date: decided,
       effective_date: effective, end_date: end, follow_up_date: dayOf(r.follow_up_date), recredentialing_due: dayOf(r.recredentialing_due), revalidation_due: dayOf(r.revalidation_due), provider_number: r.provider_number,
       active_today: r.status === 'approved' && Boolean(effective) && effective! <= today && (!end || end >= today),
-      days_pending: submitted && !decided && ['submitted', 'in_process'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
+      days_pending: submitted && !decided && ['submitted', 'in_process', 'waitlisted'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
       turnaround: submitted && decided ? daysBetween(submitted, decided) : null, follow_up_overdue: Boolean(r.follow_up_date) && dayOf(r.follow_up_date)! < today && !['approved', 'denied', 'ended'].includes(String(r.status)),
       renewal: expiryStatus(recred, today, settings.reminderDays),
     };
@@ -241,21 +241,22 @@ export async function enrollmentDashboard(ctx: Ctx) {
   for (const l of list) {
     const key = String(l.payer_id ?? 'none');
     const entry = byPayer.get(key) ?? { payer: String(l.payer ?? 'No payer'), pending: 0, approved: 0 };
-    if (['not_started', 'submitted', 'in_process'].includes(String(l.status))) entry.pending += 1;
+    if (['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))) entry.pending += 1;
     if (l.active_today) entry.approved += 1;
     byPayer.set(key, entry);
   }
   return {
     today, list, byPayer: [...byPayer.values()],
-    counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
+    counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
     medianTurnaroundDays: turnarounds.length ? turnarounds[Math.floor((turnarounds.length - 1) / 2)]! : null,
   };
 }
 
 /** Is this provider's enrollment with a payer active on a date? Billing can call this before releasing a charge. */
-export async function enrollmentActive(agencyId: string, userId: string, payerId: string, onDate: string): Promise<{ active: boolean; known: boolean }> {
-  const rows = await query<{ status: string; effective_date: unknown; end_date: unknown }>(`select status, effective_date, end_date from o_payer_enrollment where agency_id = $1 and payer_id = $2 and deleted_at is null and (user_id = $3 or kind <> 'individual')`, [agencyId, payerId, userId]);
-  const active = rows.some((r) => r.status === 'approved' && dayOf(r.effective_date) && dayOf(r.effective_date)! <= onDate && (!r.end_date || dayOf(r.end_date)! >= onDate));
+export async function enrollmentActive(agencyId: string, userId: string, payerId: string, onDate: string, only: { /** The member's county: an enrollment for named counties counts only there. */ county?: string | null; /** The person's own enrollment decides where there is one (a doula). */ own?: boolean } = {}): Promise<{ active: boolean; known: boolean }> {
+  const all = await query<{ status: string; effective_date: unknown; end_date: unknown; kind: string | null; counties: string[] | null }>(`select status, effective_date, end_date, kind, counties from o_payer_enrollment where agency_id = $1 and payer_id = $2 and deleted_at is null and (user_id = $3 or kind <> 'individual')`, [agencyId, payerId, userId]);
+  const own = only.own ? all.filter((r) => r.kind === 'individual') : []; const rows = own.length ? own : all;
+  const active = rows.some((r) => r.status === 'approved' && (!only.county || !r.counties?.length || r.counties.includes(only.county)) && dayOf(r.effective_date) && dayOf(r.effective_date)! <= onDate && (!r.end_date || dayOf(r.end_date)! >= onDate));
   return { active, known: rows.length > 0 };
 }
 

@@ -60,7 +60,7 @@ list('wf_screening_list', 'List checked', [
   c('license_board', 'State license board'), c('npdb', 'National Practitioner Data Bank'), c('nppes', 'NPI registry (NPPES)'), c('other', 'Other'),
 ]);
 list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
-list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
+list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('waitlisted', 'Waitlisted', 'gold'), c('approved', 'Approved', 'green'), c('suspended', 'Suspended', 'red'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
 list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
@@ -223,6 +223,52 @@ list('wf_cost_code', 'Cost code', []);
 
 // ----- Credentials -----
 list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
+// How a person qualifies to give one of the preventive benefits (worker-rules.ts). Certificates, CPR and training stay where they are kept and are read from there.
+list('wf_worker_benefit', 'Service', [c('chw', 'Community health worker'), c('doula', 'Doula'), c('asthma', 'Asthma preventive services')], true);
+list('wf_chw_pathway', 'Qualified by', [c('certificate', 'CHW certificate'), c('experience', 'Work experience (2,000 hours)')], true);
+list('wf_doula_pathway', 'Qualified by', [c('training', 'Training'), c('experience', 'Experience (five years)')], true);
+list('wf_asthma_pathway', 'Qualified by', [c('license', 'Professional license'), c('certificate', 'Asthma certificate')], true);
+const forService = (...of: string[]) => ({ visibleWhen: { field: 'benefit', in: of } }); const neededFor = (of: string) => ({ ...forService(of), requiredWhen: [{ field: 'benefit', in: [of] }] }); const whenChw = { visibleWhen: { field: 'chw_pathway', in: ['experience'] } }; const doulaTrained = { visibleWhen: { field: 'doula_pathway', in: ['training'] } };
+const doulaExperienced = { visibleWhen: { field: 'doula_pathway', in: ['experience'] } }; const asthmaTrained = { visibleWhen: { field: 'asthma_pathway', in: ['certificate'] } };
+const WORKER_ONLY: Record<string, string[]> = { chw: ['chw_pathway', 'hours_worked', 'hours_from', 'hours_to', 'first_visit_on', 'skills_training', 'lived_experience'], doula: ['doula_pathway', 'training_hours', 'births_supported', 'years_experience', 'letters'], asthma: ['asthma_pathway', 'contact_hours'] };
+defineObject({
+  key: 'program_qualification', label: 'Program qualification', plural: 'Program qualifications', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'PQ', writePermission: 'credentialing.manage', route: '/workforce/credentials',
+  description: 'How a staff member qualifies for community health worker, doula or asthma services', nameTemplate: '{number}',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), pick('benefit', 'Service', 'wf_worker_benefit', { required: true }),
+    pick('chw_pathway', 'Qualified by', 'wf_chw_pathway', neededFor('chw')), pick('doula_pathway', 'Qualified by', 'wf_doula_pathway', neededFor('doula')), pick('asthma_pathway', 'Qualified by', 'wf_asthma_pathway', neededFor('asthma')),
+    ref('credential_id', 'Certificate', 'staff_credential', { ...forService('chw', 'asthma'), offers: { key: 'user_id', from: 'user_id' } }),
+    num('hours_worked', 'Hours worked', { min: 0, max: 100000, ...whenChw }), date('hours_from', 'Hours from', whenChw), date('hours_to', 'Hours to', whenChw), date('first_visit_on', 'First visit to a Medi-Cal member', whenChw), bool('skills_training', 'Skills training completed', whenChw),
+    bool('lived_experience', 'Lived experience confirmed', forService('chw')),
+    num('training_hours', 'Doula training hours', { min: 0, max: 5000, ...doulaTrained }), num('births_supported', 'Births supported', { min: 0, max: 10000, ...doulaTrained }), num('years_experience', 'Years of doula experience in the last seven years', { min: 0, max: 7, ...doulaExperienced }), num('letters', 'Letters of recommendation', { min: 0, max: 50, ...doulaExperienced }),
+    num('contact_hours', 'Face-to-face client contact on asthma (hours)', { min: 0, max: 10000, ...asthmaTrained }),
+    user('supervisor_id', 'Supervising provider', forService('chw', 'asthma')), text('supervisor_name', 'Supervising provider outside the agency', { maxLength: 200, ...forService('chw', 'asthma') }),
+    ref('document_id', 'Proof', 'document'), date('ended_on', 'Last day in this service'), area('notes', 'Notes'),
+  ],
+  sections: [
+    { key: 'main', label: 'Qualification', columns: 2, fields: ['user_id', 'benefit', 'chw_pathway', 'doula_pathway', 'asthma_pathway', 'credential_id', 'hours_worked', 'first_visit_on', 'hours_from', 'hours_to', 'skills_training', 'lived_experience', 'training_hours', 'births_supported', 'years_experience', 'letters', 'contact_hours'] },
+    { key: 'more', label: 'Supervision and proof', columns: 2, fields: ['supervisor_id', 'supervisor_name', 'document_id', 'ended_on', 'notes'] },
+  ],
+  listColumns: ['number', 'user_id', 'benefit', 'supervisor_id', 'ended_on'],
+  rowFilter: (ctx, param) => (['credentialing.manage', 'credentialing.read', 'workforce.manage', 'workforce.hr'].some((p) => ctx.can(p)) ? null : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, 'credentials')})`),
+  hooks: {
+    beforeSave: async (ctx, next, existing) => {
+      const value = merged(next, existing); const b = String(value('benefit') ?? '');
+      if (existing) for (const k of ['user_id', 'benefit']) if (next[k] !== undefined && next[k] !== existing[k]) throw fieldError(k, 'This stays as it was entered. Add another qualification instead.');
+      if (!value(`${b}_pathway`)) throw fieldError(`${b}_pathway`, 'Qualified by is required.');
+      if (value('hours_from') && value('hours_to') && String(value('hours_to')) < String(value('hours_from'))) throw fieldError('hours_to', 'The end can’t be before the start.');
+      if (value('supervisor_id') && value('supervisor_id') === value('user_id')) throw fieldError('supervisor_id', 'Choose somebody else as the supervising provider.');
+      if (value('credential_id')) {
+        const [c1] = await ctx.query<{ user_id: string | null }>(`select user_id from o_staff_credential where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, value('credential_id')]);
+        if (!c1 || c1.user_id !== value('user_id')) throw fieldError('credential_id', 'This certificate belongs to somebody else.');
+      }
+      if (!existing) { const [same] = await ctx.query(`select 1 from o_program_qualification where agency_id = $1 and user_id = $2 and benefit = $3 and deleted_at is null and ended_on is null`, [ctx.agencyId, value('user_id'), b]); if (same) throw fieldError('benefit', 'This person already has a qualification for this service. Edit that one.'); }
+      // What belongs to another service does not stay behind it.
+      for (const [of, keys] of Object.entries(WORKER_ONLY)) if (of !== b) for (const k of keys) if (value(k) !== null && value(k) !== undefined) next[k] = null;
+    },
+  },
+});
+
 // Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
 defineObject({
   key: 'clearance_override', label: 'Clearance override', plural: 'Clearance overrides', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'CO', addOnly: true, kept: true, writePermission: 'credentialing.manage', route: '/workforce/credentials',
@@ -343,10 +389,11 @@ defineObject({
     date('effective_date', 'Effective date'), date('end_date', 'End date'), text('provider_number', 'Payer provider ID'), bool('on_claims', 'Send ID on claims', { visibleWhen: { field: 'kind', in: ['group', 'site_addition'] } }),
     date('recredentialing_due', 'Recredentialing due date'), date('revalidation_due', 'Revalidation due date'),
     text('payer_contact', 'Payer contact'), json('contact_log', 'Contact log', { }), ref('document_id', 'Document', 'document'),
+    multi('counties', 'Counties', 'county_ca'),
     ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Enrollment', columns: 3, fields: ['number', 'kind', 'user_id', 'payer_id', 'site_id', 'status', 'provider_number', 'on_claims'] },
+    { key: 'main', label: 'Enrollment', columns: 3, fields: ['number', 'kind', 'user_id', 'payer_id', 'counties', 'site_id', 'status', 'provider_number', 'on_claims'] },
     { key: 'dates', label: 'Dates', columns: 3, fields: ['application_date', 'submitted_date', 'follow_up_date', 'decision_date', 'effective_date', 'end_date', 'recredentialing_due', 'revalidation_due'] },
     { key: 'more', label: 'Contact and notes', columns: 2, fields: ['payer_contact', 'document_id', 'follow_up_task_id', 'notes'] },
   ],
@@ -384,7 +431,7 @@ defineObject({
   nameField: 'title',
   fields: [
     text('title', 'Title', { required: true, searchable: true }), text('issuer', 'Issuer', { searchable: true }),
-    pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
+    pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), multi('counts_for', 'Counts as training for', 'wf_worker_benefit'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
     num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('credit_hours', 'Credit hours', { min: 0, max: 200, help: 'As printed by the issuer.' }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
     text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
@@ -395,7 +442,7 @@ defineObject({
     ref('document_id', 'Course file', 'document'), text('permission_reference', 'Written permission of the plan', { maxLength: 200, visibleWhen: { field: 'owner_type', in: ['plan'] }, help: 'Letter, email or contract section that allows a copy.' }), date('permission_on', 'Permission date', { visibleWhen: { field: 'owner_type', in: ['plan'] } }),
   ],
   sections: [
-    { key: 'main', label: 'Course', columns: 3, fields: ['number', 'title', 'issuer', 'owner_type', 'category', 'format', 'link', 'language', 'hours', 'credit_hours', 'recurrence_months', 'status', 'pack', 'document_id', 'permission_reference', 'permission_on'] },
+    { key: 'main', label: 'Course', columns: 3, fields: ['number', 'title', 'issuer', 'owner_type', 'category', 'counts_for', 'format', 'link', 'language', 'hours', 'credit_hours', 'recurrence_months', 'status', 'pack', 'document_id', 'permission_reference', 'permission_on'] },
     { key: 'version', label: 'Version', columns: 3, fields: ['version', 'material_change'] },
     { key: 'text', label: 'Description', columns: 1, fields: ['description', 'note', 'attestation_text'] },
   ],

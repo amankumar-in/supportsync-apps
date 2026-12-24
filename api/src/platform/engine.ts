@@ -766,7 +766,7 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
     `select t.id, ${nameExpr(object.base)} || case when ${retired} then ' (' || replace(t."${chooses ? out.field : 'id'}"::text, '_', ' ') || ')' else '' end as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${chooses ? `${retired}, ` : ''}${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
     sql.params,
   );
-  const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(0, 4)}`; };
+  const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${usDay(d)}`; };
   const members = about ? rows.map((r) => r.member_id).filter((id): id is string => Boolean(id)) : []; const open = members.length ? await visibleIds(ctx, 'member', members) : new Set<string>(); const names = open.size ? await linkedNames(ctx, 'member', [...open]) : new Map<string, string>();
   const day = (v: unknown) => (v ? usDay(typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10)) : null);
   return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled', subtitle: [r.name?.includes(String(r.number)) ? null : r.number, r.member_id ? names.get(r.member_id) : null, dated ? day(r[dated]) : null, dob(r.date_of_birth)].filter(Boolean).join(', ') || null }));

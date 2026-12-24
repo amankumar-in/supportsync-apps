@@ -225,11 +225,11 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.data;
   const SHOWS: Array<[string, string, (e: Enrollments['list'][number]) => boolean]> = [
-    ['open', 'Pending', (e) => ['not_started', 'submitted', 'in_process'].includes(e.status)], ['late', 'Follow-up overdue', (e) => e.follow_up_overdue], ['active', 'Active', (e) => e.active_today],
-    ['renew', 'Renewals due', (e) => !['current', 'no_expiry'].includes(e.renewal.status)], ['denied', 'Denied', (e) => e.status === 'denied'], ['ended', 'Ended', (e) => e.status === 'ended'], ['all', 'All', () => true],
+    ['open', 'Pending', (e) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(e.status)], ['late', 'Follow-up overdue', (e) => e.follow_up_overdue], ['active', 'Active', (e) => e.active_today],
+    ['renew', 'Renewals due', (e) => !['current', 'no_expiry'].includes(e.renewal.status)], ['suspended', 'Suspended', (e) => e.status === 'suspended'], ['denied', 'Denied', (e) => e.status === 'denied'], ['ended', 'Ended', (e) => e.status === 'ended'], ['all', 'All', () => true],
   ];
   const rows = d.list.filter(SHOWS.find(([key]) => key === status)![2]);
-  const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', submitted: 'blue', in_process: 'gold' };
+  const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', suspended: 'red', submitted: 'blue', in_process: 'gold', waitlisted: 'gold' };
   return (
     <div className="wf-stack">
       <div className="wf-filters">

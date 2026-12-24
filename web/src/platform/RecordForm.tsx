@@ -11,7 +11,7 @@ import { useFormDraft } from '../lib/form-draft';
 import { useChosen } from '../lib/lookup';
 import { useSaveRecord } from '../lib/records';
 import { resultOf } from '../lib/pipeline';
-import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import type { FieldDef, Filter, ObjectDef, RecordRow } from '../lib/types';
 import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
 import { FieldValue } from './FieldValue';
@@ -233,7 +233,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
   const visible = (field: FieldDef) => (!field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field))) && (!field.underAge || youngerThan(values?.[field.underAge.field], field.underAge.years));
   // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
-  const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
+  const goesWith = (field: FieldDef): { among?: string[] | null; first?: string; filters?: Filter[] } => {
+    if (field.offers) return { filters: [{ field: field.offers.key, op: 'eq', value: valueOf(field.offers.from) }] };
     const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
     const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   };

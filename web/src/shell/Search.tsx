@@ -31,7 +31,7 @@ export function GlobalSearch() {
     const onKey = (event: KeyboardEvent) => {
       const at = event.target as HTMLElement;
       if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(at.tagName) && !at.isContentEditable)) {
-        event.preventDefault(); const phone = document.querySelector<HTMLButtonElement>('.fr-look[aria-expanded="false"]'); if (phone?.offsetParent) phone.click(); window.setTimeout(() => ref.current?.focus(), 0);
+        event.preventDefault(); const phone = document.querySelector<HTMLButtonElement>('.fr-look[aria-expanded="false"]'); if (phone?.offsetParent) { phone.click(); window.setTimeout(() => ref.current?.focus(), 0); } else ref.current?.focus(); // At once, so that no letter typed right after is lost.
       }
     };
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
@@ -47,11 +47,11 @@ export function GlobalSearch() {
       ...data.near.map((g) => ({ label: `Did you mean one of these ${g.label.toLowerCase()}?`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })), { label: null, options: [{ value: `words:${term}`, label: <span className="fr-again"><Icon name="search" />{data.groups.length || data.alike.length || data.near.length ? 'All results' : `No matches for “${term}”. See options`}</span> as ReactNode }] }];
   return (
     <AutoComplete
-      className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={setOpen} onSearch={(v) => { setText(v); setOpen(true); }} popupMatchSelectWidth={420} defaultActiveFirstOption={false}
+      className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={setOpen} onSearch={(v) => { setText(v); setOpen(true); }} classNames={{ popup: { root: 'fr-found' } }} popupMatchSelectWidth={420} defaultActiveFirstOption={false}
       onSelect={(value: string) => { const at = value.indexOf(':'); const object = value.slice(0, at); const rest = value.slice(at + 1); if (object === 'words') { setText(rest); all(rest); return; } if (typed) seen(term); setText(''); setOpen(false); navigate(recordPath(object, rest)); }}
       notFoundContent={text.trim().length >= 2 && isFetching ? <Skeleton active title={false} paragraph={{ rows: 3, width: '100%' }} aria-label="Searching" /> : null}
     >
-      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} onKeyDown={(e) => { if (e.key === 'Enter' && !document.querySelector('.ss-global-search [aria-activedescendant], .ant-select-item-option-active')) { e.preventDefault(); all(text); } }} />
+      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} onKeyDown={(e) => { if (e.key === 'Enter' && !document.querySelector('.fr-found .ant-select-item-option-active')) { e.preventDefault(); all(text); } }} />
     </AutoComplete>
   );
 }

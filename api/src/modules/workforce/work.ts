@@ -70,15 +70,18 @@ export async function assignable(ctx: Ctx, programId: string | null, memberId: s
   // The days each person works, from the working hours in effect today. No working hours on file: null, not "never".
   const hours = await query<{ staff_id: string; hours: Record<string, unknown[]> | null }>(`select staff_id, hours from o_staff_availability where agency_id = $1 and deleted_at is null and is_template is not true and coalesce(status, 'active') = 'active' and (effective_from is null or effective_from <= $2) and (effective_to is null or effective_to >= $2)`, [ctx.agency.id, today]);
   const days = new Map<string, Set<string>>(); for (const h of hours) for (const [day, blocks] of Object.entries(h.hours ?? {})) if (Array.isArray(blocks) && blocks.length) days.set(h.staff_id, (days.get(h.staff_id) ?? new Set()).add(day));
+  const able = staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key));
+  // Community health worker, doula and asthma programs ask for a qualification of their own: said here, and never a reason to refuse (PROG-152).
+  const { workerWarnings } = await import('./worker-files.js'); const open = await workerWarnings(ctx, able.map((s) => s.user_id), programId, today);
   const people = [];
-  for (const p of staff.filter((s) => isActive(s) && s.account_status === 'active' && roles.has(s.role_key))) {
+  for (const p of able) {
     const [credential, training] = await Promise.all([credentialGate(ctx.agency.id, p.user_id, 'schedule'), trainingGate(ctx.agency.id, p.user_id, programId, payers)]);
     const { led: caseload, backup } = loads.get(p.user_id) ?? NO_CASES;
     const blocked = credential.allowed ? null : credential.message;
     people.push({
       user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, languages: p.languages, specialties: p.specialties, populations: p.populations, availability: p.availability_note, days: days.has(p.user_id) ? [...days.get(p.user_id)!] : null, in_program: programId ? p.program_ids.includes(programId) : null,
       caseload, backup, capacity: p.caseload_capacity, open_slots: p.caseload_capacity == null ? null : Math.max(0, p.caseload_capacity - caseload), over_capacity: p.caseload_capacity != null && caseload >= p.caseload_capacity,
-      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed,
+      away_until: dayOf(away.find((a) => a.user_id === p.user_id)?.end_date), blocked, warning: blocked ? null : [open.get(p.user_id), credential.message, training.message].filter(Boolean).join(' ') || null, training: !blocked && !training.allowed, qualification: !blocked && open.has(p.user_id),
     });
   }
   // Most room first; people who cannot be assigned last.
