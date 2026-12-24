@@ -2,6 +2,7 @@ import { keepSeen } from './modules/portal/service.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { refuseWhileReadOnly } from './modules/platform-console/read-only.js';
 import { closedNow } from './modules/platform-console/service.js';
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
 import { hideProgramIds, seesCodes } from './platform/program-name.js';
@@ -121,6 +122,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if (!request.url.startsWith('/api/') || /^\/api\/(console|status|auth|messaging\/webhooks)\b/.test(request.url)) return; const m = await closedNow().catch(() => null); if (!m) return;
     return reply.header('retry-after', String(Math.max(30, Math.ceil((new Date(m.ends_at).getTime() - now().getTime()) / 1000)))).code(503).send({ code: 'maintenance', message: 'SupportSync is closed for maintenance.', until: m.ends_at });
   });
+  // Read-only mode for everybody: nothing is saved, whatever way it comes. One agency's own is asked where the agency is known (lib/context.ts, portal/service.ts).
+  app.addHook('preHandler', async (request) => { await refuseWhileReadOnly(request, null); });
   // The same change sent twice is made once. A kept answer is read again only by a sign-in that is still open.
   registerRequestKeys(app, async (request) => {
     const found = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }); if (!found) { if (openWay(request.url)) return; throw new HttpError(401, 'unauthenticated', 'Sign in to continue.'); }

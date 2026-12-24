@@ -10,11 +10,11 @@ import { formatClock, formatDate, zoned } from '../lib/format';
 import { Icon } from '../ui/Icon';
 import '../styles/lock.css';
 
-export interface ServiceNotice { maintenance: Array<{ id: string; title: string; text: string | null; starts_at: string; ends_at: string; closed: boolean; now: boolean }>; incidents: Array<{ id: string; title: string; severity: number }> }
+export interface ServiceNotice { /** Nobody can save, all can look up. */ read_only?: boolean; maintenance: Array<{ id: string; title: string; text: string | null; starts_at: string; ends_at: string; closed: boolean; now: boolean }>; incidents: Array<{ id: string; title: string; severity: number }> }
 type Lang = 'en' | 'es';
 const WORDS = {
-  en: { planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
-  es: { planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
+  en: { reading: 'Read-only for now. You can look up, print and export, but not save.', readingPlain: 'You can read everything here, but nothing can be sent or changed right now. Please call if it cannot wait.', planned: 'Planned maintenance', running: 'Maintenance is under way until', closed: 'The app will be closed.', slow: 'Some pages may be slow.', hide: 'Dismiss', status: 'System status', trouble: 'Some pages may not work right now. We are working on it.', to: 'to' },
+  es: { reading: '', readingPlain: 'Aquí puede leer todo, pero por ahora no se puede enviar ni cambiar nada. Llame si no puede esperar.', planned: 'Mantenimiento programado', running: 'Mantenimiento en curso hasta', closed: 'El sitio estará cerrado.', slow: 'Algunas páginas pueden tardar más.', hide: 'Cerrar', status: 'Estado del sistema', trouble: 'Es posible que algunas páginas no funcionen en este momento. Estamos trabajando para resolverlo.', to: 'a' },
 };
 const HIDDEN = 'ss.maintenanceSeen';
 const seen = (): string[] => { try { return JSON.parse(localStorage.getItem(HIDDEN) ?? '[]') as string[]; } catch { return []; } };
@@ -27,6 +27,7 @@ export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNo
   const day = (at: string) => (lang === 'es' ? new Intl.DateTimeFormat('es-US', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${zoned(at).format('YYYY-MM-DD')}T12:00:00Z`)) : formatDate(at)); const moment = (at: string) => `${day(at)}, ${formatClock(at)}`;
   const over = (m: ServiceNotice['maintenance'][number]) => `${moment(m.starts_at)} ${w.to} ${day(m.starts_at) === day(m.ends_at) ? formatClock(m.ends_at) : moment(m.ends_at)}`;
   return <>
+    {notice.read_only && <section className="tk-run" aria-label={w.status} role="status"><Icon name="lock" /><span>{plain ? w.readingPlain : w.reading}</span></section>}
     {(plain ? notice.incidents.slice(0, 1) : notice.incidents).map((i) => <section key={i.id} className="tk-run" aria-label={w.status} role="status"><Icon name="warning" /><span>{plain ? w.trouble : i.title}</span>{!plain && <span className="tk-run-do"><a href="/status" target="_blank" rel="noreferrer">{w.status}</a></span>}</section>)}
     {notice.maintenance.filter((m) => m.now || !hidden.includes(m.id)).map((m) => <section key={m.id} className="tk-run" aria-label={w.planned} role="status"><Icon name="settings" />
       <span>{m.now ? `${w.running} ${formatClock(m.ends_at)}. ${w.slow}` : `${w.planned}: ${over(m)}. ${m.closed ? w.closed : w.slow}`}{m.text && !plain ? ` ${m.text}` : ''}</span>

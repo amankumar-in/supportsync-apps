@@ -83,7 +83,7 @@ export const leaveQuickly = (to?: string | null) => { dropTyped(); void papi('/a
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
-  typed_key?: string;
+  typed_key?: string; read_only?: boolean;
   places?: Array<{ id: string; name: string }>;
   place?: string;
   confirm_contact?: boolean;

@@ -1,4 +1,5 @@
 import { assertTraineeStays } from '../platform/trainee-limits.js';
+import { refuseWhileReadOnly } from '../modules/platform-console/read-only.js';
 import type { SensitiveTag } from '../platform/sensitive.js';
 import { dayIn } from './agency-date.js';
 import { MORE_ROLES, OWN_MEMBERS, type Reach, type RolePart, together } from '../platform/staff-roles.js';
@@ -85,7 +86,7 @@ export const sessionMark = (id: string): string => createHash('sha256').update(i
 
 /** The signed-in person's access inside one agency. The web app names the agency in the x-agency-id header. */
 export async function requireMember(request: FastifyRequest): Promise<Ctx> {
-  const ctx = await across('sign-in', () => memberOf(request));
+  const ctx = await across('sign-in', () => memberOf(request)); await refuseWhileReadOnly(request, ctx.agency.id);
   // From here on the database shows this request nothing but this agency.
   enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, clock: deviceTime(request), ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Tagged records stay closed unless this request names what the person opened with a reason.

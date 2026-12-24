@@ -1,6 +1,7 @@
 // Parts of the note editor: labelled fields, goals addressed, billing, the sign dialog, version history,
 // the reference side panel and the amendment dialog.
 import { AddAuthorization } from '../../members/AddAuthorization';
+import { afterOutage } from '../../../platform/AfterOutage';
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { RollbackOutlined } from '@ant-design/icons';
 import type { JSONContent } from '@tiptap/core';
@@ -106,8 +107,8 @@ export function BillingSection({ note, set, disabled, marks, codes: offered, uni
 export function SignDialog({ open, onClose, view, template, cosign, flush, onSigned }: {
   open: boolean; onClose: () => void; view: NoteView; template: FormDefinition | null; cosign: { required: boolean; reason: string | null }; flush: (extra?: Partial<NoteRow>) => Promise<boolean>; onSigned: () => void;
 }) {
-  const { meta, can } = useMeta(); const { message } = App.useApp(); const note = view.note; const copied = note.copied_fields?.fields ?? []; const steps = (note.next_steps ?? []).filter((s) => s.text.trim()).length;
-  const [attest, setAttest] = useState(false); const [reviewed, setReviewed] = useState(false); const [askCosign, setAskCosign] = useState(note.cosign_requested === true); const [cosignerId, setCosignerId] = useState<string | null>(null); const [lateReason, setLateReason] = useState(note.late_entry_reason ?? ''); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { meta, can } = useMeta(); const { message } = App.useApp(); const note = view.note; const outage = afterOutage(meta, 'note', { ...note }); const copied = note.copied_fields?.fields ?? []; const steps = (note.next_steps ?? []).filter((s) => s.text.trim()).length;
+  const [attest, setAttest] = useState(false); const [reviewed, setReviewed] = useState(false); const [askCosign, setAskCosign] = useState(note.cosign_requested === true); const [cosignerId, setCosignerId] = useState<string | null>(null); const [lateReason, setLateReason] = useState(note.late_entry_reason ?? (outage ? `System outage from ${formatDateTime(outage.from)} to ${formatDateTime(outage.to)}` : '')); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const [was, setWas] = useState(open); if (was !== open) { setWas(open); if (open) { setAttest(false); setReviewed(false); setError(null); } }
   const willCosign = cosign.required || askCosign; const chosen = cosignerId ?? note.cosigner_id ?? view.supervisor?.id ?? null; const mayNotSign = !can('notes.sign') && !willCosign;
   const ready = attest && (Boolean(note.copied_fields?.sections?.length) || !copied.length || reviewed) && (!note.late_entry || lateReason.trim().length >= 3) && !mayNotSign;
