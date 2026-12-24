@@ -18,8 +18,8 @@ const field = (name, label, { type = 'text', needed = false, complete = '', half
 const choices = (name, legend, options) => `<fieldset class="picks"><legend>${legend} <small>(optional)</small></legend>${options.map((o) => `<label><input type="checkbox" name="${name}" value="${o}"><span>${o}</span></label>`).join('')}</fieldset>`
 /** The server emails the answers (server/forms.mjs), which knows the same names. */
 const form = ({ kind, button, message, thanks, more = '' }) => `<div class="form-box">
-  <form data-contact data-kind="${kind}" method="post" action="/send" novalidate>
-    <noscript><p class="form-problem">Please turn on JavaScript in your browser to use this form.</p></noscript>
+  <form data-contact${s.SALES_EMAIL ? ` data-email="${esc(s.SALES_EMAIL)}"` : ''} method="post" action="/send">
+    <input type="hidden" name="kind" value="${kind}">
     ${field('first_name', 'First name', { needed: true, complete: 'given-name' })}
     ${field('last_name', 'Last name', { needed: true, complete: 'family-name' })}
     ${field('email', 'Work email', { type: 'email', needed: true, complete: 'email' })}
@@ -218,9 +218,19 @@ const accessibility = {
   }),
 }
 
+/** Where a form leads in a browser that did not load site.js. */
+const sent = {
+  path: '/sent/', index: false, title: 'Thank you | SupportSync', description: 'We received your message.',
+  body: `<section class="lost"><div class="wrap"><h1>Thank you</h1><p class="lead">We received your message and will get back to you.</p><div class="actions"><a class="btn btn-solid" href="/">Go to the homepage</a></div></div></section>`,
+}
+const notSent = {
+  path: '/not-sent/', index: false, title: 'Your message was not sent | SupportSync', description: 'Your message could not be sent.',
+  body: `<section class="lost"><div class="wrap"><h1>Your message was not sent</h1><p class="lead">Go back to the form, check your answers, and try again.${s.SALES_EMAIL ? ` You can also email ${mail(s.SALES_EMAIL)}.` : ''}</p><div class="actions"><a class="btn btn-solid" href="/contact/">Go to the form</a></div></div></section>`,
+}
+
 const notFound = {
   path: '/404.html', index: false, title: 'Page not found | SupportSync', description: 'This page does not exist or has moved.',
   body: `<section class="lost"><div class="wrap"><h1>We can’t find that page</h1><p class="lead">The page may have moved, or the address may be incorrect.</p><div class="actions"><a class="btn btn-solid" href="/">Go to the homepage</a><a class="btn btn-dark" href="/contact/">Contact us</a></div><p class="lost-links"><a href="/product/ehr/">EHR</a><a href="/product/crm/">CRM</a><a href="/product/billing-and-claims/">Billing and claims</a><a href="/programs/enhanced-care-management/">Enhanced Care Management</a><a href="/help/">Help</a></p></div></section>`,
 }
 
-export default [security, start, about, contact, demo, help, privacy, terms, accessibility, notFound]
+export default [security, start, about, contact, demo, help, privacy, terms, accessibility, sent, notSent, notFound]

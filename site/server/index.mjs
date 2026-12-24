@@ -10,7 +10,7 @@ import { createForms } from './forms.mjs'
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.woff2': 'font/woff2' }
 const SAFE = {
   'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'referrer-policy': 'strict-origin-when-cross-origin',
-  'content-security-policy': "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  'content-security-policy': "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self'",
 }
 /** Menus, not pages: whoever shortens an address of a page below them comes to the homepage. */
 const MENUS = ['/product', '/programs']
@@ -41,7 +41,7 @@ export function createSite({ folder, env = process.env, fetch: post = fetch, log
     if (path === '/health') return answer(response, 200, { 'content-type': 'text/plain' }, 'ok')
     if (home && String(request.headers.host ?? '').toLowerCase().replace(/:\d+$/, '') === `www.${home.hostname}`) return answer(response, 301, { location: `${home.origin}${request.url.startsWith('/') && !request.url.startsWith('//') ? request.url : '/'}` })
     if (path === '/send') {
-      if (request.method === 'POST') return void forms(request, (status, body) => answer(response, status, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify(body)))
+      if (request.method === 'POST') return void forms(request, (status, body, location) => location ? answer(response, 303, { location }) : answer(response, status, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify(body)))
       return page(request, response, 404, files.get('/404.html'))
     }
     if (!['GET', 'HEAD'].includes(request.method)) return answer(response, 405, { allow: 'GET, HEAD' })

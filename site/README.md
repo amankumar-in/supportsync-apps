@@ -1,6 +1,6 @@
 # The public website
 
-Plain HTML without dependencies. `node site/build.mjs` writes 26 pages into `site/dist`.
+Plain HTML without dependencies. `node site/build.mjs` writes 28 pages into `site/dist`.
 
 | What | Where |
 | --- | --- |

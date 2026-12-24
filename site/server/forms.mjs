@@ -50,6 +50,7 @@ const visitorOf = (request) => String(request.headers['cf-connecting-ip'] ?? Str
 /** One person has a whole range of version 6 addresses. */
 const network = (address) => (address.includes(':') && !address.includes('.') ? address.split(':').slice(0, 4).join(':') : address)
 
+const fromForm = (body) => { const given = new URLSearchParams(body); return { ...Object.fromEntries(given), days: given.getAll('days'), times: given.getAll('times'), consent: given.has('consent') } }
 const readBody = (request) => new Promise((resolve, reject) => {
   const parts = []; let size = 0
   request.on('data', (part) => { size += part.length; if (size <= MAX_BYTES) parts.push(part) })
@@ -87,14 +88,17 @@ export function createForms({ env, fetch: post, log }) {
     if (!response.ok) { const said = await response.json().catch(() => null); throw new Error(`The email service answered ${response.status} ${said?.error?.code ?? ''} ${said?.error?.details?.[0]?.code ?? ''}`.trim()) }
   }
 
-  return async (request, answer) => {
+  return async (request, reply) => {
+    const plain = /^application\/x-www-form-urlencoded\b/i.test(request.headers['content-type'] ?? '')
+    /** A browser that did not load the script sends the form itself and gets a page back. */
+    const answer = (status, body) => reply(status, body, plain ? (status === 200 ? '/sent/' : '/not-sent/') : null)
     try {
       // Another website cannot send through this form: a browser says where the page came from.
       const site = request.headers['sec-fetch-site']
       if (site && site !== 'same-origin') return answer(403, { message: 'Use the form on our website.' })
-      if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return answer(415, { message: 'Use the form on our website.' })
+      if (!plain && !/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return answer(415, { message: 'Use the form on our website.' })
       let raw
-      try { raw = JSON.parse(await readBody(request)) } catch { return answer(400, { message: 'The message could not be read.' }) }
+      try { const body = await readBody(request); raw = plain ? fromForm(body) : JSON.parse(body) } catch { return answer(400, { message: 'The message could not be read.' }) }
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return answer(400, { message: 'The message could not be read.' })
       if (raw.website) return answer(200, { ok: true }) // people never see this field, so a robot filled it in
       const message = read(raw)

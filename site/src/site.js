@@ -11,6 +11,7 @@ document.addEventListener('keydown', (e) => {
 // The contact form and the demo request. The server answers with the field that is wrong.
 const form = document.querySelector('form[data-contact]')
 if (form) {
+  form.noValidate = true // the messages below take the place of the browser's own
   const note = form.querySelector('[role="alert"]')
   const say = (text) => { note.textContent = text; note.hidden = !text }
   form.addEventListener('submit', async (e) => {
@@ -28,7 +29,7 @@ if (form) {
     button.disabled = true
     try {
       const data = new FormData(form)
-      const given = { ...Object.fromEntries(data), kind: form.dataset.kind, days: data.getAll('days'), times: data.getAll('times'), consent: data.has('consent') }
+      const given = { ...Object.fromEntries(data), days: data.getAll('days'), times: data.getAll('times'), consent: data.has('consent') }
       const answer = await fetch('/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(given) })
       if (answer.ok) {
         const done = document.getElementById('sent')
@@ -42,7 +43,7 @@ if (form) {
         field.focus()
         return say(problem.message)
       }
-      say(answer.status === 429 ? 'You have sent several messages. Please try again later.' : 'Your message could not be sent. Please try again in a few minutes.')
+      say(answer.status === 429 ? 'You have sent several messages. Please try again later.' : `Your message could not be sent. Please try again in a few minutes${form.dataset.email ? `, or email ${form.dataset.email}` : ''}.`)
     } catch {
       say('Your message could not be sent. Check your internet connection and try again.')
     } finally {

@@ -64,6 +64,12 @@ test('line breaks cannot change the subject or the sender', async () => {
   await send({ first_name: 'Pat\r\nBcc: x@y.test', company: 'A\nB' })
   assert.doesNotMatch(mails[0].body.subject + mails[0].body.reply_to[0].name, /[\r\n]/)
 })
+test('a browser without the script sends the form too', async () => {
+  const plain = (body) => call('/send', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'cf-connecting-ip': `198.51.100.${++n}` }, body: String(new URLSearchParams(body)) })
+  const a = await plain([...Object.entries({ ...good, kind: 'demo', consent: 'on' }), ['days', 'Monday'], ['days', 'Friday']])
+  assert.equal(a.status, 303); assert.equal(a.headers.location, '/sent/'); assert.match(mails[0].body.textbody, /Preferred days: Monday, Friday/)
+  assert.equal((await plain({ ...good, email: 'x' })).headers.location, '/not-sent/'); assert.equal(mails.length, 1)
+})
 test('robots, other websites and floods', async () => {
   assert.equal((await send({ website: 'x' })).status, 200); assert.equal(mails.length, 0)
   assert.equal((await send({}, { 'sec-fetch-site': 'cross-site' })).status, 403)
