@@ -660,6 +660,14 @@ export async function messageFile(view: View, fileId: string, proven = true): Pr
   return row;
 }
 
+/** Messages from the team not opened yet, one line per conversation with the time of the newest (COMM-240). It says who wrote, never what. */
+export async function newMessageLines(view: View): Promise<Array<{ id: string; name: string; n: number; at: Date }>> {
+  if (!allowed(view, { scope: 'messages' }).allow) return [];
+  const lines = new Map<string, { id: string; name: string; n: number; at: Date }>();
+  for (const m of await myMessages(view)) if (m.direction === 'out' && !m.read_at) lines.set(m.thread_id, { id: m.thread_id, name: m.author_name.split(' ')[0]!, n: (lines.get(m.thread_id)?.n ?? 0) + 1, at: m.created_at });
+  return [...lines.values()];
+}
+
 export async function unreadMessages(view: View): Promise<number> {
   if (!allowed(view, { scope: 'messages' }).allow) return 0;
   return view.self ? appUnread(view.agency.id, personOf(view)) : (await myMessages(view)).filter((m) => m.direction === 'out' && !m.read_at).length;

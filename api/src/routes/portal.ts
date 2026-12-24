@@ -59,19 +59,26 @@ const note = z.object({ note: z.string().max(1000).nullable().optional() });
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
-  const [todos, toSign, forms, appointments, unread, fresh, balance, offerTexts] = await Promise.all([
+  const [todos, toSign, forms, appointments, messages, results, balance, offerTexts, documents] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [], reading: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
     quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),
-    quiet(() => portal.unreadMessages(view), 0),
-    quiet(() => newResults(view), 0),
+    quiet(() => portal.newMessageLines(view), [] as Awaited<ReturnType<typeof portal.newMessageLines>>),
+    quiet(() => newResults(view), { n: 0, at: null as Date | null }),
     // What the member owes, for someone who may see bills (PORT-076). The sum itself comes from memberAccount.
     view.scopes.includes('billing') ? quiet(async () => { const b = await portalBilling(view); return b.available ? b.balance : 0; }, 0) : 0,
     quiet(() => wired.offerTextAgreement(view), false),
+    quiet(() => wired.listDocuments(view), { available: false, documents: [] } as Awaited<ReturnType<typeof wired.listDocuments>>),
   ]);
   const visitsToAnswer = appointments.upcoming.filter((a) => a.can_confirm && a.response === 'no_reply').length;
-  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, unread, newResults: fresh, balance };
+  // What arrived and was not opened yet, newest first (COMM-240).
+  const news = [
+    ...messages.map((m) => ({ kind: 'message' as const, id: m.id, at: m.at.toISOString(), n: m.n, name: m.name })),
+    ...(documents.documents as Array<{ id: string; name: string; date: string; is_new: boolean }>).filter((d) => d.is_new).map((d) => ({ kind: 'document' as const, id: d.id, at: String(d.date), n: 1, name: d.name })),
+    ...(results.at ? [{ kind: 'result' as const, id: 'results', at: results.at.toISOString(), n: results.n, name: '' }] : []),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */

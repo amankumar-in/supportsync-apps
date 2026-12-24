@@ -356,3 +356,12 @@ describe('assignment', () => {
   });
   it('reads mentions', () => expect(mentionIds('Hi @[Avery Admin](u_1) and @[Lee](u-2) and @[Avery Admin](u_1)')).toEqual(['u_1', 'u-2']));
 });
+
+describe('details that must not leave the secure inbox', () => {
+  it('are found in Spanish as in English (COMM-113)', async () => {
+    const { detectDetails } = await import('../../src/modules/messaging/rules.js');
+    expect(detectDetails('Su diagnóstico y sus medicamentos están listos')).toEqual(['a diagnosis or medication']);
+    expect(detectDetails('Fecha de nacimiento: 02/03/1980')).toEqual(['a date of birth']);
+    expect(detectDetails('Por favor llámenos para su cita del martes')).toEqual([]);
+  });
+});

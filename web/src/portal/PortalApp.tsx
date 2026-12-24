@@ -19,7 +19,7 @@ import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
-import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
+import { acting, agencyHint, atPlace, leaveQuickly, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
 import { ConsentsPage } from './consents';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
@@ -53,7 +53,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const navigate = useNavigate();
   const queries = useQueryClient();
   const person = me.acting;
-  interface Tab { to: string; label: string; icon: IconName; end?: boolean; show: boolean }
+  interface Tab { to: string; label: string; icon: IconName; end?: boolean; show: boolean; count?: number }
   const all: Tab[] = [
     { to: '/my', label: t.home, icon: 'home', end: true, show: true },
     { to: '/my/messages', label: t.messages, icon: 'chat', show: Boolean(person?.scopes.includes('messages')) },
@@ -67,7 +67,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   // The agency's own name for a part stands in place of ours.
   const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
-  const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label }));
+  const home = useQuery({ queryKey: ['portal-home', me.acting?.member_id], queryFn: () => papi<Home>('/api/portal/home'), refetchInterval: 60_000 }).data;
+  const waiting: Record<string, number> = { '/my': home ? home.todos.length + home.toSign.length + home.forms.length + home.visitsToAnswer : 0, '/my/messages': home?.unread ?? 0 };
+  const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label, count: waiting[x.to] ?? 0 }));
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); void forgetPlan(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useBrand(me.agency?.color); const mine = usePlaces(); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
@@ -82,7 +84,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // Somebody who also works here, or runs SupportSync, goes back to that side from the same place as signing out.
   const other = mine.find((p) => p !== 'member');
   const out = <>{other && <Button icon={<Icon name="swap" />} onClick={() => { choosePlace(other); navigate(HOME[other]); }}>{t.staffSide}</Button>}<Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button></>;
-  const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
+  const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}{Boolean(tab.count) && <b className="pt-count">{tab.count}</b>}</span></>}</NavLink>;
   return (
     <div className="pt-app">
       {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}

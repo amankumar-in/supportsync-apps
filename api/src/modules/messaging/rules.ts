@@ -203,10 +203,13 @@ const DETAIL_PATTERNS: Array<{ label: string; pattern: RegExp }> = [
   { label: 'a Medi-Cal ID', pattern: /\b9\d{7}[A-Za-z]\b/ },
   { label: 'a date of birth', pattern: /\b(?:dob|date of birth|born)\b[^.\n]{0,20}\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i },
   { label: 'a diagnosis or medication', pattern: /\b(?:diagnos(?:is|ed)|prescri(?:bed|ption)|medication|hiv|substance use|rehab|psychiatr|therapy session|lab results? (?:show|are)|mg\b)/i },
+  // The same in Spanish: members and staff write in both (COMM-113). The date of birth too.
+  { label: 'a date of birth', pattern: /\b(?:fecha de nacimiento|naci[oó])(?![a-zñáéíóú])[^.\n]{0,20}\d{1,2}[/-]\d{1,2}[/-]\d{2,4}/i },
+  { label: 'a diagnosis or medication', pattern: /(?<![a-zñáéíóú])(?:diagn[oó]stic[oa]|diagnosticad[oa]|medicamentos?|recetad[oa]|VIH|adicci[oó]n|psiqui[aá]tr|sesi[oó]n de terapia|resultados? de laboratorio)/i },
 ];
 
 /** Plain-language names of details that look like health or identity information. */
-export const detectDetails = (text: string): string[] => DETAIL_PATTERNS.filter((d) => d.pattern.test(text)).map((d) => d.label);
+export const detectDetails = (text: string): string[] => [...new Set(DETAIL_PATTERNS.filter((d) => d.pattern.test(text)).map((d) => d.label))];
 
 // ---------- Wording that leaves the secure inbox ----------
 

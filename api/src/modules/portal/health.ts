@@ -32,10 +32,11 @@ async function lastOpened(view: View): Promise<number> {
 }
 
 /** How many shared results this person has not opened yet, for the home screen. */
-export async function newResults(view: View): Promise<number> {
-  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return 0;
+export async function newResults(view: View): Promise<{ n: number; at: Date | null }> {
+  if (!agencyHas(view.agency, 'clinical') || !allowed(view, { scope }).allow) return { n: 0, at: null };
   const since = await lastOpened(view);
-  return seen(view, await results(view)).filter((r) => new Date(r.released_at).getTime() > since).length;
+  const times = seen(view, await results(view)).map((r) => new Date(r.released_at).getTime()).filter((t) => t > since);
+  return { n: times.length, at: times.length ? new Date(Math.max(...times)) : null };
 }
 
 /** What the member is asked to look over before a visit: the medicine and allergy lists, without marking anything as read. */

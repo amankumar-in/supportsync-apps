@@ -81,10 +81,20 @@ export function HomePage({ me }: { me: Me }) {
           </Card>
         </>
       )}
-      {(me.acting?.scopes.includes('messages') || d.newResults > 0 || d.balance > 0) && (
+      {Boolean(d.news?.length) && (
+        <>
+          <h2 className="pt-section">{t.newTitle}</h2>
+          <ul className="pt-rows">{d.news!.map((x) => (
+            <Row key={`${x.kind}:${x.id}`} to={x.kind === 'message' ? `/my/messages?t=${x.id}` : x.kind === 'document' ? '/my/documents' : '/my/health'}
+              icon={x.kind === 'message' ? 'chat' : x.kind === 'document' ? 'file' : 'vitals'}
+              title={x.kind === 'message' ? t.newMessages(x.n) : x.kind === 'document' ? x.name : t.newResults(x.n)}
+              line={[x.kind === 'message' ? t.newFrom(x.name) : x.kind === 'document' ? t.newDocument : '', longDate(x.at, lang)].filter(Boolean).join(' · ')} />
+          ))}</ul>
+        </>
+      )}
+      {(me.acting?.scopes.includes('messages') || d.balance > 0) && (
         <ul className="pt-rows pt-rows-after">
-          {me.acting?.scopes.includes('messages') && <Row to="/my/messages" icon="chat" title={t.messages} line={d.unread ? <strong>{t.newMessages(d.unread)}</strong> : t.writeMessage} />}
-          {d.newResults > 0 && <Row to="/my/health" icon="vitals" title={t.results} line={<strong>{t.newResults(d.newResults)}</strong>} />}
+          {me.acting?.scopes.includes('messages') && <Row to="/my/messages" icon="chat" title={t.messages} line={t.writeMessage} />}
           {d.balance > 0 && <Row to="/my/bills" icon="billing" title={t.bills} line={t.balance(formatMoney(d.balance))} />}
         </ul>
       )}
