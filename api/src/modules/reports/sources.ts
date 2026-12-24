@@ -7,6 +7,7 @@ import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberCont
 import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
+import { CARE_SOURCES } from './care-sources.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, objectsFor, type ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
@@ -27,7 +28,7 @@ const AUDIT: ObjectDef = {
 } as ObjectDef;
 
 /** The sources, with the permission that opens each. */
-export const SOURCES = new Map<string, { def: ObjectDef; permission: string }>([['audit_entry', { def: AUDIT, permission: 'audit.view' }], ...BILLING_SOURCES]);
+export const SOURCES = new Map<string, { def: ObjectDef; permission: string }>([['audit_entry', { def: AUDIT, permission: 'audit.view' }], ...BILLING_SOURCES, ...CARE_SOURCES]);
 /** Whether this person may read a record type, or a source, in a report. */
 export const mayRead = (ctx: Ctx, key: string): boolean => ctx.can(SOURCES.get(key)?.permission ?? `${key}.view`);
 const resolved = (def: ObjectDef): ResolvedObject => ({ ...def, base: def, fieldMap: new Map(def.fields.map((f) => [f.key, f])), locked: true } as ResolvedObject);
@@ -40,8 +41,16 @@ const READY = [...SOURCES.values()].map((s) => resolved(s.def));
 function facts(at: Date): Record<string, FieldDef[]> {
   const today = (a: string) => `agency_day(${a}.agency_id, '${at.toISOString()}'::timestamptz)`; const month = (a: string, back: number) => `(date_trunc('month', ${today(a)}) - interval '${back} months')::date`;
   const fact = (key: string, label: string, type: FieldDef['type'], sql: (a: string) => string) => field(key, label, type, { sql: (a: string) => `(${sql(a)})` });
+  // The coverage and the case that count today, as links: a list of members can show and filter any of their fields. The reader sees them only where they may open them.
+  const newest = (key: string, label: string, ref: string, sql: (a: string) => string) => field(key, label, 'lookup', { ref, sql: (a: string) => `(${sql(a)})` });
+  const coverageOf = (a: string, member: string) => `select cv.id from o_coverage cv where cv.agency_id = ${a}.agency_id and cv.member_id = ${member} and cv.deleted_at is null and cv.status = 'active' and (cv.effective_date is null or cv.effective_date <= ${today(a)}) and (cv.end_date is null or cv.end_date >= ${today(a)}) order by cv.rank nulls last, cv.effective_date desc nulls last, cv.created_at limit 1`;
   return {
+    member: [
+      newest('current_coverage', 'Current coverage', 'coverage', (a) => coverageOf(a, `${a}.id`)),
+      newest('current_episode', 'Current episode', 'episode', (a) => `select ce.id from o_episode ce where ce.agency_id = ${a}.agency_id and ce.member_id = ${a}.id and ce.deleted_at is null order by (ce.stage in ('closed', 'not_enrolled')), ce.enrolled_on desc nulls last, ce.created_at desc limit 1`),
+    ],
     episode: [
+      newest('current_coverage', 'Current coverage', 'coverage', (a) => coverageOf(a, `${a}.member_id`)),
       fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
@@ -78,7 +87,7 @@ export async function reportPicklists(agencyId: string, objects?: Map<string, Re
 }
 /** For the report builder: the sources this person may read, with the choices of their lists, and what reports work out for a record type. */
 export async function sourcesFor(ctx: Ctx) {
-  const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); const worked = Object.fromEntries(Object.entries(facts(now())).filter(([key]) => ctx.can(`${key}.view`)).map(([key, list]) => [key, list.map(({ key: k, label, type, readOnly }) => ({ key: k, label, type, readOnly }))]));
+  const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); const worked = Object.fromEntries(Object.entries(facts(now())).filter(([key]) => ctx.can(`${key}.view`)).map(([key, list]) => [key, list.map(({ key: k, label, type, readOnly, ref }) => ({ key: k, label, type, readOnly, ...(ref ? { ref } : {}) }))]));
   if (!mine.length) return { objects: [], picklists: {}, facts: worked };
   const lists = await reportPicklists(ctx.agency.id); return { objects: mine.map(([, s]) => s.def), picklists: Object.fromEntries(['audit_action', 'audit_object'].map((k) => [k, lists.get(k) ?? []])), facts: worked };
 }
