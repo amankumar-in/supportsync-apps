@@ -16,7 +16,7 @@ export async function saveSettings(ctx: Ctx, patch: Partial<ComplianceSettings>)
   const before = await settingsFor(ctx.agency.id);
   const next = { ...before, ...patch };
   const problem = settingsProblem(next); if (problem) throw badRequest(problem);
-  for (const id of [next.privacy_officer_id, next.backup_officer_id]) if (id && !(await active(ctx.agency.id, id))) throw badRequest('Choose a person who works at the agency.');
+  for (const id of [next.privacy_officer_id, next.backup_officer_id]) if (id && !(await active(ctx.agency.id, id))) throw badRequest('Choose a staff member.');
   if (next.privacy_officer_id && next.privacy_officer_id === next.backup_officer_id) throw badRequest('Choose a different person as backup.');
   const [held] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [ctx.agency.id]); await checkPart2Mode(ctx.agency.id, held?.settings, { ...held?.settings, compliance: next });
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{compliance}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(next)]);

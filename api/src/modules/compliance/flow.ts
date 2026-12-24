@@ -70,7 +70,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     }
     if (f.type === 'lookup' && !(await query(`select 1 from o_${f.ref} where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: that record no longer exists.`);
     if (f.choices && !f.choices.includes(String(v))) throw badRequest(`${f.label}: choose one of the options.`);
-    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a person who works at the agency.`);
+    if (f.type === 'user' && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, v])).length) throw badRequest(`${f.label}: choose a staff member.`);
     if (['text', 'textarea'].includes(f.type) && String(v).length > (f.maxLength ?? 20_000)) throw badRequest(`${f.label} is too long.`);
     out[f.key] = v;
   }

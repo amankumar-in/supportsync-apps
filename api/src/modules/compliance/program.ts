@@ -133,7 +133,7 @@ export const retentionSteps: Step[] = [
   },
   {
     key: 'audit', label: 'Record audit', open: (r, ctx) => manages(ctx) && service(r),
-    asks: (r) => [{ ...bool('audit_open', 'An audit is in progress'), initial: r.audit_open === true }, { ...date('audit_completed_on', 'Last audit completed', { max: 0 }), initial: r.audit_completed_on }, area('note', 'Audit', { required: true, placeholder: 'Who audited, and what' })],
+    asks: (r) => [{ ...bool('audit_open', 'An audit is in progress'), initial: r.audit_open === true }, { ...date('audit_completed_on', 'Last audit completed', { max: 0 }), initial: r.audit_completed_on }, area('note', 'Audit', { required: true, placeholder: 'Auditor and scope' })],
     run: async (_ctx, r, v) => { if (r.audit_completed_on && (!v.audit_completed_on || String(v.audit_completed_on) < String(r.audit_completed_on).slice(0, 10))) throw fieldError('audit_completed_on', 'Last audit completed cannot be earlier than the audit on file.'); return { patch: { audit_open: v.audit_open === true, audit_completed_on: v.audit_completed_on }, note: String(v.note) }; },
   },
   {
@@ -162,7 +162,7 @@ export async function decideAccess(ctx: Ctx, id: string, userId: string, decisio
   const r = await getRecord(ctx, 'access_review', id);
   if (r.signed_at) throw conflict('This access review is signed.');
   if (userId === ctx.user.id) throw badRequest('Another person must review your own access.');
-  if (decision === 'change' && !note?.trim()) throw badRequest('Say what must change.');
+  if (decision === 'change' && !note?.trim()) throw badRequest('Enter what must change.');
   const people = (r.people as ReviewedPerson[]).map((p) => (p.user_id === userId ? { ...p, decision, note: note?.trim() || null } : p));
   return sysUpdate(ctx, 'access_review', id, { people, change_count: people.filter((p) => p.decision === 'change').length }, 'Access reviewed');
 }
@@ -170,7 +170,7 @@ export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow>
   must(ctx.can('privacy.access_review'), 'Your role cannot sign an access review.');
   const r = await getRecord(ctx, 'access_review', id); const people = r.people as ReviewedPerson[];
   if (r.signed_at) throw conflict('This access review is signed.');
-  const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on everyone first (${left} left).`);
+  const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on every person first (${left} left).`);
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status = 'active' and x.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
   for (const p of people.filter((x) => x.decision === 'change')) await createTask(ctx, { subject: `Change access for ${p.name}`, assignee_id: admin?.user_id ?? ctx.user.id, due_date: null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: 'high' });
   return sysUpdate(ctx, 'access_review', id, { signed_at: now().toISOString(), signer_name: ctx.user.name }, 'Access review signed');

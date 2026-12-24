@@ -21,7 +21,7 @@ export function ProgramPage() {
   return (
     <Page>
       <Head title="Compliance program" tab="Compliance program" actions={tab === 'access' ? <Button type="primary" loading={busy} onClick={start}>Start access review</Button> : undefined} />
-      {!tab ? <Nothing title="Nothing here is open to your role" /> : <Tabs activeKey={tab} onChange={(key) => setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true })} destroyOnHidden items={lists.map((l) => ({
+      {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <Tabs activeKey={tab} onChange={(key) => setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true })} destroyOnHidden items={lists.map((l) => ({
         key: l.key, label: l.label, children: <>
           <ObjectListPage object={l.object} embedded openCreated={l.key === 'holds'} noCreate={['access', 'retention'].includes(l.key)} />
           {l.key === 'retention' && <p className="cp-quiet">SupportSync does not store card numbers, bank account numbers or staff pay rates. A Social Security number is stored only when staff enter it for a member.</p>}

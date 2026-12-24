@@ -35,11 +35,11 @@ export function SettingsPage() {
       <Form form={form} layout="vertical" initialValues={d.settings} disabled={!d.can_edit} onFinish={(v) => void save(v as Record<string, unknown>)} className="cp-settings">
         {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
         <Typography.Title level={5}>People</Typography.Title>
-        <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Gets items about the privacy officer."><UserInput /></Form.Item></div>
+        <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Handles items about the privacy officer."><UserInput /></Form.Item></div>
         <Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
         <Typography.Title level={5}>Substance use treatment records</Typography.Title>
-        <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For an agency with a treatment program under 42 CFR Part 2. The tag Substance use treatment (Part 2) can be used, no notification names such treatment, and every text and email to a member says only that there is a new notification. Texts need the <Link to="/setup/messaging">name in discreet notifications</Link>.
-          <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. SupportSync records it before the mode can be turned on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
+        <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For agencies with a treatment program under 42 CFR Part 2. Turns on the Substance use treatment (Part 2) tag. Notifications never name such treatment, and texts and emails to members say only that there is a new notification. To send texts, set the <Link to="/setup/messaging">name used in discreet notifications</Link>.
+          <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. Ask SupportSync to record it before you turn the mode on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
         {NUMBERS.map((g) => (
           <section key={g.title}>
             <Typography.Title level={5}>{g.title}</Typography.Title>

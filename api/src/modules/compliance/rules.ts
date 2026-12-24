@@ -93,7 +93,7 @@ export interface Delay { until: string | null; written: boolean; stated_on: stri
 export function delayProblem(d: { written: boolean; stated_on: string; until: string }): string | null {
   if (d.until <= d.stated_on) return 'Delay until must be after the date of the request.';
   const max = addCalendarDays(d.stated_on, BREACH_LAW.oral_delay_days);
-  return !d.written && d.until > max ? `A spoken request can delay the notice for 30 days at most, until ${usDay(max)}. A longer delay needs a written statement (45 CFR 164.412(b)).` : null;
+  return !d.written && d.until > max ? `An oral request can delay the notice for up to 30 days, until ${usDay(max)}. A longer delay needs a written statement (45 CFR 164.412(b)).` : null;
 }
 /** A law enforcement delay moves a deadline only while it lasts past that deadline. */
 const delayed = (due: string, d: Delay | null): string => (d?.until && d.until > due ? d.until : due);

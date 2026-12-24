@@ -59,7 +59,7 @@ const reordered = async (content: Content): Promise<Content> => (await query<{ c
 export async function evidenceFile(ctx: Ctx, r: RecordRow, id: string): Promise<{ name: string; csv: string }> {
   if (!manages(ctx)) throw forbidden('Your role cannot open the evidence.');
   const [e] = await query<Snapshot & { content: Content }>(`select * from privacy_evidence where agency_id = $1 and incident_id = $2 and id = $3`, [ctx.agency.id, r.id, id]); if (!e) throw notFound('Evidence');
-  if (fingerprint(e.content) !== e.sha256) throw badRequest('This evidence no longer matches its fingerprint. Contact SupportSync before you use it.');
+  if (fingerprint(e.content) !== e.sha256) throw badRequest('This evidence has changed since it was saved. Contact SupportSync before you use it.');
   await logRead(ctx, 'privacy_incident', r, `Downloaded evidence taken ${new Date(e.taken_at).toISOString().slice(0, 10)} (${e.events} audit entries, ${e.versions} records)`);
   const lines = [
     csvLine(['Incident', r.number]), csvLine(['Taken', new Date(e.taken_at).toISOString(), e.taken_by_name]), csvLine(['Fingerprint (SHA-256)', e.sha256]), ...(e.cut ? [csvLine([`Only the newest ${MOST} audit entries were kept.`])] : []), '',

@@ -150,7 +150,7 @@ export const requestSteps: Step[] = [
       if (waiting.length) throw badRequest(`A licensed reviewer still has to decide on ${count(waiting.length, 'record')}.`);
       const named = (v.packet_kinds as string[] | null) ?? []; const held = await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), named);
       if (outsider(r)) {
-        const dropped = [...held.kinds].find(([k]) => !named.includes(k)); if (dropped) throw badRequest(`The packet holds ${await kindLabel(ctx, dropped[0])} (${dropped[1]}). Keep it in the list, or leave the record out.`);
+        const dropped = [...held.kinds].find(([k]) => !named.includes(k)); if (dropped) throw badRequest(`The packet includes ${await kindLabel(ctx, dropped[0])} (${dropped[1]}). Keep it in the list, or remove the record.`);
         if (held.unsorted.length && !named.some((k) => !['general_medical', 'health_insurance'].includes(k))) throw badRequest(`${held.unsorted[0]!.label} is restricted. Say what kind of information it holds, or leave it out.`);
         const refused = await packetProblem(ctx, r, held.all, true); if (refused) throw badRequest(refused);
       }
@@ -172,7 +172,7 @@ export const requestSteps: Step[] = [
     run: async (ctx, r, v) => release(ctx, r, v),
   },
   {
-    key: 'release', label: 'Release', primary: true, open: (r, ctx) => r.kind === 'copies' && r.status === 'ready' && works(r, ctx), warning: 'Released records cannot be taken back.', asks: releaseAsks,
+    key: 'release', label: 'Release', primary: true, open: (r, ctx) => r.kind === 'copies' && r.status === 'ready' && works(r, ctx), warning: 'Released records can’t be recalled.', asks: releaseAsks,
     run: async (ctx, r, v) => release(ctx, r, v),
   },
   {
@@ -262,7 +262,7 @@ export const requestSteps: Step[] = [
     run: async (_ctx, _r, v) => { if (!v.written_request_id && !v.benefits_proof_id) throw badRequest('Add a file.'); return { patch: Object.fromEntries(Object.entries(v).filter(([, x]) => x)) }; },
   },
   {
-    key: 'withdraw', label: 'Withdraw', open: (r, ctx) => open(r) && works(r, ctx), asks: () => [area('reason', 'What the requester said', { required: true })],
+    key: 'withdraw', label: 'Withdraw', open: (r, ctx) => open(r) && works(r, ctx), asks: () => [area('reason', 'Requester’s statement', { required: true })],
     run: async (ctx, r, v) => { await endAllTasks(ctx, O, r.id); return { patch: { status: 'withdrawn', completed_on: agencyToday(ctx) }, note: String(v.reason) }; },
   },
 ];
@@ -356,14 +356,14 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
   if (!works(r, ctx) && !(reviewer && ['withhold', 'keep'].includes(input.action))) throw forbidden();
   const set = (sql: string, params: unknown[]) => query(`update records_request_item set ${sql} where agency_id = $1 and request_id = $2 and id = $3`, [ctx.agency.id, requestId, itemId, ...params]);
   if (input.action === 'include') {
-    if (item.state === 'withheld') throw badRequest('A licensed reviewer withheld this record. Only a reviewer can put it back.');
-    if (item.sensitive && outsider(r) && !reason) throw badRequest('Say how the release covers this restricted record.');
-    if (item.state_reason === MINOR_SELF_REASON && !reason) throw badRequest('Say why this member may have the record without a parent or guardian.');
-    if (item.state_reason === MINOR_REASON && !reason) throw badRequest('Say why the parent or guardian may have this record.');
+    if (item.state === 'withheld') throw badRequest('A licensed reviewer withheld this record. Only a reviewer can restore it.');
+    if (item.sensitive && outsider(r) && !reason) throw badRequest('Explain how the release covers this restricted record.');
+    if (item.state_reason === MINOR_SELF_REASON && !reason) throw badRequest('Explain why this member may have the record without a parent or guardian.');
+    if (item.state_reason === MINOR_REASON && !reason) throw badRequest('Explain why the parent or guardian may have this record.');
     if (item.sensitive && !ctx.can('phi.sensitive')) throw forbidden('This record is restricted.');
     await set(`state = 'included', state_reason = $4, decided_at = $5`, [reason, now()]);
   } else if (input.action === 'leave_out') {
-    if (r.requester === 'member' && !(r.scope as string[] | null)?.length && !r.from_date && !r.to_date) throw badRequest('The member asked for the whole record. A record can only be left out by a licensed reviewer.');
+    if (r.requester === 'member' && !(r.scope as string[] | null)?.length && !r.from_date && !r.to_date) throw badRequest('The member asked for the whole record. Only a licensed reviewer can leave out a record.');
     await set(`state = 'left_out', state_reason = $4, decided_at = $5`, [reason ?? 'Outside the request', now()]);
   } else if (input.action === 'ask') {
     if (!reason) throw badRequest('Reason is required.');

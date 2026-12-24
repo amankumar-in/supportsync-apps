@@ -66,7 +66,7 @@ export const amendmentSteps: Step[] = [
       const drafts = await letters(ctx, r);
       return [
         { ...text('answer', 'Decision', { required: true }), options: [{ value: 'accepted', label: 'Accept' }, ...Object.keys(AMENDMENT_GROUNDS).map((k) => ({ value: `denied:${k}`, label: GROUND_LABEL[k]! }))] },
-        { ...area('amendment_reason', 'What was found', { required: true, help: 'Stands with the record, after the letter.' }), rows: 4 },
+        { ...area('amendment_reason', 'What was found', { required: true, help: 'Appears with the record, after the letter.' }), rows: 4 },
         ...(await letterAsks(ctx, r, 'Decision letter', '')).map((a): Ask => (a.key === 'letter' ? { ...a, drafts: { by: 'answer', text: drafts } } : a)),
       ];
     },
@@ -82,13 +82,13 @@ export const amendmentSteps: Step[] = [
   {
     key: 'told', label: 'Record who was told', primary: (r) => !((r.amend_told as Told[] | null) ?? []).length, open: (r, ctx) => decided(r, 'accepted') && works(r, ctx),
     asks: async (r, ctx) => [
-      { ...multi('recipients', 'Received information before', 'records_section'), options: await recipients(ctx, r) }, area('others', 'Others the member named', { help: 'One person or organization on each line.' }), text('how', 'How they were told'),
+      { ...multi('recipients', 'Received information before', 'records_section'), options: await recipients(ctx, r) }, area('others', 'Others the member named', { help: 'One person or organization on each line.' }), text('how', 'Notification method'),
       { ...date('on', 'Date told', { required: true, max: 0 }), initial: agencyToday(ctx) }, bool('done', 'Everyone who needs the correction was told'),
     ],
     run: async (ctx, r, v) => {
       const names = [...((v.recipients as string[] | null) ?? []), ...String(v.others ?? '').split('\n').map((x) => x.trim()).filter(Boolean)];
       if (!names.length && v.done !== true) throw badRequest('Choose or enter who was told, or confirm that nobody else needs the correction.');
-      if (names.length && !v.how) throw badRequest('How they were told is required.');
+      if (names.length && !v.how) throw badRequest('Notification method is required.');
       if (v.done === true) await endTask(ctx, O, r.id, 'told');
       const made: Told[] = names.map((name) => ({ name, on: String(v.on), how: v.how as string, by_name: ctx.user.name, at: now().toISOString() }));
       return { patch: { amend_told: [...((r.amend_told as Told[] | null) ?? []), ...made] }, note: names.length ? names.join('; ') : 'Nobody else needs the correction' };
