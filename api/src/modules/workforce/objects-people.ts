@@ -47,9 +47,9 @@ list('wf_screening_list', 'List checked', [
 ]);
 list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
-list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')]);
-list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')]);
-list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'The agency’s'), c('own', 'The staff member’s own')]);
+list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')], true);
+list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')], true);
+list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'The agency’s'), c('own', 'The staff member’s own')], true);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
 list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);

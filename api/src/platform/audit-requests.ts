@@ -1,6 +1,7 @@
 // What the audit trail hears of every request of staff, so that no address has to remember it: a refusal, a search, and a step or an opened page that
 // wrote no entry of its own. Entries name the step in the words of the assistant's catalog, which lists every route. Precedent: the event log of Salesforce
 // Shield and the access log of Epic, which both keep refusals beside what was done.
+import { an } from '../lib/words.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { across, inAgency } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -32,7 +33,7 @@ async function stepOf(request: FastifyRequest): Promise<{ title: string; effect:
   const known = titles.get(`${request.method} ${path}`); if (known) return known;
   const type = path.startsWith('/api/o/') ? getObject(params.object ?? '') : undefined; if (!type) return request.method === 'GET' ? null : { title: 'Another step in the app', effect: 'draft' };
   if (/\/(query|lookup|aggregate|count|ids)$/.test(path)) return { title: `Search ${type.plural.toLowerCase()}`, effect: 'read' };
-  return request.method === 'GET' ? { title: `Open a ${type.label.toLowerCase()}`, effect: 'read' } : { title: `Work with ${type.plural.toLowerCase()}`, effect: 'draft' };
+  return request.method === 'GET' ? { title: `Open ${an(type.label.toLowerCase())}`, effect: 'read' } : { title: `Work with ${type.plural.toLowerCase()}`, effect: 'draft' };
 }
 
 /** The record an address is about, as far as the address says it. */

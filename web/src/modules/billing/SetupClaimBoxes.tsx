@@ -48,10 +48,10 @@ export function SetupClaimBoxes() {
         <Form.Item noStyle shouldUpdate>{() => {
           const type = f.getFieldValue('claim_type') as string; const box = d.boxes.find((b) => b.type === type && b.box === f.getFieldValue('box')); const source = f.getFieldValue('source') as string | undefined;
           return <>
-            <Form.Item name="box" label="Box" rules={[required('Box')]} extra={box && (box.file ? 'Also sent in the electronic claim.' : 'On paper claims and for the payer’s website. The electronic claim stays as it is.')}><Select showSearch={{ optionFilterProp: 'label' }} options={d.boxes.filter((b) => b.type === type).map((b) => ({ value: b.box, label: `${b.box}, ${b.label.toLowerCase()}` }))} onChange={(v: string) => { const ids = d.boxes.find((b) => b.type === type && b.box === v)?.ids ?? []; f.setFieldValue('qualifier', ids.length ? ids[0]!.value : undefined); }} /></Form.Item>
-            <Form.Item name="source" label="Value" rules={[required('Value')]}><Select options={d.sources} /></Form.Item>
+            <Form.Item name="box" label="Box" rules={[required('Box')]} extra={box && (box.file ? 'Also sent in the electronic claim.' : 'On paper claims and for the payer’s website. The electronic claim stays as it is.')}><Select placeholder="Select" showSearch={{ optionFilterProp: 'label' }} options={d.boxes.filter((b) => b.type === type).map((b) => ({ value: b.box, label: `${b.box} ${b.label}` }))} onChange={(v: string) => { const ids = d.boxes.find((b) => b.type === type && b.box === v)?.ids ?? []; f.setFieldValue('qualifier', ids.length ? ids[0]!.value : undefined); }} /></Form.Item>
+            <Form.Item name="source" label="Value" rules={[required('Value')]}><Select placeholder="Select" options={d.sources} /></Form.Item>
             {source === 'fixed' && <Form.Item name="fixed" label="Text" rules={[required('Text')]}><Input className="bl-code" maxLength={box?.max ?? 80} /></Form.Item>}
-            {box && box.ids.length > 0 && source !== 'nothing' && <Form.Item name="qualifier" label="Kind of number" rules={[required('Kind of number')]}><Select options={box.ids} /></Form.Item>}
+            {box && box.ids.length > 0 && source !== 'nothing' && <Form.Item name="qualifier" label="Kind of number" rules={[required('Kind of number')]}><Select placeholder="Select" options={box.ids} /></Form.Item>}
             {source !== 'nothing' && <Form.Item name="needed" valuePropName="checked"><Checkbox>Do not send a claim without this value</Checkbox></Form.Item>}
           </>;
         }}</Form.Item>

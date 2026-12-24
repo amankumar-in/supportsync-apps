@@ -6,7 +6,7 @@ import { createTask, quietCase } from '../clinical/common.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
-import { count, usDay } from '../../lib/words.js';
+import { An, count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query, rehearsing } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -842,7 +842,7 @@ export class Run {
         const state = this.phaseState(phase.key);
         const busy = state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r));
         if (busy || (phase.mode === 'once' && state.status === 'done')) continue;
-        await this.startPhase(phase.key, `A ${getObject(event.object)?.label.toLowerCase() ?? 'record'} was added.`).catch(logFailure('Starting a workflow phase'));
+        await this.startPhase(phase.key, `${An(getObject(event.object)?.label.toLowerCase() ?? 'record')} was added.`).catch(logFailure('Starting a workflow phase'));
       }
     }
   }

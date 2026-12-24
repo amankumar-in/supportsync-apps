@@ -17,7 +17,7 @@ import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './cale
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
 import { recordScope } from './scope.js';
 import { conditionWords, fieldName, lengthWords, signableForms, typeName, valueName } from './words.js';
-import { count } from '../../lib/words.js';
+import { an, count } from '../../lib/words.js';
 import { actionWords, type Said } from './describe.js';
 import { recordSetupChange, sameState, type SetupSource } from '../../platform/setup-history.js';
 import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from './store.js';
@@ -463,19 +463,19 @@ export async function describeTrigger(agencyId: string, trigger: Trigger, object
   const def = getObject(object); const one = (await typeName(agencyId, object)).toLowerCase();
   const field = (key: string) => fieldName(agencyId, object, key); const value = (key: string, v: unknown) => valueName(agencyId, object, key, v);
   switch (trigger.type) {
-    case 'record_created': return `When a ${one} is created`;
-    case 'record_updated': return `When a ${one} is changed`;
+    case 'record_created': return `When ${an(one)} is created`;
+    case 'record_updated': return `When ${an(one)} is changed`;
     case 'field_changed': return `When “${await field(trigger.field)}” changes${trigger.from !== undefined ? ` from ${await value(trigger.field, trigger.from)}` : ''}${trigger.to !== undefined ? ` to ${await value(trigger.field, trigger.to)}` : ''}`;
     case 'stage_changed': { const key = def?.stageField; if (!key) return 'When the stage changes'; return `When “${await field(key)}” changes${trigger.from ? ` from ${await value(key, trigger.from)}` : ''}${trigger.to ? ` to ${await value(key, trigger.to)}` : ''}`; }
     case 'date_reached': return trigger.offset && trigger.offset.amount ? `${lengthWords(trigger.offset.amount, trigger.offset.unit)} ${trigger.offset.direction} “${await field(trigger.field)}”` : `On the date in “${await field(trigger.field)}”`;
     case 'schedule': return trigger.frequency === 'daily' ? `Every day at ${clockWords(trigger.time)}` : `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][trigger.weekday ?? 1]} at ${clockWords(trigger.time)}`;
-    case 'inactivity': return `When a ${one} has not changed for ${count(trigger.days, 'day')}`;
-    case 'record_deleted': return `When a ${one} is deleted`;
-    case 'conditions_met': return `When a ${one} starts to meet the conditions`;
+    case 'inactivity': return `When ${an(one)} has not changed for ${count(trigger.days, 'day')}`;
+    case 'record_deleted': return `When ${an(one)} is deleted`;
+    case 'conditions_met': return `When ${an(one)} starts to meet the conditions`;
     case 'platform_event': { const form = trigger.form ? (await signableForms(agencyId)).find((f) => f.key === trigger.form)?.name ?? 'a form that no longer exists' : null; return `${ruleEvent(trigger.event)?.label ?? 'Something that no longer exists'}${form ? `: “${form}”` : ''}`; }
     case 'comment_added': return 'When somebody comments on a task';
     case 'button': return `When somebody presses “${trigger.label}”`;
-    case 'incoming_call': return `When another system calls about a ${one}`;
+    case 'incoming_call': return `When another system calls about ${an(one)}`;
   }
 }
 /** "17:30" as people say it: 5:30 PM. */

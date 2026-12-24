@@ -55,8 +55,8 @@ export const BOXES: Record<BoxRule['claim_type'], Record<string, { label: string
   },
   institutional: { '57': { label: 'Other billing provider ID', max: 15, file: true }, '63': { label: 'Authorization number', max: 30 }, '80': { label: 'Remarks', max: 67, file: true } },
 };
-export const ID_TYPES: Record<string, string> = { G2: 'Number with the payer', '0B': 'State license number', '1G': 'UPIN', LU: 'Location number', ZZ: 'Taxonomy code', Y4: 'Property and casualty claim number' };
-const ORDERS = { any: 'Every claim', P: 'Primary', S: 'Secondary', T: 'Third payer' } as const;
+export const ID_TYPES: Record<string, string> = { G2: 'Payer provider ID', '0B': 'State license number', '1G': 'UPIN', LU: 'Location number', ZZ: 'Taxonomy code', Y4: 'Property and casualty claim number' };
+const ORDERS = { any: 'All', P: 'Primary', S: 'Secondary', T: 'Third' } as const;
 
 const RULE = `id, payer_id, claim_type, payer_order, box, source, fixed, qualifier, needed, to_char(valid_from, 'YYYY-MM-DD') as "from", to_char(valid_to, 'YYYY-MM-DD') as "to"`;
 /** The rule for each box of one claim: one for its payer order before one for every claim, and the later start first. Pure. */

@@ -33,3 +33,6 @@ export const nameWords = (name: string): string => (/[a-z]/.test(name) || !/[A-Z
   : name.replace(/[A-Z][A-Z'’-]*/g, (w, at: number) => (KEPT.has(w) ? w : SPELLED[w] && !(at === 0 && /^[a-z]/.test(SPELLED[w]!)) ? SPELLED[w]! : w.toLowerCase().replace(/(^|[-'’])([a-z])(?=[a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()))));
 /** What is said of a required field left empty. A label that is a question cannot be followed by "is required". */
 export const isRequired = (label: string) => (label.trim().endsWith('?') ? 'Answer this question.' : `${label} is required.`);
+/** A noun with its article: an("incoming referral") is "an incoming referral", an("unit") is "a unit", an("ECM case") is "an ECM case". */
+export const an = (noun: string): string => `${(/^[A-Z]{2,}\b/.test(noun) ? /^[AEFHILMNORSX]/ : /^(?!uni|use|usu|eu|one\b)[aeiou]/i).test(noun) ? 'an' : 'a'} ${noun}`;
+export const An = (noun: string): string => `A${an(noun).slice(1)}`;

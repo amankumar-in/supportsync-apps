@@ -27,7 +27,7 @@ describe.skipIf(!url)('billing exports and rights', () => {
   it('leaves the amounts out for a role without them, and refuses a role that exports nothing', async () => {
     const csv = (await files.listFile(without('rate.view'), 'open-balances', { format: 'csv' })).buffer.toString('utf8'); expect(csv).toContain(open.line.number); expect(csv).not.toMatch(/(^|,)"?\$?(15|75)(\.00)?"?(,|$)/m);
     await expect(actions.runAction(without('rate.view'), 'list_open_balances', { max_balance: 20 })).rejects.toThrow();
-    await expect(files.listFile(without('data.export'), 'open-balances', { format: 'csv' })).rejects.toThrow(/cannot export/);
+    await expect(files.listFile(without('data.export'), 'open-balances', { format: 'csv' })).rejects.toThrow(/does not allow you to export/);
   });
   it('asks for a write-off, decides it, corrects claims and approves setup each with its own right', async () => {
     const ask = { service_line_ids: [open.line.id], reason: 'small_balance', notes: 'ZZTEST: smaller than the work' };

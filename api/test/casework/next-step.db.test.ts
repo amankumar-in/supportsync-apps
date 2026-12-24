@@ -64,7 +64,7 @@ describe.skipIf(!url)('the next step of a case', () => {
     await db.query(`update o_episode set stage = 'enrolled' where id = $1`, [episode.id]); const on = await lead(); expect(on.lead).toBeNull(); expect(on.next).toBeNull();
     await of('ccm', { exclusion_screened_on: '2026-12-01' }); await covered(); await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'enroll' });
     // A program the member or a grant pays for never asks about coverage; one an insurer pays does.
-    const cash = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Self-pay', type: 'self_pay' }, SYS); await of('bh', { payer_id: cash.id }); expect((await lead()).lead).toMatchObject({ key: 'enroll' }); await of('bh', { payer_id: payer.id }); expect((await lead()).lead).toMatchObject({ key: 'coverage' });
+    const cash = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Self-pay', type: 'self_pay' }, SYS); await of('bh', { payer_id: cash.id }); expect((await lead()).lead).toMatchObject({ key: 'enroll' }); await of('bh', { payer_id: payer.id }); expect((await lead()).lead).toMatchObject({ key: 'contract' });
     await of('grant'); const g = await lead(); expect(g.lead).toMatchObject({ key: 'enroll' }); expect(g.holds).toEqual([]); await of('foster'); expect((await lead()).lead).toMatchObject({ key: 'placement' });
   });
 

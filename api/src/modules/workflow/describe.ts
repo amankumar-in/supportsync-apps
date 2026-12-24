@@ -1,6 +1,6 @@
 // A workflow or a rule told in words, part by part. The comparison of two versions, the setup history and the test of a draft
 // read it, so that an old and a new value are what the screen said and not what is stored (PROG-029).
-import { usDays } from '../../lib/words.js';
+import { An, an, usDays } from '../../lib/words.js';
 import { getObject } from '../../platform/registry.js';
 import { registerSetupItem, sameState } from '../../platform/setup-history.js';
 import { conditionWords, fieldName, lengthWords, signableForms, typeName, valueName, workflowName } from './words.js';
@@ -87,7 +87,7 @@ export async function actionWords(t: Told, a: Action): Promise<string> {
       case 'assign_queue': return `Put in the queue ${await queueName(t.agencyId, a.queueId)}`;
       case 'notify': return `Notify ${await assigneeWords(t, a.to)}: “${plain(a.title)}”`;
       case 'queue_message': return `Send ${a.channel === 'email' ? 'an email' : 'a text'} with the template “${a.templateId ? (await query<{ name: string }>(`select name from o_message_template where agency_id = $1 and id = $2`, [t.agencyId, a.templateId]))[0]?.name ?? a.templateName ?? 'that no longer exists' : a.templateName ?? 'not chosen'}”`;
-      case 'create_record': return `Create a ${(await typeName(t.agencyId, a.object)).toLowerCase()} and set ${await valuesWords(t, a.object, a.values)}`;
+      case 'create_record': return `Create ${an((await typeName(t.agencyId, a.object)).toLowerCase())} and set ${await valuesWords(t, a.object, a.values)}`;
       case 'start_workflow': return `Start the workflow “${(await workflowName(t.agencyId, a.definitionKey)) ?? 'that no longer exists'}”`;
       case 'generate_document': return `Make the document “${(a.templateId && (await query<{ name: string }>(`select name from o_document_template where agency_id = $1 and id = $2`, [t.agencyId, a.templateId]))[0]?.name) || 'not chosen'}”`;
       case 'webhook': return `Call ${a.destinationId ? `“${await nameOf(t, 'auto_destination', a.destinationId)}”` : a.url ?? 'a destination that is not chosen'}`;
@@ -129,7 +129,7 @@ async function finishedWhen(t: Told, step: StepDef): Promise<string> {
     case 'record_event': {
       if (!c.event) return 'A record that is not chosen';
       const on = await conditionWords(t.agencyId, c.event.object, c.event.conditions);
-      return `A ${(await typeName(t.agencyId, c.event.object)).toLowerCase()} is ${c.event.on === 'created' ? 'added' : 'saved'}${on ? ` and ${on}` : ''}${by}`;
+      return `${An((await typeName(t.agencyId, c.event.object)).toLowerCase())} is ${c.event.on === 'created' ? 'added' : 'saved'}${on ? ` and ${on}` : ''}${by}`;
     }
   }
 }

@@ -2,6 +2,7 @@
 // services that count toward or are charged to a grant, and the "possible duplicate funding" review list.
 // Funders are Organizations and the pipeline of grants being pursued is the Opportunity type "Grant".
 // The product never writes a grant application: every term here is typed by a person from the award documents.
+import { An } from '../../../lib/words.js';
 import { isTrainee } from '../../../platform/staff-roles.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
@@ -53,7 +54,7 @@ async function grantOf(ctx: HookContext, id: unknown): Promise<Grant | null> {
 async function guardGrant(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null, what: string) {
   if (isSystemWrite(next)) return;
   await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
-  if (existing && next.grant_id !== undefined && next.grant_id !== existing.grant_id) throw badRequest(`A ${what} can’t be moved to another grant.`);
+  if (existing && next.grant_id !== undefined && next.grant_id !== existing.grant_id) throw badRequest(`${An(what)} can’t be moved to another grant.`);
   const grant = await grantOf(ctx, next.grant_id ?? existing?.grant_id);
   if (!grant) return;
   if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');

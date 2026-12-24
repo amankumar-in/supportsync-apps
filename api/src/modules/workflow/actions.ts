@@ -1,6 +1,7 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { an } from '../../lib/words.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -331,9 +332,9 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
       const values = renderValues(action.values, scope, options); const no = await refused(actionEnv, 'create', action.object, null, values); if (no) return fail(no, 'locked_field');
-      if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
+      if (dryRun) return done(`Would create ${an(getObject(action.object)!.label.toLowerCase())}.`, { values });
       const created = await createRecord(ctx, action.object, values, how(actionEnv));
-      return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
+      return done(`Created ${an(getObject(action.object)!.label.toLowerCase())}.`, { id: created.id });
     }
     case 'start_workflow': {
       const name = await workflowName(agencyId, action.definitionKey);
