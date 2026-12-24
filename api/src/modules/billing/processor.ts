@@ -49,7 +49,7 @@ export const notConnectedProcessor: ProcessorAdapter = {
 /** The test processor. It moves no money. A token that contains "decline" is refused, so a failed payment can be tried. */
 export const testProcessor: ProcessorAdapter = {
   name: 'test', connected: true, test: true,
-  status: () => ({ connected: true, test: true, label: 'Test processor', detail: 'Test mode: no money moves and no card is asked for. Use it to try the payment screens. Switch it off before taking real payments.' }),
+  status: () => ({ connected: true, test: true, label: 'Test processor', detail: 'Test mode: no money moves and no card is needed. Turn it off before taking real payments.' }),
   checkoutUrl: async ({ token }) => ({ url: `${publicBaseUrl()}/pay/${token}`, reference: `test_${token.slice(0, 12)}` }),
   chargeToken: async ({ token, idempotencyKey }) => (token.includes('decline') ? { ok: false, reference: `test_ch_${idempotencyKey.slice(0, 16)}`, reason: 'The card was declined (test).' } : { ok: true, reference: `test_ch_${idempotencyKey.slice(0, 16)}`, label: 'Test card ending 4242' }),
   refund: async ({ idempotencyKey }) => ({ ok: true, reference: `test_rf_${idempotencyKey.slice(0, 16)}` }),
@@ -111,7 +111,7 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
   const may = await text('https://example.com/pay', true); if (!may.sent) throw badRequest(notSent(may));
   const { transaction, url } = await startPayment(ctx, { memberId, amount: pay, source: 'text_link' });
   const answer = await text(url, false, transaction.id); if (!answer.sent) { await update(ctx, 'processor_transaction', transaction.id, { status: 'failed', failure_reason: notSent(answer).slice(0, 250) }); throw badRequest(notSent(answer)); }
-  for (const old of await rows(ctx, 'processor_transaction', `t.member_id = $2 and t.status = 'pending' and t.source = 'text_link' and t.id <> $3`, [memberId, transaction.id])) await update(ctx, 'processor_transaction', old.id, { status: 'expired' }, 'A newer link took its place');
+  for (const old of await rows(ctx, 'processor_transaction', `t.member_id = $2 and t.status = 'pending' and t.source = 'text_link' and t.id <> $3`, [memberId, transaction.id])) await update(ctx, 'processor_transaction', old.id, { status: 'expired' }, 'Replaced by a newer link');
   return { transaction, url, waits: answer.waits };
 }
 
@@ -172,7 +172,7 @@ export async function tryAgain(token: string, key?: string | null): Promise<{ ur
     const t = await get(ctx, 'processor_transaction', String(row.id)); if (t.status !== 'failed') throw badRequest('This payment is not waiting for another try.');
     const had = await find(ctx, 'processor_transaction', t.retry_id); if (had && had.status === 'pending') return { url: `${publicBaseUrl()}/pay/${had.link_token}`, key: (had.check_key as string) ?? null };
     if (had) throw badRequest('This payment was already tried again.');
-    const amount = round2(Math.min(n(t.amount), Math.max(0, (await memberAccount(ctx, String(t.member_id))).balance))); if (!(amount > 0)) throw badRequest('Nothing is owed any more.');
+    const amount = round2(Math.min(n(t.amount), Math.max(0, (await memberAccount(ctx, String(t.member_id))).balance))); if (!(amount > 0)) throw badRequest('Nothing is owed.');
     const next = await startPayment({ ...ctx, can: (p: string) => p === 'billing.post' || p === 'service_line.view' || ctx.can(p) } as Ctx, { memberId: String(t.member_id), amount, source: t.source as PaySource });
     await update(ctx, 'processor_transaction', next.transaction.id, { check_key: t.check_key ?? null }); await update(ctx, 'processor_transaction', t.id, { retry_id: next.transaction.id }, 'Tried again');
     return { url: next.url, key: (t.check_key as string) ?? null };
@@ -226,7 +226,7 @@ export async function requestRefund(ctx: Ctx, id: string, input: { amount: numbe
   if (t.refund_status === 'requested') throw badRequest('A refund of this payment is already waiting for approval.');
   const left = round2(Math.min(n(t.amount) - n(t.refunded_amount), await memberHeld(ctx, String(t.member_id))));
   if (!(input.amount > 0) || input.amount > left + 0.005) throw badRequest(`Up to $${left.toFixed(2)} of this payment can be refunded.`);
-  if (!input.reason.trim()) throw badRequest('Say why the money is given back.');
+  if (!input.reason.trim()) throw badRequest('Enter a reason for the refund.');
   await needSecond(ctx, 'card_refund');
   return update(ctx, 'processor_transaction', id, { refund_status: 'requested', refund_amount: round2(input.amount), refund_reason: input.reason.trim().slice(0, 300), refund_requested_by: ctx.user.id, refund_decided_by: null, refund_decided_at: null }, `Refund of ${input.amount.toFixed(2)} asked for: ${input.reason.trim()}`);
 }
@@ -239,7 +239,7 @@ async function decideIt(ctx: Ctx, id: string, approve: boolean, note?: string | 
   if (twoPeopleRequired(ctx) && t.refund_requested_by === ctx.user.id) throw forbidden('You asked for this refund, so someone else must approve it.');
   const decided = { refund_decided_by: ctx.user.id, refund_decided_at: now().toISOString() };
   if (!approve) return update(ctx, 'processor_transaction', id, { ...decided, refund_status: 'rejected' }, `Refund not approved${note?.trim() ? `: ${note.trim()}` : ''}`);
-  const amount = n(t.refund_amount); const held = await memberHeld(ctx, String(t.member_id)); if (amount > held + 0.005) throw badRequest(`Only $${held.toFixed(2)} of the member’s money is left, because some of it was given back another way. Return this refund and ask for a new one.`);
+  const amount = n(t.refund_amount); const held = await memberHeld(ctx, String(t.member_id)); if (amount > held + 0.005) throw badRequest(`Only $${held.toFixed(2)} of the member’s money is left because some was already returned another way. Return this refund and request a new one.`);
   const day = today(ctx); await assertPeriodOpen(ctx, day);
   const result = await processorFor(ctx).refund({ reference: String(t.processor_reference ?? ''), amount, idempotencyKey: `${t.id}-${n(t.refunded_amount)}` });
   if (!result.ok) return update(ctx, 'processor_transaction', id, { ...decided, refund_status: 'failed', failure_reason: (result.reason ?? 'The processor refused the refund.').slice(0, 300) }, 'Refund refused by the processor');
@@ -306,7 +306,7 @@ export async function addMethod(ctx: Ctx, input: { memberId: string; consentHow:
   const why = await whyNotMemberBillable(ctx, { memberId: input.memberId, date: today(ctx), financialClass: 'self_pay' });
   if (why?.code === 'medi_cal') throw badRequest(`${why.message} No card is kept on file for a Medi-Cal member.`);
   if (!input.consented) throw badRequest('The member must agree before a card is kept on file.');
-  if (!input.consentHow.trim()) throw badRequest('Say how the member agreed (for example: in person at the front desk, signed form in Documents).');
+  if (!input.consentHow.trim()) throw badRequest('Enter how the member agreed (for example: in person at the front desk, or a signed form in Documents).');
   if (!adapter.test && !input.token) throw badRequest('The card must be entered on the processor’s own page.');
   const token = input.token ?? `tok_test_${input.decline ? 'decline_' : ''}${randomBytes(9).toString('hex')}`;
   return create(ctx, 'payment_method', { member_id: input.memberId, label: input.label?.trim() || (adapter.test ? (input.decline ? 'Test card that declines, ending 0002' : 'Test card ending 4242') : 'Card'), processor: adapter.name, token, status: 'active', consent_at: now().toISOString(), consent_how: input.consentHow.trim().slice(0, 200), consent_text: CONSENT_CARD(ctx.agency.name), recorded_by: ctx.user.id });
@@ -314,7 +314,7 @@ export async function addMethod(ctx: Ctx, input: { memberId: string; consentHow:
 
 export async function removeMethod(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to change cards on file.');
-  if (!reason.trim()) throw badRequest('Say why (for example: the member asked).');
+  if (!reason.trim()) throw badRequest('Enter the reason (for example, the member asked).');
   const plans = await rows(ctx, 'payment_plan', `t.method_id = $2 and t.status in ('active', 'paused')`, [id]);
   for (const p of plans) await update(ctx, 'payment_plan', p.id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: 'The card on file was removed.' }, 'Plan canceled: card removed');
   // The token is cleared so nothing can charge it again; the label and the consent stay as the record.
@@ -365,7 +365,7 @@ export async function endPlan(ctx: Ctx, id: string, reason: string): Promise<Rec
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to change a payment plan.');
   const plan = await get(ctx, 'payment_plan', id);
   if (!['active', 'paused'].includes(String(plan.status))) throw badRequest('This plan has already ended.');
-  if (!reason.trim()) throw badRequest('Say why (for example: the member asked to stop).');
+  if (!reason.trim()) throw badRequest('Enter the reason (for example, the member asked to stop).');
   return update(ctx, 'payment_plan', id, { status: 'cancelled', next_due: null, retry_on: null, end_reason: reason.trim().slice(0, 300) }, `Plan canceled: ${reason.trim()}`);
 }
 
@@ -373,7 +373,7 @@ export async function endPlan(ctx: Ctx, id: string, reason: string): Promise<Rec
 export async function resumePlan(ctx: Ctx, id: string): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to change a payment plan.');
   const plan = await get(ctx, 'payment_plan', id);
-  if (plan.status !== 'paused') throw badRequest('Only a paused plan can be started again.');
+  if (plan.status !== 'paused') throw badRequest('Only a paused plan can be resumed.');
   return update(ctx, 'payment_plan', id, { status: 'active', failed_tries: 0, retry_on: null, next_due: today(ctx) }, 'Plan started again');
 }
 
@@ -397,7 +397,7 @@ async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: numb
     const account = await memberAccount(ctx, memberId).catch(ifMissing(null));
     const left = round2(n(plan.total) - n(plan.paid));
     const amount = round2(Math.min(n(plan.installment), left, Math.max(0, account?.balance ?? 0)));
-    if (amount <= 0.005) { await update(ctx, 'payment_plan', plan.id, { status: 'completed', next_due: null, retry_on: null, end_reason: left <= 0.005 ? 'Paid in full.' : 'Nothing is owed any more.' }, 'Plan completed'); out.completed += 1; return null; }
+    if (amount <= 0.005) { await update(ctx, 'payment_plan', plan.id, { status: 'completed', next_due: null, retry_on: null, end_reason: left <= 0.005 ? 'Paid in full.' : 'Nothing is owed.' }, 'Plan completed'); out.completed += 1; return null; }
     const starter = (plan.recorded_by ? await ctxForUser(ctx.agency.id, String(plan.recorded_by)) : null) ?? ctx;
     let result: RecordRow | null = null; let problem = '';
     // A charge that throws takes back only its own part, so the failure itself can still be recorded.
@@ -420,7 +420,7 @@ async function takeDue(ctx: Ctx, planId: string, day: string, out: { taken: numb
     const told = payer.kind === 'ask' ? { sent: false as const, reasons: [payer.why] } : await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: payer.kind === 'guarantor' ? { helperId: String(payer.contact.id) } : { memberId }, channel: 'either', use: 'autopay_failed', about: { object: 'payment_plan', id: String(plan.id) }, key: `${plan.id}:${plan.next_due}:${tries}`, subject: { en: 'A payment did not go through', es: 'Un pago no se realizó' },
       words: { en: `Your automatic payment did not go through. ${retryOn ? 'We will try again in a few days.' : 'Your payment plan is paused.'} Please call us if your card has changed.`, es: `Su pago automático no se realizó. ${retryOn ? 'Lo intentaremos de nuevo en unos días.' : 'Su plan de pagos está en pausa.'} Llámenos si su tarjeta cambió.` } });
     const { notify } = await import('../messaging/notify.js');
-    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'The retries are used up and the plan is paused. Call the member.'}${told.sent ? '' : ` Nobody was told. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
+    if (plan.recorded_by) await notify(ctx.agency.id, String(plan.recorded_by), { title: `Automatic payment failed on ${plan.number}`, body: `${retryOn ? `It will be tried again on ${retryOn}.` : 'All retries failed and the plan is paused. Call the member.'}${told.sent ? '' : `The member wasn't notified. ${told.reasons.join(' ')}`}`, link: `/billing/member-accounts/${memberId}` }).catch(logFailure('Notice of a failed automatic payment'));
     };
 }
 

@@ -55,7 +55,7 @@ export async function diagnosisChoices(ctx: Ctx, memberId: string, date: string)
 }
 
 defineAction({
-  name: 'get_charge_defaults', title: 'Get what a charge starts with', effect: 'read', permission: ['service_line.create'], description: 'For a member and date of service: the open case, program, site, place of service, staff, referring and supervising provider, coverages in order, authorizations that cover the date and the diagnosis codes on file with their source.',
+  name: 'get_charge_defaults', title: 'Get charge defaults', effect: 'read', permission: ['service_line.create'], description: 'For a member and date of service: the open case, program, site, place of service, staff, referring and supervising provider, coverages in order, authorizations that cover the date and the diagnosis codes on file with their source.',
   input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), date: day.describe('Date of service.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
@@ -95,14 +95,14 @@ async function each(ctx: Ctx, ids: string[], step: (line: Row) => Promise<Row | 
   }
   return out;
 }
-const mustBeOpen = (l: Row) => { if (!isOpen(l)) throw badRequest('This charge is not waiting to be billed.'); };
+const mustBeOpen = (l: Row) => { if (!isOpen(l)) throw badRequest('This charge isn\'t ready to bill.'); };
 
 defineAction({
   name: 'approve_charges', title: 'Approve charges', effect: 'final', permission: ['billing.submit'], description: 'Records that a person looked at these ready charges and they may go on claims. A later change to the code, units or price takes the approval away.', input: z.object({ charge_ids: chargeIds }),
   run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { mustBeOpen(l); if (l.status === 'held') throw badRequest('This charge is on hold.'); if (l.approved_at) throw badRequest('This charge is already approved.'); return update(ctx, 'service_line', l.id, { approved_at: now().toISOString(), approved_by: ctx.user.id }, 'Approved for claims'); }),
 });
 defineAction({
-  name: 'withdraw_charge_approval', title: 'Take back the approval of charges', effect: 'final', permission: ['billing.submit'], description: 'Puts approved charges that are not on a claim back to review.', input: z.object({ charge_ids: chargeIds }),
+  name: 'withdraw_charge_approval', title: 'Unapprove charges', effect: 'final', permission: ['billing.submit'], description: 'Puts approved charges that are not on a claim back to review.', input: z.object({ charge_ids: chargeIds }),
   run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { mustBeOpen(l); if (!l.approved_at) throw badRequest('This charge is not approved.'); return update(ctx, 'service_line', l.id, { approved_at: null, approved_by: null }, 'Approval taken back'); }),
 });
 defineAction({
@@ -116,11 +116,11 @@ defineAction({
 });
 defineAction({
   name: 'release_charges', title: 'Release charges from hold', effect: 'final', permission: ['service_line.edit'], description: 'Ends holds that people put on the chosen charges. Each is checked again and stays held if a check still fails.', input: z.object({ charge_ids: chargeIds, reason: why.describe('Why they are released.') }),
-  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { if (!l.manual_hold) throw badRequest('Nobody put this charge on hold. Its checks hold it.'); await update(ctx, 'service_line', l.id, { manual_hold: null }, `Released from hold: ${i.reason}`); return recheckLine(ctx, String(l.id)); }),
+  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { if (!l.manual_hold) throw badRequest('This hold comes from a billing check, not a person.'); await update(ctx, 'service_line', l.id, { manual_hold: null }, `Released from hold: ${i.reason}`); return recheckLine(ctx, String(l.id)); }),
 });
 defineAction({
   name: 'accept_charge_checks', title: 'Accept a check on many charges', effect: 'final', permission: ['billing.submit'], description: 'Accepts one failed check, such as a possible duplicate, on the chosen charges with one reason. Only checks a person may accept.', input: z.object({ charge_ids: chargeIds, code: z.string().min(1).max(60).describe('The check.'), reason: why.describe('Why it is accepted.') }),
-  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { const f = ((l.check_results as Row | null)?.findings ?? []) as Row[]; if (!f.some((x) => x.code === i.code && x.level === 'hold')) throw badRequest('This check does not hold this charge.'); return acceptCheck(ctx, String(l.id), i.code, i.reason); }),
+  run: async (ctx, i) => each(ctx, i.charge_ids, async (l) => { const f = ((l.check_results as Row | null)?.findings ?? []) as Row[]; if (!f.some((x) => x.code === i.code && x.level === 'hold')) throw badRequest('This check isn\'t holding this charge.'); return acceptCheck(ctx, String(l.id), i.code, i.reason); }),
 });
 defineAction({
   name: 'mark_charges_not_billable', title: 'Mark charges not billable', effect: 'final', permission: ['service_line.edit'], description: 'Takes the chosen charges out of billing with a reason. The service stays in the member’s record.', input: z.object({ charge_ids: chargeIds, reason: why.describe('Why no claim is made.') }),
@@ -142,18 +142,18 @@ defineAction({
 // ---------- Services that share time ----------
 
 defineAction({
-  name: 'resolve_overlap', title: 'Decide on services that share time', effect: 'final', permission: ['service_line.view'], description: 'Records the outcome of a review of services for one member at the same time: all are valid, one is not billable, or a time must be corrected.',
+  name: 'resolve_overlap', title: 'Review overlapping services', effect: 'final', permission: ['service_line.view'], description: 'Records the outcome of a review of services for one member at the same time: all are valid, one is not billable, or a time must be corrected.',
   input: z.object({ charge_id: chargeId.describe('One of the charges.'), outcome: z.enum(['all_valid', 'not_billable', 'correct_time']).describe('What was found.'), other_id: z.uuid().nullish().describe('The charge that is not billable, or whose time is wrong. Leave out for charge_id itself.'), reason: why.describe('What the review found.') }),
   run: async (ctx, i) => {
-    if (!ctx.can('billing.submit') && !ctx.can('notes.cosign')) throw forbidden('A supervisor or a biller decides on services that share time.');
-    const line = await get(ctx, 'service_line', i.charge_id); mustBeOpen(line); const group = [line, ...(await overlapping(ctx, line))]; const target = i.other_id ? group.find((l) => l.id === i.other_id) : line; if (!target) throw fieldError('other_id', 'Choose one of the services that share this time.');
+    if (!ctx.can('billing.submit') && !ctx.can('notes.cosign')) throw forbidden('A supervisor or biller must review overlapping services.');
+    const line = await get(ctx, 'service_line', i.charge_id); mustBeOpen(line); const group = [line, ...(await overlapping(ctx, line))]; const target = i.other_id ? group.find((l) => l.id === i.other_id) : line; if (!target) throw fieldError('other_id', 'Choose one of the overlapping services.');
     if (i.outcome === 'all_valid') { for (const l of group.filter(isOpen)) await overrideCheck(ctx, String(l.id), 'possible_overlap', i.reason); }
     else if (i.outcome === 'not_billable') { mustBeOpen(target); await setNonBillable(ctx, String(target.id), i.reason); }
     else {
       const note = await find(ctx, 'note', target.note_id); if (!note) throw badRequest('This charge has no note. Correct its times on the charge.');
       await createTask(ctx, { subject: `Correct the time on note ${String(note.number)}`, description: i.reason, assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
     }
-    await logBilling(ctx, `Services that share time reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
+    await logBilling(ctx, `Overlapping services reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
     for (const l of group) if (l.id !== target.id || i.outcome !== 'not_billable') await recheckLine(ctx, String(l.id));
     return { charge: await get(ctx, 'service_line', i.charge_id) };
   },
@@ -249,9 +249,9 @@ const minutesBetween = (a: unknown, b: unknown) => { const x = clock(a); const y
 export function serviceMismatches(s: { minutes: number | null; note_minutes: number | null; start: string | null; end: string | null; visit_minutes: number | null; visit_status: string | null; same_day: number; note_corrected: boolean }): string[] {
   const out: string[] = []; const spoken = minutesBetween(s.start, s.end);
   if (s.minutes !== null && s.note_minutes !== null && s.minutes !== s.note_minutes) out.push(`The charge has ${count(s.minutes, 'minute')} and the note ${s.note_minutes}.`);
-  if (spoken !== null && s.note_minutes !== null && Math.abs(spoken - s.note_minutes) > 1) out.push(`The note’s times make ${count(spoken, 'minute')}, and it says ${s.note_minutes}.`);
+  if (spoken !== null && s.note_minutes !== null && Math.abs(spoken - s.note_minutes) > 1) out.push(`The note’s times total ${count(spoken, 'minute')}, but it says ${s.note_minutes}.`);
   if (s.visit_minutes !== null && s.note_minutes !== null && s.note_minutes > s.visit_minutes + 15) out.push(`The note is longer than the ${s.visit_minutes}-minute appointment.`);
-  if (s.visit_status && ['no_show', 'cancelled_by_member', 'cancelled_by_agency'].includes(s.visit_status)) out.push('The appointment is marked as not kept.');
+  if (s.visit_status && ['no_show', 'cancelled_by_member', 'cancelled_by_agency'].includes(s.visit_status)) out.push('The appointment is marked as missed.');
   if (s.same_day > 1) out.push(`${s.same_day} services for this member that day by this person.`);
   if (s.note_corrected) out.push('The note was corrected after signing.');
   return out;
@@ -280,7 +280,7 @@ defineAction({
 defineAction({
   name: 'finish_staff_review', title: 'Finish a staff member’s monthly review', effect: 'final', permission: ['service_line.view', 'notes.cosign'], description: 'Records that a supervisor went through one staff member’s services of a month.', input: z.object({ month: month.describe('YYYY-MM.'), user_id: z.string().min(1, 'Staff member is required.').max(64).describe('The staff member.'), note: z.string().trim().max(500).nullish().describe('What was found.') }),
   run: async (ctx, i) => {
-    if (i.user_id === ctx.user.id) throw forbidden('Someone else reviews your own services.'); if (i.month > today(ctx).slice(0, 7)) throw fieldError('month', 'This month has not started.');
+    if (i.user_id === ctx.user.id) throw forbidden('Another person must review your services.'); if (i.month > today(ctx).slice(0, 7)) throw fieldError('month', 'This month has not started.');
     await query(`insert into billing_staff_review (agency_id, user_id, month, reviewed_by, by_name, reviewed_at, note) values ($1,$2,$3,$4,$5,$6,$7) on conflict (agency_id, user_id, month) do update set reviewed_by = excluded.reviewed_by, by_name = excluded.by_name, reviewed_at = excluded.reviewed_at, note = excluded.note`, [ctx.agency.id, i.user_id, i.month, ctx.user.id, ctx.user.name, now(), i.note || null]);
     await logBilling(ctx, `Reviewed the services of ${i.month} of one staff member${i.note ? `: ${i.note}` : ''}`); return { ok: true };
   },
@@ -293,7 +293,7 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   const days = billingSettings(ctx).holdEscalationDays; if (!days) return 0;
   const old = (await rows<Row>(ctx, 'service_line', `t.status = 'held' and t.hold_escalated_at is null and t.held_at is not null and agency_day(t.agency_id, t.held_at) < $2::date`, [addDays(today(ctx), -days)])).filter((l) => calendarDaysBetween(String(l.service_date), today(ctx)) >= 0); if (!old.length) return 0;
   const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id]);
-  for (const p of people) await notify(ctx.agency.id, p.user_id, { title: `${count(old.length, 'charge')} on hold for more than ${count(days, 'day')}`, body: 'Each hold names who fixes it.', link: '/billing/charges?tab=held&sort=held_at', kind: 'action' });
+  for (const p of people) await notify(ctx.agency.id, p.user_id, { title: `${count(old.length, 'charge')} on hold for more than ${count(days, 'day')}`, body: 'Each hold shows who needs to fix it.', link: '/billing/charges?tab=held&sort=held_at', kind: 'action' });
   await query(`update o_service_line set hold_escalated_at = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, old.map((l) => l.id), now()]);
   return old.length;
 }
@@ -308,7 +308,7 @@ export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
   const used = await query<{ code: string }>(`select distinct unnest(array[diagnosis_1, diagnosis_2, diagnosis_3, diagnosis_4]) as code from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2::date`, [ctx.agency.id, addDays(day, -180)]);
   const ending: string[] = []; for (const { code } of used) if (code) { const known = await codeOn(code, next); if (known?.valid_to && known.valid_to < next) ending.push(known.code); }
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
-  await createTask(ctx, { subject: `Prepare for the new diagnosis codes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. In place now: ${RELEASE}. ${ending.length ? `Codes in use that end: ${ending.sort().join(', ')}. Choose the code that follows for each.` : 'No code used in the last 180 days ends in the release in place.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
+  await createTask(ctx, { subject: `Prepare for the diagnosis code changes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. Current release: ${RELEASE}. ${ending.length ? `Codes in use that are ending: ${ending.sort().join(', ')}. Choose a replacement for each.` : 'No code used in the last 180 days is ending in this release.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
   return true;
 }
 

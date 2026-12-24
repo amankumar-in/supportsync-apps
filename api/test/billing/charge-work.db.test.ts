@@ -214,7 +214,7 @@ describe.skipIf(!url)('working through charges', () => {
   it('finds signed notes without a charge, and shows a supervisor what does not agree in a staff member’s month', async () => {
     const m = await member(); const { note, line } = await signedNote(m.member.id, { service_date: '2026-11-17' }); await sql(`update o_service_line set minutes = 60 where id = $1`, [line!.id]);
     const review = await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId }); expect(review.services.find((s: any) => s.id === line!.id).mismatches).toContain('The charge has 60 minutes and the note 38.'); expect(JSON.stringify(review)).not.toContain('"charge"');
-    await act(ctx, 'finish_staff_review', { month: '2026-11', user_id: clinicianId }); expect((await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId })).review).toMatchObject({ by: 'Avery Admin' }); await expect(act(ctx, 'finish_staff_review', { month: '2026-11', user_id: ctx.user.id })).rejects.toThrow('Someone else');
+    await act(ctx, 'finish_staff_review', { month: '2026-11', user_id: clinicianId }); expect((await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId })).review).toMatchObject({ by: 'Avery Admin' }); await expect(act(ctx, 'finish_staff_review', { month: '2026-11', user_id: ctx.user.id })).rejects.toThrow('Another person');
     await sql(`update o_service_line set deleted_at = now() where id = $1`, [line!.id]); await sql(`update o_note set service_line_id = null where id = $1`, [note.id]);
     expect((await act(ctx, 'get_missing_charges', { from: '2026-11-01', to: '2026-11-30' })).notes.map((x: any) => x.id)).toContain(note.id);
   });

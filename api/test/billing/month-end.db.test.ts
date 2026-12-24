@@ -66,7 +66,7 @@ describe.skipIf(!url)('month end', () => {
       expect(lines.length).toBe(4); expect(total(debit)).toBeCloseTo(total(credit), 2); expect(total(debit)).toBeGreaterThan(0); expect(lines[0]!.join()).toContain('11/30/2026'); expect(lines[0]!.join()).toContain('"=ECM"');
     }
     await expect(ends.monthFile(without('rate.view'), '2026-11', { kind: 'packet' })).rejects.toThrow('does not show amounts');
-    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('does not open every record');
+    const own = { ...b.ctx, role: { ...b.ctx.role, record_access: 'own' } } as Ctx; expect(await act('get_month_figures', { period: '2026-11' }, own)).toMatchObject({ lists_hidden: true, unbilled: { count: 1, rows: [] } }); await expect(ends.monthFile(own, '2026-11', { kind: 'unbilled' })).rejects.toThrow('open every record');
     expect((await b.sql(`select 1 from audit_log where agency_id = $1 and action = 'export' and object = 'billing_period'`, [b.ctx.agency.id])).length).toBe(6);
   });
   it('never deletes billing evidence, whoever asks', async () => {

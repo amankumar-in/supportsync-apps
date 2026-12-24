@@ -83,9 +83,9 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
       about={own.length ? (mine.length ? `You prepared ${count(own.length, 'claim')} of these. Someone else approves ${own.length === 1 ? 'it' : 'them'}; the other ${count(mine.length, 'claim')} can be approved here.` : `You prepared ${own.length === 1 ? 'this claim' : 'these claims'}, so someone else approves ${own.length === 1 ? 'it' : 'them'}.`) : undefined}>
       {kinds.map((k) => {
         const on = mine.filter((c) => (c.scrub_results?.warnings ?? []).some((x: ScrubIssue) => x.code === k.code)); const says = [...new Set(on.flatMap((c) => (c.scrub_results?.warnings ?? []).filter((x: ScrubIssue) => x.code === k.code).map((x: ScrubIssue) => x.message)))];
-        return <div key={k.code} className="bl-warning"><p>{says.map((s) => <span key={s}>{s}</span>)}{claims.length > 1 && <span className="ss-quiet">{on.map((c) => c.number).join(', ')}</span>}</p><Form.Item name={slot(k.code)} label="Why the claim can go" rules={[{ required: true, whitespace: true, min: 3, message: 'A reason is required.' }]}><Input maxLength={1000} /></Form.Item></div>;
+        return <div key={k.code} className="bl-warning"><p>{says.map((s) => <span key={s}>{s}</span>)}{claims.length > 1 && <span className="ss-quiet">{on.map((c) => c.number).join(', ')}</span>}</p><Form.Item name={slot(k.code)} label="Reason for approval" rules={[{ required: true, whitespace: true, min: 3, message: 'A reason is required.' }]}><Input maxLength={1000} /></Form.Item></div>;
       })}
-      {unchanged && <Form.Item name="payer_fixed" label="What the payer corrected on its side" rules={[{ required: true, whitespace: true, message: 'Say what the payer corrected.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
+      {unchanged && <Form.Item name="payer_fixed" label="Payer’s correction" rules={[{ required: true, whitespace: true, message: 'Say what the payer corrected.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
       {mine.length > 0 && <Form.Item name="agreed" valuePropName="checked" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that you reviewed it.'))) }]}><Checkbox>{releaseStatement(claims.length)}</Checkbox></Form.Item>}
     </FormDialog>
   );
@@ -96,7 +96,7 @@ function Approve({ claims, onClose, onDone }: { claims: Approvable[]; onClose: (
 export function ClaimStages({ claim, submission }: { claim: Claim; submission: Submission | null }) {
   if (['voided', 'superseded'].includes(claim.status)) return null;
   const at = { draft: 0, approved: 1, submitted: 2, rejected: 2, accepted: 3, adjudicated: 4, closed: 5 }[claim.status] ?? 0; const day = (v: string | null | undefined) => (v ? formatDate(v) : undefined); const answered = submission?.answered_on ?? submission?.ack_277_at;
-  return <Stages label="Where the claim stands" at={at} items={[
+  return <Stages label="Claim status" at={at} items={[
     { key: 'draft', label: 'Draft', note: day(claim.created_at as string | undefined) }, { key: 'approved', label: 'Approved', note: day(claim.approved_at) }, { key: 'sent', label: claim.status === 'rejected' ? 'Rejected' : 'Sent', note: at >= 2 ? day(claim.submitted_at) : undefined },
     { key: 'accepted', label: 'With the payer', note: at >= 3 ? day(answered) : undefined }, { key: 'decided', label: 'Decided', note: day(claim.adjudicated_at) },
   ]} />;

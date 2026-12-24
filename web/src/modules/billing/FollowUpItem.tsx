@@ -98,7 +98,7 @@ function Item({ item }: { item: WorkItem }) {
   const fixRecord = spot && !onClaim ? <Link className={small} to={placeOf(spot.object, spot.id, spot.field)}>{words ?? 'Go to the field'}</Link> : null;
   const situations: Array<Situation | false | null | undefined> = open ? [
     { tone: rejection || item.type === 'denial' ? 'bad' : 'warn', title: item.payer_reason_text || `${pick('work_item_type', item.type)} without a reason from the payer`, why: item.suggestion ? `${item.suggestion}${work?.playbook.length ? ' (your playbook)' : ''}` : undefined, action: fixRecord, details: codes.length ? <>{codes.map((c) => <CodeMeaning key={`${c.list}-${c.code}`} code={c} />)}</> : item.payer_reason_codes || undefined },
-    settled && { tone: 'info', title: 'Nothing is owed on this any more', why: 'Close the item with its outcome.' },
+    settled && { tone: 'info', title: 'Nothing is owed on this anymore', why: 'Close the item with its outcome.' },
     !waiting && !settled && allLate && { tone: 'bad', title: 'Every last day on the contract has passed', why: 'Ask the payer for an exception, or request a write-off.' },
     decisionLate ? { tone: 'bad' as const, title: `The payer’s decision was due ${formatDate(waiting!.decision_due)}`, why: 'Ask the payer and add a note with its answer.' } : ackLate ? { tone: 'warn' as const, title: `The payer’s acknowledgment was due ${formatDate(waiting!.ack_due)}`, why: 'Ask the payer whether it received what was sent.', action: canEdit && <Button size="small" onClick={() => setAck(waiting!)}>Record acknowledgment</Button> } : null,
     !waiting && !rejection && work?.contract && !work.contract.confirmed && work.ways.some((w) => w.deadline) && { tone: 'warn', title: 'The last days are not confirmed against the signed contract', action: can('payer_contract.view') && <Link className={small} to={placeOf('payer_contract', work.contract.id)}>Contract</Link> },
@@ -132,7 +132,7 @@ function Item({ item }: { item: WorkItem }) {
           remit && ['Remittance', <Link key="r" to={paths.remittance(remit.remittance_id)}>{label(remit, 'remittance_id', 'Remittance')}</Link>], ['Received', <span key="d" className="bl-row">{formatDate(item.received_on) || 'Not recorded'}{open && <AgeTag since={item.received_on} />}</span>],
         ]} />{claimQuery.error ? <LoadError error={claimQuery.error} onRetry={() => void claimQuery.refetch()} title="Could not load the claim" /> : null}</Side>
       </>}>
-        {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Could not load the ways forward" /> : !work ? <Skeleton active paragraph={{ rows: 4 }} /> : <>
+        {workQuery.error ? <LoadError error={workQuery.error} onRetry={() => void workQuery.refetch()} title="Couldn’t load the next actions" /> : !work ? <Skeleton active paragraph={{ rows: 4 }} /> : <>
           {open && !waiting && !rejection && !settled && work.ways.length > 0 && <Ways work={work} fault={fault && onClaim ? fault.label : null} canSetup={can('payer_contract.view')} />}
           {work.steps.length > 0 && <Sent steps={work.steps} canEdit={canEdit && open} onAck={setAck} />}
         </>}
@@ -161,26 +161,26 @@ function Ways({ work, fault, canSetup }: { work: FollowUpWork; fault: string | n
   const missing = work.ways.some((w) => w.state === 'no_rule');
   return (
     <Section title="Ways forward">
-      <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Last day', 'Where it comes from']} columns={[
+      <DataTable<Way> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="key" pagination={false} dataSource={work.ways} cards={['Last day', 'Source']} columns={[
         { title: 'Way', key: 'w', render: (_, w) => <><b>{w.label}</b>{w.key === 'correct' && fault && <span className="bl-under">Look at: {fault}</span>}</> },
         { title: 'Last day', key: 'd', render: (_, w) => (w.state === 'no_rule' ? <Status tone="none">No rule</Status> : <DeadlineTag date={w.deadline} warnDays={14} />) },
-        { title: 'Where it comes from', key: 'b', render: (_, w) => <span className="bl-needs">{w.basis}</span> },
+        { title: 'Source', key: 'b', render: (_, w) => <span className="bl-needs">{w.basis}</span> },
       ]} />
-      {missing && <p className="ss-quiet">{work.contract && canSetup ? <>A last day without a rule is entered on the <Link to={placeOf('payer_contract', work.contract.id)}>contract</Link>.</> : 'A last day without a rule is entered on the contract by an administrator.'}</p>}
+      {missing && <p className="ss-quiet">{work.contract && canSetup ? <>With no rule, enter the last day on the <Link to={placeOf('payer_contract', work.contract.id)}>contract</Link>.</> : 'With no rule, an administrator enters the last day on the contract.'}</p>}
     </Section>
   );
 }
 
 function Sent({ steps, canEdit, onAck }: { steps: Step[]; canEdit: boolean; onAck: (s: Step) => void }) {
-  const today = agencyToday(); const by = (date: string | null, done: boolean) => (date ? <>Due {formatDate(date)}{!done && date < today && <> <Status tone="bad">Late</Status></>}</> : <>Waiting<span className="bl-under">No day on the contract</span></>);
+  const today = agencyToday(); const by = (date: string | null, done: boolean) => (date ? <>Due {formatDate(date)}{!done && date < today && <> <Status tone="bad">Late</Status></>}</> : <>Waiting<span className="bl-under">No deadline in contract</span></>);
   return (
     <Section title="Appeals and disputes" count={steps.length}>
       <DataTable<Step> scroll={{ x: 'max-content' }} opens={null} size="small" rowKey="id" pagination={false} dataSource={steps} cards={['Sent', 'Decision']} columns={[
         { title: 'What', key: 'k', render: (_, s) => <><b>{KIND[s.kind]}, level {s.level}</b>{s.note && <span className="bl-under">{s.note}</span>}</> },
-        { title: 'Sent', key: 's', render: (_, s) => <>{formatDate(s.sent_on)}{s.method ? `, ${s.method.toLowerCase()}` : ''}{s.sent_late && <> <Status tone="bad">After the last day</Status></>}<span className="bl-under">{[s.created_by_name, s.reference && `Reference ${s.reference}`].filter(Boolean).join(', ')}</span></> },
+        { title: 'Sent', key: 's', render: (_, s) => <>{formatDate(s.sent_on)}{s.method ? `, ${s.method.toLowerCase()}` : ''}{s.sent_late && <> <Status tone="bad">Past deadline</Status></>}<span className="bl-under">{[s.created_by_name, s.reference && `Reference ${s.reference}`].filter(Boolean).join(', ')}</span></> },
         { title: 'Acknowledged', key: 'a', render: (_, s) => (s.acknowledged_on ? formatDate(s.acknowledged_on) : s.decision ? 'No' : by(s.ack_due, false)) },
         { title: 'Decision', key: 'd', render: (_, s) => (s.decision ? <><Status tone={s.decision === 'upheld' ? 'bad' : s.decision === 'withdrawn' ? 'none' : 'good'}>{DECISION[s.decision]}</Status><span className="bl-under">{formatDate(s.decision_on)}{s.amount_overturned ? <>, <Money value={s.amount_overturned} /></> : null}{s.decision_note ? `, ${s.decision_note}` : ''}</span></> : by(s.decision_due, false)) },
-        ...(canEdit && steps.some((s) => !s.decision && !s.acknowledged_on) ? [{ title: '', key: 'm', render: (_: unknown, s: Step) => (!s.decision && !s.acknowledged_on ? <MoreActions label="Steps for what was sent" items={[{ key: 'a', label: 'Record acknowledgment', onClick: () => onAck(s) }]} /> : null) }] : []),
+        ...(canEdit && steps.some((s) => !s.decision && !s.acknowledged_on) ? [{ title: '', key: 'm', render: (_: unknown, s: Step) => (!s.decision && !s.acknowledged_on ? <MoreActions label="Actions for this submission" items={[{ key: 'a', label: 'Record acknowledgment', onClick: () => onAck(s) }]} /> : null) }] : []),
       ]} />
     </Section>
   );

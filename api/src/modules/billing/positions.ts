@@ -6,20 +6,20 @@ import { WITH_PAYER } from './open-balance.js';
 
 export interface Position { key: string; label: string; about: string }
 export const POSITIONS: Position[] = [
-  { key: 'non_billable', label: 'Not billable', about: 'Recorded and never billed: marked not billable, paid by another source, or voided.' },
+  { key: 'non_billable', label: 'Not billable', about: 'Never billed: marked not billable, paid by another source, or voided.' },
   { key: 'held', label: 'On hold', about: 'Stopped by a check or by a person.' },
-  { key: 'ready', label: 'Ready to bill', about: 'Passed the checks and is on no claim yet.' },
-  { key: 'draft', label: 'On a draft claim', about: 'On a claim that nobody approved yet.' },
+  { key: 'ready', label: 'Ready to bill', about: 'Passed checks, not yet on a claim.' },
+  { key: 'draft', label: 'On a draft claim', about: 'On a claim not yet approved.' },
   { key: 'approved', label: 'Approved', about: 'On an approved claim that was not sent yet.' },
-  { key: 'submitted', label: 'Sent', about: 'On a claim that was sent. The payer has not taken it in yet.' },
-  { key: 'accepted', label: 'Accepted', about: 'The payer took the claim in and has not decided it.' },
-  { key: 'rejected', label: 'Rejected', about: 'The claim was turned back before the payer processed it.' },
+  { key: 'submitted', label: 'Sent', about: 'Sent; not yet accepted by the payer.' },
+  { key: 'accepted', label: 'Accepted', about: 'Accepted by the payer; awaiting decision.' },
+  { key: 'rejected', label: 'Rejected', about: 'The payer rejected the claim before processing it.' },
   { key: 'processed', label: 'Processed, not posted', about: 'The payer decided the claim. Nothing is posted for this charge yet.' },
   { key: 'paid', label: 'Paid', about: 'Paid, with nothing left open.' },
-  { key: 'partially_paid', label: 'Partly paid', about: 'Money came, and part of the charge is still open.' },
+  { key: 'partially_paid', label: 'Partly paid', about: 'Partly paid, with a balance still open.' },
   { key: 'denied', label: 'Denied', about: 'The payer processed the charge and paid nothing.' },
   { key: 'written_off', label: 'Written off', about: 'Closed without payment, approved by a second person.' },
-  { key: 'member_bill', label: 'Billed to the member', about: 'Self-pay, copays and what is on a member’s bill.' },
+  { key: 'member_bill', label: 'Billed to the member', about: 'Self-pay, copays, and amounts on a member’s bill.' },
 ];
 export const OUTSTANDING: Position = { key: 'outstanding', label: 'Still open with payers', about: 'What payers have on a claim and have not paid. These charges are also counted in their row above.' };
 

@@ -73,7 +73,7 @@ export async function closePeriod(ctx: Ctx, period: string, comment: string | nu
     await query('select pg_advisory_xact_lock(hashtext($1))', [`month-close:${ctx.agency.id}`]); const checklist = await periodChecklist(ctx, period); const name = usMonth(`${period}-01`);
     if (checklist.status === 'closed') throw badRequest(`${name} is already closed.`);
     if (checklist.to >= today(ctx)) throw badRequest('A month can be closed after it has ended.');
-    if (!checklist.ready) throw badRequest(`Some items are still open: ${checklist.items.filter((x) => !x.done).map((x) => `${x.label} (${x.count})`).join(', ')}. Work them, or accept each with a note.`);
+    if (!checklist.ready) throw badRequest(`Some items are still open: ${checklist.items.filter((x) => !x.done).map((x) => `${x.label} (${x.count})`).join(', ')}. Resolve them, or accept each with a note.`);
     const at = now().toISOString(); const exception = billingSettings(ctx).singlePersonException;
     const data: Packet = { figures: await monthFigures(ctx, period), items: checklist.items, comment, exception: exception?.status === 'on' ? exception : null, two_people: twoPeopleRequired(ctx) };
     await keepMonth(ctx, period); const text = JSON.stringify(data);
@@ -143,15 +143,15 @@ function packetParts(ctx: Ctx, d: Packet): PaperPart[] {
   const columns = ['Services', 'Delivered', 'Opening balance', 'Billed', 'Paid', 'Adjusted', 'Written off', 'Open balance']; const types = ['text', 'number', ...Array(7).fill('currency')] as string[];
   const prior = t.filter((r) => r.billed_prior);
   return [
-    { title: 'Totals', lines: [`Delivered: services with a date in ${usMonth(f.from)}, billed or not. Billed: claims first sent in the month. Open balance: on ${longDay(f.to)}.`], tables: [
+    { title: 'Totals', lines: [`Delivered: services dated in ${usMonth(f.from)}, billed or not. Billed: claims first sent in the month. Open balance: as of ${longDay(f.to)}.`], tables: [
       { title: 'By contract', header: ['Contract', ...columns], types, rows: by('contract'), total: true, empty: 'No charges or payments' }, { title: 'By program', header: ['Program', ...columns], types, rows: by('program'), total: true, empty: 'No charges or payments' },
       { title: 'Prior period billed in current period', header: ['Payer', 'Contract', 'Program', 'Billed for earlier months'], types: ['text', 'text', 'text', 'currency'], rows: prior.length ? [...prior.map((r) => [r.payer, r.contract, r.program, r.billed_prior]), ['Total', '', '', add(prior, (r) => r.billed_prior)]] : [], total: true, empty: 'Nothing from earlier months was billed' },
       { title: 'Money on no charge', header: ['Type', 'Payer', 'Amount'], types: ['text', 'text', 'currency'], rows: f.loose.map((l) => [l.label, l.payer, l.amount]) }] },
     { title: 'Aging', lines: [`Open balances on ${longDay(f.to)}, by days since the date of service.`], tables: [{ header: ['Payer', ...f.aging.steps, 'Total'], types: ['text', ...f.aging.steps.map(() => 'currency'), 'currency'], rows: f.aging.rows.length ? [...f.aging.rows.map((r) => [r.payer, ...r.amounts, r.total]), ['Total', ...f.aging.steps.map((_, i) => add(f.aging.rows, (r) => r.amounts[i]!)), add(f.aging.rows, (r) => r.total)]] : [], total: true, empty: 'No open balances' }] },
-    { title: 'Funding sources', lines: ['A service shared by several sources counts as a service with each, and its amounts by their shares.'], tables: [{ header: ['Funding source', 'Services', 'Delivered', 'Billed', 'Paid'], types: ['text', 'number', 'currency', 'currency', 'currency'], rows: f.sources.map((s) => [s.source, s.services, s.amount, s.billed, s.paid]), empty: 'No services' }] },
-    { title: 'Services a plan and a grant may both pay for', lines: all ? [] : ['Left out: your role does not open every record.'], tables: all ? [{ header: ['Flag', 'Raised', 'Grant', 'Service', 'Amount', 'Outcome', 'Reason', 'Decided by'], types: ['text', 'date', 'text', 'text', 'currency', 'text', 'text', 'text'], rows: f.flags.map((x) => [x.number, x.raised_on, x.grant, x.service ?? 'Restricted', x.amount, x.outcome, x.note, x.by]) }] : [] },
+    { title: 'Funding sources', lines: ['A service shared by several funding sources counts once for each, and its amounts are split by share.'], tables: [{ header: ['Funding source', 'Services', 'Delivered', 'Billed', 'Paid'], types: ['text', 'number', 'currency', 'currency', 'currency'], rows: f.sources.map((s) => [s.source, s.services, s.amount, s.billed, s.paid]), empty: 'No services' }] },
+    { title: 'Possible duplicate funding (health plan and grant)', lines: all ? [] : ['Some records are left out because your role can\'t open them.'], tables: all ? [{ header: ['Flag', 'Raised', 'Grant', 'Service', 'Amount', 'Outcome', 'Reason', 'Decided by'], types: ['text', 'date', 'text', 'text', 'currency', 'text', 'text', 'text'], rows: f.flags.map((x) => [x.number, x.raised_on, x.grant, x.service ?? 'Restricted', x.amount, x.outcome, x.note, x.by]) }] : [] },
     { title: 'Accepted items', lines: d.comment ? [`Comment: ${d.comment}`] : [], tables: [{ header: ['Item', 'Open', 'From earlier months', 'Note', 'Accepted by', 'Accepted'], types: ['text', 'number', 'number', 'text', 'text', 'text'], rows: accepted.map((i) => [i.parts?.length ? `${i.label} (${i.parts.map((p) => `${p.label} ${p.count}`).join(', ')})` : i.label, i.count, i.earlier, i.note?.note ?? 'Not accepted yet', i.note?.by ?? '', i.note ? usDay(dayIn(ctx.agency.timezone, new Date(i.note.at))) : '']), empty: 'Nothing was open' }] },
-    { title: 'Unbilled services', lines: [`${count(f.unbilled.count, 'service')} up to ${longDay(f.to)} not billed by that day, ${dollars(f.unbilled.amount)} in charges.`, ...(all ? (f.unbilled.count > f.unbilled.rows.length ? [`The first ${f.unbilled.rows.length} are listed.`] : []) : ['The list is left out: your role does not open every record.'])], tables: all ? [{ header: UNBILLED_HEAD, types: UNBILLED_TYPES, rows: unbilledRows(f) }] : [] },
+    { title: 'Unbilled services', lines: [`${count(f.unbilled.count, 'service')} up to ${longDay(f.to)} not billed by that day, ${dollars(f.unbilled.amount)} in charges.`, ...(all ? (f.unbilled.count > f.unbilled.rows.length ? [`The first ${f.unbilled.rows.length} are listed.`] : []) : ['The list is hidden because your role can\'t open every record.'])], tables: all ? [{ header: UNBILLED_HEAD, types: UNBILLED_TYPES, rows: unbilledRows(f) }] : [] },
   ];
 }
 
@@ -171,7 +171,7 @@ export async function monthFile(ctx: Ctx, period: string, body: unknown): Promis
     fileName = `month-end-${p}${kept ? `-v${kept.version}` : '-draft'}${phi ? '-PHI' : ''}.pdf`; contentType = 'application/pdf';
   } else {
     const accounting = i.kind === 'quickbooks' || i.kind === 'intacct'; if (i.kind !== 'unbilled' && !closed) throw badRequest('Close the month before exporting it.');
-    if (i.kind === 'unbilled' && !seesAll(ctx)) throw forbidden('Your role does not open every record.');
+    if (i.kind === 'unbilled' && !seesAll(ctx)) throw forbidden('Your role can\'t open every record.');
     const f = await figuresOf(ctx, p);
     if (accounting) {
       const list = await journalLines(ctx, f); if (!list.length) throw badRequest(`Nothing was billed, paid or adjusted in ${name}, so there is no journal entry.`); const [y, m, d] = f.to.split('-'); const date = `${m}/${d}/${y}`; const n = `SS-${p}`; const debit = (v: number) => (v > 0 ? v.toFixed(2) : ''); const credit = (v: number) => (v < 0 ? (-v).toFixed(2) : '');

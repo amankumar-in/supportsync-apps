@@ -19,7 +19,7 @@ import { count, errorText, FormDialog, LoadError, NoAccess, paths, ReasonModal, 
 type Action = 'contractual' | 'case_rate' | 'member' | 'denial';
 interface Rule { id: string; payer_id: string | null; payer: string | null; reason: string; meaning: string | null; action: Action; note: string; status: 'proposed' | 'approved' | 'returned' | 'ended'; asked_by: string; asked_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; mine: boolean }
 interface Rules { rules: Rule[]; can_ask: boolean; can_approve: boolean; alone: boolean }
-const ACTIONS: Array<{ value: Action; label: string; note: string }> = [{ value: 'contractual', label: 'Contractual adjustment', note: 'Taken off the charge.' }, { value: 'case_rate', label: 'Paid under the case rate', note: 'Taken off, because another charge carries the payment.' }, { value: 'member', label: 'Member or next payer owes it', note: 'Stays on the balance.' }, { value: 'denial', label: 'Denial', note: 'Goes to Denials and follow-up.' }]; const words = (a: Action) => ACTIONS.find((x) => x.value === a)!.label;
+const ACTIONS: Array<{ value: Action; label: string; note: string }> = [{ value: 'contractual', label: 'Contractual adjustment', note: 'Adjusted off the charge' }, { value: 'case_rate', label: 'Paid under the case rate', note: 'Adjusted off: another charge carries the payment' }, { value: 'member', label: 'Member or next payer owes it', note: 'Stays on the balance.' }, { value: 'denial', label: 'Denial', note: 'Goes to Denials and follow-up.' }]; const words = (a: Action) => ACTIONS.find((x) => x.value === a)!.label;
 const Tag = ({ r }: { r: Rule }) => (r.status === 'approved' ? <Status tone="good">In use</Status> : r.status === 'proposed' ? <Status tone="warn">To approve</Status> : <Status tone="none">{r.status === 'returned' ? 'Returned' : 'Ended'}</Status>);
 
 export function PostingRulesPage() {
@@ -28,7 +28,7 @@ export function PostingRulesPage() {
   if (!allowed) return <Page><NoAccess what="see posting rules" /></Page>;
   const about = (r: Rule) => `${r.reason} from ${r.payer ?? 'every payer'}: ${words(r.action).toLowerCase()}. Source: ${r.note}`; const run = async (name: string, input: Record<string, unknown>, said: string) => { await act(name, input); refresh(); message.success(said); };
   const approve = (r: Rule) => modal.confirm({ title: 'Approve this rule?', content: about(r), okText: 'Approve', onOk: async () => { try { await run('decide_posting_rule', { rule_id: r.id, approve: true }, 'Rule approved'); } catch (e) { message.error(errorText(e)); } } });
-  const end = (r: Rule) => modal.confirm({ title: r.status === 'proposed' ? 'Take back this rule?' : 'End this rule?', content: r.status === 'proposed' ? undefined : 'What was posted with it stays.', okText: r.status === 'proposed' ? 'Take back' : 'End rule', okButtonProps: { danger: true }, onOk: async () => { try { await run('end_posting_rule', { rule_id: r.id }, r.status === 'proposed' ? 'Rule taken back' : 'Rule ended'); } catch (e) { message.error(errorText(e)); } } });
+  const end = (r: Rule) => modal.confirm({ title: r.status === 'proposed' ? 'Withdraw this rule?' : 'End this rule?', content: r.status === 'proposed' ? undefined : 'Payments already posted with it don’t change.', okText: r.status === 'proposed' ? 'Take back' : 'End rule', okButtonProps: { danger: true }, onOk: async () => { try { await run('end_posting_rule', { rule_id: r.id }, r.status === 'proposed' ? 'Rule withdrawn' : 'Rule ended'); } catch (e) { message.error(errorText(e)); } } });
   const decides = (r: Rule) => r.status === 'proposed' && q.data?.can_approve && (!r.mine || q.data.alone);
   return (
     <Page className="ss-list">
@@ -43,9 +43,9 @@ export function PostingRulesPage() {
       )}
       <ReasonModal request={reason} onClose={() => setReason(null)} />
       {adding && <FormDialog<{ payer_id?: string | null; reason: string; action: Action; note: string }> title="New posting rule" ok="Ask for approval" about="It is used after a second person approves it." onClose={() => setAdding(false)} onSave={(v) => run('ask_posting_rule', { payer_id: v.payer_id ?? null, reason: v.reason, action: v.action, note: v.note.trim() }, 'Rule sent for approval')}><SecondPerson step="setup_change" />
-        <Form.Item name="reason" label="Reason code" rules={[required('Reason code')]}><CodeField /></Form.Item><Form.Item name="payer_id" label="Payer" extra="Left empty, the rule is for every payer."><LookupInput object="payer" /></Form.Item>
+        <Form.Item name="reason" label="Reason code" rules={[required('Reason code')]}><CodeField /></Form.Item><Form.Item name="payer_id" label="Payer" extra="If blank, the rule applies to every payer."><LookupInput object="payer" /></Form.Item>
         <Form.Item name="action" label="Posted as" rules={[required('Posted as')]}><Select placeholder="Select" options={ACTIONS} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} /></Form.Item>
-        <Form.Item name="note" label="Source" extra="Where the payer says so: a contract, a letter or a remittance." rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
+        <Form.Item name="note" label="Source" extra="Source: contract, letter, or remittance" rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
       </FormDialog>}
     </Page>
   );
@@ -61,9 +61,9 @@ function Automatic() {
   const set = (id: string, way: Way) => { const next = { ...own }; if (way === 'default') delete next[id]; else next[id] = way === 'on'; void save({ autoPostPayers: next }); };
   return (
     <>
-      <Section title="Every payer"><div className="bl-row"><Choose label="Every payer" disabled={!edit || busy || !s} value={s?.autoPost ? 'on' : 'off'} onChange={(v) => void save({ autoPost: v === 'on' })} options={[{ value: 'off', label: 'A person posts' }, { value: 'on', label: 'Posts by itself' }]} /></div><p className="bl-under">Lines with a difference, a doubt or no charge always wait for a person.</p></Section>
-      <Section title="Payers with their own way">
-        <DataTable scroll={{ x: 'max-content' }} opens={null} rowKey="id" loading={payers.isLoading || !s} dataSource={payers.data ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Remittances']} locale={{ emptyText: <Nothing title="No payers" /> }} columns={[{ title: 'Payer', key: 'n', render: (_, r) => <b>{String(r._name ?? r.name)}</b> }, { title: 'Remittances', key: 'w', render: (_, r) => <Select<Way> className="bl-filter" aria-label={`Remittances of ${String(r._name ?? r.name)}`} disabled={!edit || busy} value={own[r.id] === undefined ? 'default' : own[r.id] ? 'on' : 'off'} onChange={(v) => set(r.id, v)} options={[{ value: 'default', label: 'As every payer' }, { value: 'off', label: 'A person posts' }, { value: 'on', label: 'Posts by itself' }]} /> }]} />
+      <Section title="Every payer"><div className="bl-row"><Choose label="Every payer" disabled={!edit || busy || !s} value={s?.autoPost ? 'on' : 'off'} onChange={(v) => void save({ autoPost: v === 'on' })} options={[{ value: 'off', label: 'Manual posting' }, { value: 'on', label: 'Automatic posting' }]} /></div><p className="bl-under">Lines with a difference, uncertainty, or no charge always require review.</p></Section>
+      <Section title="Payers with custom rules">
+        <DataTable scroll={{ x: 'max-content' }} opens={null} rowKey="id" loading={payers.isLoading || !s} dataSource={payers.data ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} cards={['Remittances']} locale={{ emptyText: <Nothing title="No payers" /> }} columns={[{ title: 'Payer', key: 'n', render: (_, r) => <b>{String(r._name ?? r.name)}</b> }, { title: 'Remittances', key: 'w', render: (_, r) => <Select<Way> className="bl-filter" aria-label={`Remittances of ${String(r._name ?? r.name)}`} disabled={!edit || busy} value={own[r.id] === undefined ? 'default' : own[r.id] ? 'on' : 'off'} onChange={(v) => set(r.id, v)} options={[{ value: 'default', label: 'Same as default' }, { value: 'off', label: 'Manual posting' }, { value: 'on', label: 'Automatic posting' }]} /> }]} />
       </Section>
     </>
   );

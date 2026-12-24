@@ -113,7 +113,7 @@ defineAction({
         }
         const found = ((await get(ctx, 'claim', id)).scrub_results ?? {}) as { errors?: Array<{ message: string }>; warnings?: unknown[] }; const errors = found.errors ?? [];
         results.push({ id, number, ok: errors.length === 0, errors: errors.length, warnings: found.warnings?.length ?? 0, message: errors[0]?.message ?? 'Passed the checks' });
-      } catch (e) { if (!(e instanceof HttpError)) throw e; results.push({ id, number, ok: false, errors: 1, warnings: 0, message: draft ? `Back in draft, not corrected: ${e.message}` : e.message }); }
+      } catch (e) { if (!(e instanceof HttpError)) throw e; results.push({ id, number, ok: false, errors: 1, warnings: 0, message: draft ? `Returned to draft without corrections: ${e.message}` : e.message }); }
     }
     return { results };
   },

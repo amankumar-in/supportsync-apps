@@ -26,7 +26,7 @@ export const LIST_FILES: Record<string, ListFile> = {
   } },
   'member-accounts': { title: 'Member accounts', key: 'member', table: async (ctx) => {
     const { accounts } = await memberAccounts(ctx);
-    return table(accounts, [['Member', 'text', (r) => r.name], ['Member number', 'text', (r) => r.number], ['Charges', 'number', (r) => r.charges], ['Oldest charge in days', 'number', (r) => (r.charges ? r.oldest_days : null)], ['Prior system', 'currency', (r) => r.prior_total], ['Credit', 'currency', (r) => r.unapplied_credit], ['Owes', 'currency', (r) => r.owes]]);
+    return table(accounts, [['Member', 'text', (r) => r.name], ['Member number', 'text', (r) => r.number], ['Charges', 'number', (r) => r.charges], ['Oldest charge in days', 'number', (r) => (r.charges ? r.oldest_days : null)], ['Prior system', 'currency', (r) => r.prior_total], ['Credit', 'currency', (r) => r.unapplied_credit], ['Balance due', 'currency', (r) => r.owes]]);
   } },
   'expected-charges': { title: 'Expected charges', key: 'calendar_event', table: async (ctx, asked) => {
     const { visits } = (await answer(ctx, 'get_expected_charges', asked)) as { visits: Visit[] };

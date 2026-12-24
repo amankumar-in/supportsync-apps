@@ -27,24 +27,24 @@ type Can = (key: string) => boolean;
 interface Area { key: string; label: string; what: string; page: () => React.ReactNode; one?: (id: string) => React.ReactNode; may: (can: Can) => boolean }
 const settings = (can: Can) => can('claim.view') || can('setup.agency'); const contracts = (can: Can) => can('payer_contract.view');
 const GROUPS: Array<{ title: string; areas: Area[] }> = [
-  { title: 'Who bills and who pays', areas: [
+  { title: 'Billing providers and payers', areas: [
     { key: 'providers', label: 'Billing providers', what: 'Legal name, NPI, tax ID and addresses on claims', page: () => <SetupProviders />, may: (can) => can('billing_provider.view') },
     { key: 'contracts', label: 'Payer contracts and rates', what: 'Rates, units, deadlines and how claims are built', page: () => <SetupContracts />, one: (id) => <ContractPage key={id} id={id} />, may: contracts },
-    { key: 'rules', label: 'Payer rules', what: 'How each payer wants services reported', page: () => <SetupRules />, may: (can) => can('payer_coding_rule.view') },
+    { key: 'rules', label: 'Payer rules', what: 'Payer service reporting rules', page: () => <SetupRules />, may: (can) => can('payer_coding_rule.view') },
     { key: 'fees', label: 'Fee schedule', what: 'The agency’s own charge for each code', page: () => <SetupFeeSchedule />, may: (can) => can('fee_schedule_item.view') },
-    { key: 'changes', label: 'Changes', what: 'Changes that a second person approves', page: () => <SetupChanges />, one: (id) => <ChangePage key={id} id={id} />, may: (can) => can('billing_change.view') },
+    { key: 'changes', label: 'Changes', what: 'Changes pending second approval', page: () => <SetupChanges />, one: (id) => <ChangePage key={id} id={id} />, may: (can) => can('billing_change.view') },
   ] },
   { title: 'Codes', areas: [
-    { key: 'codes', label: 'Service codes', what: 'Codes that charges use, with names for members', page: () => <SetupCodes />, may: (can) => can('service_code.view') },
+    { key: 'codes', label: 'Service codes', what: 'Service codes used on charges, with member-facing names', page: () => <SetupCodes />, may: (can) => can('service_code.view') },
     { key: 'templates', label: 'Charge templates', what: 'Services that are often charged together', page: () => <SetupChargeTemplates />, may: (can) => can('service_line.view') },
     { key: 'tables', label: 'Code tables', what: 'National code lists and coding edits by release', page: () => <SetupCodeTables />, one: (id) => <CodeTablePage key={id} id={id} />, may: (can) => can('service_code.view') },
   ] },
   { title: 'Claims and members', areas: [
     { key: 'claims', label: 'Claim settings', what: 'Approvals, charge checks, claims and payment posting', page: () => <SetupClaimSettings />, may: settings },
-    { key: 'routes', label: 'Routes', what: 'How each payer gets claims, forms and requests', page: () => <SetupRoutes />, one: (id) => <RoutePage key={id} id={id} />, may: contracts },
+    { key: 'routes', label: 'Routes', what: 'Submission routes for claims, forms, and requests, by payer', page: () => <SetupRoutes />, one: (id) => <RoutePage key={id} id={id} />, may: contracts },
     { key: 'connections', label: 'Claim files and payer IDs', what: 'Test or production, sender ID and payer IDs', page: () => <SetupConnections />, may: settings },
-    { key: 'medicare', label: 'Medicare', what: 'Enrollments and who may bill Medicare', page: () => <SetupMedicare />, may: contracts },
-    { key: 'member', label: 'Member billing', what: 'What members are billed and how they pay', page: () => <SetupMemberBilling />, may: contracts },
+    { key: 'medicare', label: 'Medicare', what: 'Enrollments and Medicare billing eligibility', page: () => <SetupMedicare />, may: contracts },
+    { key: 'member', label: 'Member billing', what: 'Member billing and payment methods', page: () => <SetupMemberBilling />, may: contracts },
   ] },
 ];
 const AREAS = GROUPS.flatMap((g) => g.areas);
@@ -86,7 +86,7 @@ function NoProvider() { const q = useRecords('billing_provider', { pageSize: 1 }
 export function BillingSetupAreaPage() {
   const { can } = useMeta(); const { area: key, id } = useParams(); const area = AREAS.find((a) => a.key === key);
   const back = { to: paths.setup, label: 'Billing setup' };
-  if (!area || (id && !area.one)) return <Page><Head title="Page not found" back={back} /><Nothing title="There is no such page in Billing setup" action={<Link to={paths.setup}>Billing setup</Link>} /></Page>;
+  if (!area || (id && !area.one)) return <Page><Head title="Page not found" back={back} /><Nothing title="Page not found in Billing setup" action={<Link to={paths.setup}>Billing setup</Link>} /></Page>;
   if (!area.may(can)) return <Page><Head title={area.label} back={back} /><NoAccess what={`see ${area.label.toLowerCase()}`} /></Page>;
   return <>{id ? area.one!(id) : area.page()}</>;
 }

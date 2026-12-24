@@ -61,10 +61,10 @@ function BatchList() {
     ...(tab !== 'problems' && tab !== 'all' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <BatchStatus batch={b} /> }]),
     ...((tab === 'ready' || tab === 'problems') && rows.some((b) => b.error) ? [{ title: 'Problem', key: 'e', render: (_: unknown, b: Batch) => <span className="bl-needs">{b.error}</span> }] : []),
     ...(tab === 'ready' ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
-    { title: 'Made', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
+    { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
     ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <><span className="bl-nowrap">{formatDateTime(b.sent_at)}</span><span className="bl-under">{label(b, 'sent_by', '')}</span></> }]),
     ...(tab === 'waiting' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, b: Batch) => <AgeTag since={b.sent_at} /> }] : []),
-    { title: 'Goes by', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
+    { title: 'Submission method', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
     { title: 'Charged', key: 't', align: 'right', render: (_, b) => <Money value={b.total_charge} /> },
   ];
@@ -79,13 +79,13 @@ function BatchList() {
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
           <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
-          <DatePicker.RangePicker aria-label="Made between" format={DATE_FORMATS} placeholder={['Made from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
+          <DatePicker.RangePicker aria-label="Created between" format={DATE_FORMATS} placeholder={['Created from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
         </FilterFold>
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null }); }}>Clear</Button>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
-          cards={tab === 'ready' ? ['Payer', 'Problem', 'Goes by', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
+          cards={tab === 'ready' ? ['Payer', 'Problem', 'Submission method', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
           locale={{ emptyText: <Nothing title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}

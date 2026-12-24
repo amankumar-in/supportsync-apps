@@ -40,7 +40,7 @@ defineAction({
 });
 defineAction({
   name: 'release_charge', title: 'Release a charge from hold', effect: 'final', permission: ['service_line.edit'], description: 'Ends a hold that a person put on a charge. The charge is checked again and stays held if a check still fails.', input: z.object({ charge_id: chargeId }),
-  run: async (ctx, i) => { const line = await get(ctx, 'service_line', i.charge_id); if (!line.manual_hold) throw badRequest('Nobody put this charge on hold. Fix what its checks name.'); await update(ctx, 'service_line', line.id, { manual_hold: null }, 'Released from hold'); return { charge: await recheckLine(ctx, line.id) }; },
+  run: async (ctx, i) => { const line = await get(ctx, 'service_line', i.charge_id); if (!line.manual_hold) throw badRequest('This charge isn’t on a manual hold. Fix the problems its checks list.'); await update(ctx, 'service_line', line.id, { manual_hold: null }, 'Released from hold'); return { charge: await recheckLine(ctx, line.id) }; },
 });
 defineAction({
   name: 'transfer_member_credit', title: 'Transfer credit to another member', effect: 'final', permission: ['member.view'], description: 'Moves unapplied credit from one member’s account to another’s, for example when one person pays for two members. Both accounts keep an entry.',

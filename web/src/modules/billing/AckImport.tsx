@@ -27,7 +27,7 @@ function Import({ onClose }: { onClose: () => void }) {
   const { modal } = App.useApp(); const refresh = useBillingRefresh(); const [mode, setMode] = useState<'file' | 'paste'>('file'); const [text, setText] = useState(''); const [name, setName] = useState<string | undefined>();
   const [found, setFound] = useState<{ kind: string; lines: Line[] } | null>(null); const [result, setResult] = useState<EdiImportResult | null>(null); const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const clear = () => { setText(''); setName(undefined); setFound(null); setResult(null); setError(null); };
-  const close = () => { if (text && !result) modal.confirm({ title: 'Close without applying the file?', okText: 'Close', cancelText: 'Keep it open', onOk: onClose }); else onClose(); };
+  const close = () => { if (text && !result) modal.confirm({ title: 'Close without applying the file?', okText: 'Close', cancelText: 'Keep open', onOk: onClose }); else onClose(); };
   const read = async (content: string) => {
     setBusy(true); setError(null); setFound(null);
     try { const p = await parseEdi(content); if (p.kind === '835') setError('This is a remittance (835). Add it under Remittances.'); else setFound({ kind: p.kind, lines: linesOf(p.kind, p.parsed) }); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -40,14 +40,14 @@ function Import({ onClose }: { onClose: () => void }) {
     <Drawer open size={640} onClose={close} title={result ? 'Acknowledgment applied' : 'Import acknowledgment'}
       footer={<div className="bl-dialog-foot"><span>{(found || result) && <Button onClick={clear}>{result ? 'Import another' : 'Choose another file'}</Button>}</span>{result ? <Button onClick={onClose}>Close</Button> : <><Button onClick={close}>Cancel</Button>{mode === 'paste' && !found ? <Button type="primary" loading={busy} disabled={text.trim().length < 20} onClick={() => void read(text)}>Read text</Button> : <Button type="primary" loading={busy} disabled={!found} onClick={() => void apply()}>Apply</Button>}</>}</div>}>
       {!found && !result && <>
-        <Choose label="Where the file comes from" value={mode} onChange={(v: 'file' | 'paste') => { setMode(v); clear(); }} options={[{ value: 'file', label: 'File' }, { value: 'paste', label: 'Pasted text' }]} />
+        <Choose label="File source" value={mode} onChange={(v: 'file' | 'paste') => { setMode(v); clear(); }} options={[{ value: 'file', label: 'File' }, { value: 'paste', label: 'Pasted text' }]} />
         <div className="ss-gap-top">{mode === 'file'
           ? <Upload.Dragger className="bl-drop-zone" accept=".txt,.edi,.x12,.999,.277,.ta1,.dat" maxCount={1} showUploadList={false} beforeUpload={(file) => { void readFileText(file).then((content) => { setText(content); setName(file.name); void read(content); }).catch((e) => setError(errorText(e))); return false; }}><b>{name ?? 'Choose a file or drop it here'}</b><p className="ss-quiet">TA1, 999 or 277CA</p></Upload.Dragger>
           : <Input.TextArea className="bl-paste" autoSize={{ minRows: 8, maxRows: 20 }} value={text} onChange={(e) => setText(e.target.value)} placeholder="ISA*00*" aria-label="File text" />}</div>
       </>}
       <FormError>{error}</FormError>
       {(found || result) && <>
-        <Notice of={[exceptions.length > 0 && { tone: 'warn', title: `${count(exceptions.length, 'item')} matched nothing here`, why: exceptions.join(' ') }]} />
+        <Notice of={[exceptions.length > 0 && { tone: 'warn', title: `${count(exceptions.length, 'item')} not matched`, why: exceptions.join(' ') }]} />
         <Section title={FILE_KIND[kind] ?? kind} count={lines.length}>
           <p className="ss-quiet">{lines.length ? `${lines.length - no} accepted, ${no} rejected.` : `No ${noun} on record changed.`}{result && no > 0 && kind !== 'ta1' ? ' Follow-up is open for the rejected claims.' : ''}</p>
           {lines.length > 0 && <DataTable<Line> scroll={{ x: 'max-content' }} rowKey="key" size="small" dataSource={[...lines].sort((a, b) => Number(a.accepted) - Number(b.accepted))} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }} opens={result ? { to: (l) => (l.claimId ? paths.claim(l.claimId) : null) } : null} cards={['Answer', 'Message']}

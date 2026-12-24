@@ -39,8 +39,8 @@ export function RevenueTab() {
         {phone ? <MoreFilters active={on}>{filters}</MoreFilters> : filters}{on > 0 && <Button type="text" onClick={() => set({ payer: null, program: null })}>Clear</Button>}
       </div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load revenue" /> : <>
-        <Notice of={[d?.unpriced ? { tone: 'warn', title: `${count(d.unpriced, 'charge')} without an amount`, why: 'No rate was found, so the sums below are too low.', action: <Button onClick={() => navigate(toReport('charges_without_rate'))}>Show charges</Button> } : null]} />
-        <Section title="Where charges stand">
+        <Notice of={[d?.unpriced ? { tone: 'warn', title: `${count(d.unpriced, 'charge')} without an amount`, why: 'No rate was found, so totals are too low.', action: <Button onClick={() => navigate(toReport('charges_without_rate'))}>Show charges</Button> } : null]} />
+        <Section title="Charge status">
           <DataTable<Row> rowKey="key" loading={q.isLoading} pagination={false} scroll={{ x: 'max-content' }} dataSource={d ? [d.recorded, ...d.rows, d.outstanding] : []} cards={['Charges', 'Amount', 'Paid', 'Still open']}
             opens={d?.mayOpen ? { to: (r) => (r.charges ? list(r.key === 'recorded' ? {} : { position: r.key }) : null) } : null} columns={[
               { title: 'Step', key: 'k', render: (_, r) => <><b>{r.label}</b><span className="bl-under bl-wrap">{r.about}</span></> },

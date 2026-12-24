@@ -117,7 +117,7 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   for (const id of claimIds) claims.push(await get(ctx, 'claim', id));
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
-  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
+  if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Check one payer at a time. These claims went to different payers.');
   const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!;
   const why = noSimulator(ctx.agency, String(payer.name), 'claim status'); if (why) throw conflict(why);
   const settings = billingSettings(ctx);

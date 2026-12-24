@@ -80,10 +80,10 @@ function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]
   for (const c of charges) for (const f of blocking(c)) if (f.overridable) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
   const list = [...found].map(([value, x]) => ({ value, label: x.message, note: charges.length > 1 ? count(x.n, 'charge') : undefined }));
   return (
-    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
+    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the selected charges has a check you can accept.')} disabled={!finding && !list.length}
       initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim())}>
       {!finding && list.length > 0 && <Form.Item name="code" label="Check"><Choose options={list} /></Form.Item>}
-      {(finding || list.length > 0) && <ReasonField label="Why it is right" />}
+      {(finding || list.length > 0) && <ReasonField label="Reason for accepting" />}
     </FormDialog>
   );
 }
@@ -120,7 +120,7 @@ export function BillMemberDialog({ charge, onClose }: { charge: Charge; onClose:
 }
 export function BillPayerDialog({ charge, onClose }: { charge: Charge; onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh();
-  return <FormDialog<{ reason: string }> title="Bill payer" ok="Bill payer" about="The member no longer owes this charge. It goes back to the checks for a claim." onClose={onClose} onSave={async (v) => { await billingPost(`/charges/${charge.id}/self-pay/undo`, { reason: v.reason.trim() }); message.success('Charge goes to the payer'); refresh(); }}><ReasonField /></FormDialog>;
+  return <FormDialog<{ reason: string }> title="Bill payer" ok="Bill payer" about="The member no longer owes this charge. It will be rechecked for a claim." onClose={onClose} onSave={async (v) => { await billingPost(`/charges/${charge.id}/self-pay/undo`, { reason: v.reason.trim() }); message.success('Charge goes to the payer'); refresh(); }}><ReasonField /></FormDialog>;
 }
 export function CopayDialog({ charge, onClose }: { charge: Charge; onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const on = Number(charge.copay_due) > 0;

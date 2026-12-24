@@ -26,7 +26,7 @@ async function known(ctx: Ctx, lines: Array<{ service_code: string; modifiers: s
   for (const l of lines) {
     const status = codeStatus(codes, l.service_code, l.modifiers);
     if (status === 'unknown_code') throw fieldError(path, `Procedure code ${l.service_code} is not in the code library. Add it under Service codes first.`);
-    if (status === 'unlisted_modifiers') throw fieldError(path, `${l.service_code} with ${l.modifiers.length ? `modifiers ${l.modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
+    if (status === 'unlisted_modifiers') throw fieldError(path, `${l.service_code} with ${l.modifiers.length ? `modifiers ${l.modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
   }
 }
 /** Changing what everyone uses is billing setup work. */

@@ -177,7 +177,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
       if (change.status?.to === 'held') add(x.at, 'hold', `Charge ${x.record_label} put on hold`, { by: x.user_name, to, detail: String(change.hold_detail?.to ?? '') || label(holdOf, change.hold_reason?.to) });
       if (change.claim_id && change.claim_id.to !== change.claim_id.from && !making(x)) add(x.at, 'changed', `Charge ${x.record_label} ${change.claim_id.to === claimId ? 'added to' : 'taken off'} the claim`, { by: x.user_name, to, detail: x.reason ?? null });
       if (new Date(x.at) >= new Date(claim.created_at as string)) said(x, i, `Charge ${x.record_label} changed`, { to });
-      if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Charge ${x.record_label} taken off hold`, { by: x.user_name, to, detail: x.reason ?? null });
+      if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Hold removed from charge ${x.record_label}`, { by: x.user_name, to, detail: x.reason ?? null });
       continue;
     }
     if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.original_claim_id && claim.frequency === '1' ? 'New claim started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }

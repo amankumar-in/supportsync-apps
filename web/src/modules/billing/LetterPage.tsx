@@ -54,7 +54,7 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
   const saveNow = useRef(save); useEffect(() => { saveNow.current = save; });
   useEffect(() => { if (state !== 'changed' || !canEdit) return undefined; const t = setTimeout(() => void saveNow.current(), 1200); return () => clearTimeout(t); }, [state, text, kind, canEdit]);
   const fresh = (next: LetterKind) => { setKind(next); setText(start(next)); setRound((r) => r + 1); setState('changed'); };
-  const change = (next: LetterKind) => (text === start(kind) ? fresh(next) : modal.confirm({ title: 'Start another letter?', content: 'What you changed in this one is replaced.', okText: 'Start another letter', onOk: () => fresh(next) }));
+  const change = (next: LetterKind) => (text === start(kind) ? fresh(next) : modal.confirm({ title: 'Start another letter?', content: 'Your changes to this letter will be replaced.', okText: 'Start another letter', onOk: () => fresh(next) }));
 
   const scope = useMemo(() => ({ view: 'all' as const, record: { object: 'work_item', id: item.id } }), [item.id]); const files = useDocumentList(scope, NO_FILTERS, SORT, 1, 100); const docs = (files.data?.documents ?? []) as Array<{ id: string; name: string; pages: number | null; document_date: string | null }>; const included = docs.filter((d) => !left.includes(d.id));
   const letter = mergeLetter(text, facts); const gaps = lettersGaps(text, facts); const claim = detail?.claim; const lines = (detail?.lines ?? []).filter((l) => !item.service_line_id || l.id === item.service_line_id);
@@ -63,10 +63,10 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
   return (
     <Page className="bl-letter">
       <Head tab="Letter and packet" title="Letter and packet" back={back} status={state === 'same' ? undefined : <span className="ss-quiet">{state === 'saved' ? 'Saved' : state === 'failed' ? 'Not saved' : 'Saving'}</span>} about={`${KIND[kind]} to ${facts.payerName || 'the payer'}, claim ${facts.claimNumber}, ${facts.amount}`}
-        actions={<><MoreActions items={[{ key: 'copy', label: 'Copy the letter', onClick: () => void copyText(letter).then((ok) => (ok ? message.success('Letter copied') : message.error('Could not copy'))) }, ...(canEdit ? [{ key: 'reset', label: 'Start again', onClick: () => modal.confirm({ title: 'Start the letter again?', content: 'What you wrote is replaced by the starting text.', okText: 'Start again', okButtonProps: { danger: true }, onOk: () => fresh(kind) }) }] : [])]}>{canEdit && !work.open && <Button onClick={() => setSent(true)}>Record as sent</Button>}</MoreActions><Button type="primary" onClick={() => void print()}>Print or save as PDF</Button></>} />
+        actions={<><MoreActions items={[{ key: 'copy', label: 'Copy the letter', onClick: () => void copyText(letter).then((ok) => (ok ? message.success('Letter copied') : message.error('Could not copy'))) }, ...(canEdit ? [{ key: 'reset', label: 'Start again', onClick: () => modal.confirm({ title: 'Start the letter again?', content: 'Your text will be replaced with the default text.', okText: 'Start again', okButtonProps: { danger: true }, onOk: () => fresh(kind) }) }] : [])]}>{canEdit && !work.open && <Button onClick={() => setSent(true)}>Record as sent</Button>}</MoreActions><Button type="primary" onClick={() => void print()}>Print or save as PDF</Button></>} />
       <Notice of={[
-        gaps.open > 0 && { tone: 'warn', title: `${count(gaps.open, 'passage')} in square brackets still to write`, why: 'Replace each one in your own words.' },
-        gaps.empty.length > 0 && { tone: 'warn', title: `Not on file: ${gaps.empty.join(', ')}`, why: 'Type it in the letter, or add it to the record.' },
+        gaps.open > 0 && { tone: 'warn', title: `${count(gaps.open, 'passage')} placeholders left to fill in`, why: 'Replace each one in your own words.' },
+        gaps.empty.length > 0 && { tone: 'warn', title: `Not on file: ${gaps.empty.join(', ')}`, why: 'Enter it in the letter or add it to the record.' },
         work.open && { tone: 'info', title: `${KIND[work.open.kind]} sent ${formatDate(work.open.sent_on)}`, why: 'Record its decision before another one is recorded as sent.' },
       ]} />
       <Section title="Letter" className="bl-no-print">

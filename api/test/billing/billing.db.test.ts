@@ -380,7 +380,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(first.status).toBe('ready');
     expect(second).toMatchObject({ status: 'held', hold_reason: 'possible_duplicate' });
     expect(String(second.hold_detail)).toContain(String(first.number));
-    await expect(lines.overrideCheck(ctx, second.id, 'missing_diagnosis', 'not allowed')).rejects.toThrow('cannot be accepted by hand');
+    await expect(lines.overrideCheck(ctx, second.id, 'missing_diagnosis', 'not allowed')).rejects.toThrow('can’t be accepted manually');
     expect(await lines.overrideCheck(ctx, second.id, 'possible_duplicate', 'Two separate visits, morning and afternoon')).toMatchObject({ status: 'ready' });
     expect((await lines.recheckLine(ctx, first.id)).status).toBe('ready');
   });
@@ -388,7 +388,7 @@ describe.skipIf(!url)('billing with a database', () => {
   it('refuses a code that is not in the code library and holds a note without a diagnosis or classification', async () => {
     const m = await member();
     await expect(lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).rejects.toThrow('not in the code library');
-    await expect(lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G9008', modifiers: ['U2'], units: 1 })).rejects.toThrow('not a listed combination');
+    await expect(lines.createCharge(ctx, { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G9008', modifiers: ['U2'], units: 1 })).rejects.toThrow('a valid combination');
     await sql(`update o_authorization set diagnosis_code = null where id = $1`, [m.authorization!.id]);
     const [biller] = await sql(`select user_id from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, approver.user.id]);
     const { line } = await signedNote(m.member.id, { diagnosis_code: null, author_id: biller!.user_id, signed_by: biller!.user_id, service_code: 'G9008', modifiers: 'U1' });
@@ -419,7 +419,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await read('service_line', c.id)).claim_id).not.toBe(november.id);
     await expect(engine.updateRecord(ctx, 'service_line', b.id, { units: 9 }, { system: true })).rejects.toThrow('This charge is on a claim');
 
-    await expect(claims.approveClaim(ctx, november.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' })).rejects.toThrow('someone else must approve');
+    await expect(claims.approveClaim(ctx, november.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' })).rejects.toThrow(/than the requester must approve|someone else must approve/);
     const approved = await claims.approveClaim(approver, november.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     expect(approved).toMatchObject({ status: 'approved', approved_by: approver.user.id });
     const doc = approved.snapshot as any;
@@ -790,7 +790,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await engine.updateRecord(ctx, 'service_line', String(one.id), { charge_batch_id: batch.id, [SYSTEM]: true }, { system: true });
     const counted = await lines.recountChargeBatch(ctx, String(batch.id));
     expect(counted).toMatchObject({ charge_count: 1, charge_total: n2(one.charge) });
-    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 2, controlTotal: 0 })).rejects.toThrow('does not match');
+    await expect(lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 2, controlTotal: 0 })).rejects.toThrow('doesn\'t match');
     expect(await lines.closeChargeBatch(ctx, String(batch.id), { controlCount: 1, controlTotal: n2(one.charge) })).toMatchObject({ matches: true, batch: { status: 'closed' } });
     expect((await lines.reopenChargeBatch(ctx, String(batch.id), 'Found one more form')).status).toBe('open');
   });
@@ -891,7 +891,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(changes.requestChange(ctx, { object: 'rate', recordId: rateIds['G9008 U1']!, action: 'update', values: { amount: 30 } })).rejects.toThrow('source document');
     const change = await changes.requestChange(ctx, { object: 'rate', recordId: rateIds['G9008 U1']!, action: 'update', values: { amount: 30 }, effectiveDate: '2027-01-01', sourceReference: 'ZZTEST amendment 1, page 2' });
     expect(change).toMatchObject({ status: 'pending', effective_date: '2027-01-01' });
-    await expect(changes.approveChange(ctx, change.id)).rejects.toThrow('someone else');
+    await expect(changes.approveChange(ctx, change.id)).rejects.toThrow(/someone else/i);
     const applied = await changes.approveChange(approver, change.id, 'Matches the amendment');
     expect(applied).toMatchObject({ status: 'applied', decided_by: approver.user.id });
     expect(await read('rate', rateIds['G9008 U1']!)).toMatchObject({ amount: 25, effective_to: '2026-12-31' });
@@ -907,7 +907,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const [request] = await posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'timely_filing', notes: 'No proof of timely submission' });
     expect(request).toMatchObject({ type: 'write_off', status: 'pending_approval', amount: 75, requested_by: ctx.user.id, write_off_reason: 'timely_filing' });
     expect((await read('service_line', s.lineId)).balance).toBe(75);
-    await expect(posting.decideWriteOff(ctx, request!.id, true)).rejects.toThrow('someone else must approve');
+    await expect(posting.decideWriteOff(ctx, request!.id, true)).rejects.toThrow(/than the requester must approve|someone else must approve/);
     expect(await posting.decideWriteOff(approver, request!.id, true)).toMatchObject({ status: 'posted', approved_by: approver.user.id });
     expect(await read('service_line', s.lineId)).toMatchObject({ status: 'written_off', written_off: 75, balance: 0 });
     expect(await read('claim', s.claimId)).toMatchObject({ status: 'closed', written_off: 75, balance: 0 });
@@ -944,7 +944,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const { calendar } = await (await import('../../src/modules/workflow/store.js')).agencySetup(ctx.agency.id);
     expect(sent.step).toMatchObject({ kind: 'dispute', level: 1, sent_late: false, ack_due: cal.addBusinessDays(now, 15, calendar), decision_due: cal.addBusinessDays(now, 45, calendar) });
     expect(sent.item).toMatchObject({ status: 'appealed', appeal_reference: 'ZZ-DSP-1', deadline: null });
-    await expect(denials.recordStep(ctx, itemId, { kind: 'appeal', sentOn: now })).rejects.toThrow('has not decided the last one');
+    await expect(denials.recordStep(ctx, itemId, { kind: 'appeal', sentOn: now })).rejects.toThrow('hasn\'t decided the previous');
     await expect(denials.close(ctx, itemId, { outcome: 'paid', cause: 'other' })).rejects.toThrow('still waiting for the payer');
     expect(await denials.recordAcknowledgment(ctx, sent.step.id, now)).toMatchObject({ acknowledged_on: now });
     // Upheld: the last day to appeal counts from that decision.
@@ -961,24 +961,24 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(String(won.item.follow_up_on).slice(0, 10)).toBe(cal.addCalendarDays(now, 30));
     await expect(denials.close(ctx, itemId, { outcome: 'partially_paid', cause: 'authorization_number' })).rejects.toThrow('No payment is posted');
     // The note's author is asked for an amendment; billing changes no note.
-    await expect(denials.askForAmendment(ctx, itemId, 'short')).rejects.toThrow('Say what needs to change');
+    await expect(denials.askForAmendment(ctx, itemId, 'short')).rejects.toThrow('Describe what the note’s author needs to change');
     const asked = await denials.askForAmendment(ctx, itemId, 'ZZTEST: the place of service on the note should be the member’s home.');
     expect(asked.task).toMatchObject({ assignee_id: clinicianId, priority: 'high', source: 'billing_follow_up' });
     expect(String(asked.task.subject)).toContain('Add an amendment to note');
     // The rest is written off with a second person's approval, and the item closes itself as upheld.
-    await expect(posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld' })).rejects.toThrow('Add a note');
+    await expect(posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld' })).rejects.toThrow('Enter the reason for writing off');
     const [wo] = await posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld', notes: 'ZZTEST upheld at appeal' });
     await posting.decideWriteOff(approver, wo!.id, true);
     expect(await read('work_item', itemId)).toMatchObject({ status: 'written_off', outcome_code: 'upheld_written_off', close_cause: 'authorization_missing' });
     // Undone only by a reversing entry: both stay in the ledger, the balance comes back and the item opens again.
-    await expect(posting.reverseWriteOff(approver, wo!.id, 'no')).rejects.toThrow('Say why');
+    await expect(posting.reverseWriteOff(approver, wo!.id, 'no')).rejects.toThrow('Reason is required');
     const back = await posting.reverseWriteOff(approver, wo!.id, 'ZZTEST the plan reprocessed the claim');
     expect(back).toMatchObject({ type: 'write_off', amount: -75, reverses_id: wo!.id });
     await expect(posting.reverseWriteOff(approver, wo!.id, 'ZZTEST again')).rejects.toThrow('already reversed');
     expect(await read('service_line', s.lineId)).toMatchObject({ balance: 75, written_off: 0 });
     expect(await read('work_item', itemId)).toMatchObject({ status: 'working', outcome_code: null, close_cause: null });
     // Withdrawn needs its reason; then it can be reopened with one.
-    await expect(denials.close(ctx, itemId, { outcome: 'withdrawn', cause: 'authorization_number' })).rejects.toThrow('Say why this item is withdrawn');
+    await expect(denials.close(ctx, itemId, { outcome: 'withdrawn', cause: 'authorization_number' })).rejects.toThrow('Reason is required');
     await expect(denials.close(ctx, itemId, { outcome: 'withdrawn', reason: 'ZZTEST the claim is being voided' })).rejects.toThrow('Choose the root cause');
     expect(await denials.close(ctx, itemId, { outcome: 'withdrawn', cause: 'authorization_number', reason: 'ZZTEST the claim is being voided' })).toMatchObject({ status: 'resolved', outcome_code: 'withdrawn', close_cause: 'authorization_number' });
     expect(await denials.reopen(ctx, itemId, 'ZZTEST closed by mistake')).toMatchObject({ status: 'working', outcome_code: null });
@@ -1062,14 +1062,14 @@ describe.skipIf(!url)('billing with a database', () => {
     // Returning an overpayment: approved by one person, recorded as returned by another.
     const ovp = await make('overpayment_case', { amount: 25, claim_id: s.claimId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id });
     await expect(engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('second person to approve');
-    await expect(posting.approveOverpaymentReturn(ctx, ovp.id)).rejects.toThrow('someone else must approve');
+    await expect(posting.approveOverpaymentReturn(ctx, ovp.id)).rejects.toThrow(/than the requester must approve|someone else must approve/);
     await posting.approveOverpaymentReturn(approver, ovp.id);
     await expect(engine.updateRecord(approver, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('someone else must record');
     await expect(engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02' })).rejects.toThrow('the reason given to the payer, how it was returned, proof of the return');
     expect(await engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid', returned_on: '2026-12-02', reason_sent: 'ZZTEST paid twice', return_method: 'Check', proof: 'ZZTEST check 1001' })).toMatchObject({ status: 'repaid', approved_by: approver.user.id });
     // The single-person exception needs two people to turn on; once on, one person may decide their own request.
     await changes.requestSinglePersonException(ctx, 'ZZTEST: one biller on staff until March');
-    await expect(changes.approveSinglePersonException(ctx)).rejects.toThrow('someone else must approve');
+    await expect(changes.approveSinglePersonException(ctx)).rejects.toThrow(/than the requester must approve|someone else must approve/);
     expect((await changes.approveSinglePersonException(approver)).singlePersonException).toMatchObject({ status: 'on', requestedBy: ctx.user.id, approvedBy: approver.user.id });
     try {
       const [own] = await posting.requestWriteOff(ctx, { claimId: s.claimId, amount: 1, reason: 'small_balance', notes: 'ZZTEST below the cost of collecting' });
@@ -1131,7 +1131,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const s = await sentClaim(); const held = await act(ctx, 'hold_payer_money', { payer_id: payer.id, amount: 100, received_on: '2026-12-01', kind: 'unidentified', reference: 'ZZTEST 900', comment: 'ZZTEST check without a claim number' }); expect(held.number).toMatch(/^CR-\d{6}$/);
     await expect(act(ctx, 'apply_payer_credit', { credit_id: held.id, charge_id: s.lineId, amount: 500, reason: 'ZZTEST too much' })).rejects.toThrow(/balance of this charge/); expect(await act(ctx, 'apply_payer_credit', { credit_id: held.id, charge_id: s.lineId, amount: 40, reason: 'ZZTEST the payer named the member' })).toEqual({ left: 60 }); expect(await read('service_line', s.lineId)).toMatchObject({ paid: 40, balance: 35 });
     const moved = await act(ctx, 'transfer_payer_credit', { credit_id: held.id, to_payer_id: payer2.id, amount: 10, reason: 'ZZTEST paid under the wrong name' }); await expect(act(ctx, 'apply_payer_credit', { credit_id: moved.id, charge_id: s.lineId, amount: 5, reason: 'ZZTEST other payer' })).rejects.toThrow(/another payer/);
-    const ask = await act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 50, reason: 'ZZTEST paid twice' }); await expect(act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 1, reason: 'ZZTEST nothing left' })).rejects.toThrow(/\$0\.00 is left/); await expect(act(ctx, 'decide_payer_refund', { refund_id: ask.id, approve: true })).rejects.toThrow(/someone else/); await expect(act(ctx, 'record_payer_refund', { refund_id: ask.id, method: 'check', sent_on: '2026-12-02', proof: 'ZZTEST 77' })).rejects.toThrow(/not approved/);
+    const ask = await act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 50, reason: 'ZZTEST paid twice' }); await expect(act(ctx, 'request_payer_refund', { credit_id: held.id, amount: 1, reason: 'ZZTEST nothing left' })).rejects.toThrow(/\$0\.00 is left/); await expect(act(ctx, 'decide_payer_refund', { refund_id: ask.id, approve: true })).rejects.toThrow(/other than the requester/); await expect(act(ctx, 'record_payer_refund', { refund_id: ask.id, method: 'check', sent_on: '2026-12-02', proof: 'ZZTEST 77' })).rejects.toThrow(/not approved/);
     expect(await act(approver, 'decide_payer_refund', { refund_id: ask.id, approve: true })).toEqual({ status: 'approved' }); expect(await act(ctx, 'record_payer_refund', { refund_id: ask.id, method: 'check', sent_on: '2026-12-02', proof: 'ZZTEST 77' })).toEqual({ status: 'sent' }); expect((await act(ctx, 'list_payer_credits', {})).credits.map((c: any) => c.number)).not.toContain(held.number);
     // Part of a payment is taken off again, and the first entry stays.
     await expect(act(ctx, 'post_negative_payment', { claim_id: s.claimId, lines: [{ charge_id: s.lineId, amount: 41 }], reason: 'ZZTEST' })).rejects.toThrow(/paid \$40\.00/); expect(await act(ctx, 'post_negative_payment', { claim_id: s.claimId, lines: [{ charge_id: s.lineId, amount: 15 }], reason: 'ZZTEST the payer asked for it back' })).toEqual({ total: -15 }); expect(await read('service_line', s.lineId)).toMatchObject({ paid: 25, balance: 50 });
@@ -1153,7 +1153,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Approve the claim');
     await claims.approveClaim(approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     // The register's approved route for this payer is electronic, so a portal submission is refused until the route is a portal one.
-    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal', confirmation: 'ZZTEST 1' })).rejects.toThrow(/does not cover this way of sending/);
+    await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal', confirmation: 'ZZTEST 1' })).rejects.toThrow(/doesn’t cover this submission method/);
     await useRoute(payer.id, 'portal');
     await expect(claims.recordManualSubmission(approver, claim.id, { route: 'portal' })).rejects.toThrow('Proof is required');
     const recorded = await claims.recordManualSubmission(approver, claim.id, { route: 'portal', payerClaimNumber: '2026123400001234', confirmation: 'Portal receipt 77' });
@@ -1194,17 +1194,17 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(all.every((r: any) => r.status === 'draft')).toBe(true);
     const out: any = all.find((r: any) => r.transaction === 'claims_out');
     expect(out.route_type).toBe('direct_edi');
-    await expect(register.requireRoute(ctx, plan.id, 'claims_out')).rejects.toThrow(/No approved route is on the register for RegPlan, Claims out/);
+    await expect(register.requireRoute(ctx, plan.id, 'claims_out')).rejects.toThrow(/There’s no approved route for RegPlan, Claims out/);
     await expect(register.approveRoute(approver, out.id)).rejects.toThrow(/Enrollment evidence is missing.*agreement.*Test evidence.*identifiers.*Onboarding step not done/s);
     await expect(register.saveRoute(ctx, out.id, { payer_identifiers: 'Submitter ZZ1, password: hunter2' })).rejects.toThrow(/Do not put a password/);
     await register.saveRoute(ctx, out.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, enrollment_evidence: 'ZZTEST letter', agreement_reference: 'ZZTEST TPA', test_evidence: 'ZZTEST test accepted', payer_identifiers: 'Submitter ZZ1' });
     await expect(register.setOnboardingStep(ctx, out.id, { key: 'agreement_signed', done: true })).rejects.toThrow(/where the proof/);
     for (const step of register.ONBOARDING) await register.setOnboardingStep(ctx, out.id, { key: step.key, done: true, on: '2026-02-01', reference: 'ZZTEST file' });
     // The person who prepared the evidence cannot approve it; another person can.
-    await expect(register.approveRoute(ctx, out.id)).rejects.toThrow(/someone else approves/);
+    await expect(register.approveRoute(ctx, out.id)).rejects.toThrow(/someone else must approve it/);
     expect(await register.approveRoute(approver, out.id)).toMatchObject({ status: 'approved' });
     expect((await register.requireRoute(ctx, plan.id, 'claims_out', ['direct_edi', 'clearinghouse'])).id).toBe(out.id);
-    await expect(register.requireRoute(ctx, plan.id, 'claims_out', ['portal'])).rejects.toThrow(/does not cover this way of sending/);
+    await expect(register.requireRoute(ctx, plan.id, 'claims_out', ['portal'])).rejects.toThrow(/doesn’t cover this submission method/);
     // Changing the evidence takes the approval off.
     expect(await register.saveRoute(ctx, out.id, { test_evidence: 'ZZTEST new test' })).toMatchObject({ status: 'draft' });
     // A portal route names people and needs no electronic evidence.
@@ -1235,7 +1235,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const offered = await lines.codeOptions(ctx, { programId: tenancy.id, date: '2026-11-05' });
     expect(offered.restricted).toBe(true);
     expect(offered.options.map((o) => o.code).sort()).toEqual(['T2040', 'T2050']);
-    expect((await lines.codeOptions(ctx, { programId: rent.id, date: '2026-11-05' })).note).toMatch(/no procedure code for Transitional Rent/);
+    expect((await lines.codeOptions(ctx, { programId: rent.id, date: '2026-11-05' })).note).toMatch(/published a procedure code for Transitional Rent/);
     expect((await lines.codeOptions(ctx, { programId: program.id, date: '2026-11-05' })).restricted).toBe(false);
 
     const note = (memberId: string, programId: string, over: Record<string, unknown>) => signedNote(memberId, { program_id: programId, service_date: '2026-11-05', ...over });
@@ -1344,14 +1344,14 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(n2(changed.amount)).toBe(90);
     account = await mb.memberAccount(ctx, m.id);
     expect(account).toMatchObject({ owes: 5, unapplied_credit: 0 });
-    await expect(mb.updateReceipt(ctx, receipt.id, { apply: [{ lineId: b.id, amount: 40 }] })).rejects.toThrow(/more than that/);
+    await expect(mb.updateReceipt(ctx, receipt.id, { apply: [{ lineId: b.id, amount: 40 }] })).rejects.toThrow(/less than/);
     // A number nobody confirmed as the member's gets no text, and the receipt stays open.
     await expect(mb.issueReceipt(ctx, receipt.id, 'text')).rejects.toThrow(/^Not sent\. .*Print the receipt instead\.$/); expect((await read('member_receipt', receipt.id)).status).toBe('open');
     await confirmed(m.id);
     const issued = await mb.issueReceipt(ctx, receipt.id, 'text');
     expect(issued.status).toBe('issued');
     expect((await sql(`select body, channel from outbox_message where kind = 'payment_receipt' and member_id = $1`, [m.id]))[0]).toMatchObject({ channel: 'sms', body: expect.stringMatching(/^ZZTEST Billing Agency: We received \$90\.00 on Nov 18, 2026\. Receipt RCT-\d+\. Thank you\./) });
-    await expect(mb.updateReceipt(ctx, receipt.id, { comment: 'late change' })).rejects.toThrow(/can no longer be changed/);
+    await expect(mb.updateReceipt(ctx, receipt.id, { comment: 'late change' })).rejects.toThrow(/can't be changed/);
 
     // The payer covers the copay after all: the $10 moves to credit, then goes to the next charge.
     expect((await mb.detachPayment(ctx, b.id, 10, 'ZZTEST the plan paid in full')).credit).toBe(10);
@@ -1379,7 +1379,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(n2(closed.difference)).toBe(-2);
     await expect(mb.closeTill(ctx, { counted: { cash: 10, check: 0, money_order: 0 } })).rejects.toThrow(/already closed/);
     // A closed till takes no more cash for that day; a card payment is not in the till and still goes through. A second person reopens it.
-    await expect(mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'cash', receivedOn: day })).rejects.toThrow(/counted and closed/);
+    await expect(mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'cash', receivedOn: day })).rejects.toThrow(/The till for .* is closed/);
     await expect(mb.reopenTill(ctx, closed.id, 'ZZTEST')).rejects.toThrow(/someone else must reopen/);
     expect((await mb.reopenTill({ ...approver, can: () => true } as Ctx, closed.id, 'ZZTEST a late cash payment came in')).status).toBe('open');
     const late = await mb.createReceipt(ctx, { memberId: m.id, amount: 5, method: 'cash', receivedOn: day });
@@ -1424,7 +1424,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await stm.listStatements(ctx, { memberId: m.id })).statements[0]).toMatchObject({ total_sent: 1, last_sent: expect.any(String) });
     // Inside the cycle nothing is due; a hold stops everything; a confidential address without a mailing address cannot be mailed.
     expect((await stm.statementRun(ctx, { memberIds: [m.id] })).skipped[0]!.reason).toMatch(/last statement was 0 days ago/);
-    await expect(stm.setStatementChoices(ctx, m.id, { hold: true })).rejects.toThrow(/Say why/);
+    await expect(stm.setStatementChoices(ctx, m.id, { hold: true })).rejects.toThrow(/Enter why/);
     await stm.setStatementChoices(ctx, m.id, { hold: true, reason: 'ZZTEST safety: no mail to the home' });
     expect((await stm.statementRun(ctx, { memberIds: [m.id], ignoreCycle: true })).skipped[0]!.reason).toMatch(/held/);
     await expect(stm.deliverStatement(ctx, made.id, 'print')).rejects.toThrow(/held for this member/);
@@ -1766,7 +1766,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(detail.body).toMatchObject({ claim: { status: 'draft' }, document: { totalCharge: 75 }, lines: [{ id: line!.id }] });
     expect((await call('POST', `/claims/${claimId}/scrub`)).body.result).toMatchObject({ passed: true, errors: [] });
     const blocked = await call('POST', `/claims/${claimId}/approve`, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
-    expect(blocked).toMatchObject({ status: 403, body: { message: expect.stringContaining('someone else must approve') } });
+    expect(blocked).toMatchObject({ status: 403, body: { message: expect.stringMatching(/than the requester must approve|someone else must approve/) } });
     expect((await call('GET', `/claims/${claimId}/837`)).body).toMatchObject({ valid: true, errors: [] });
     expect((await call('GET', `/claims/${claimId}/cms1500`)).body.boxes.length).toBeGreaterThanOrEqual(33);
     expect((await call('GET', `/claims/${claimId}/worksheet`)).body.lines).toHaveLength(1);
@@ -1942,7 +1942,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const asked = await act(ctx, 'request_write_offs', { service_line_ids: ids, reason: 'other', notes: 'ZZTEST small balances' }); expect(asked).toMatchObject({ requested: 2, total: 150 });
     expect((await act(ctx, 'list_open_balances', {})).balances.some((x: any) => ids.includes(x.id))).toBe(false);
     const requests = (await sql(`select id from o_billing_transaction where request_group = $1`, [asked.group])).map((r) => r.id);
-    await expect(act(ctx, 'decide_write_offs', { ids: requests, approve: true })).rejects.toThrow('someone else'); expect(n2((await read('service_line', ids[0]!)).balance)).toBe(75);
+    await expect(act(ctx, 'decide_write_offs', { ids: requests, approve: true })).rejects.toThrow(/someone else/i); expect(n2((await read('service_line', ids[0]!)).balance)).toBe(75);
     expect(await act(approver, 'decide_write_offs', { ids: requests, approve: true })).toMatchObject({ done: 2 }); expect(n2((await read('service_line', ids[0]!)).balance)).toBe(0);
   });
 
@@ -1976,7 +1976,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const before = (await read('service_line', line.id)).status; await expect(act('hold_charge', { charge_id: line.id, reason: 'nope' })).rejects.toThrow('from the list');
     const held = (await act('hold_charge', { charge_id: line.id, reason: 'supervisor_review', note: 'ZZTEST invoice' })).charge; expect(held).toMatchObject({ status: 'held', hold_reason: 'supervisor_review' }); expect(held.hold_detail).toContain('ZZTEST invoice');
     const lines = await import('../../src/modules/billing/lines.js'); expect((await lines.recheckLine(ctx, line.id)).status).toBe('held');
-    const free = (await act('release_charge', { charge_id: line.id })).charge; expect(free.status).toBe(before); expect(before).toBe('ready'); await expect(act('release_charge', { charge_id: line.id })).rejects.toThrow('Nobody');
+    const free = (await act('release_charge', { charge_id: line.id })).charge; expect(free.status).toBe(before); expect(before).toBe('ready'); await expect(act('release_charge', { charge_id: line.id })).rejects.toThrow('isn’t on a manual hold');
     // The payer's own number for the agency goes on the claim only while its approved enrollment says so.
     const claims = await import('../../src/modules/billing/claims.js'); await make('payer_enrollment', { kind: 'group', payer_id: line.payer_id, status: 'approved', effective_date: '2026-01-01', provider_number: 'ZZP123', on_claims: true });
     const claim = (await sql(`insert into o_claim (agency_id, number, payer_id, member_id, status, frequency) values ($1, 'ZZCLM-DRUG', $2, $3, 'draft', '1') returning *`, [ctx.agency.id, line.payer_id, m.member.id]))[0]!; await sql(`update o_service_line set claim_id = $1 where id = $2`, [claim.id, line.id]);

@@ -23,7 +23,7 @@ const PREFIX = 'Paid by ';
 async function shares(ctx: Ctx, line: RecordRow, given: Array<{ source_id: string; percent: number }>): Promise<Share[]> {
   const known = new Map((await sources(ctx)).map((s) => [s.id, s])); const out: Share[] = [];
   for (const g of given) {
-    const s = known.get(g.source_id); if (!s || !s.active) throw fieldError('shares', 'Choose a funding source in use.'); if (out.some((x) => x.source_id === s.id)) throw fieldError('shares', `${s.name} is there twice.`);
+    const s = known.get(g.source_id); if (!s || !s.active) throw fieldError('shares', 'Choose a funding source in use.'); if (out.some((x) => x.source_id === s.id)) throw fieldError('shares', `${s.name} is listed twice.`);
     if (s.type === 'medi_cal_plan' && s.payer_id !== line.payer_id) throw fieldError('shares', `${s.name} is not this service’s health plan.`); out.push({ source_id: s.id, name: s.name, percent: g.percent, plan: s.type === 'medi_cal_plan' });
   }
   const total = Math.round(out.reduce((n, s) => n + s.percent, 0) * 100) / 100; if (total !== 100) throw fieldError('shares', `The shares add up to ${total}%. They must add up to 100%.`); return out;
@@ -43,7 +43,7 @@ async function apply(ctx: Ctx, line: RecordRow, s: Share[], reason: string): Pro
 }
 
 defineAction({
-  name: 'set_service_funding', title: 'Set what pays for a service', effect: 'final', permission: ['service_line.edit'], description: 'Says which funding sources pay for a charge and their shares. A charge that is not wholly the health plan’s is not billed to it. After a claim was sent and voided, a second person must agree.',
+  name: 'set_service_funding', title: 'Set the funding source for a service', effect: 'final', permission: ['service_line.edit'], description: 'Says which funding sources pay for a charge and their shares. A charge that is not wholly the health plan’s is not billed to it. After a claim was sent and voided, a second person must agree.',
   input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), shares: z.array(z.object({ source_id: z.uuid('Funding source is required.').describe('The funding source.'), percent: z.number().gt(0, 'Share must be more than 0.').max(100).describe('Its share in percent.') })).min(1, 'Choose at least one funding source.').max(5).describe('Shares that add up to 100.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why the funding changes.') }),
   run: async (ctx, i) => {
     const line = await getRecord(ctx, 'service_line', i.charge_id); if (line.voided_at && !line.claim_id) throw badRequest('This charge was voided.'); const s = await shares(ctx, line, i.shares); const { live, sentBefore } = await claimState(ctx, line);
@@ -57,8 +57,8 @@ defineAction({
   name: 'decide_service_funding', title: 'Approve or return a funding change', effect: 'final', permission: ['service_line.edit'], description: 'A second person approves or returns the funding change of a service whose claim was sent before.',
   input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), approve: z.boolean().describe('True approves it.'), note: z.string().trim().max(500).nullish().describe('Needed when it is returned.') }),
   run: async (ctx, i) => {
-    const line = await getRecord(ctx, 'service_line', i.charge_id); const r = line.funding_request as FundingRequest | null; if (!r) throw conflict('No funding change is waiting on this charge.'); if (r.by === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('You asked for this change, so someone else must decide it.');
-    if (!i.approve && !i.note) throw fieldError('note', 'Say why it is returned.'); if (i.approve) { const { live } = await claimState(ctx, line); if (live) throw conflict(`This charge is on claim ${live} again. Void the claim first.`); await apply(ctx, line, r.shares, `${r.reason} Asked for by ${r.by_name}.`); } else await update(ctx, 'service_line', line.id, { funding_request: null }, `Funding change returned: ${i.note}`);
+    const line = await getRecord(ctx, 'service_line', i.charge_id); const r = line.funding_request as FundingRequest | null; if (!r) throw conflict('No funding change is waiting on this charge.'); if (r.by === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('You asked for this change, so someone else must approve or return it.');
+    if (!i.approve && !i.note) throw fieldError('note', 'Enter a reason for returning it.'); if (i.approve) { const { live } = await claimState(ctx, line); if (live) throw conflict(`This charge is on claim ${live} again. Void the claim first.`); await apply(ctx, line, r.shares, `${r.reason} Asked for by ${r.by_name}.`); } else await update(ctx, 'service_line', line.id, { funding_request: null }, `Funding change returned: ${i.note}`);
     await closeTask(ctx, `service_line:${line.id}:funding`); return { approved: i.approve };
   },
 });
