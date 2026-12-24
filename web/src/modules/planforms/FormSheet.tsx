@@ -13,6 +13,7 @@ import { Nothing } from '../../ui/Page';
 import { errorText } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
 import type { ControlState, FormSuggestion, PlanFormView } from './api';
+import { Why } from '../../platform/Why';
 
 export const clean = (label: string) => label.replace(/\*/g, '').replace(/^[\s:;,.)]+|:\s*$/g, '').trim();
 /** The words of one answer. What is printed beside a box can run on into the next one: then the answer's own name is used. */
@@ -92,7 +93,7 @@ export function FormList({ v, w, only }: { v: PlanFormView; w: Writing; /** Only
         return (
           <div key={c.key} data-control={c.key} className={`pf-row${w.focus && g.some((x) => x.key === w.focus) ? ' is-focus' : ''}${g.some((x) => isAssistant(w, x)) ? ' is-assistant' : ''}`}>
             {!(free && c.type === 'check' && g.length === 1) && <label htmlFor={free ? id : undefined}>{label}{c.required && ' *'}{c.extra && !c.required && <small className="pf-by"> Plan’s own question, optional</small>}</label>}
-            {!free ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{c.mode === 'record' && <small>{c.fix && why(g) && why(g) !== v.identity.why ? <>{why(g)} <Link to={c.fix.path}>{c.fix.label}</Link></> : why(g) === v.identity.why ? 'Waiting for the coverage check' : why(g) ?? `From ${c.from ?? 'a record'}`}</small>}</div>
+            {!free ? <div className="pf-value">{(c.type === 'check' ? (chosen ? (g.length > 1 ? answer(chosen, g) : 'Yes') : '') : c.text) || <span className="ss-empty">Blank</span>}{c.mode === 'record' && <small>{c.fix && why(g) && why(g) !== v.identity.why ? <>{why(g)} <Link to={c.fix.path}>{c.fix.label}</Link></> : why(g) === v.identity.why ? 'Waiting for the coverage check' : why(g) ?? `From ${c.from ?? 'a record'}`}{why(g) && <Why rule={why(g) === v.identity.why ? 'form.identity' : 'form.record'} />}</small>}{c.mode === 'never' && <Why rule="form.signer" />}</div>
               : c.type === 'check' ? (g.length === 1 && single(v, c) ? <><span className="pf-asked" id={id}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</span><Choose label={label} value={w.checks[c.name] === c.on ? 'yes' : w.said[c.name] ?? null} onChange={(x) => w.say(c.name, c.on ?? '', (x ?? '') as 'yes')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></>
                 : g.length === 1 ? <Checkbox id={id} checked={w.checks[c.name] === c.on} onChange={(e) => choose(v.controls, w, c, e.target.checked ? c.on ?? '' : '')}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</Checkbox>
                 : inOneLine(g) ? <Choose id={id} label={label} value={now?.key ?? null} onChange={pick} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />

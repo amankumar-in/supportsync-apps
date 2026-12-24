@@ -402,6 +402,10 @@ permissions and agency. The audit trail names the person with "(assistant)".
   owner's access, kept in `ai_draft` and shown beside the work it is for. `generate` checks every number, quote and pronoun before anything is shown. AI text about care reads
   the member's plan through `planOf`. "Write with AI" is only for a text field where rough words become full text, never for a list, checkbox, number or choice: for a list
   (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields (`ai/own-words.ts`) are never written; the assistant may put only a real quote there (`assistant/quotes.ts` looks it up).
+- **What every AI place shares**: a switch for each feature, agency, plan and program (`assertAiOn(agency, featureOf(kind))` and `assertMembersOn` in `ai/gate.ts`; a new `kind` belongs to a feature there); records with a tag go to the AI only through `closedToAi(run, target)` with the one record the person opened,
+  when the privacy officer allowed AI for its tag (`ai/opened.ts`); an instruction found in fetched text puts the next change on a card (`speaksToAi` in `ai/orders.ts`); fixed words (refusals, fallbacks, marks) stand in `ai/texts.ts` and are never written by the model.
+  Each draft says “AI draft, not reviewed” (`PROPOSED`) and carries `facts` (`ai/facts.ts`): its sources, each verified, member reported or entered by staff, shown with `Sources`. An answer limited by dates says how many older items still wait (`waitingBefore`).
+- **“Why?”** beside a hold, a block or a blank box is `platform/Why.tsx`. Its text is one entry in `api/src/platform/rules-why.ts` (name, reason, source, next steps), written with the rule and never by AI; a new gap, stop or clearance item without one fails a test.
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
 
 ## Who is cleared, and what arrives from outside

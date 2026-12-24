@@ -1,5 +1,6 @@
 // What an answer is checked for on the server before the person relies on it, whatever the model was told (TELE-168, 169,
 // 171, 181). Plain text work, so that a stand-in model that gives the bad answer proves it.
+import { aiText } from '../ai/texts.js';
 
 /** Words that a member reads and must rest on: only a reviewed human translation is used, never the model's (TELE-181). */
 const TRANSLATE = /\b(translate|translation|tradu[zc]\w*|write (?:it |this |that |the [^.?!]{0,40})?in spanish|in spanish)\b/i;
@@ -27,7 +28,7 @@ const JUDGMENT = [
 ];
 const LEFT_TO_PERSON = /\b(?:not|no|cannot|can’t|can't|whether|if|who|decides?|decision|must|ask|unable)\b/i;
 export const judgments = (answer: string): string[] => answer.split(/\n+|(?<=[.!?])\s+/).filter((s) => !LEFT_TO_PERSON.test(s) && JUDGMENT.some((r) => r.test(s)));
-export const JUDGMENT_REFUSAL = 'That decision is for a person. I can list what is recorded and quote the rule. A clinician decides diagnosis and treatment, the health plan decides coverage and authorization, and your privacy officer or counsel answers legal questions.';
+export const JUDGMENT_REFUSAL = aiText('decision_is_a_persons');
 
 /** A question asked in Spanish is answered in Spanish (TELE-179). Judged by common words, so one Spanish name alone does not count. */
 const SPANISH = /[¿¡]|\b(?:qué|cómo|cuándo|cuál|dónde|quién|los|las|una|para|pero|porque|está|según|puede|debe|miembro|plazo|autorización)\b/gi;

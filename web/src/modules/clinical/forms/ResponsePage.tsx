@@ -24,7 +24,7 @@ import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
-import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
+import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
@@ -308,6 +308,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
+    proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
     ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
