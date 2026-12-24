@@ -20,6 +20,7 @@ import { changesFor, columnExpr, computedKey, computedSelect, customField, field
 import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
 import { logChosen, maySaveBeyond } from './lookup-purposes.js';
+import { nicknames } from '../lib/nicknames.js';
 import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
@@ -463,6 +464,8 @@ export interface ListOptions {
   current?: boolean;
   /** Skip the permission check (used by internal jobs acting for the system). */
   system?: boolean;
+  /** How close the words must be: as typed; `alike` also by nickname and by names that sound the same; `near` also with a spelling mistake. Only for a person who picks from what is shown, never to match a record by itself. */
+  how?: 'alike' | 'near';
 }
 
 /** One set of filters as a condition; null when it asks for nothing. */
@@ -472,6 +475,36 @@ function setSql(object: ResolvedObject, set: Pick<ListOptions, 'filters' | 'matc
 }
 /** Every filter of a list, also those in brackets. */
 export const allFilters = (set: Pick<ListOptions, 'filters' | 'within'>): NonNullable<ListOptions['filters']> => [...(set.filters ?? []), ...(set.within ?? []).flatMap(allFilters)];
+
+const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
+/** Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
+ *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
+function wordsSql(object: ResolvedObject, q: string, options: Pick<ListOptions, 'memberToo' | 'how'>, sql: Sql): string[] {
+  const open = object.fields.filter((f) => !f.sensitive); const searched = open.filter((f) => f.searchable);
+  const fields = searched.map((f) => `${columnExpr(f)}::text`); fields.push(nameExpr(object.base));
+  if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
+  const phones = open.filter((f) => f.type === 'phone' && !f.custom && (f.searchable || f.key === 'phone')).map((f) => `regexp_replace(coalesce(${columnExpr(f)}, ''), '\\D', '', 'g')`);
+  const people = open.filter((f) => ['first_name', 'last_name', 'preferred_name', 'person_first_name', 'person_last_name'].includes(f.key)).map((f) => ({ first: f.key !== 'last_name' && f.key !== 'person_last_name', col: `lower(coalesce(${columnExpr(f)}, ''))` }));
+  const birth = open.find((f) => f.key === 'date_of_birth');
+  const phrases: string[] = []; const rest = q.replace(/"([^"]+)"|“([^”]+)”/g, (_, a?: string, b?: string) => { phrases.push((a ?? b)!.trim()); return ' '; }).replace(/["“”]/g, ' ');
+  // "(805) 555-0100" is one number, not three words.
+  const digits = rest.replace(/\D/g, ''); const whole = /^[\s\d().+-]+$/.test(rest) && digits.length >= 7 && digits.length <= 11 && !BORN.test(rest.trim()) ? digits.replace(/^1(?=\d{10}$)/, '') : null;
+  const words = [...phrases.filter(Boolean), ...(whole ? [rest.trim()] : rest.split(/[\s,]+/).filter(Boolean))].slice(0, 8);
+  return words.map((word) => {
+    const like = sql.p(`%${escapeLike(word)}%`); const any = fields.map((f) => `${f} ilike ${like}`); const born = birth ? BORN.exec(word) : null;
+    if (born) any.push(`to_char(${columnExpr(birth!)}, 'YYYY-MM-DD') = ${sql.p(born[4] ? word : `${born[3]}-${born[1]!.padStart(2, '0')}-${born[2]!.padStart(2, '0')}`)}`);
+    if (whole && word === rest.trim() && phones.length) { const d = sql.p(`%${whole}%`); any.push(...phones.map((f) => `${f} like ${d}`)); }
+    if (options.how && /^[\p{L}'’-]{3,}$/u.test(word)) {
+      const low = word.toLowerCase(); const called = nicknames(low);
+      if (people.length) {
+        if (called.length) { const c = sql.p(called); any.push(...people.filter((f) => f.first).map((f) => `split_part(${f.col}, ' ', 1) = any(${c}::text[])`)); }
+        const one = sql.p(low); any.push(...people.map((f) => `(${f.col} <> '' and dmetaphone(${f.col}) = dmetaphone(${one}::text))`));
+        if (options.how === 'near') any.push(...people.map((f) => `similarity(${f.col}, ${one}::text) > 0.35`));
+      } else if (options.how === 'near') any.push(`word_similarity(${sql.p(low)}::text, lower(${nameExpr(object.base)})) > 0.45`);
+    }
+    return `(${any.join(' or ')})`;
+  });
+}
 
 function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
@@ -486,21 +519,7 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const q = options.q?.trim();
   const out = object.base.outOfUse;
   if (options.current && out && !q && !allFilters(options).some((f) => f.field === out.field)) where.push(`not coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)`);
-  if (q) {
-    // Every word must match some searchable field, in any order: "eli brooks", "Brooks, Eli" and
-    // "brooks eli" all find ZZTEST Eli Brooks. Commas and extra spaces are ignored.
-    const words = q.split(/[\s,]+/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
-    const fields = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text`);
-    fields.push(nameExpr(object.base));
-    if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
-    for (const word of words) {
-      const like = sql.p(`%${escapeLike(word)}%`);
-      // A date typed the way it is written on a card (03/14/1961) also finds the person born that day (MEMB-002).
-      const born = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(word);
-      const day = born && object.fields.some((f) => f.key === 'date_of_birth' && !f.sensitive) ? [`to_char(t."date_of_birth", 'MM/DD/YYYY') = ${sql.p(`${born[1]!.padStart(2, '0')}/${born[2]!.padStart(2, '0')}/${born[3]}`)}`] : [];
-      where.push(`(${[...fields.map((f) => `${f} ilike ${like}`), ...day].join(' or ')})`);
-    }
-  }
+  if (q) where.push(...wordsSql(object, q, options, sql));
   return where.join(' and ');
 }
 
@@ -513,20 +532,21 @@ async function listOrder(ctx: Ctx, object: ResolvedObject, sort: ListOptions['so
 function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], lists: ListOrder, system = false): string {
   const open = system || readsStaffPrivate(ctx) ? sort : sort?.filter((s) => !object.fields.find((f) => f.key === s.field)?.privateOf);
   const list = open?.length ? open : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
-  const parts = list.map(({ field: key, dir }) => {
-    const field = fieldFor(object, key);
-    const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
-    if (field.type === 'lookup' && field.ref) {
-      const ref = getObject(field.ref);
-      if (ref) return `(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)}) ${direction}`;
-    }
-    const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
-    if (values?.length) { const col = askable(ctx, object, field, system); return `case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end ${direction}, ${col} ${direction}`; }
-    if (field.type === 'user') return `(select u.name from "user" u where u.id = ${columnExpr(field)}) ${direction}`;
-    return `${askable(ctx, object, field, system)} ${direction}`;
-  });
+  const parts = list.flatMap(({ field: key, dir }) => orderBy(ctx, object, key, lists, system).map((e) => `${e} ${dir === 'asc' ? 'asc' : 'desc'} nulls last`));
   parts.push('t.id asc');
   return parts.join(', ');
+}
+/** What a list is sorted by for one field: a linked record or a person by name, a dropdown by the agency's order. */
+function orderBy(ctx: Ctx, object: ResolvedObject, key: string, lists: ListOrder, system = false): string[] {
+  const field = fieldFor(object, key);
+  if (field.type === 'lookup' && field.ref) {
+    const ref = getObject(field.ref);
+    if (ref) return [`(select ${nameExpr(ref, 'r')} from ${tableOf(ref)} r where r.id = ${system ? columnExpr(field) : programColumn(ctx, object, field)})`];
+  }
+  const values = field.type === 'picklist' ? lists.get(field.picklist!) : undefined;
+  if (values?.length) { const col = askable(ctx, object, field, system); return [`case when ${col} is null then null else coalesce(array_position(array[${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')}]::text[], ${col}::text), ${values.length + 1}) end`, col]; }
+  if (field.type === 'user') return [`(select u.name from "user" u where u.id = ${columnExpr(field)})`];
+  return [askable(ctx, object, field, system)];
 }
 
 /** Fields about a staff member that colleagues don't read (`privateOf`). Whoever manages staff, pay or HR reads them for everyone, and only they filter, sort and report by them. */
@@ -715,7 +735,7 @@ export async function lookupNamed(ctx: Ctx, key: string, ids: string[]): Promise
  * - `beyond` finds members outside the caseload for one named purpose (platform/lookup-purposes.ts).
  * `system` is for work of the server itself, never for a request.
  */
-export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20, filters: ListOptions['filters'] = [], system = false, beyond?: { where: (p: (v: unknown) => string) => string }): Promise<LookupOption[]> {
+export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20, filters: ListOptions['filters'] = [], system = false, beyond?: { where: (p: (v: unknown) => string) => string }, close?: { how: 'alike' | 'near'; without: string[] }): Promise<LookupOption[]> {
   const whole = await resolveObject(ctx.agency.id, key); const object = system ? whole : fieldsFor(ctx, whole); if (!system) askedOf(ctx, whole, { filters });
   if (key === GROUP_FIELD) system = false; // A private group's name is not offered to others.
   if (!system && !ctx.can(`${object.key}.view`) && !mayLink(ctx, object.key)) return [];
@@ -724,8 +744,9 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   const out = object.base.outOfUse; const chooses = out && !filters?.some((f) => f.field === out.field);
   // A record about one member that is named by its number (a claim, a charge) is found by the member's name too, and shows whose it is and its date.
   const link = object.fieldMap.get('member_id'); const about = object.key !== 'member' && link?.type === 'lookup' && link.ref === 'member' && !link.sensitive && object.fieldMap.has('number') && ctx.can('member.view');
-  let where = whereSql(ctx, object, await withGroups(ctx, { q: beyond ? '' : q, filters, system: system || Boolean(beyond), current: !beyond, memberToo: about }, system, key), sql);
+  let where = whereSql(ctx, object, await withGroups(ctx, { q: beyond ? '' : q, filters, system: system || Boolean(beyond), current: !beyond, memberToo: about, how: close?.how }, system, key), sql);
   if (beyond) where = [where, restrictedSql(ctx, object.base, sql), beyond.where((v) => sql.p(v))].filter(Boolean).join(' and ');
+  if (close?.without.length) where += ` and not (t.id = any(${sql.p(close.without)}::uuid[]))`;
   const retired = chooses ? `coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)` : 'false';
   // A second line that tells similar names apart: record number and date of birth when the record has them.
   const dated = about ? ['service_date', 'service_from'].find((k) => object.fieldMap.has(k)) : undefined;
@@ -740,7 +761,21 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled', subtitle: [r.name?.includes(String(r.number)) ? null : r.number, r.member_id ? names.get(r.member_id) : null, dated ? day(r[dated]) : null, dob(r.date_of_birth)].filter(Boolean).join(', ') || null }));
 }
 
-export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { groupBy?: string[]; metric?: string; dateGrain?: 'day' | 'week' | 'month' | 'quarter' | 'year' }) {
+/** Every record type whose records can be searched together. An appointment and a file have a search of their own, with their own rules about what others see. */
+export const searchable = async (ctx: Ctx): Promise<ResolvedObject[]> => (await agencyObjects(ctx.agency.id)).filter((o) => !o.base.hidden && ctx.can(`${o.key}.view`) && !['calendar_event', 'document'].includes(o.key));
+/** The first records of each type whose words match, and how many there are, in one question to the database. */
+export async function searchTypes(ctx: Ctx, q: string, perType: number): Promise<Array<{ object: string; label: string; total: number; ids: string[] }>> {
+  const types = await searchable(ctx); const sql = new Sql(); const parts: string[] = [];
+  for (const whole of types) {
+    const object = fieldsFor(ctx, whole); const name = nameExpr(object.base); const first = sql.p(`${escapeLike(q)}%`);
+    parts.push(`(select ${sql.p(object.key)}::text as object, t.id, (count(*) over ())::int as total, (row_number() over (order by (${name} ilike ${first}) desc, ${name} asc nulls last))::int as at from ${tableOf(object.base)} t where ${whereSql(ctx, object, { q, current: true }, sql)} limit ${perType})`);
+  }
+  if (!parts.length) return [];
+  const rows = await query<{ object: string; id: string; total: number; at: number }>(parts.join(' union all '), sql.params);
+  return types.flatMap((o) => { const mine = rows.filter((r) => r.object === o.key).sort((a, b) => a.at - b.at); return mine.length ? [{ object: o.key, label: o.plural, total: mine[0]!.total, ids: mine.map((r) => r.id) }] : []; });
+}
+
+export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { groupBy?: string[]; metric?: string; /** Number fields to add up beside the metric. */ sums?: string[]; /** Groups in the order a list sorted by the same field has them. */ inOrder?: 'asc' | 'desc'; dateGrain?: 'day' | 'week' | 'month' | 'quarter' | 'year' }) {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   const sql = new Sql();
@@ -765,8 +800,11 @@ export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { 
     if (!['number', 'currency', 'percent'].includes(field.type)) throw badRequest(`"${field.label}" is not a number.`);
     metricExpr = `coalesce(${match[1]}(${askable(ctx, object, field, options.system)}), 0)::float`;
   } else if (metric !== 'count') throw badRequest('Unknown total.');
-  const select = [...groups.map((g) => `${g.expr} as ${g.alias}`), `${metricExpr} as value`].join(', ');
-  const groupBy = groups.length ? `group by ${groups.map((_, i) => i + 1).join(', ')} order by ${groups.map((_, i) => i + 1).join(', ')}` : '';
+  const sums = (options.sums ?? []).slice(0, 12).map((k) => fieldFor(object, k)); const wrong = sums.find((f) => !['number', 'currency'].includes(f.type)); if (wrong) throw badRequest(`"${wrong.label}" is not a number.`);
+  const select = [...groups.map((g) => `${g.expr} as ${g.alias}`), `${metricExpr} as value`, ...sums.map((f, i) => `coalesce(sum(${askable(ctx, object, f, options.system)}), 0)::float as s${i}`)].join(', ');
+  const only = options.inOrder && groups.length === 1 && ['picklist', 'user', 'lookup', 'boolean'].includes(groups[0]!.field.type) ? groups[0]! : null;
+  const ordered = only ? orderBy(ctx, object, only.field.key, await listOrder(ctx, object, [{ field: only.field.key, dir: 'asc' }]), options.system).map((e) => `min(${only.field.type === 'boolean' ? `(${e})::int` : e}) ${options.inOrder} nulls last`).join(', ') : null;
+  const groupBy = groups.length ? `group by ${groups.map((_, i) => i + 1).join(', ')} order by ${ordered ?? groups.map((_, i) => i + 1).join(', ')}` : '';
   const rows = await query<Record<string, unknown>>(`select ${select} from ${tableOf(object.base)} t where ${where} ${groupBy}`, sql.params);
 
   // Attach readable names for groups that are linked records or people.
@@ -780,7 +818,7 @@ export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { 
       for (const [id, name] of await linkedNames(ctx, g.field.ref, ids.filter(isUuid), options.system)) labels[id] = name;
     }
   }
-  return { rows: rows.map((r) => ({ groups: groups.map((_, i) => (r[`g${i}`] ?? null) as string | null), value: Number(r.value) })), labels };
+  return { rows: rows.map((r) => ({ groups: groups.map((_, i) => (r[`g${i}`] ?? null) as string | null), value: Number(r.value), ...(sums.length ? { sums: Object.fromEntries(sums.map((f, i) => [f.key, Number(r[`s${i}`])])) } : {}) })), labels };
 }
 
 // ---------- Writing ----------
@@ -1268,7 +1306,8 @@ export function restorableSince(ctx: Ctx): Date | null {
 }
 export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
-  if (!ctx.can('data.restore')) throw forbidden();
+  // Whoever deleted it can take that back for ten minutes; later an administrator restores it.
+  if (!ctx.can('data.restore')) { const [own] = await query(`select 1 as ok from ${tableOf(object.base)} where id = $1 and agency_id = $2 and updated_by = $3 and deleted_at > $4`, [id, ctx.agency.id, ctx.user.id, new Date(now().getTime() - 10 * 60_000)]); if (!own) throw forbidden(); }
   await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
   const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
   if (!rows.length) throw since ? badRequest('The time to restore this record is over.') : notFound(object.label);

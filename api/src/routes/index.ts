@@ -17,6 +17,8 @@ import '../modules/crm/stage-facts.js';
 import '../modules/crm/forecast.js';
 import '../modules/duplicates/pairs.js';
 import '../modules/records/record-page.js';
+import '../modules/records/search.js';
+import '../platform/bulk.js';
 import '../modules/records/list-work.js';
 import { installCampaigns } from '../modules/crm/campaigns.js';
 import '../modules/crm/message-timeline.js';
@@ -36,7 +38,7 @@ installHiddenDuplicates();
 /** Routes with their own logic, beyond the generic record routes. */
 export async function moduleRoutes(app: FastifyInstance) {
   registerSigning(app);
-  await app.register(setupRoutes);
+  await app.register(setupRoutes); await app.register((await import('../platform/live.js')).liveRoutes);
   await app.register(crmRoutes); await app.register((await import('./cards.js')).cardRoutes);
   await app.register(eligibilityRoutes); await app.register((await import('./actions.js')).actionRoutes); await app.register((await import('./assistant.js')).assistantRoutes);
   await app.register((await import('./billing.js')).billingRoutes);

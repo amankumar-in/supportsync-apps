@@ -3,7 +3,7 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { env } from '../env.js';
 
-type Use = 'request-answer' | 'form-draft';
+type Use = 'request-answer' | 'form-draft' | 'recent-search';
 const keys = new Map<Use, Buffer>();
 const keyFor = (use: Use): Buffer => { let k = keys.get(use); if (!k) keys.set(use, k = Buffer.from(hkdfSync('sha256', env.BETTER_AUTH_SECRET, 'supportsync', `seal:${use}`, 32))); return k; };
 

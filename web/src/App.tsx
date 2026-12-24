@@ -20,6 +20,7 @@ import './modules/guidance';
 
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
+import { ClosedPage } from './shell/Service';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -123,6 +124,7 @@ export function App() {
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
+        {!/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>

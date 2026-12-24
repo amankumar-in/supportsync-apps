@@ -55,7 +55,7 @@ function Editor({ note, onClose }: { note: Note | null; onClose: () => void }) {
       page.print();
     } catch (e) { void message.error(errorText(e)); }
   };
-  const remove = () => modal.confirm({ title: 'Delete this psychotherapy note?', content: 'It is removed for good from your list.', okText: 'Delete note', cancelText: 'Keep note', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_psychotherapy_note', { note_id: note!.id }); await refresh(); onClose(); } catch (e) { void message.error(errorText(e)); } } });
+  const remove = () => modal.confirm({ title: 'Delete this psychotherapy note?', content: 'It cannot be restored.', okText: 'Delete note', cancelText: 'Keep note', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_psychotherapy_note', { note_id: note!.id }); await refresh(); onClose(); } catch (e) { void message.error(errorText(e)); } } });
   return (
     <Drawer open onClose={leave} size={640} rootClassName="ss-form-drawer" title={note ? 'Psychotherapy note' : 'New psychotherapy note'}
       extra={note && <MoreActions items={[{ key: 'auth', label: 'Record authorization', onClick: () => setAuthorize(true) }, ...(note.authorization_signed_on ? [{ key: 'release', label: 'Print for release', onClick: () => void release() }] : []), { type: 'divider' as const }, { key: 'delete', label: 'Delete note', danger: true, onClick: remove }]} />}

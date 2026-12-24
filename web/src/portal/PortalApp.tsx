@@ -4,6 +4,7 @@
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
+import { ClosedPage, PublicService } from '../shell/Service';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
@@ -200,6 +201,9 @@ export function PortalApp() {
         <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
         {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
         <App component={false}>
+        {/* Leaving quickly stays possible while the website is closed. */}
+        <ClosedPage extra={<Button danger type="primary" size="large" block className="ss-gap-top" onClick={() => leaveQuickly(undefined)}>{value.t.quickExit}</Button>} />
+        <PublicService lang={lang} />
         <Routes>
           <Route path="start" element={<SheetPage />} />
           <Route path="start/:token" element={<StartPage />} />

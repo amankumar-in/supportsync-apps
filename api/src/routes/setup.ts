@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
@@ -306,8 +307,8 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 and archived_at is null and (snoozed_until is null or snoozed_until <= $3) order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id, now()]);
-    return { items, unread: items.filter((i) => !i.read_at).length };
+    const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all') }).parse(request.query); const { items, unread } = await noticeList(ctx, { filter: q.filter, size: 100 });
+    return { items, unread: q.filter === 'all' ? unread : await unreadNotices(ctx) };
   });
   app.post('/api/notifications/read', async (request) => {
     const ctx = await requireMember(request);
@@ -564,18 +565,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
     const q = (request.query.q ?? '').trim();
-    if (q.length < 2) return { groups: [] };
-    const { lookupSearch } = await import('../platform/engine.js');
-    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign', 'calendar_event', 'document', 'legacy_record', 'legacy_claim'];
-    const { byPriorId } = await import('../modules/migration/kept.js');
-    const groups = [];
-    for (const key of keys) {
-      if (!getObject(key) || !ctx.can(`${key}.view`)) continue;
-      const object = await resolveObject(ctx.agency.id, key);
-      const results = ['calendar_event', 'document'].includes(key) ? [] : await lookupSearch(ctx, key, q, 6, [], false); if (results.length < 6) results.push(...(await byPriorId(ctx, key, q, results.map((r) => r.id))));
-      if (results.length) groups.push({ object: key, label: object.plural, results });
-    }
-    return { groups };
+    if (q.length < 2) return { groups: [], alike: [], near: [] };
+    const { searchAll } = await import('../modules/records/search.js');
+    return searchAll(ctx, q);
   });
   void isUuid; void tableOf;
 }

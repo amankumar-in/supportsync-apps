@@ -2,6 +2,7 @@
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
+import { noteClosed } from '../lib/closed';
 import { once } from '../lib/once';
 
 export class PortalError extends Error {
@@ -47,7 +48,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
+  if (!response.ok) { noteClosed(response.status, body); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
 }
 

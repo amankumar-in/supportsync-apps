@@ -6,8 +6,9 @@
 // 3. A save that is refused for two or more fields lists them above the form, each a way to its field (WCAG 3.3.1; precedent: the error summary of GOV.UK).
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
-import { Form as Library, InputNumber as Numbers, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
-import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+// 6. A message about an error stays until it is closed.
+import { App as Whole, Form as Library, InputNumber as Numbers, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 
 export * from 'antd';
 
@@ -66,6 +67,20 @@ function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
+
+/** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
+function useOneApp(): ReturnType<typeof Whole.useApp> {
+  const app = Whole.useApp(); const { message, notification } = app;
+  return useMemo(() => {
+    const error = ((said: unknown, ...rest: unknown[]) => {
+      const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
+      const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
+      notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
+    }) as unknown as typeof message.error;
+    return { ...app, message: { ...message, error } };
+  }, [app, message, notification]);
+}
+export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
 
 /** Money is any number box with a dollar sign. */
 function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {

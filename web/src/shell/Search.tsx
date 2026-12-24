@@ -1,0 +1,81 @@
+// Search over everything: "/" or Ctrl K from any page. While typing, the best matches by record type; Enter opens the page of results, one tab per type with its own filters and sorting.
+// Precedent: Salesforce global search. The words searched for never stand in the address, because they are mostly names.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AutoComplete, Button, Input, Skeleton, Tabs } from 'antd';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { act } from '../lib/act';
+import { api } from '../lib/api';
+import { useMeta } from '../lib/meta';
+import { useRecent } from '../lib/recent';
+import { recordPath } from '../platform/FieldValue';
+import { ObjectListPage } from '../platform/ObjectListPage';
+import { RecordForm } from '../platform/RecordForm';
+import { Icon } from '../ui/Icon';
+import { Count, Head, Nothing, Page, Section } from '../ui/Page';
+
+interface One { id: string; name: string; subtitle: string | null }
+interface Group { object: string; label: string; total: number; results: One[] }
+interface Answer { groups: Group[]; alike: Group[]; near: Group[] }
+const ask = (words: string) => ({ queryKey: ['search', words], queryFn: () => api<Answer>(`/api/search?q=${encodeURIComponent(words)}`), enabled: words.length >= 2, staleTime: 30_000 });
+const line = (r: { name: string }, about?: string | null): ReactNode => <span className="fr-recent"><span>{r.name}</span>{about && <small>{about}</small>}</span>;
+const remember = (words: string) => { if (words.trim().length > 1) void act('remember_search', { words: words.trim() }).catch(() => undefined); };
+
+export function GlobalSearch() {
+  const navigate = useNavigate(); const client = useQueryClient(); const { meta } = useMeta(); const { state, pathname } = useLocation(); const here = pathname === '/search' ? (state as { q?: string } | null)?.q ?? '' : '';
+  const [text, setText] = useState(here); const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const recent = useRecent(undefined, open); const ref = useRef<{ focus: () => void; blur: () => void } | null>(null);
+  const searches = useQuery({ queryKey: ['recent-searches'], enabled: open && !meta.support, queryFn: async () => (await act<{ searches: string[] }>('list_recent_searches', {})).searches });
+  useEffect(() => { setText(here); }, [here]);
+  useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const at = event.target as HTMLElement;
+      if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !['INPUT', 'TEXTAREA'].includes(at.tagName) && !at.isContentEditable)) {
+        event.preventDefault(); const phone = document.querySelector<HTMLButtonElement>('.fr-look[aria-expanded="false"]'); if (phone?.offsetParent) phone.click(); window.setTimeout(() => ref.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const { data, isFetching } = useQuery(ask(term)); const typed = term.length >= 2 && text.trim() === term; const seen = (words: string) => { remember(words); void client.invalidateQueries({ queryKey: ['recent-searches'] }); };
+  const all = (words: string) => { if (words.trim().length < 2) return; seen(words); setOpen(false); ref.current?.blur(); navigate('/search', { state: { q: words.trim() } }); };
+  const groups = (list: Group[], much: number) => list.slice(0, 6).map((g) => ({ label: <span className="fr-kind">{g.label}{g.total > much && <Count n={g.total} />}</span>, options: g.results.slice(0, much).map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) }));
+  // Before anything is typed: what this person opened and searched for last.
+  const options = text.trim().length < 2
+    ? [...(recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: line(r, r.label) })) }] : []), ...(searches.data?.length ? [{ label: 'Recent searches', options: searches.data.map((s) => ({ value: `words:${s}`, label: <span className="fr-again"><Icon name="history" />{s}</span> as ReactNode })) }] : [])]
+    : !typed || !data ? []
+    : [...groups(data.groups, 4), ...data.alike.map((g) => ({ label: `${g.label} with a similar name`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })),
+      ...data.near.map((g) => ({ label: `Did you mean one of these ${g.label.toLowerCase()}?`, options: g.results.map((r) => ({ value: `${g.object}:${r.id}`, label: line(r, r.subtitle) })) })), { label: null, options: [{ value: `words:${term}`, label: <span className="fr-again"><Icon name="search" />{data.groups.length || data.alike.length || data.near.length ? 'All results' : `No matches for “${term}”. See options`}</span> as ReactNode }] }];
+  return (
+    <AutoComplete
+      className="ss-global-search" value={text} options={options as never} open={open} onOpenChange={setOpen} onSearch={(v) => { setText(v); setOpen(true); }} popupMatchSelectWidth={420} defaultActiveFirstOption={false}
+      onSelect={(value: string) => { const at = value.indexOf(':'); const object = value.slice(0, at); const rest = value.slice(at + 1); if (object === 'words') { setText(rest); all(rest); return; } if (typed) seen(term); setText(''); setOpen(false); navigate(recordPath(object, rest)); }}
+      notFoundContent={text.trim().length >= 2 && isFetching ? <Skeleton active title={false} paragraph={{ rows: 3, width: '100%' }} aria-label="Searching" /> : null}
+    >
+      <Input ref={ref as never} prefix={<Icon name="search" />} placeholder="Search" allowClear aria-label="Search" suffix={<kbd className="ss-kbd ss-hide-phone">/</kbd>} onKeyDown={(e) => { if (e.key === 'Enter' && !document.querySelector('.ss-global-search [aria-activedescendant], .ant-select-item-option-active')) { e.preventDefault(); all(text); } }} />
+    </AutoComplete>
+  );
+}
+
+export function SearchPage() {
+  const { state } = useLocation(); const q = (state as { q?: string } | null)?.q ?? ''; const [params, setParams] = useSearchParams(); const { can, object } = useMeta(); const [create, setCreate] = useState<string | null>(null); const navigate = useNavigate();
+  const { data, isLoading, error, refetch } = useQuery(ask(q)); const groups = data?.groups ?? []; const tab = groups.some((g) => g.object === params.get('type')) ? params.get('type')! : 'all';
+  const rows = (g: Group) => <ul className="sh-found">{g.results.map((r) => <li key={r.id}><Link to={recordPath(g.object, r.id)}>{r.name}</Link>{r.subtitle && <span>{r.subtitle}</span>}</li>)}</ul>;
+  const makes = ['member', 'referral', 'lead', 'contact', 'organization'].filter((k) => object(k) && can(`${k}.create`)); const words = q.replace(/["“”]/g, '').trim().split(/\s+/);
+  const start = create === 'organization' ? { name: words.join(' ') } : create && /^\D+$/.test(q) ? { first_name: words.length > 1 ? words.slice(0, -1).join(' ') : undefined, last_name: words.at(-1) } : undefined;
+  if (!q) return <Page><Head title="Search" /><Nothing title="Nothing searched for yet">Type a name, a number, a phone number or a date of birth in the search box at the top. Put words in quotes to find them together.</Nothing></Page>;
+  const total = groups.reduce((n, g) => n + g.total, 0);
+  return (
+    <Page className="ss-list">
+      <Head title={`Results for “${q}”`} tab="Search" about={data && total > 0 ? `${total.toLocaleString('en-US')} ${total === 1 ? 'record' : 'records'}` : undefined} />
+      {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : error ? <Nothing title="The search did not finish" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : (
+        <>
+          {groups.length > 0 && <Tabs activeKey={tab} onChange={(k) => setParams(k === 'all' ? {} : { type: k }, { replace: true, state })} items={[{ key: 'all', label: 'Top results' }, ...groups.map((g) => ({ key: g.object, label: <>{g.label}<Count n={g.total} /></> }))]} />}
+          {tab !== 'all' ? <ObjectListPage key={`${tab}:${q}`} object={tab} embedded words={q} noCreate /> : groups.map((g) => <Section key={g.object} title={g.label} count={g.total} extra={g.total > g.results.length && <Button type="link" onClick={() => setParams({ type: g.object }, { replace: true, state })}>All {g.total.toLocaleString('en-US')}</Button>}>{rows(g)}</Section>)}
+          {tab === 'all' && data!.alike.map((g) => <Section key={`a-${g.object}`} title={`${g.label} with a similar name`}>{rows(g)}</Section>)}
+          {!groups.length && !data!.alike.length && <><Nothing title={`No matches for “${q}”`} action={makes.length > 0 && <span className="ls-first">{makes.map((k) => <Button key={k} onClick={() => setCreate(k)}>New {object(k)!.label.toLowerCase()}</Button>)}</span>}>{data!.near.length ? 'Check the spelling, or choose one of the names below.' : 'Check the spelling, or search by number, phone number or date of birth.'}</Nothing>{data!.near.map((g) => <Section key={`n-${g.object}`} title={`${g.label} with a name like this`}>{rows(g)}</Section>)}</>}
+        </>
+      )}
+      {create && <RecordForm object={create} open defaults={start} onClose={() => setCreate(null)} onSaved={(saved) => navigate(recordPath(create, saved.id))} />}
+    </Page>
+  );
+}

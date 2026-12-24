@@ -125,7 +125,6 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
-.ss-notifications-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ss-notice { cursor: pointer; }
 .ss-notice-unread { background: var(--ss-coral-tint); }
 

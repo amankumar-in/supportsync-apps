@@ -43,6 +43,7 @@ export interface Meta {
   picklists: Picklist[];
   people: Person[];
   teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
+  roles: Array<{ id: string; name: string }>;
   platformOperator?: boolean;
   /** SupportSync staff who look into a ticket with this agency's approval: they only read. */ support?: { id: string; name: string; ends: string };
   serverTime: string;

@@ -156,6 +156,7 @@ registerDdl(
   `create index if not exists chat_message_search_idx on chat_message using gin (to_tsvector('simple', body))`,
 
   // ----- Notification centre (extends the platform's notification table) -----
+  `alter table msg_user_setting add column if not exists hourly_sent_at timestamptz, add column if not exists texted_at timestamptz`,
   `alter table notification add column if not exists event text`,
   `alter table notification add column if not exists snoozed_until timestamptz`,
   `alter table notification add column if not exists archived_at timestamptz`,

@@ -5,6 +5,7 @@ import mapUrl from '../assets/brand/central-coast.svg';
 import { api } from '../lib/api';
 import { useBrand } from '../lib/brand';
 import { BrandLogo, OwnFace } from '../shell/Brand';
+import { PublicService } from '../shell/Service';
 
 const YEAR = new Date().getFullYear();
 
@@ -22,7 +23,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
     <div className="ss-auth">
       <main className="ss-auth-main">
         <Link to="/sign-in" className="ss-auth-logo" aria-label="SupportSync sign in"><BrandLogo tone="auto" className="ss-auth-logo-img" /></Link>
-        <div className="ss-auth-form-wrap">{agency && <div className="ss-auth-agency"><OwnFace logo={agency.logo} name={agency.name} named={agency.logo_named} /></div>}{children}</div>
+        <div className="ss-auth-form-wrap"><PublicService />{agency && <div className="ss-auth-agency"><OwnFace logo={agency.logo} name={agency.name} named={agency.logo_named} /></div>}{children}</div>
         <footer className="ss-auth-footer">
           <nav aria-label="About SupportSync" className="ss-auth-links">
             <Link to="/security">Security</Link>

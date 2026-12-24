@@ -47,7 +47,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
     try { await api(`/api/o/health_history${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? values : { member_id: memberId, kind, ...values } }); onSaved(); }
     catch (e) { void message.error(errorText(e)); setBusy(false); }
   };
-  const remove = () => modal.confirm({ title: 'Delete this entry?', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });
+  const remove = () => modal.confirm({ title: `Delete ${String(record?._name || 'this entry')}?`, content: 'It leaves the health history. An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/health_history/${record!.id}`, { method: 'DELETE' }); onSaved(); } });
   const required = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
     <Modal open title={record ? TITLE[kind] : ADD[kind]} okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden

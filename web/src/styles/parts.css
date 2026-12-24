@@ -216,3 +216,58 @@
 .ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
 .ss-steps > b { grid-row: 1; }
 .ss-steps > .ant-progress { grid-column: 1 / -1; }
+
+/* Two panes with a line between them that is dragged (ui/Split.tsx). */
+.ss-split { display: grid; grid-template-columns: minmax(0, 1fr) 13px var(--ss-pane, 420px); align-items: start; }
+.ss-split-main { min-width: 0; }
+.ss-split-line { position: sticky; top: var(--ss-top); height: calc(100dvh - var(--ss-top) - var(--ss-24)); cursor: col-resize; touch-action: none; background: linear-gradient(var(--ss-line), var(--ss-line)) center / 1px 100% no-repeat; }
+.ss-split-line:is(:hover, :active, :focus-visible) { background-image: linear-gradient(var(--ant-color-primary), var(--ant-color-primary)); background-size: 3px 100%; }
+.ss-split-beside { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-24)); overflow-y: auto; padding-inline: var(--ss-12) 0; }
+.ls-preview > header { display: flex; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-12); }
+.ls-preview > header h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--ss-text-lead); overflow-wrap: anywhere; }
+.ls-preview h3 { margin: var(--ss-24) 0 var(--ss-8); font-size: var(--ss-text-body); }
+tr.is-picked > td { background: var(--ss-selected) !important; }
+
+/* Lists: folding groups, sums, quick filters */
+.ls-group button { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: 28px; padding: 0 var(--ss-4); margin-inline-start: calc(-1 * var(--ss-4)); border: 0; border-radius: var(--ss-radius); background: none; color: inherit; font: inherit; cursor: pointer; }
+.ls-group button .pg-count { margin: 0; }
+.ls-sum { margin-inline-start: var(--ss-16); color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; }
+.ls-sum b { color: var(--ant-color-text); font-weight: 600; }
+.ls-folded { width: 100%; text-align: start; border-collapse: collapse; }
+.ls-total { display: flex; flex-wrap: wrap; align-items: baseline; }
+.ls-quick.ant-select { width: auto; min-width: 104px; max-width: 200px; }
+.ls-chip { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: 28px; padding-inline: var(--ss-8) var(--ss-4); border-radius: var(--ss-radius); background: var(--ss-selected); font-size: var(--ss-text-small); }
+
+/* The head of a table stays in sight: under the top bar, or at the top of the box when the table is wider than its page. */
+.ss-content .ss-holds .ant-table-content { overflow: visible !important; }
+.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; }
+.ss-content .ss-holds .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
+.ss-slides .ant-table-content { max-height: calc(100dvh - var(--ss-top, 0px) - 96px); overflow: auto !important; }
+.ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; }
+.ss-slides .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
+.ss-content :is(.ant-drawer, .ant-modal) .ss-holds .ant-table-thead > tr > th { top: 0; }
+.ss-print-frame { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; }
+
+/* The star beside a title */
+.pg-star.ant-btn { flex: none; color: var(--ant-color-text-tertiary); }
+.pg-star.is-on.ant-btn { color: var(--ss-warn); }
+
+/* A change to many records under the top bar */
+.sh-bulk { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-8) var(--ss-pad); border-bottom: 1px solid var(--ss-line); }
+.sh-bulk .ant-progress { flex: 0 1 240px; margin: 0; }
+.sh-bulk small { color: var(--ant-color-text-secondary); font-variant-numeric: tabular-nums; }
+
+/* Results of a search */
+.sh-found { display: grid; margin: 0; padding: 0; list-style: none; }
+.sh-found li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.sh-found a { color: var(--ss-ink); font-weight: 600; }
+.sh-found a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sh-found span { color: var(--ant-color-text-secondary); }
+
+/* Replies and reactions under a note */
+.at-talk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); margin-top: var(--ss-4); }
+.at-react.ant-btn { min-width: 28px; height: 28px; padding: 0 var(--ss-8); }
+.at-react.is-mine.ant-btn { border-color: var(--ant-color-primary); background: var(--ant-color-primary-bg); }
+.at-emoji { display: flex; gap: var(--ss-4); }
+.at-edited.ant-btn { height: auto; padding: 0 var(--ss-4); }
+.at-resolved { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); }

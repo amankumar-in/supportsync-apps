@@ -69,10 +69,12 @@ async function walk(name, context, starts, inside) {
     const p = await context.newPage();
     for (;;) { const path = queue.shift(); if (!path) { if (!busy) break; await new Promise((r) => setTimeout(r, 200)); continue; } busy++; const got = await check(p, path); if (!got.missing) visited.add(kindOf(path)); if (!only.length) got.links.forEach(put); busy--; }
     await p.close();
-  })); console.log(`${name}: ${seen.size} pages in ${Math.round((Date.now() - t) / 1000)} s`);
+  })); save(); console.log(`${name}: ${seen.size} pages in ${Math.round((Date.now() - t) / 1000)} s`);
 }
 const signedIn = async (email, password) => { const c = await browser.newContext({ baseURL: base, reducedMotion: 'reduce' }); await c.addInitScript(() => localStorage.setItem('supportsync.appearance', 'system')); if (email) { const r = await c.request.post('/api/auth/sign-in/email', { data: { email, password }, headers: { origin: base } }); if (!r.ok()) throw new Error(`Sign-in failed: ${r.status()}`); } return c; };
 
+// Kept after every area, so that a walk that is cut short leaves what it found.
+const save = () => writeFileSync(`${out}/quality.json`, JSON.stringify({ pages: [...visited].sort(), problems }, null, 1));
 const mine = (test) => (only.length ? only.filter(test) : null); const isMember = (p) => p.startsWith('/my') && !p.startsWith('/my-'); const isConsole = (p) => p.startsWith('/console'); const PUBLIC = ['/sign-in', '/forgot-password', '/reset-password', '/status', '/access-hours', '/demo', '/my/sign-in', '/my/forgot-password', '/book/none/none', '/sign/none', '/form/none', '/invite/none', '/pay/none', '/f/none', '/upload/none', '/shared/none', '/appointment/none', '/check-in/none', '/feedback/none', '/offer/none', '/class/none', '/onboarding/none', '/questionnaire/none']; const isPublic = (p) => PUBLIC.includes(p.split('?')[0]);
 if (areas.includes('staff') || areas.includes('console')) {
   const c = await signedIn(process.env.SEED_ADMIN_EMAIL, process.env.SEED_ADMIN_PASSWORD); const staff = mine((p) => !isMember(p) && !isConsole(p) && !isPublic(p));

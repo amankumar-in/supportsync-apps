@@ -40,7 +40,7 @@ export async function runAction(ctx: Ctx, name: string, raw: unknown): Promise<u
 export const actionEffect = (name: string): ActionEffect | null => actions.get(name)?.effect ?? null;
 
 /** Changes nothing that a panel shows: it reads, or it says who is writing or what was opened, which a page asks by itself. */
-export const onlyAsks = (name: string): boolean => actions.get(name)?.effect === 'read' || ['hold_pen', 'release_pen', 'remember_record'].includes(name);
+export const onlyAsks = (name: string): boolean => actions.get(name)?.effect === 'read' || ['hold_pen', 'release_pen', 'remember_record', 'remember_search'].includes(name);
 export const allActions = (): ActionDef[] => [...actions.values()];
 
 export interface ActionInfo { name: string; title: string; description: string; effect: ActionEffect; input: unknown }
