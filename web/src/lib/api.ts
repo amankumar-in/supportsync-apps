@@ -2,7 +2,7 @@ import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { announceChange } from './refresh';
+import { announceChange, fillsPanel } from './refresh';
 import { restrictedHeader } from './restricted';
 
 const AGENCY_KEY = 'supportsync.agencyId';
@@ -30,7 +30,7 @@ function headers(json: boolean, extra?: HeadersInit): HeadersInit {
 }
 
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, headers: extra, ...rest } = init;
+  const { json, headers: extra, ...rest } = init; const asks = fillsPanel();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -42,7 +42,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   } catch {
     throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  if (response.ok && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
+  if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -82,15 +82,23 @@ export async function apiStream<T>(path: string, json: unknown, onEvent: (event:
 }
 
 /** Downloads a file produced by the server (exports) and saves it under the name the server gives. */
-export async function download(path: string, json?: unknown): Promise<void> {
+/** A file from the server, with its name. */
+async function fetchFile(path: string, json?: unknown): Promise<Response> {
   const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return download(path, json); }
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fetchFile(path, json); }
     // A file that names people is handed out after the person confirmed who they are, like a signature.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return download(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
+  return response;
+}
+/** The bytes of a file, to show it on the page. */
+export const fileBytes = async (path: string, json?: unknown): Promise<ArrayBuffer> => (await fetchFile(path, json)).arrayBuffer();
+
+export async function download(path: string, json?: unknown): Promise<void> {
+  const response = await fetchFile(path, json);
   const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');

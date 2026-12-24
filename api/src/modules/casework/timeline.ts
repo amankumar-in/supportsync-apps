@@ -13,7 +13,7 @@ import { changeLines, lineWords, type ChangeLine } from '../../platform/readable
 import { getObject } from '../../platform/registry.js';
 
 const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreach_attempt', 'calendar_event', 'note', 'form_response', 'care_plan', 'task', 'authorization', 'document', 'consent', 'disclosure',
-  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item', 'plan_form',
+  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item', 'plan_form', 'resource_share',
   // Each keeps its own circle of readers: the same row filter as its list, so a person without the right sees nothing of it (MEMB-213).
   'grievance', 'clinical_order', 'med_order'];
 

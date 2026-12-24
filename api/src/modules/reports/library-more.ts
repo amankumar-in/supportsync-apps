@@ -1,6 +1,6 @@
 // More ready-made reports, one for each question that a supervisor, a biller, a privacy officer or a manager asks every week or month. Each is an ordinary report: it can be filtered, copied, exported and scheduled.
 // Another area adds its reports at the end of this list.
-import { ATTEMPT_COUNTS, chart, cols, count, DECIDED, dueCalc, f, FIRST_ANSWERED, g, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, report, TROUBLE, type LibraryReport } from './library-parts.js';
+import { ATTEMPT_COUNTS, chart, cols, count, DECIDED, dueCalc, f, FIRST_ANSWERED, g, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, TROUBLE, type LibraryReport } from './library-parts.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import type { CalcSpec, MeasureSpec, RelatedSpec, ReportFilter } from './types.js';
 
@@ -20,6 +20,21 @@ const ACTIVE_CASE = [f('stage', 'in', ['enrolled', 'closing'])];
 const attempts = (id: string, label: string, more: ReportFilter[] = []): RelatedSpec => ({ id, label, object: 'outreach_attempt', via: 'episode_id', fn: 'min', field: 'attempted_at', filters: [...ATTEMPT_COUNTS, ...more] });
 const FINISHED = ['completed', 'no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
 const VISIT = f('kind', 'eq', 'appointment');
+
+/** Referrals sent, from sending to the service. Accepted is the day the receiver took it on; resolved means the member received the service. */
+const SENT_WAY = {
+  calcs: [days('to_accept', 'Days to acceptance', 'DATEDIFF([accepted_on], [sent_on])')],
+  measures: [count('Sent', undefined, 'sent'), count('Accepted', [f('accepted_on', 'is_not_empty')], 'accepted'), rate('accept_rate', 'Acceptance rate', 'accepted', 'sent'), median('accept_days', 'calc:to_accept', 'Median days to acceptance'),
+    count('Service received', [f('first_service_on', 'is_not_empty')], 'served'), rate('rate', 'Resolution rate', 'served', 'sent'), count('Still open', [f('closed_on', 'is_empty')], 'open')],
+  sort: { by: 'sent', dir: 'desc' as const }, chart: chart('bar', 'sent'), columns: cols('number', 'member_id', 'service', 'need_id', 'organization_name', 'sent_on', 'accepted_on', 'status', 'loop_status', 'first_service_on', 'closed_on'), showDetails: true, dashboardFields: { date: 'sent_on' },
+};
+/** Loops with a health plan: DHCS asks for a status at least monthly, so an entry older than 31 days is late, and one before this month has none in this reporting period. */
+const loopCalcs = (from: string, last: string): CalcSpec[] => [days('open_days', 'Days open', `DATEDIFF(TODAY(), [${from}])`), days('quiet', 'Days since the last status', `DATEDIFF(TODAY(), COALESCE([${last}], [${from}]))`), { id: 'entry', label: 'Status this month', formula: `IF(DATEDIFF(TODAY(), COALESCE([${last}], ADDDAYS(TODAY(), -60))) < DAY(TODAY()), "Yes", "No")` }];
+const OPEN_LOOPS = {
+  measures: [count('Open', undefined, 'open'), count('0–30 days', [f('calc:open_days', 'lte', 30)], 'd30'), count('31–60 days', [f('calc:open_days', 'between', [31, 60])], 'd60'), count('61–90 days', [f('calc:open_days', 'between', [61, 90])], 'd90'), count('Over 90 days', [f('calc:open_days', 'gt', 90)], 'more'),
+    count('No status for more than 31 days', [f('calc:quiet', 'gt', 31)], 'late'), count('No status this month', [f('calc:entry', 'eq', 'No')], 'none')],
+  chart: chart('bar', 'open'), showDetails: true, dashboardFields: NO_DATE, highlights: [{ target: 'late', op: 'gt' as const, value: 0, color: 'red' as const }],
+};
 
 export const MORE_REPORTS: LibraryReport[] = [
   // ----- Referrals and outreach -----
@@ -56,8 +71,24 @@ export const MORE_REPORTS: LibraryReport[] = [
     rows: [g('care_manager_id')], measures: [count('Members'), measure('tries', 'sum', 'rel:tries', 'Attempts')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'care_manager_id', 'outreach_started_on', 'rel:tries', 'rel:last_try'), detailSort: [{ field: 'outreach_started_on', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('leads_and_referrals_sent', 'Referrals sent to other services', 'Referrals and outreach', 'Outgoing referrals by service: sent, connected and still open.', {
-    object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('service')], measures: [count('Sent', undefined, 'sent'), count('Service received', [f('first_service_on', 'is_not_empty')], 'served'), rate('rate', 'Service received, share', 'served', 'sent'), count('Still open', [f('closed_on', 'is_empty')], 'open')],
-    sort: { by: 'sent', dir: 'desc' }, chart: chart('bar', 'sent'), columns: cols('number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'first_service_on', 'closed_on'), showDetails: true, dashboardFields: { date: 'sent_on' },
+    object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('service')], ...SENT_WAY,
+  }),
+  report('referrals_sent_by_need', 'Referrals sent by need', 'Referrals and outreach', 'Outgoing referrals by need category.', { object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('need_id')], ...SENT_WAY }),
+  report('referrals_sent_by_organization', 'Referrals sent by organization', 'Referrals and outreach', 'Outgoing referrals by receiving organization.', { object: 'referral_out', filters: [f('sent_on', 'is_not_empty')], rows: [g('organization_name')], ...SENT_WAY }),
+  report('referrals_by_program', 'Referrals received by program', 'Referrals and outreach', 'Referrals received by the program they ask for.', {
+    object: 'referral', filters: [RECEIVED], rows: [g('program_id')], ...REFERRAL_WAY, sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+  }),
+  report('referral_loops_open', 'Open referral loops', 'Referrals and outreach', 'Referrals received that a health plan tracks and whose loop is still open, by status, days open and last update.', {
+    object: 'referral', filters: [RECEIVED, f('loop_status', 'is_not_empty'), f('loop_status', 'ne', 'loop_closed')], calcs: loopCalcs('received_at', 'loop_status_date'), rows: [g('loop_status')], ...OPEN_LOOPS,
+    columns: cols('number', 'person_last_name', 'person_first_name', 'payer_id', 'received_at', 'loop_status', 'loop_status_date', 'calc:open_days', 'calc:quiet', 'owner_id'), detailSort: [{ field: 'received_at', dir: 'asc' }],
+  }),
+  report('sent_loops_open', 'Open loops of referrals sent', 'Referrals and outreach', 'Referrals sent that a health plan tracks and whose loop is still open, by status, days open and last update.', {
+    object: 'referral_out', filters: [f('plan_tracked', 'eq', true), f('sent_on', 'is_not_empty'), f('closed_on', 'is_empty')], calcs: loopCalcs('sent_on', 'last_status_on'), rows: [g('loop_status')], ...OPEN_LOOPS,
+    columns: cols('number', 'member_id', 'organization_name', 'payer_id', 'sent_on', 'loop_status', 'last_status_on', 'calc:open_days', 'calc:quiet', 'follow_up_owner_id'), detailSort: [{ field: 'sent_on', dir: 'asc' }],
+  }),
+  report('sent_loops_closed', 'Closed loops of referrals sent', 'Referrals and outreach', 'How each referral sent for a health plan ended, and how many days it took.', {
+    object: 'referral_out', filters: [f('plan_tracked', 'eq', true), f('closed_on', 'is_not_empty')], calcs: [days('to_close', 'Days to close', 'DATEDIFF([closed_on], [sent_on])')], rows: [g('closure_reason')],
+    measures: [count('Referrals'), measure('share', 'count', '', 'Share', { show: 'pct_total', field: undefined }), median('close', 'calc:to_close', 'Median days to close')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'closed_on' },
   }),
   // ----- Care management -----
   report('service_intensity', 'Contacts per member this month', 'Care management', 'Contacts with each enrolled member this month and last month. DHCS expects an average of three or more contacts a month across members; that is not a rule for one member.', {
@@ -95,10 +126,10 @@ export const MORE_REPORTS: LibraryReport[] = [
     rows: [g('type')], cols: [g('calc:result')], measures: [count('Stays'), median('median', 'calc:took', 'Median days to follow-up')], chart: chart('stacked_bar', 'count'), columns: cols('number', 'member_id', 'type', 'facility', 'discharge_date', 'follow_up_due', 'follow_up_done_on', 'owner_user_id'),
     detailSort: [{ field: 'follow_up_due', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'discharge_date', careManager: 'owner_user_id' },
   }),
-  report('enrollment_details_missing', 'Enrollment details missing', 'Care management', 'Open episodes with a required detail that is still empty. Open a line to fill it in.', {
+  report('enrollment_details_missing', 'Enrollment details missing', 'Care management', 'Open episodes with a required detail that is still empty. Choose the detail to fill it in.', {
     object: 'episode', filters: [f('stage', 'in', OPEN_STAGES), f('calc:missing', 'ne', '')],
     calcs: [{ id: 'missing', label: 'Missing', format: 'text', formula: 'CONCAT(IF(ISBLANK([payer_id]), "Payer. ", ""), IF(ISBLANK([care_manager_id]), "Care manager. ", ""), IF(ISBLANK([member_id.cin]), "Client index number. ", ""), IF(ISBLANK([member_id.date_of_birth]), "Date of birth. ", ""), IF(ISBLANK([member_id.spoken_language]), "Spoken language. ", ""), IF(ISBLANK([member_id.county]), "County. ", ""), IF(ISBLANK([consent_status]), "Consent. ", ""))' }],
-    rows: [g('care_manager_id')], measures: [count('Episodes')], chart: chart('bar'), columns: cols('number', 'member_id', 'program_id', 'stage', 'care_manager_id', 'calc:missing'), showDetails: true, dashboardFields: NO_DATE,
+    rows: [g('care_manager_id')], measures: [count('Episodes')], chart: chart('bar'), columns: [...cols('number', 'member_id', 'program_id', 'stage', 'care_manager_id'), { field: 'calc:missing', fill: [{ label: 'Payer', field: 'payer_id' }, { label: 'Care manager', field: 'care_manager_id' }, { label: 'Client index number', field: 'member_id.cin' }, { label: 'Date of birth', field: 'member_id.date_of_birth' }, { label: 'Spoken language', field: 'member_id.spoken_language' }, { label: 'County', field: 'member_id.county' }] }], showDetails: true, dashboardFields: NO_DATE,
   }),
   report('outcomes_by_program', 'How services ended, by program', 'Care management', 'Closed episodes by program and reason, with the median days of service.', {
     object: 'episode', filters: [f('stage', 'eq', 'closed')], calcs: [days('stay', 'Days of service', 'DATEDIFF([closed_on], COALESCE([benefit_start], [enrolled_on]))')], rows: [g('program_id'), g('closure_reason')], measures: [count('Episodes'), median('stay', 'calc:stay', 'Median days of service')], chart: chart('bar', 'count'), dashboardFields: { date: 'closed_on' },

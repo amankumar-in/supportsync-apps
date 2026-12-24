@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../../lib/api';
 import { announceChanged } from '../../lib/refresh';
 import { absolute, runCard, type Answer, type CardSpec, type Shown } from './browser';
+import type { ReportDefinition, RunBody } from '../reports/api';
 
 export interface CardStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired' | 'ready' | 'unknown'; result: string | null; expires_at: string | null; card?: CardSpec | null }
 /** What only this screen knows of a card: it is running here, why it did not work, and what came back. Gone after a reload, on purpose. */
@@ -15,7 +16,8 @@ export interface StepItem { kind: 'step'; title: string; ok: boolean; read?: { o
 const noDash = (s: string) => s.replace(/\s*—\s*/g, ', ');
 export type Item =
   | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | StepItem | { kind: 'confirm'; step_id: string }
-  | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string };
+  | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string }
+  | { kind: 'report'; report_id?: string; definition?: ReportDefinition; body?: RunBody };
 type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Item; step?: CardStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'private'; items: Array<{ label: string; value: string }> } | { type: 'done'; status: string };
 interface Stored { id: string; title: string; running: boolean; items: Item[]; steps: CardStep[] }
 

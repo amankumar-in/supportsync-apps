@@ -2,13 +2,16 @@
 // Referrals made by phone, in person or by mail stay possible without one (EXCH-195). The organization's own four agreement fields are a copy of the newest BAA and MOU here.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { logFailure } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { closeTask, createTask } from '../clinical/common.js';
+import { officerFor } from '../compliance/settings.js';
 import { systemCtx } from '../workflow/store.js';
+import { referralSettings } from './settings.js';
 
 /** Ways of sending that leave through a wire. The keys are those of the lists `share_route` and `partner_route_kind`. */
 export const ELECTRONIC = new Set(['secure_message', 'fax', 'secure_email', 'plan_portal', 'portal', 'health_information_exchange', 'hie', 'secure_link']);
@@ -25,6 +28,7 @@ export async function agreementOf(agencyId: string, organizationId: string, toda
 /** Why nothing with member information may go to this organization electronically today, or null. */
 export async function electronicProblem(ctx: Ctx, organizationId: string | null | undefined, today: string): Promise<string | null> {
   if (!organizationId) return 'Choose the organization from your organizations: referrals are sent electronically only to one with an agreement on file.';
+  if ((await query(`select 1 from o_organization where agency_id = $1 and id = $2 and status = 'inactive'`, [ctx.agency.id, organizationId])).length) return 'This organization is inactive. Nothing is sent to it electronically.';
   const a = await agreementOf(ctx.agency.id, organizationId, today); if (a.state === 'current') return null;
   return `${a.state === 'expired' ? `The agreement with this organization ended${a.expires_on ? ` on ${usDay(a.expires_on)}` : ''}.` : 'No agreement with this organization is on file.'} Member information can’t be sent electronically. Refer by phone or in person, or add the agreement.`;
 }
@@ -55,8 +59,25 @@ async function copyToOrganization(agencyId: string, organizationId: string): Pro
 }
 onRecordEvent(async ({ ctx, object, record, changes }) => {
   if (object !== 'partner_agreement') return;
+  await agreementUpkeep(await systemCtx(ctx.agency.id)).catch(logFailure('Renewal task of an agreement'));
   for (const id of new Set([record.organization_id, changes?.organization_id?.from].filter(Boolean) as string[])) await copyToOrganization(ctx.agency.id, id).catch(logFailure('Agreement on the organization'));
 });
+
+/** Every agreement but the BAA and the MOU (crm/follow-ups.ts asks for those) gets its renewal task when its end is near, and loses it when it was renewed or ended early (EXCH-195). */
+export async function agreementUpkeep(ctx: Ctx): Promise<void> {
+  const today = agencyToday(ctx); const days = referralSettings(ctx.agency.settings).agreement_days; const near = addDays(today, days);
+  const rows = await query<{ id: string; type: string; expires_on: string; name: string; owner_id: string | null; organization_id: string; renewed: boolean; open: boolean; asked: boolean }>(
+    `select a.id, a.type, a.expires_on::text, o.name, o.owner_id, o.id as organization_id, t.open, t.asked,
+            (a.ended_on is not null or o.status = 'inactive' or exists (select 1 from o_partner_agreement b where b.organization_id = a.organization_id and b.type = a.type and b.id <> a.id and b.deleted_at is null and b.ended_on is null and coalesce(b.expires_on, 'infinity'::date) > a.expires_on)) as renewed
+       from o_partner_agreement a join o_organization o on o.id = a.organization_id and o.deleted_at is null
+       cross join lateral (select coalesce(bool_or(status not in ('done', 'cancelled')), false) as open, coalesce(bool_or(due_date = a.expires_on), false) as asked from o_task where agency_id = a.agency_id and source_key = 'partner_agreement:' || a.id and deleted_at is null) t
+      where a.agency_id = $1 and a.deleted_at is null and a.type not in ('baa', 'mou') and a.expires_on is not null and (a.expires_on <= $2::date or t.open)`, [ctx.agency.id, near]);
+  const label = await picklistOptions(ctx.agency.id, 'partner_agreement_type');
+  for (const a of rows) {
+    const key = `partner_agreement:${a.id}`; if (a.renewed || a.expires_on > near) { if (a.open) await closeTask(ctx, key); continue; }
+    if (!a.asked) await createTask(ctx, { subject: `Renew the agreement with ${a.name}: ${label.find((o) => o.value === a.type)?.label ?? 'Agreement'}`, due_date: a.expires_on, assignee_id: (await officerFor(ctx.agency.id)) ?? a.owner_id, source: 'crm', source_key: key, links: { organization_id: a.organization_id } });
+  }
+}
 
 /** Once: the two agreements an organization held as yes and a date become agreements of their own. The signed date was never asked, so the day it was recorded stands in its note. */
 export async function adoptAgreements(): Promise<number> {
@@ -74,5 +95,5 @@ export async function adoptAgreements(): Promise<number> {
 defineAction({
   name: 'get_referral_routes', title: 'Get referral routes of an organization', effect: 'read', permission: ['organization.view'], description: 'Whether member information may be sent to an organization electronically today, and the confirmed routes for referrals to it.',
   input: z.object({ organization_id: z.uuid().describe('The organization.') }),
-  run: async (ctx, i) => { await getRecord(ctx, 'organization', i.organization_id); const today = agencyToday(ctx); return { agreement: await agreementOf(ctx.agency.id, i.organization_id, today), problem: await electronicProblem(ctx, i.organization_id, today), electronic: [...ELECTRONIC], kinds: ROUTE_OF, routes: await routesOf(ctx.agency.id, i.organization_id) }; },
+  run: async (ctx, i) => { await getRecord(ctx, 'organization', i.organization_id); const today = agencyToday(ctx); const problem = await electronicProblem(ctx, i.organization_id, today); return { agreement: await agreementOf(ctx.agency.id, i.organization_id, today), problem, /** Without an agreement a secure link may still rest on the member's consent, where counsel said so; the sending step checks it. */ link_problem: referralSettings(ctx.agency.settings).without_agreement.answer === 'allowed' ? null : problem, electronic: [...ELECTRONIC], kinds: ROUTE_OF, routes: await routesOf(ctx.agency.id, i.organization_id) }; },
 });

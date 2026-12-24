@@ -12,6 +12,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { Audience } from './audience.js';
+import { checkFolder, FOLDER_DDL, folderLevelOf, folderOpenSql, listFolders, type FolderLevel } from './folders.js';
 import { agingDays } from '../billing/figure-rules.js';
 import { fiscalStartMonth } from './period.js';
 import { NAMED_WIDER } from './library-views.js';
@@ -24,6 +25,7 @@ const base = `id uuid primary key default gen_random_uuid(), agency_id uuid not 
 
 export const REPORT_DDL = [
   `create table if not exists report_folder (${base}, name text not null, parent_id uuid, position int not null default 0, created_by text, created_at timestamptz not null default now())`,
+  ...FOLDER_DDL,
   `create table if not exists report (${base}, kind text not null default 'report', name text not null, description text, folder_id uuid, definition jsonb not null default '{}',
      visibility text not null default 'private', shared_roles text[] not null default '{}', outside_sharing boolean not null default false, library_key text, version int not null default 1,
      owner_id text, created_by text, created_at timestamptz not null default now(), updated_by text, updated_at timestamptz not null default now(), deleted_at timestamptz)`,
@@ -45,6 +47,8 @@ export const REPORT_DDL = [
   `create table if not exists dashboard (${base}, name text not null, description text, definition jsonb not null default '{}', visibility text not null default 'private', shared_roles text[] not null default '{}',
      default_roles text[] not null default '{}', library_key text, owner_id text, created_by text, created_at timestamptz not null default now(), updated_by text, updated_at timestamptz not null default now(), deleted_at timestamptz)`,
   `alter table dashboard add column if not exists official_at timestamptz`, `alter table dashboard add column if not exists official_by text`, `alter table dashboard add column if not exists archived_at timestamptz`,
+  `alter table dashboard add column if not exists folder_id uuid`, `alter table dashboard add column if not exists version int not null default 1`, `alter table dashboard add column if not exists run_as text`,
+  `create table if not exists dashboard_version (${base}, dashboard_id uuid not null, version int not null, name text not null, description text, definition jsonb not null, note text, saved_by text, saved_by_name text, saved_at timestamptz not null default now(), unique (dashboard_id, version))`,
   `create unique index if not exists dashboard_library_idx on dashboard (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create table if not exists report_favorite (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, kind text not null, item_id uuid not null, created_at timestamptz not null default now(), primary key (agency_id, user_id, kind, item_id))`,
   `create table if not exists report_recent (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, kind text not null, item_id uuid not null, at timestamptz not null default now(), primary key (agency_id, user_id, kind, item_id))`,
@@ -94,19 +98,20 @@ export async function saveSettings(agencyId: string, patch: Partial<ReportSettin
 
 export interface SavedRow {
   id: string; agency_id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; library_key: string | null;
-  owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null;
+  owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null; folder_id: string | null;
+  /** What this person may do in the folder it stands in. Null: the folder is closed to them. */ folder_level?: FolderLevel | null;
 }
-export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number; view_of: string | null; view_name: string | null; preset: DashboardFilters | null; preset_of: string | null; moved_to: string | null; parent_name?: string | null }
-export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[]; official_at: string | null; archived_at: string | null }
+export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number; view_of: string | null; view_name: string | null; preset: DashboardFilters | null; preset_of: string | null; moved_to: string | null; parent_name?: string | null }
+export interface DashboardRow extends SavedRow { definition: DashboardDefinition; version: number; /** Everybody sees the numbers of this person (widgets.ts). */ run_as: string | null; default_roles: string[]; official_at: string | null; archived_at: string | null }
 
-export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
+export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
 /** A view that holds only filters is for everybody who reads reports; everything else is built. */
-export const canChange = (ctx: Ctx, row: SavedRow & { preset?: unknown }) => (ctx.can('reports.build') || Boolean(row.preset && row.owner_id === ctx.user.id)) && (row.owner_id === ctx.user.id || row.visibility === 'shared');
+export const canChange = (ctx: Ctx, row: SavedRow & { preset?: unknown }) => (ctx.can('reports.build') || Boolean(row.preset && row.owner_id === ctx.user.id)) && (row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && row.folder_level !== 'view'));
 
 export const visibleSql = (ctx: Ctx, params: unknown[], alias = 'r') => {
   params.push(ctx.user.id, ctx.role.key, ctx.can('setup.roles'));
-  const n = params.length;
-  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1} = any(${alias}.shared_roles) or $${n}::boolean)))`;
+  const n = params.length; const filed = folderOpenSql(ctx, params, alias);
+  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1} = any(${alias}.shared_roles) or $${n}::boolean) and ${filed}))`;
 };
 
 function checkSharing(visibility: unknown, roles: unknown): { visibility: 'private' | 'shared'; roles: string[] } {
@@ -118,7 +123,7 @@ function checkSharing(visibility: unknown, roles: unknown): { visibility: 'priva
 export async function listReports(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params);
-  const rows = await query<Record<string, unknown> & { id: string; kind: string; name: string; library_key: string | null; audience: string; object: string | null; usual_roles: string[] | null; view_of: string | null; view_name: string | null; filters_only: boolean }>(
+  const rows = await query<Record<string, unknown> & { id: string; kind: string; name: string; library_key: string | null; audience: string; object: string | null; folder_id: string | null; usual_roles: string[] | null; view_of: string | null; view_name: string | null; filters_only: boolean }>(
     `select r.id, r.usual_roles, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
             (select max(at) from report_recent x where x.agency_id = r.agency_id and x.kind = 'report' and x.item_id = r.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = r.agency_id and s.target_id = r.id and s.deleted_at is null and not s.paused) as schedules,
@@ -132,10 +137,10 @@ export async function listReports(ctx: Ctx) {
     params,
   );
   // A report about records that the role may not open is no use to the person: it would only refuse. One that shows totals to everybody stays.
-  const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open);
+  const open = rows.filter((r) => r.kind === 'pack' || r.audience !== 'internal' || !r.object || mayRead(ctx, r.object)); const usual = await usualFor(ctx, open); const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
   // A view whose report this person cannot open stands in the list by itself.
   const names = new Map(open.map((r) => [r.id, r.name]));
-  return open.map((r) => ({ ...r, view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
+  return open.map((r) => ({ ...r, folder_level: r.folder_id ? levels.get(r.folder_id) ?? null : 'manage', view_of: r.view_of && names.has(r.view_of) ? r.view_of : null, full_name: r.filters_only && r.view_of && names.has(r.view_of) ? `${names.get(r.view_of)}: ${r.name}` : cutName(r), usual: usual.get(r.id) ?? null, usual_roles: usualRoles(r) }));
 }
 
 export async function getReport(ctx: Ctx, id: string, options: { system?: boolean } = {}): Promise<ReportRow> {
@@ -144,6 +149,7 @@ export async function getReport(ctx: Ctx, id: string, options: { system?: boolea
     `select r.*, p.name as parent_name, like_it.definition as counts_like from report r left join report p on p.id = r.view_of and p.deleted_at is null left join report like_it on like_it.id = r.preset_of
       where r.agency_id = $2 and r.deleted_at is null and r.id = coalesce((select moved_to from report where id = $1 and agency_id = $2 and deleted_at is not null), $1)`, [id, ctx.agency.id]);
   let row: ReportRow | undefined; if (found) { const { counts_like: own, ...rest } = found; row = own ? { ...rest, definition: own } : rest; }
+  if (row) row.folder_level = await folderLevelOf(ctx, row.folder_id);
   if (!row || (!options.system && !canSee(ctx, row))) throw notFound('Report');
   return row;
 }
@@ -158,17 +164,9 @@ export interface ReportInput { name: string; description?: string | null; folder
 /** Older callers say only whether a report is for sharing outside. */
 export const audienceOf = (input: { audience?: Audience; outsideSharing?: boolean }): Audience | undefined => input.audience ?? (input.outsideSharing === undefined ? undefined : input.outsideSharing ? 'outside' : 'internal');
 
-async function checkFolder(agencyId: string, folderId: string | null | undefined): Promise<string | null> {
-  if (!folderId) return null;
-  if (!isUuid(folderId)) throw badRequest('Choose a folder.');
-  const rows = await query(`select 1 from report_folder where id = $1 and agency_id = $2`, [folderId, agencyId]);
-  if (!rows.length) throw badRequest('That folder no longer exists.');
-  return folderId;
-}
-
 export async function createReport(ctx: Ctx, input: ReportInput & { libraryKey?: string | null; ownerId?: string | null }): Promise<ReportRow> {
   const sharing = checkSharing(input.visibility, input.sharedRoles);
-  const folderId = await checkFolder(ctx.agency.id, input.folderId);
+  const folderId = await checkFolder(ctx, input.folderId, sharing.visibility === 'shared');
   const at = now();
   const ownerId = input.ownerId === undefined ? ctx.user.id : input.ownerId; const audience = audienceOf(input) ?? 'internal';
   return transaction(async (q) => {
@@ -190,7 +188,7 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   const sharing = checkSharing(patch.visibility ?? existing.visibility, patch.sharedRoles ?? existing.shared_roles);
   // Only the owner (or someone who manages roles) may change who a private report is shared with.
   if ((patch.visibility !== undefined || patch.sharedRoles !== undefined) && existing.owner_id && existing.owner_id !== ctx.user.id && !ctx.can('setup.roles')) throw forbidden('Only the owner can change who this report is shared with.');
-  const folderId = patch.folderId === undefined ? existing.folder_id : await checkFolder(ctx.agency.id, patch.folderId);
+  const folderId = patch.folderId === undefined && sharing.visibility === existing.visibility ? existing.folder_id : await checkFolder(ctx, patch.folderId === undefined ? existing.folder_id : patch.folderId, sharing.visibility === 'shared');
   if (existing.preset && patch.definition !== undefined) throw badRequest('This view counts like its report. Edit the report, or make a copy.');
   const definitionChanged = patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition);
   const audience = audienceOf(patch) ?? existing.audience;
@@ -234,40 +232,14 @@ export async function reportVersion(ctx: Ctx, id: string, version: number) {
   return rows[0];
 }
 
-// ---------- Folders ----------
-
-export const listFolders = (ctx: Ctx) => query<{ id: string; name: string; parent_id: string | null; position: number }>(`select id, name, parent_id, position from report_folder where agency_id = $1 order by position, lower(name)`, [ctx.agency.id]);
-
-export async function saveFolder(ctx: Ctx, id: string | null, input: { name: string; parentId?: string | null }) {
-  const name = input.name.trim();
-  if (!name) throw badRequest('Give the folder a name.');
-  const parentId = input.parentId ? await checkFolder(ctx.agency.id, input.parentId) : null;
-  if (id && parentId === id) throw badRequest('A folder cannot be inside itself.');
-  if (id) {
-    const rows = await query(`update report_folder set name = $3, parent_id = $4 where id = $1 and agency_id = $2 returning id, name, parent_id, position`, [id, ctx.agency.id, name, parentId]);
-    if (!rows[0]) throw notFound('Folder');
-    return rows[0];
-  }
-  const rows = await query(`insert into report_folder (agency_id, name, parent_id, created_by, created_at) values ($1,$2,$3,$4,$5) returning id, name, parent_id, position`, [ctx.agency.id, name, parentId, ctx.user.id, now()]);
-  return rows[0];
-}
-
-export async function deleteFolder(ctx: Ctx, id: string): Promise<void> {
-  if (!isUuid(id)) throw notFound('Folder');
-  await transaction(async (q) => {
-    await q(`update report set folder_id = null where agency_id = $1 and folder_id = $2`, [ctx.agency.id, id]);
-    await q(`update report_folder set parent_id = null where agency_id = $1 and parent_id = $2`, [ctx.agency.id, id]);
-    await q(`delete from report_folder where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
-  });
-}
-
 // ---------- Dashboards ----------
 
 export async function listDashboards(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params, 'd');
-  return query<Record<string, unknown>>(
-    `select d.id, d.name, d.description, d.visibility, d.shared_roles, d.default_roles, d.library_key, d.owner_id, u.name as owner_name, d.updated_at, jsonb_array_length(coalesce(d.definition->'widgets', '[]'::jsonb)) as widget_count,
+  const levels = new Map((await listFolders(ctx)).map((f) => [f.id, f.level]));
+  return (await query<Record<string, unknown> & { folder_id: string | null }>(
+    `select d.id, d.folder_id, d.name, d.description, d.visibility, d.shared_roles, d.default_roles, d.library_key, d.owner_id, u.name as owner_name, d.updated_at, jsonb_array_length(coalesce(d.definition->'widgets', '[]'::jsonb)) as widget_count,
             (select max(at) from report_recent x where x.agency_id = d.agency_id and x.kind = 'dashboard' and x.item_id = d.id) as last_used_at,
             (select count(*)::int from report_schedule s where s.agency_id = d.agency_id and s.target_id = d.id and s.deleted_at is null and not s.paused) as schedules,
             d.archived_at, d.official_at,
@@ -277,25 +249,26 @@ export async function listDashboards(ctx: Ctx) {
        from dashboard d left join "user" u on u.id = d.owner_id
       where d.agency_id = $1 and d.deleted_at is null and ${visible} order by lower(d.name)`,
     params,
-  );
+  )).map((d) => ({ ...d, folder_level: d.folder_id ? levels.get(d.folder_id) ?? null : 'manage' }));
 }
 
 export async function getDashboard(ctx: Ctx, id: string): Promise<DashboardRow> {
   if (!isUuid(id)) throw notFound('Dashboard');
   const rows = await query<DashboardRow>(`select * from dashboard where id = $1 and agency_id = $2 and deleted_at is null`, [id, ctx.agency.id]);
+  if (rows[0]) rows[0].folder_level = await folderLevelOf(ctx, rows[0].folder_id);
   if (!rows[0] || !canSee(ctx, rows[0])) throw notFound('Dashboard');
   return rows[0];
 }
 
-export interface DashboardInput { name: string; description?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; defaultRoles?: string[] }
+export interface DashboardInput { name: string; description?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; defaultRoles?: string[]; folderId?: string | null; note?: string | null }
 
 export async function createDashboard(ctx: Ctx, input: DashboardInput & { libraryKey?: string | null; ownerId?: string | null }): Promise<DashboardRow> {
   const sharing = checkSharing(input.visibility, input.sharedRoles);
   const defaults = checkSharing('shared', input.defaultRoles).roles;
   if (defaults.length && input.ownerId !== null && !ctx.can('setup.customize')) throw forbidden('Only people who can customize the product may set a role’s home dashboard.');
   const rows = await query<DashboardRow>(
-    `insert into dashboard (agency_id, name, description, definition, visibility, shared_roles, default_roles, library_key, owner_id, created_by, created_at, updated_by, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10,$11) returning *`,
-    [ctx.agency.id, input.name.trim(), input.description?.trim() || null, JSON.stringify(input.definition), sharing.visibility, sharing.roles, defaults, input.libraryKey ?? null, input.ownerId === undefined ? ctx.user.id : input.ownerId, ctx.user.id, now()],
+    `insert into dashboard (agency_id, name, description, definition, visibility, shared_roles, default_roles, library_key, owner_id, created_by, created_at, updated_by, updated_at, folder_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$10,$11,$12) returning *`,
+    [ctx.agency.id, input.name.trim(), input.description?.trim() || null, JSON.stringify(input.definition), sharing.visibility, sharing.roles, defaults, input.libraryKey ?? null, input.ownerId === undefined ? ctx.user.id : input.ownerId, ctx.user.id, now(), await checkFolder(ctx, input.folderId, sharing.visibility === 'shared')],
   );
   return rows[0]!;
 }
@@ -310,14 +283,23 @@ export async function updateDashboard(ctx: Ctx, id: string, patch: Partial<Dashb
     defaults = checkSharing('shared', patch.defaultRoles).roles;
     if (defaults.length && sharing.visibility !== 'shared') throw badRequest('Share the dashboard before making it a role’s home dashboard.');
   }
+  const folderId = patch.folderId === undefined && sharing.visibility === existing.visibility ? existing.folder_id : await checkFolder(ctx, patch.folderId === undefined ? existing.folder_id : patch.folderId, sharing.visibility === 'shared');
+  if (existing.run_as && patch.definition !== undefined) { const { oneReaderProblem } = await import('./widgets.js'); const problem = await oneReaderProblem(ctx, patch.definition as DashboardDefinition); if (problem) throw badRequest(`This dashboard shows everybody the numbers of one person. ${problem}`); }
+  const name = patch.name?.trim() || existing.name; const changed = patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition); const version = changed || name !== existing.name ? existing.version + 1 : existing.version; const at = now();
   const rows = await transaction(async (q) => {
     // A role has one home dashboard: taking a role here removes it from the others.
     if (defaults.length) await q(`update dashboard set default_roles = array(select unnest(default_roles) except select unnest($3::text[])) where agency_id = $1 and id <> $2 and default_roles && $3::text[]`, [ctx.agency.id, id, defaults]);
     return q<DashboardRow>(
-      `update dashboard set name = $3, description = $4, definition = $5, visibility = $6, shared_roles = $7, default_roles = $8, updated_by = $9, updated_at = $10, official_at = case when $11 then null else official_at end where id = $1 and agency_id = $2 returning *`,
-      [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, defaults, ctx.user.id, now(), patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition)],
+      `update dashboard set name = $3, description = $4, definition = $5, visibility = $6, shared_roles = $7, default_roles = $8, updated_by = $9, updated_at = $10, official_at = case when $11 then null else official_at end, folder_id = $12, version = $13 where id = $1 and agency_id = $2 returning *`,
+      [id, ctx.agency.id, name, patch.description === undefined ? existing.description : patch.description?.trim() || null, JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, defaults, ctx.user.id, at, changed, folderId, version],
     );
   });
+  if (version !== existing.version) {
+    const keep = (v: number, row: Pick<DashboardRow, 'name' | 'description' | 'definition'>, note: string | null, by: string | null, byName: string, when: Date | string) => query(`insert into dashboard_version (agency_id, dashboard_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing`, [ctx.agency.id, id, v, row.name, row.description, JSON.stringify(row.definition), note, by, byName, when]);
+    // The version before this one, where it was never kept: a new dashboard, or one from before versions were.
+    const [before] = await query<{ name: string | null }>(`select (select name from "user" where id = $1) as name`, [existing.updated_by]); await keep(existing.version, existing, null, existing.updated_by, existing.library_key && existing.version === 1 ? 'SupportSync' : before?.name ?? 'SupportSync', existing.updated_at);
+    await keep(version, rows[0]!, patch.note?.trim() || null, ctx.user.id, ctx.user.name, at);
+  }
   return rows[0]!;
 }
 

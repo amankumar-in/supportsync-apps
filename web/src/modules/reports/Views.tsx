@@ -9,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import type { DashboardFilters, SavedReport } from './api';
 
 /** The filters without what is empty, in one order, so that two sets can be compared and an untouched bar counts as none. */
-export const chosen = (f: DashboardFilters): DashboardFilters => Object.fromEntries((['date', 'program', 'payer', 'careManager', 'team'] as const).map((k) => [k, f[k]] as const).filter(([, v]) => v && (!Array.isArray(v) || v.some(Boolean))));
+export const chosen = (f: DashboardFilters): DashboardFilters => Object.fromEntries((['date', 'program', 'payer', 'payerCategory', 'careManager', 'team', 'site', 'scope', 'asks'] as const).map((k) => [k, f[k]] as const).filter(([, v]) => v && (!Array.isArray(v) || v.some(Boolean))));
 export const sameFilters = (a: DashboardFilters, b: DashboardFilters) => JSON.stringify(chosen(a)) === JSON.stringify(chosen(b));
 
 export function ViewPicker({ report }: { report: SavedReport }) {

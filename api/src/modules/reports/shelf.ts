@@ -5,6 +5,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { libraryReport } from './library.js';
@@ -92,4 +93,10 @@ defineAction({
     await told(ctx, 'report', row, known.length ? `Made “${row.name}” a usual report for ${known.map((r) => r.name).join(', ')}` : `Took “${row.name}” off every role’s usual reports`);
     return { ok: true };
   },
+});
+
+defineAction({
+  name: 'record_table_export', title: 'Record a saved table', effect: 'change', permission: ['data.export'], description: 'Writes in the audit trail that the rows of a table on the screen were saved as a file. The screen calls it by itself.',
+  input: z.object({ table: z.string().trim().min(1).max(120).describe('Name of the table.'), rows: z.number().int().min(0).describe('Number of rows.') }),
+  run: async (ctx, i) => { await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'table', recordLabel: i.table, summary: `Saved “${i.table}” as a file, ${count(i.rows, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent, rows: i.rows }); return { recorded: true }; },
 });

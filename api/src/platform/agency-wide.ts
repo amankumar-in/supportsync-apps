@@ -3,10 +3,10 @@
 // hide the list of programs from a care manager. Every record type without a member link is in one of the two lists; a test refuses one that is in neither.
 export const AGENCY_WIDE = new Set([
   'organization', 'contact', 'crm_gift', 'program', 'program_rule', 'program_service', 'facility_readiness', 'site', 'task_queue', 'task_template', 'streamlined_arrangement', 'education_material', 'form_definition', 'form_version', 'form_packet', 'care_plan_template', 'care_plan_set', 'order_set', 'lab_agreement', 'rx_pharmacy', 'rx_favorite', 'destination_contact', 'assessment_template',
-  'payer', 'billing_provider', 'payer_contract', 'rate', 'service_code', 'fee_schedule_item', 'denial_playbook', 'billing_route', 'billing_period', 'medicare_enrollment', 'medicare_billing_type', 'payer_coding_rule', 'payer_enrollment',
+  'payer', 'billing_provider', 'payer_contract', 'rate', 'service_code', 'fee_schedule_item', 'denial_playbook', 'billing_route', 'billing_period', 'medicare_enrollment', 'medicare_billing_type', 'medicare_mac', 'payer_coding_rule', 'payer_enrollment',
   'schedule_resource', 'appointment_type', 'booking_page', 'agency_holiday', 'schedule_set', 'message_queue', 'message_template', 'document_folder', 'document_requirement', 'document_template',
   'note_type_rule', 'documentation_rule', 'chart_checklist', 'training_course', 'training_requirement', 'staff_checklist_template', 'funding_source', 'sliding_fee_scale', 'retention_rule', 'foster_rule', 'foster_rate', 'exchange_profile', 'exchange_connection', 'exchange_mapping', 'plan_requirement',
-  'partner_agreement', 'partner_route', 'need_category', 'resource', 'resource_list', 'resource_suggestion',
+  'partner_agreement', 'partner_route', 'partner_user', 'need_category', 'resource', 'resource_list', 'resource_suggestion',
 ]);
 /** Work or facts of one person or case: here the role's record access decides. */
 export const PERSONAL = new Set([

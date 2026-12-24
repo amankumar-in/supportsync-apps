@@ -98,7 +98,7 @@ export async function namedReviewer(ctx: Ctx, input: Pick<ReviewInput, 'type' | 
   const lines = ctx.role.key === 'trainee' ? [] : settingsOf(ctx).reviewers.filter((l) => l.type === input.type && l.user_id !== ctx.user.id); if (!lines.length) return null;
   const [e] = input.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, input.episode_id]) : [];
   for (const line of [...lines.filter((l) => l.program_id && l.program_id === e?.program_id), ...lines.filter((l) => !l.program_id)]) {
-    const people = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $4 and ($2::text is null or m.user_id = $2) and ($3::uuid is null or (m.role_id = $3 and 'notes.cosign' = any(r.permissions)))`, [ctx.agency.id, line.role_id ? null : line.user_id ?? '', line.role_id ?? null, ctx.user.id])).map((p) => p.user_id);
+    const people = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $4 and ($2::text is null or m.user_id = $2) and ($3::uuid is null or (m.role_id = $3 and 'notes.cosign' = any(held_permissions(m.agency_id, m.user_id))))`, [ctx.agency.id, line.role_id ? null : line.user_id ?? '', line.role_id ?? null, ctx.user.id])).map((p) => p.user_id);
     // One person in the role gets it by name. With several it waits for the first of them who takes it.
     if (people.length === 1) return { user: people[0]!, role: null }; if (people.length) return { user: null, role: line.role_id! };
   }

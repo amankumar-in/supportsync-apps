@@ -53,7 +53,7 @@ export function FollowUpDialog({ referral, onClose }: { referral: RecordRow; onC
 export function ReferAgainDialog({ referral, onClose }: { referral: RecordRow; onClose: () => void }) {
   const refresh = useRefreshClinical(); const navigate = useNavigate(); const closed = Boolean(referral.closed_on);
   return (
-    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other' }} onClose={onClose}
+    <FormDialog<{ where: 'same' | 'other'; organization_id?: string; organization_name?: string }> title="Refer again" ok="Create draft" about="A linked draft with the same service and reason. You choose what is shared before it is sent." initial={{ where: closed ? 'same' : 'other', organization_name: (referral.forwarded as { organization?: string } | null)?.organization }} onClose={onClose}
       onSave={async (v) => { const out = await cPost<{ referral: RecordRow }>(`/referrals-out/${referral.id}/re-refer`, v.where === 'same' ? {} : { to: { organization_id: v.organization_id ?? null, organization_name: v.organization_name?.trim() || null } }); refresh(); navigate(`/referrals-out/${out.referral.id}`); }}>
       {closed && <Form.Item name="where" label="Refer to" rules={[required('Organization')]}><Choose options={[{ value: 'same', label: 'Same organization' }, { value: 'other', label: 'Another organization' }]} /></Form.Item>}
       <Form.Item noStyle dependencies={['where', 'organization_id']}>{(f) => (f.getFieldValue('where') === 'same' ? null : <>

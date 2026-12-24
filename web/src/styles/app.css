@@ -186,7 +186,7 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ss-cell-text.ant-typography { max-width: 320px; }
 .ss-bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; background: var(--ant-color-primary-bg); border-radius: var(--ant-border-radius); }
 .ss-person { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.ss-tags { display: inline-flex; flex-wrap: wrap; gap: 4px 0; }
+.ss-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .ss-yes { color: var(--ant-color-success-text); white-space: nowrap; }
 .ss-no { color: var(--ant-color-text-tertiary); white-space: nowrap; }
 .ss-masked { color: var(--ant-color-text-tertiary); white-space: nowrap; }

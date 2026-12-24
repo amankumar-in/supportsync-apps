@@ -186,7 +186,7 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   const today = todayOf(ctx);
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
-  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx);
+  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
   const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
   return { ran: true, today, consents, referrals, cosigns, planReviews };
 }

@@ -6,14 +6,14 @@ import { roleTemplates } from '../../platform/default-roles.js';
 
 /** Library keys in the order in which a person needs them: what is late first, then how the work goes. */
 export const USUAL: Record<string, string[]> = {
-  agency_admin: ['enrollment_trend', 'caseload_by_manager_stage', 'contacts_overdue', 'unsigned_notes_aging', 'ar_aging', 'denial_rate', 'referral_timing', 'exports_log'],
-  supervisor: ['contacts_overdue', 'members_without_contact', 'cosign_waiting', 'assessments_due', 'care_plans_due', 'plan_forms_waiting', 'tasks_overdue', 'unsigned_notes_aging', 'caseload_by_manager_stage', 'services_per_staff'],
-  care_manager: ['contacts_overdue', 'members_without_contact', 'assessments_due', 'care_plans_due', 'care_plan_reviews', 'plan_forms_waiting', 'transition_follow_up', 'authorizations_expiring', 'coverage_ending'],
+  agency_admin: ['enrollment_trend', 'caseload_by_manager_stage', 'contacts_overdue', 'unsigned_notes_aging', 'revenue_by_status', 'ar_aging', 'denial_rate', 'referral_timing', 'exports_log'],
+  supervisor: ['contacts_overdue', 'members_without_contact', 'cosign_waiting', 'assessments_due', 'care_plans_due', 'plan_forms_due', 'plan_forms_waiting', 'tasks_overdue', 'unsigned_notes_aging', 'caseload_by_manager_stage', 'services_per_staff'],
+  care_manager: ['contacts_overdue', 'members_without_contact', 'assessments_due', 'care_plans_due', 'care_plan_reviews', 'plan_forms_due', 'plan_forms_waiting', 'transition_follow_up', 'authorizations_expiring', 'coverage_ending'],
   intake_coordinator: ['open_referrals_by_age', 'referrals_without_update', 'time_to_first_contact', 'members_not_reached', 'referrals_by_source', 'coverage_ending', 'eligibility_verification_coverage', 'plan_forms_waiting'],
   clinician: ['assessments_due', 'care_plan_reviews', 'unsigned_notes_aging', 'cosign_waiting', 'orders_open', 'members_by_diagnosis', 'immunizations_due'],
   nurse: ['orders_open', 'immunizations_due', 'members_by_medication', 'transition_follow_up'],
   prescriber: ['orders_open', 'members_by_medication', 'members_by_diagnosis', 'cosign_waiting'],
-  billing_specialist: ['unbilled_charges', 'charges_without_rate', 'denials_open', 'ar_aging', 'top_denial_reasons', 'daily_payments', 'claims_by_status', 'authorization_utilization'],
+  billing_specialist: ['unbilled_charges', 'charges_without_rate', 'denials_open', 'ar_aging', 'follow_up_aging', 'top_denial_reasons', 'daily_reconciliation', 'daily_payments', 'deposit_slip_members', 'claims_by_status', 'authorization_utilization'],
   privacy_officer: ['record_access_by_user', 'access_with_reason', 'emergency_access_uses', 'exports_log', 'disclosures_log', 'consents_expiring', 'incidents_by_type', 'report_releases'],
   outreach_marketing: ['referrals_by_organization', 'referrals_by_source', 'lead_funnel', 'leads_by_source', 'pipeline_by_stage', 'partner_leaderboard'],
 };

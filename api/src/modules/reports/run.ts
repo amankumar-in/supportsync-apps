@@ -19,9 +19,9 @@ import { agingRanges } from '../billing/figure-rules.js';
 import { getSettings } from './store.js';
 import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
-import { readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject, programColumn } from '../../platform/engine.js';
-import { careTeamClause } from '../../platform/care-access.js';
+import { accessSql, readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject, programColumn } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
+import { joinBlocks } from './joined.js';
 import { loadObjects, mayRead, reportPicklists } from './sources.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
 import { bucketEnd, bucketLabel, bucketSql, fiscalStartMonth, GRAINS, namedRange, todayIn, type Grain } from './period.js';
@@ -71,6 +71,8 @@ export interface RunOptions {
   seconds?: number;
   /** Leave the summary out (detail-only runs such as drill-down). */
   skipSummary?: boolean;
+  /** Only the records that show these words in one of their columns. The figures stay as they are. */
+  search?: string;
 }
 
 const SYSTEM_FIELDS: Record<string, FieldDef> = {
@@ -153,20 +155,8 @@ class Builder {
     const rule = restrictedSql(this.ctx, def, this);
     // The record type writes its rule for the alias "t"; a linked table asks it about its own row.
     const own = rule && alias !== 't' ? `exists (select 1 from ${tableOf(def)} t where t.id = ${alias}.id and ${rule})` : rule;
-    const parts = [own, this.recordAccessSql(alias, def)].filter((x): x is string => Boolean(x));
+    const parts = [own, accessSql(this.ctx, this, def, alias)].filter((x): x is string => Boolean(x));
     return parts.length ? parts.join(' and ') : null;
-  }
-
-  private recordAccessSql(alias: string, def: ObjectDef): string | null {
-    const { ctx } = this;
-    const sees = reachOf(ctx, def.key); if (sees === 'all' || def.ownAccessRule) return null;
-    const me = this.p(ctx.user.id);
-    const agency = this.p(ctx.agency.id);
-    const team = sees === 'team' && ctx.membership.team_id ? this.p(ctx.membership.team_id) : null;
-    const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
-    const care = def ? careTeamClause(def, alias, agency, users) : null;
-    const own = team ? `${alias}.owner_id is null or ${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})` : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
-    return `(${own}${care ? ` or ${care}` : ''})`;
   }
 
   /** A program beside a member counts as empty for whoever may not read its name. */
@@ -223,7 +213,7 @@ class Builder {
       const label = [...labels, field.label].join(' › ');
       const kind = key === 'id' ? 'text' : kindOf(field);
       if ((field.sensitive || field.seenWith) && !this.options.system && !seesField(this.ctx, field)) {
-        if (!allowMasked) throw forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`);
+        if (!allowMasked) throw Object.assign(forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`), { closedField: Boolean(field.seenWith) });
         return { sql: `(case when ${columnExpr(field, alias)} is null then null else '•••••' end)`, kind: 'text', label, masked: true };
       }
       if (field.wholeFile && !this.options.system && this.ctx.role.record_access !== 'all') throw forbidden(`"${field.label}" names several members. Your role cannot use it in a report.`);
@@ -446,10 +436,20 @@ class Builder {
     return `(${parts.join(match === 'or' ? ' or ' : ' and ')})`;
   }
 
+  /** "My records" and "my team's records": what a person with that access would see, and work that names them (a visit they gave, a note they wrote). */
+  private scopeSql(): string | null {
+    const scope = this.options.dashboard?.scope ?? this.def.scope; if (!scope || scope === 'all' || this.options.system || this.options.suppress) return null;
+    const team = scope === 'team' && this.ctx.membership.team_id; const reach = accessSql(this.ctx, this, this.root.base, 't', team ? 'team' : 'own')!;
+    const who = PERSON_FIELDS.filter((k) => this.root.fieldMap.get(k)?.type === 'user' && !this.root.fieldMap.get(k)!.custom && !this.root.fieldMap.get(k)!.sql).map((k) => `t."${k}"`);
+    const users = team ? `select user_id from membership where agency_id = ${this.p(this.ctx.agency.id)} and team_id = ${this.p(this.ctx.membership.team_id)}` : `select ${this.p(this.ctx.user.id)}::text`;
+    return `(${[reach, ...who.map((c) => `${c} in (${users})`)].join(' or ')})`;
+  }
+
   where(extra: string[] = []): string {
     const where = [`${this.alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${this.alias}.deleted_at is null`];
     const access = this.accessSql(this.alias, this.root.base);
     if (access) where.push(access);
+    if (this.alias === 't') { const mine = this.scopeSql(); if (mine) where.push(mine); }
     const own = this.filters(this.def.filters ?? [], this.def.match, this.def.logic);
     if (own) where.push(own);
     const added = this.filters(this.options.extraFilters ?? []);
@@ -544,7 +544,7 @@ export function dashboardField(objects: Map<string, ResolvedObject>, root: Resol
       if (root.base.dateField && has(root, root.base.dateField)) return root.base.dateField;
       return DATE_FIELDS.find((k) => has(root, k)) ?? 'created_at';
     }
-    case 'program': case 'payer': {
+    case 'program': case 'payer': case 'site': {
       if (root.key === dimension) return 'id';
       const direct = refField(root, dimension);
       if (direct) return direct;
@@ -596,12 +596,20 @@ function dashboardFilterList(builder: Builder, filters: DashboardFilters | null 
   if (range && (range[0] || range[1])) add('date', 'date range', (field) => ({ field, op: 'between', value: range }));
   if (filters.program?.length) add('program', 'program', (field) => ({ field, op: 'in', value: filters.program }));
   if (filters.payer?.length) add('payer', 'payer', (field) => ({ field, op: 'in', value: filters.payer }));
+  if (filters.site?.length) add('site', 'site', (field) => ({ field, op: 'in', value: filters.site }));
   if (filters.careManager?.length) add('careManager', 'care manager', (field) => ({ field, op: 'in', value: filters.careManager }));
   if (filters.team) {
     if (!isUuid(filters.team)) throw badRequest('Choose a team.');
     add('careManager', 'team', (field) => ({ field, op: 'in_team', value: filters.team }));
   }
   return out;
+}
+
+/** What the report asks its reader: their answer, or the usual one. A reader can ask only what the author offers. */
+export function askedFilters(def: ReportDefinition, asks: ReportFilter[] | undefined): ReportFilter[] {
+  const prompts = def.prompts ?? []; const stray = (asks ?? []).find((a) => !prompts.some((p) => p.field === a.field)); if (stray) throw badRequest('This report does not ask for one of these filters any more. Open it again.');
+  const holds = (f: ReportFilter) => ['is_empty', 'is_not_empty'].includes(f.op) || (Array.isArray(f.value) ? f.value.some((v) => v !== null && v !== undefined && v !== '') : f.value !== undefined && f.value !== null && f.value !== '');
+  return prompts.flatMap((p) => { const f = asks?.find((a) => a.field === p.field) ?? { field: p.field, op: p.op ?? 'in', value: p.value }; return holds(f) ? [{ field: f.field, op: f.op, value: f.value }] : []; });
 }
 
 /** Periods that a reader may choose. Filters such as "past" or "next 90 days" say what the report is about and stay. */
@@ -706,6 +714,19 @@ export async function withAgingSteps(agencyId: string, def: ReportDefinition): P
   return { ...def, buckets: def.buckets.map((b) => (b.steps === 'aging' ? { ...b, ranges } : b)) };
 }
 
+/** Whoever does not see rates reads the counts of a report about money: the amounts are left out by name. A tile or gauge of one amount has nothing else to show and is refused. */
+function withoutClosedAmounts(builder: Builder, def: ReportDefinition): { def: ReportDefinition; left: string[] } {
+  const closed = new Set<string>(); let refusal: unknown = null;
+  for (const m of def.measures ?? []) {
+    if (m.fn === 'formula') { if ([...formulaRefs(parseFormula(m.formula ?? ''))].some((name) => closed.has(name))) closed.add(m.id); continue; }
+    try { if (m.field) builder.ref(m.field); if (m.filters?.length) builder.filters(m.filters); } catch (error) { if ((error as { closedField?: boolean }).closedField) { closed.add(m.id); refusal = error; } }
+  }
+  if (!closed.size) return { def, left: [] };
+  if (['metric', 'gauge'].includes(def.chart?.type) && (!def.chart.measure || closed.has(def.chart.measure))) throw refusal;
+  const measures = def.measures.filter((m) => !closed.has(m.id)); const chart = { ...def.chart }; if (chart.measure && closed.has(chart.measure)) chart.measure = measures[0]?.id; if (chart.measure2 && closed.has(chart.measure2)) delete chart.measure2;
+  return { def: { ...def, measures, chart, sort: def.sort?.by && closed.has(def.sort.by) ? undefined : def.sort, highlights: def.highlights?.filter((h) => !closed.has(h.target)) }, left: def.measures.filter((m) => closed.has(m.id)).map((m) => m.label?.trim() || 'Amount') };
+}
+
 export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptions = {}): Promise<ReportResult> {
   let options = await withPayersOfCategory(ctx, given);
   const objects = await loadObjects(options.system ? ctx.agency.id : ctx);
@@ -717,13 +738,17 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
   if (!options.system && root.key === 'audit_entry') await (await import('../security/audit-log.js')).assertAuditOpen(ctx);
+  if (def.blocks?.length) return joinBlocks(ctx, def, options, runReport, (key) => options.system || mayRead(ctx, key));
+  const asked = askedFilters(def, options.dashboard?.asks); if (asked.length) options = { ...options, extraFilters: [...(options.extraFilters ?? []), ...asked] };
   def = withChosenPeriod(await withAgingSteps(ctx.agency.id, def), objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
+  const open = withoutClosedAmounts(new Builder(ctx, objects, root, def, options), def); def = open.def;
   const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;
   const rowSpecs = (def.rows ?? []).slice(0, 3);
   const colSpecs = (def.cols ?? []).slice(0, 2);
   const result: ReportResult = { ...emptyResult(def, fiscalStart), objectLabel: root.label, objectPlural: root.plural, threshold, suppressed: Boolean(threshold) };
+  if (open.left.length) result.warnings.push(`Your role does not show amounts. Left out: ${open.left.join(', ')}.`);
 
   try {
     // ----- Summary -----
@@ -852,6 +877,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
           const label = spec.label?.trim() || spec.field.split('.').at(-1)!.replace(/^(calc|bucket|rel):/, '').replace(/_/g, ' '); result.warnings.push(`Column “${label}”: ${error.message}`); return { sql: 'null::text', kind: 'text', label, broken: true };
         }
       });
+      const words = options.search?.trim(); const found = words ? vals.map((val) => shownContains(detail, val, words, objects, picklists)).filter((x): x is string => Boolean(x)) : [];
       const selects: string[] = ['t.id as _id'];
       vals.forEach((val, i) => {
         if (val.kind === 'record' && val.ref) {
@@ -871,7 +897,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
       const paging = options.details || {};
       const pageSize = Math.min(Math.max(1, Math.trunc(paging.pageSize ?? 50)), 50_000);
       const page = Math.max(1, Math.trunc(paging.page ?? 1));
-      const detailWhere = detail.where([...(dashAgain ? [dashAgain] : []), ...drill]);
+      const detailWhere = detail.where([...(dashAgain ? [dashAgain] : []), ...drill, ...(words ? [found.length ? `(${found.join(' or ')})` : 'false'] : [])]);
       const from = `from ${reads(detail.p)} t ${detail.joins.join(' ')} where ${detailWhere}`;
       const [rows, count] = await Promise.all([
         ask<Record<string, unknown>>(seconds, `select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
@@ -879,7 +905,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
       ]);
       const columns: DetailColumn[] = specs.map((spec, i) => ({
         id: `c${i}`, field: spec.field, label: spec.label?.trim() || vals[i]!.label,
-        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}),
+        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}), ...(spec.fill ? { fill: spec.fill } : {}),
       }));
       const option = (list: string | undefined, value: unknown) => picklists.get(list ?? '')?.find((o) => o.value === value)?.label ?? (value === null || value === undefined ? null : String(value));
       const detailRows: DetailRow[] = rows.map((row, n) => {
@@ -902,7 +928,22 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   } catch (error) {
     pgFriendly(error);
   }
+  if (root.base.phi && (result.details?.rows.length || [...result.rowGroups, ...result.colGroups].some((x) => /(^|\.)member_id$/.test(x.field)))) result.phi = true;
   return result;
+}
+
+/** Whether a column, as it is shown to the reader, holds some words: the name of a linked record or person, the label of a choice, a date in words. A closed column is never searched. */
+function shownContains(builder: Builder, val: Val, words: string, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>): string | null {
+  if (val.masked || val.broken || val.kind === 'json') return null;
+  const like = () => builder.p(`%${escapeLike(words)}%`); const lower = words.toLowerCase();
+  if (val.kind === 'record' && val.ref) { const ref = objects.get(val.ref)!; return `(select ${nameExpr(ref.base, 'r')} from ${tableOf(ref.base)} r where r.id = ${val.sql} and r.agency_id = ${builder.p(builder.ctx.agency.id)}) ilike ${like()}`; }
+  if (val.kind === 'person') return `(select u.name from "user" u where u.id = ${val.sql}) ilike ${like()}`;
+  if (val.kind === 'choice' || (val.kind === 'array' && val.picklist)) { const values = (picklists.get(val.picklist ?? '') ?? []).filter((o) => o.label.toLowerCase().includes(lower)).map((o) => o.value); return values.length ? (val.kind === 'array' ? `${val.sql} && ${builder.p(values)}::text[]` : `(${val.sql})::text = any(${builder.p(values)}::text[])`) : null; }
+  if (val.kind === 'array') return `array_to_string(${val.sql}, ', ') ilike ${like()}`;
+  if (val.kind === 'boolean') return ['yes', 'no'].includes(lower) ? `${val.sql} is ${lower === 'yes' ? 'true' : 'false'}` : null;
+  if (val.kind === 'date' || val.kind === 'datetime') return `to_char(${builder.dateSql(val)}, 'Mon FMDD, YYYY') ilike ${like()}`;
+  if (val.kind === 'number') { const n = words.replace(/[$,%\s]/g, ''); return /^-?\d+(\.\d+)?$/.test(n) ? `(${val.sql})::text like ${builder.p(`${n}%`)}` : null; }
+  return `(${val.sql})::text ilike ${like()}`;
 }
 
 async function assemble(

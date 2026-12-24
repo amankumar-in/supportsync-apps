@@ -109,7 +109,7 @@ defineAction({
     const options = (await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'review_item_type')?.options ?? []; const kind = options.find((o) => o.value === i.type && o.active !== false);
     if (!kind || OWN_KINDS.includes(i.type)) throw fieldError('type', 'Choose a kind of review your agency added.');
     const record = await getRecord(ctx, i.object, i.record_id); const type = await resolveObject(ctx.agency.id, i.object);
-    if (i.reviewer_id) { const [r] = await query<{ ok: boolean }>(`select 'notes.cosign' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.reviewer_id]); if (!r?.ok) throw fieldError('reviewer_id', 'This person cannot review. Choose a supervisor.'); }
+    if (i.reviewer_id) { const [r] = await query<{ ok: boolean }>(`select 'notes.cosign' = any(held_permissions(m.agency_id, m.user_id)) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.reviewer_id]); if (!r?.ok) throw fieldError('reviewer_id', 'This person cannot review. Choose a supervisor.'); }
     // The queue names the record by its type and number only: its own words can be restricted.
     const item = await openReview(ctx, { type: i.type, object: i.object, record_id: record.id, summary: `${type.label} ${String(record.number ?? '')}`.trim(), member_id: i.object === 'member' ? record.id : (record.member_id as string | null) ?? null, episode_id: i.object === 'episode' ? record.id : (record.episode_id as string | null) ?? null, reviewer_id: i.reviewer_id, due_date: i.due_date });
     return { id: item.id };

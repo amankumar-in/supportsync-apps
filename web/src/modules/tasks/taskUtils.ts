@@ -63,6 +63,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
   if (kind === 'clinical_settings') return '/setup/review?tab=settings';
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
+  if (kind === 'resource') return id === 'verify' ? '/directory?tab=review' : `/directory/${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if (kind === 'restricted_opening') return '/compliance?tab=restricted-access';
   if (kind === 'sensitive_tag') return '/compliance?tab=restricted-access&view=tags';
@@ -91,7 +92,11 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'icd10_release') return '/billing/setup/tables';
   if (kind === 'billing_batch') return `/billing/batches/${id}`;
   if (kind === 'credit') return `/billing/unapplied/${id}`;
-  if (kind === 'file_compare') return step === 'billing' ? `/exchange?tab=send&file=${id}` : null;
+  if (kind === 'file_compare') return step === 'billing' ? `/exchange/files/${id}` : null;
+  if (kind === 'exchange_file') return step === 'rows' ? '/exchange?tab=rows' : `/exchange/files/${id}`;
+  if (kind === 'exchange_file_row') return `/exchange/files/${id}`;
+  if (kind === 'exchange_connection' || kind === 'plan_pickup') return `/exchange/connections/${id}`;
+  if (kind === 'exchange-report' || kind === 'exchange-late') return '/exchange';
   if (kind === 'posting-rule') return '/billing/posting-rules';
   if (kind === 'member_refund') return '/billing/member-accounts?tab=refunds';
   if (kind === 'service_line' && (step === 'funding' || step === 'visit') || kind === 'visit_payment') return `/billing/charges?tab=all&charge=${id}`;
