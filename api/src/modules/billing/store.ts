@@ -1,5 +1,6 @@
 // Shared helpers for the billing services: settings, record access on the system's behalf,
 // control numbers and small conversions.
+import { defaultCostCode } from '../time/cost-codes.js';
 import { licenseProblem } from '../workforce/logic.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
@@ -133,7 +134,11 @@ export const find = async (ctx: Ctx, object: string, id: unknown): Promise<Recor
   if (!isUuid(id)) return null;
   return get(ctx, object, id).catch(ifMissing(null));
 };
-export const create = (ctx: Ctx, object: string, data: Row) => openTags('billing', () => createRecord(ctx, object, { ...data, [SYSTEM_WRITE]: true }, sys));
+export async function create(ctx: Ctx, object: string, data: Row): Promise<RecordRow> {
+  // A new charge starts with the cost code of its health plan and program.
+  const coded = object === 'service_line' && !data.cost_code && data.payer_id && data.program_id ? { cost_code: await defaultCostCode(ctx.agency.id, data.payer_id, data.program_id) } : {};
+  return openTags('billing', () => createRecord(ctx, object, { ...data, ...coded, [SYSTEM_WRITE]: true }, sys));
+}
 /** Saves a change the billing engine makes itself (status, totals, links); passes the locks meant for hand edits. */
 export const update = (ctx: Ctx, object: string, id: string, patch: Row, reason?: string) => openTags('billing', () => updateRecord(ctx, object, id, { ...patch, [SYSTEM_WRITE]: true }, { system: true, reason }));
 

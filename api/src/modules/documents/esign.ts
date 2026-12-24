@@ -23,9 +23,9 @@ import { notifyUsers } from '../scheduling/notify.js';
 import { checkIdentity } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
-import { authorityFor, basisOf, helperProblem, type Authority } from './who-signs.js';
+import { authorityFor, basisOf, emancipatedOf, helperProblem, type Authority } from './who-signs.js';
 import { childSignsToo, mayPermitOwnSud, underOwnAge } from './minor-rules.js';
-import { basisFor, emancipatedOf, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
+import { basisFor, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
 import { releaseProblem, signableProblem } from './signable.js';
@@ -51,6 +51,7 @@ import {
   type RequestStatus, type SignerStatus, type SignerTurn, type TokenProblem,
 } from './signing.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
+import { assertOffered } from '../setup/offered.js';
 import { getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
 import { letterheadOf } from '../setup/brand.js';
@@ -189,7 +190,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
     if (member) {
       safetyHold = Boolean(member.safety_hold);
       const today = todayIn(ctx.agency.timezone); authority = authorityFor(member, today);
-      const own = basisOf(member, null, today, emancipatedOf(member));
+      const own = basisOf(member, null, today);
       // A minor signs alone only for a service they may consent to, or once emancipated.
       const childOnly = own.key === 'none';
       out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly || authority.held ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && !authority.held && underOwnAge(ageOn(day(member.date_of_birth), today)), /* Signs alone for their own permission about substance use information. */ own_part2: childOnly && !authority.memberOnly && !authority.held && mayPermitOwnSud(ageOn(day(member.date_of_birth), today)) });
@@ -215,7 +216,7 @@ export function needsBoth(request: { payload?: unknown }, member: Record<string,
   const form = String((request.payload as { form_key?: string } | null)?.form_key ?? '');
   const age = ageOn(day(member?.date_of_birth), today);
   const treatment = (request.payload as { child_signs?: boolean } | null)?.child_signs === true;
-  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member)) });
+  return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member, today)) });
 }
 
 
@@ -230,7 +231,7 @@ export async function signerProblem(ctx: Ctx, memberId: string | null, signer: {
   const today = todayIn(ctx.agency.timezone); const authority = authorityFor(member, today);
   // `both`: a child under 12 signs beside a parent when the state’s form releases Part 2 records (PORT-116).
   if (signer.kind === 'member') {
-    const own = basisOf(member, null, today, emancipatedOf(member));
+    const own = basisOf(member, null, today);
     return !both && own.key === 'none' && signer.role !== 'copy' && signer.role !== 'viewer' ? (authority.memberOnly || authority.held ? own.words : authority.why) : null;
   }
   // Under a hold, only the child's court or county person can get past this, and helperProblem decides.
@@ -293,13 +294,13 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
-    await templateGate(ctx, template, subject.memberId);
+    await templateGate(ctx, template, subject.memberId); await assertOffered(ctx, template, subject);
     const explain = { summary: template.summary ?? undefined, what_it_means: template.what_it_means ?? undefined, verbal_script: template.verbal_script ?? undefined, placed: (template.placed_fields as FieldInput[] | null) ?? undefined };
     if (file) {
       document = await signablePdf(ctx, await getDocument(ctx, file));
       explanation = { ...explain, template_body_sha256: document.sha256 };
     } else {
-      const data = await buildMergeData(ctx, subject);
+      const data = await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null });
       const merged = renderTemplate(template.body!, data, String(data.today));
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);

@@ -16,7 +16,8 @@ export const lastSignedContactSql = (e: string): string => `(select max(lc.servi
  * “Last contact”, the same day on the Episodes list, the case page, supervision and My work: when a person last spoke with or saw the member.
  * That is an attempt that reached them, a signed note of a service they were part of, or a day on file from a prior system.
  */
-export const lastContactSql = (e: string): string => `greatest(${e}.last_contact_on, ${provenContactSql(e)})`;
+/** `stored` false leaves out the day kept on the case: a correction may have taken it back. */
+export const lastContactSql = (e: string, stored = true): string => `greatest(${stored ? `${e}.last_contact_on, ` : ''}${provenContactSql(e)})`;
 /** The same from the notes and attempts alone, without the day stored on the case: what is left when that day turns out to be wrong. */
 export const provenContactSql = (e: string): string => `greatest(${lastSignedContactSql(e)}, (select max(agency_day(ra.agency_id, ra.attempted_at)) from o_outreach_attempt ra
   where ra.agency_id = ${e}.agency_id and ra.episode_id = ${e}.id and ra.deleted_at is null and ra.outcome in ('reached', 'reached_helper', 'booked') and not exists (select 1 from o_outreach_attempt rc where rc.corrects_id = ra.id and rc.deleted_at is null)))`;

@@ -18,7 +18,7 @@ interface ListFile { title: string; key: string; table: (ctx: Ctx, asked: Record
 const table = <T>(rows: T[], columns: Array<Column<T>>) => ({ header: columns.map((c) => c[0]), types: columns.map((c) => c[1]), rows: rows.map((r) => columns.map((c) => c[2](r))) });
 
 interface Balance { number: string; member_name: string; payer_name: string | null; claim_number: string | null; service_date: string; service_code: string | null; charge: number | null; balance: number | null; self_pay: boolean; age_days: number }
-interface Visit { start: string; member: string; member_number: string; code: string | null; modifiers: string[]; units: number | null; payer: string | null; charge: number | null; expected: number | null; missing: string | null }
+interface Visit { start: string; member: string; member_number: string; code: string | null; modifiers: string[]; units: number | null; payer: string | null; site: string | null; charge: number | null; expected: number | null; missing: string | null }
 
 export const LIST_FILES: Record<string, ListFile> = {
   'open-balances': { title: 'Open balances', key: 'service_line', table: async (ctx, asked) => {
@@ -31,7 +31,7 @@ export const LIST_FILES: Record<string, ListFile> = {
   } },
   'expected-charges': { title: 'Expected charges', key: 'calendar_event', table: async (ctx, asked) => {
     const { visits } = (await answer(ctx, 'get_expected_charges', asked)) as { visits: Visit[] };
-    return table(visits, [['Visit', 'datetime', (v) => v.start], ['Member', 'text', (v) => v.member], ['Member number', 'text', (v) => v.member_number], ['Service', 'text', (v) => [v.code, ...v.modifiers].filter(Boolean).join(' ')], ['Units', 'number', (v) => v.units], ['Payer', 'text', (v) => v.payer], ['Charge', 'currency', (v) => v.charge], ['Expected payment', 'currency', (v) => v.expected], ['Missing', 'text', (v) => v.missing]]);
+    return table(visits, [['Visit', 'datetime', (v) => v.start], ['Member', 'text', (v) => v.member], ['Member number', 'text', (v) => v.member_number], ['Service', 'text', (v) => [v.code, ...v.modifiers].filter(Boolean).join(' ')], ['Units', 'number', (v) => v.units], ['Payer', 'text', (v) => v.payer], ['Site', 'text', (v) => v.site], ['Charge', 'currency', (v) => v.charge], ['Expected payment', 'currency', (v) => v.expected], ['Missing', 'text', (v) => v.missing]]);
   } },
 };
 

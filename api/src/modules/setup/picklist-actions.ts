@@ -6,7 +6,8 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
-import { agencyPicklists, resolveObject, visibleNames } from '../../platform/engine.js';
+import { agencyPicklists, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
 import { getPicklist, slug } from '../../platform/registry.js';
 import { latestNumber, refuseStale } from '../../platform/setup-history.js';
 import type { PicklistOption } from '../../platform/types.js';
@@ -14,8 +15,6 @@ import { usesOfValue } from './field-uses.js';
 import { LIST_PLACES, lockReason, RENAMED_ONLY, STAGE_LISTS } from './picklist-facts.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
-import { tableOf } from '../../platform/ddl.js';
-import { updateRecord } from '../../platform/engine.js';
 import { applyPicklist, fieldsWith, liveUseOf, recordsWith, stagesOf, standingIn } from './picklists.js';
 
 const permission: string[] = ['setup.customize'];

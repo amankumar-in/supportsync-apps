@@ -29,7 +29,7 @@ export function CheckInDialog({ event, onClose, onCheckIn }: { event: CalEvent; 
         <>
           <Descriptions column={1} size="small" items={[
             { key: 'm', label: 'Member', children: <strong>{event._labels?.member_id ?? String(m?._name ?? '')}</strong> }, { key: 'w', label: 'Appointment', children: whenText(event, tz, format) },
-            ...(m ? [{ key: 'p', label: 'Phone', children: formatPhone(m.phone) || 'Not on file' }, { key: 'e', label: 'Email', children: String(m.email ?? '') || 'Not on file' }, { key: 'a', label: 'Address', children: address || 'Not on file' }] : []),
+            ...(m ? [{ key: 'p', label: 'Phone', children: formatPhone(m.phone) || 'Not on file' }, { key: 'e', label: 'Email', children: String(m.email ?? '') || 'Not on file' }, { key: 'a', label: 'Address', children: m.confidential_address === true ? 'Confidential' : address || 'Not on file' }] : []),
             ...(cover ? [{ key: 'c', label: 'Coverage', children: cover.checked_at ? <Space size={4} wrap>{cover.payer}<Tag color={cover.active ? 'green' : cover.active === false ? 'red' : undefined}>{cover.active ? 'Active' : cover.active === false ? 'Not active' : 'Not answered'}</Tag>{`Checked ${fromNow(cover.checked_at)}`}</Space> : 'Not checked' }] : []),
           ]} />
           <Space wrap className="ss-gap-top ss-gap-bottom">

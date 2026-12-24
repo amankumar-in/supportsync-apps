@@ -491,6 +491,20 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: lead.id }], system: true })).total).toBe(0);
   });
 
+  it('runs a rule from any of its triggers, and the Otherwise actions when the conditions are not met', async () => {
+    const rule = await automation.saveRule(admin, null, {
+      name: 'ZZTEST two triggers', object: 'lead', enabled: true,
+      body: { trigger: { type: 'record_created' }, more: [{ type: 'record_updated' }], conditions: { match: 'all', conditions: [{ field: 'first_name', op: 'eq', value: 'ZZTEST Yes' }] },
+        actions: [{ type: 'create_task', subject: 'Call the lead', assignee: { type: 'user', userId: intakeA.user.id } }], otherwise: [{ type: 'create_task', subject: 'Check the lead', assignee: { type: 'user', userId: intakeA.user.id } }] },
+    });
+    const subjects = async (id: string) => (await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: id }], system: true })).records.map((t) => t.subject).sort();
+    const lead = await make('lead', { first_name: 'ZZTEST No', source: 'walk_in' }); await settle();
+    expect(await subjects(lead.id)).toEqual(['Check the lead']);
+    await engine.updateRecord(admin, 'lead', lead.id, { first_name: 'ZZTEST Yes' }, { system: true }); await settle();
+    expect(await subjects(lead.id)).toEqual(['Call the lead', 'Check the lead']);
+    await db.query(`update auto_rule set enabled = false where id = $1`, [rule.id]); automation.forgetRules(agencyId);
+  });
+
   it('stops a rule that would set itself off again', async () => {
     const rule = await automation.saveRule(admin, null, {
       name: 'ZZTEST loop', object: 'lead', enabled: true,

@@ -6,6 +6,7 @@ import { letterheadOf } from '../setup/brand.js';
 import { AGING_BUCKETS } from './member-billing.js';
 import { get, isoDate, n, type Row } from './store.js';
 import type { StatementContent, superbill } from './statements.js';
+import type { costEstimate } from './estimate.js';
 
 /** A tax ID as payers print it: 12-3456789. */
 const einText = (v: string) => { const d = v.replace(/\D/g, ''); return d.length === 9 ? `${d.slice(0, 2)}-${d.slice(2)}` : v; };
@@ -61,6 +62,16 @@ export async function websiteStatementPdf(ctx: Ctx, s: { number: unknown; date: 
   if (s.payment_options) blocks.push({ kind: 'heading', text: 'How to pay' }, { kind: 'words', blocks: plainBlocks(s.payment_options) });
   const bytes = await make(ctx, { title: 'Statement', about: number, member: memberId, footer: `Statement ${number}`, blocks, facts: [['Member', name], ['Statement date', onDay(s.date)], ['Amount due', dollars(s.amount_due)], ['Credit on your account', s.credit > 0 ? dollars(s.credit) : null]] });
   return { bytes, name: `Statement ${number}.pdf` };
+}
+
+export async function estimatePdf(ctx: Ctx, e: Awaited<ReturnType<typeof costEstimate>>): Promise<Paper> {
+  const blocks: Block[] = [{ kind: 'words', blocks: plainBlocks('This is an estimate of the charges for the appointments booked as of today. It is not a bill. The amount can change if appointments or services change. You may ask us about any line.') }];
+  if (e.services.length) blocks.push({ kind: 'table', head: ['Date', 'Service', 'Code', 'Charge'], share: [1.3, 4, 1, 1], rows: e.services.map((s) => [onDay(s.date), s.service, s.code ?? '', s.amount === null ? 'Ask us' : dollars(s.amount)]) });
+  else blocks.push({ kind: 'about', text: 'No appointments are booked in these dates.' });
+  if (e.unpriced) blocks.push({ kind: 'about', text: `${e.unpriced} ${e.unpriced === 1 ? 'service has' : 'services have'} no price here and ${e.unpriced === 1 ? 'is' : 'are'} not in the total.` });
+  const span = `${onDay(e.from)} to ${onDay(e.to)}`;
+  const bytes = await make(ctx, { title: 'Cost estimate', about: span, footer: `Cost estimate made ${onDay(e.made_on)}`, blocks, facts: [['Member', e.member.name], ['Date of birth', onDay(e.member.date_of_birth)], ['Made on', onDay(e.made_on)], ...(e.services.length ? [['Expected charges', dollars(e.total)] as [string, string]] : []), ...(e.after_sliding_fee === null ? [] : [['After the sliding fee', dollars(e.after_sliding_fee)] as [string, string]])] });
+  return { bytes, name: `Cost estimate ${onDay(e.made_on)}.pdf` };
 }
 
 export async function superbillPdf(ctx: Ctx, b: Awaited<ReturnType<typeof superbill>>): Promise<Paper> {

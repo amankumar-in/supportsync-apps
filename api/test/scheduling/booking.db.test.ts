@@ -37,7 +37,7 @@ describe.skipIf(!url)('booking and check-in', () => {
     };
     admin = await person('Avery Admin', 'agency_admin', 'all'); ana = await person('Ana Ortiz', 'care_manager', 'team'); ben = await person('Ben Cho', 'care_manager', 'team');
     setNow('2027-05-03T17:00:00Z');
-    typeId = (await make('appointment_type', { name: 'Home visit', default_duration: 60 })).id;
+    typeId = (await make('appointment_type', { online_bookable: true, name: 'Home visit', default_duration: 60 })).id;
   }, 120_000);
   beforeEach(() => setNow('2027-05-03T17:00:00Z'));
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
@@ -52,7 +52,7 @@ describe.skipIf(!url)('booking and check-in', () => {
 
   it('opens a member page only through the member app, with the member’s own rules and the person they chose', async () => {
     const b = await booking(); const { bookingChoices, startBooking, bookAgain, setFavorite } = await import('../../src/modules/portal/self-booking.js');
-    const other = (await make('appointment_type', { name: 'New person visit', default_duration: 30 })).id;
+    const other = (await make('appointment_type', { online_bookable: true, name: 'New person visit', default_duration: 30 })).id;
     const p = await page({ access: 'portal', appointment_type_ids: [typeId, other], member_rules: { appointment_type_ids: [typeId], min_notice_minutes: 1440 } });
     await expect(b.publicPage(admin.agency.slug, String(p.slug))).rejects.toThrow('member website');
     const who = await member('Alder'); const view = await viewOf(who);
@@ -105,7 +105,7 @@ describe.skipIf(!url)('booking and check-in', () => {
 
   it('signs a member up for an open group and puts the next one on the waiting list', async () => {
     const { bookingChoices, registerForGroup } = await import('../../src/modules/portal/self-booking.js');
-    const group = (await make('appointment_type', { name: 'Open group', group_allowed: true })).id;
+    const group = (await make('appointment_type', { online_bookable: true, name: 'Open group', group_allowed: true })).id;
     const ev = async (open: boolean, d: number) => String((await actions.createEvent(ana, { kind: 'appointment', title: 'Cooking', is_group: true, capacity: 1, open_registration: open, appointment_type_id: group, start_at: at(d, 9), end_at: at(d, 10), staff_id: ana.user.id }, { override_reason: 'Test' })).event!.id);
     const id = await ev(true, 13); const closed = await ev(false, 14); const one = await viewOf(await member('Birch')); const two = await viewOf(await member('Cedar'));
     expect((await bookingChoices(one)).groups.map((g) => [g.id, g.left, g.mine])).toEqual([[id, 1, null]]);

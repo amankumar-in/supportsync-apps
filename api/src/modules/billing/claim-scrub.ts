@@ -164,7 +164,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
     if (!validNpi(doc.extra.outsideLab.npi)) err('outside_lab_npi', 'The NPI of the outside laboratory is missing or not valid.', 'outside_lab_npi');
   }
   for (const x of doc.boxes ?? []) if (x.problem) err('claim_box', x.problem === 'empty' ? `Box ${x.box}, ${x.label.toLowerCase()}, is empty, and this payer needs it.` : `The value for box ${x.box}, ${x.label.toLowerCase()}, is longer than the box.`, 'claim_boxes');
-  if (!f.noRendering && !bp.person && !doc.facility && !doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
+  if (!f.noRendering && !bp.person && !doc.facility && !doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'Staff NPI missing. These lines have no rendering provider. Confirm the payer’s requirement.', 'rendering_npi');
   if (Math.abs(total - doc.totalCharge) > 0.005) err('total', 'The claim total does not equal the sum of its charges.');
   const seen = new Set<string>();
   for (const [i, l] of doc.lines.entries()) {

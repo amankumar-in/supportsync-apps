@@ -17,6 +17,8 @@ import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
+import { inAgency } from '../../../db/scope.js';
+import { agencyKey } from '../../migration/agency-key.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
 import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
@@ -33,8 +35,8 @@ import { closeRequest, getRequest } from './requests.js';
 import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
-const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
-  'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
+const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+  'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_template_next', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
   'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
   // Tables point at each other, so a table that cannot be emptied yet is tried again on the next pass.
@@ -89,6 +91,8 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   const made = await createAgency({ name: input.name.trim(), slug: input.slug, ...(input.timezone ? { timezone: input.timezone } : {}), ...(input.legalName?.trim() ? { legalName: input.legalName.trim() } : {}), ...(input.npi ? { npi: input.npi } : {}) });
   const id = made.id;
   try {
+    // Its own data key before anyone can sign in; files folder and audit chain are its own by their names (CONS-016).
+    await inAgency(id, () => agencyKey(id));
     await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();

@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
 import { emailStaysIn } from '../modules/messaging/sender.js';
@@ -7,8 +8,8 @@ import { placesOf } from '../auth/places.js';
 import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
-import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import '../modules/casework/renewal-rules.js';
+import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -51,7 +52,8 @@ import '../modules/setup/picklist-actions.js';
 import '../modules/setup/agency-actions.js';
 import '../modules/setup/paper.js';
 import '../modules/setup/names.js';
-import { keepLogo, logoFile } from '../modules/setup/brand.js';
+import '../modules/setup/translations.js';
+import { type Branding, brandPicture, keepLogo } from '../modules/setup/brand.js';
 import { limitTries } from '../lib/tries.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
@@ -72,17 +74,17 @@ export async function setupRoutes(app: FastifyInstance) {
   });
   app.post('/api/setup/agency/logo', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
-    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); return keepLogo(ctx.agency.id, data);
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); const use = z.enum(['logo', 'icon', 'sign_in']).default('logo').parse((request.query as { use?: string }).use); return keepLogo(ctx.agency.id, data, use);
   });
   // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
   app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
-    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.png$/.exec(request.params.file)?.[1]; const data = sha ? await logoFile(sha) : null; if (!data) throw notFound('Picture');
-    return reply.header('content-type', 'image/png').header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data);
+    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.(?:png|webp)$/.exec(request.params.file)?.[1]; const data = sha ? await brandPicture(sha) : null; if (!data) throw notFound('Picture');
+    return reply.header('content-type', data.mime).header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data.bytes);
   });
   // Whose sign-in page this is. The name alone, and the same answer for a name nobody has.
   app.get<{ Querystring: { agency?: string } }>('/api/public/sign-in-face', async (request) => {
-    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await queryAs<{ name: string; branding: { logoUrl?: string; logoNamed?: boolean; primaryColor?: string } }>('public', `select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
-    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null } : null };
+    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await queryAs<{ name: string; branding: Branding }>('public', `select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
+    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null, icon: a.branding?.iconUrl || null, picture: a.branding?.signInUrl || null } : null };
   });
 
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
@@ -320,8 +322,8 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Notifications -----
   app.get('/api/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const items = await query(`select id, kind, title, body, link, read_at, created_at from notification where agency_id = $1 and user_id = $2 and archived_at is null and (snoozed_until is null or snoozed_until <= $3) order by created_at desc limit 100`, [ctx.agency.id, ctx.user.id, now()]);
-    return { items, unread: items.filter((i) => !i.read_at).length };
+    const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all') }).parse(request.query); const { items, unread } = await noticeList(ctx, { filter: q.filter, size: 100 });
+    return { items, unread: q.filter === 'all' ? unread : await unreadNotices(ctx) };
   });
   app.post('/api/notifications/read', async (request) => {
     const ctx = await requireMember(request);
@@ -578,18 +580,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
     const q = (request.query.q ?? '').trim();
-    if (q.length < 2) return { groups: [] };
-    const { lookupSearch } = await import('../platform/engine.js');
-    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign', 'calendar_event', 'document', 'legacy_record', 'legacy_claim'];
-    const { byPriorId } = await import('../modules/migration/kept.js');
-    const groups = [];
-    for (const key of keys) {
-      if (!getObject(key) || !ctx.can(`${key}.view`)) continue;
-      const object = await resolveObject(ctx.agency.id, key);
-      const results = ['calendar_event', 'document'].includes(key) ? [] : await lookupSearch(ctx, key, q, 6, [], false); if (results.length < 6) results.push(...(await byPriorId(ctx, key, q, results.map((r) => r.id))));
-      if (results.length) groups.push({ object: key, label: object.plural, results });
-    }
-    return { groups };
+    if (q.length < 2) return { groups: [], alike: [], near: [] };
+    const { searchAll } = await import('../modules/records/search.js');
+    return searchAll(ctx, q);
   });
   void isUuid; void tableOf;
 }

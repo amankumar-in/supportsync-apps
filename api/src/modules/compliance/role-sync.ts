@@ -9,10 +9,10 @@ import { inAgency } from '../../db/scope.js';
 import { roleTemplates } from '../../platform/default-roles.js';
 
 export const MODULE_SPECIAL_PERMISSIONS = [
-  'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
-  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
+  'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold', 'address.reveal', 'data.export_health', 'data.approve_export', 'data.approve_disposal',
+  'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'funding.manage', 'grants.budget', 'contracts.manage', 'reports.approve',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',
+  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'plan_form.send', 'plan_form.reroute', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -106,4 +106,15 @@ export async function grantRecordRights(): Promise<void> {
 /** The audit log was once open to supervisors. It is for the privacy officer, and for the administrator and an auditor with a reason. A role an agency made itself keeps what the agency gave it. */
 export async function closeAuditToSupervisors(): Promise<void> {
   await query(`with todo as (insert into startup_step (key, agency_id) select 'audit_supervisor', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'audit.view') from todo where r.agency_id = todo.agency_id and r.system and r.key = 'supervisor'`);
+}
+
+/** Managing grants once meant their budgets and the funding sources too, managing staff meant the agency's contracts, and setting up the agency meant approving required reports. A role an agency made keeps what it could do. */
+export async function keepFundingRoles(): Promise<void> {
+  for (const [had, gets] of [['grants.manage', ['grants.budget', 'funding.manage']], ['workforce.manage', ['contracts.manage']], ['setup.agency', ['reports.approve']]] as const) await query(`with todo as (insert into startup_step (key, agency_id) select $1, id from agency on conflict do nothing returning agency_id)
+    update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || $3::text[]) p) from todo where r.agency_id = todo.agency_id and not r.system and $2 = any(r.permissions)`, [`split_${had}`, had, gets]);
+}
+
+/** A safety hold is lifted by a supervisor or a safety administrator only (PLAT-160). The privacy officer and the administrator could once; either can be given the role of safety administrator as well. */
+export async function leaveHoldsToSafety(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'hold_lifters', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'safety.lift_hold') from todo where r.agency_id = todo.agency_id and r.key not in ('supervisor', 'safety_administrator') and coalesce(r.based_on, '') not in ('supervisor', 'safety_administrator')`);
 }

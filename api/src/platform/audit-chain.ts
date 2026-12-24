@@ -16,8 +16,8 @@ registerDdl(
   `create index if not exists audit_check_at_idx on audit_check (agency_id, at desc)`,
 );
 
-/** What can never change in an entry. */
-const FACTS = `encode(sha256(convert_to(jsonb_build_array(l.id, l.agency_id, l.user_id, l.user_name, to_char(l.at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), l.action, l.object, l.record_id, l.ip, l.user_agent, l.rows, l.outcome, l.role_name, l.session_id, l.grant_id)::text, 'UTF8')), 'hex')`;
+/** What can never change in an entry. The device came later: entries without one keep the sum they had. */
+const FACTS = `encode(sha256(convert_to((jsonb_build_array(l.id, l.agency_id, l.user_id, l.user_name, to_char(l.at at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS.US'), l.action, l.object, l.record_id, l.ip, l.user_agent, l.rows, l.outcome, l.role_name, l.session_id, l.grant_id) || case when l.device_id is null then '[]'::jsonb else jsonb_build_array(l.device_id) end)::text, 'UTF8')), 'hex')`;
 /** Its words, which can be hidden later. */
 const WORDS = `encode(sha256(convert_to(jsonb_build_array(l.record_label, l.summary, l.reason, l.changes, l.member_id)::text, 'UTF8')), 'hex')`;
 

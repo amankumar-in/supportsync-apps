@@ -31,7 +31,7 @@ export async function joinBlocks(ctx: Ctx, def: ReportDefinition, options: RunOp
   const rows = new Map<string, { row: GridRow; from: Map<number, GridCell> }>();
   all.forEach((x, i) => { for (const row of x.result.rows) { const at = rows.get(row.id) ?? { row, from: new Map() }; const cell = row.cells.total; if (cell) at.from.set(i, cell); rows.set(row.id, at); } });
   const merged = [...rows.values()].map(({ row, from }): GridRow => {
-    const cells = all.map((x, i) => from.get(i) ?? zero(x.result)); const base = cells.some((c) => c.b);
+    const cells = all.map((x, i) => { const cell = from.get(i); return cell && (cell.n !== 0 || cell.s) ? cell : zero(x.result); }); const base = cells.some((c) => c.b);
     return { ...row, cells: { total: { v: cells.flatMap((c) => c.v), n: cells.reduce((n, c) => n + (c.n ?? 0), 0), ...(base ? { b: cells.flatMap((c) => c.b ?? c.v.map(() => null)) } : {}) } } };
   });
   const measures = all.flatMap((x) => x.result.measures.map((m) => ({ ...m, id: x.id ? `${x.id}${SEP}${m.id}` : m.id, block: x.label })));

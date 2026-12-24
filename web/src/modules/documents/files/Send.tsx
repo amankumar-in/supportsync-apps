@@ -10,6 +10,7 @@ import { listRecords } from '../../../lib/records';
 import { Notice } from '../../../ui/Page';
 import { LookupInput } from '../../../platform/FieldInput';
 import { useWrongDisclosure } from '../../compliance/useWrongDisclosure';
+import { FileField, type ProofFile } from '../../planforms/ProofFields';
 import { Part2Notice } from '../../clinical/consents/Part2Notice';
 import { act, errorText, type DocumentRow } from '../api';
 import { useOverview, useRefreshDocuments } from './data';
@@ -34,7 +35,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
   const save = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
-      const body = Object.fromEntries(Object.entries({ document_id: doc.id, ...values }).filter(([, v]) => v !== undefined && v !== ''));
+      const body = Object.fromEntries(Object.entries({ document_id: doc.id, ...values, proof_document_id: (values.proof_document_id as ProofFile | undefined)?.id }).filter(([, v]) => v !== undefined && v !== ''));
       const result = await act<{ number: string; notice: string | null; without_basis?: string | null }>(mode === 'fax' ? 'fax_document' : 'send_document_outside', body);
       void message.success(`${mode === 'fax' ? 'Fax sent' : 'Send recorded'}: ${result.number}`);
       await refresh();
@@ -61,6 +62,8 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
             <>
               <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
               <Form.Item name="detail" label="Address or portal"><Input maxLength={300} /></Form.Item>
+              <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
+              <Form.Item name="proof_document_id" label="Receipt or confirmation"><FileField object={doc.member_id ? 'member' : undefined} record={doc.member_id ?? undefined} label="Select file, such as the fax report" /></Form.Item>
             </>
           )}
           {member && (

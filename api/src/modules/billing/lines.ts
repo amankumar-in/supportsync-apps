@@ -5,6 +5,7 @@ import { hasAgreed } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
+import { benefitOf } from '../benefits/rules.js';
 import { programLimits } from '../programs/limits.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
 import { scopeWarning } from '../workforce/license.js';
@@ -521,13 +522,16 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     // Any other health coverage in force that day pays before Medi-Cal too.
     else otherFirst = (await query<{ name: string }>(`select p.name from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_date <= $3 and (c.end_date is null or c.end_date >= $3) and p.type in ('commercial', 'medicare_advantage') order by coalesce(c.rank, 1) limit 1`, [ctx.agency.id, line.member_id, date]))[0]?.name ?? null;
   }
-  // The rendering person's credentials and payer enrollment on the date, as Workforce holds them.
+  // The rendering person's credentials and payer enrollment on the date, as Workforce holds them. Community health worker, doula and asthma services also
+  // ask how the person qualifies (PROG-152, 164, 171); goods of an asthma remediation do not.
+  const workerFor = line.rendering_user_id && line.service_code !== 'S5165' ? benefitOf((program?.type as string) ?? null) : null;
   let workforce: LineFacts['workforce'] = null;
   if (line.rendering_user_id) {
     const { credentialGate } = await import('../workforce/checks.js');
     const { enrollmentActive } = await import('../workforce/service.js');
     const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
-    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
+    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date, { county: ((await query<{ county: string | null }>(`select county from o_member where id = $1`, [line.member_id]))[0]?.county) ?? null, own: workerFor === 'doula' }) : null,
+      worker: workerFor ? { benefit: workerFor, payer: (payer?.name as string) ?? null, ...(await (await import('../workforce/worker-files.js')).workerProblem(ctx, String(line.rendering_user_id), workerFor, date)) } : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
   }
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
@@ -1022,14 +1026,17 @@ export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordR
 }
 
 /** A person with billing rights accepts a check (for example "these were two separate contacts") and gives the reason. */
-export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
+export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
+  // A charge goes out without an authorization only on the plan's own word, recorded beside the reason (ELIG-236).
+  const allows = code === 'no_authorization' ? String(basis ?? '').trim() : '';
+  if (code === 'no_authorization' && allows.length < 10) throw badRequest('Record the plan rule or the plan’s answer that allows this charge without an authorization.');
   if (!overridableCodes.includes(code)) throw badRequest('This check cannot be accepted by hand. Fix what it names instead.');
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
   if (claim && (claim.status !== 'draft' || code !== 'units_changed')) throw badRequest('This charge is already on a claim.');
   const overrides = Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : [];
-  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason });
-  await update(ctx, 'service_line', lineId, { overrides }, reason);
+  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: allows ? `${reason} Allowed by: ${allows}` : reason });
+  await update(ctx, 'service_line', lineId, { overrides, ...(allows ? { auth_release: allows.slice(0, 250) } : {}) }, reason);
   return claim ? checkTypedUnits(ctx, lineId) : recheckLine(ctx, lineId);
 }
 
@@ -1136,6 +1143,17 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
         const { refreshFilingDeadlines } = await import('./claims.js');
         await refreshFilingDeadlines(ctx, { contractId: record.id });
       }
+      break;
+    case 'payer_enrollment':
+      // A provider's enrollment with a payer holds or frees that provider's charges to it (WORK-056). A group enrollment covers everybody.
+      if (record.payer_id && (type === 'created' || ['status', 'effective_date', 'end_date', 'payer_id', 'user_id', 'kind', 'counties'].some((k) => changes[k]))) {
+        const payers = [...new Set([record.payer_id, changes.payer_id?.from].filter(Boolean))]; const everyone = record.kind !== 'individual' || changes.kind || changes.user_id;
+        await recheckWhere(ctx, `t.payer_id = any($2::uuid[])${everyone ? '' : ' and t.rendering_user_id = $3'}`, everyone ? [payers] : [payers, record.user_id]);
+      }
+      break;
+    case 'program_qualification': case 'staff_credential':
+      // A certificate that is renewed, or a qualification that is completed, frees that person's charges.
+      if (record.user_id) await recheckWhere(ctx, `t.rendering_user_id = $2`, [record.user_id]);
       break;
     case 'payer_coding_rule':
       if (record.payer_id) await recheckWhere(ctx, `t.payer_id = $2`, [record.payer_id]);

@@ -37,6 +37,11 @@ onRecordEvent(async (event) => {
     const linked = await query(`select 1 from o_grant_allocation where agency_id = $1 and service_line_id = $2 and deleted_at is null and removed_at is null limit 1`, [event.ctx.agency.id, event.record.id]);
     if (linked.length) await checkDuplicateFunding(event.ctx, { serviceLineId: event.record.id });
   }
+  // A charge the plan pays for may be the same service as another one that a grant holds.
+  if (event.object === 'service_line' && event.record.payer_id && event.record.member_id && (event.type === 'created' || ['payer_id', 'voided_at', 'service_date', 'service_code', 'funding'].some((k) => event.changes && k in event.changes))) {
+    const twins = await query<{ id: string }>(`select distinct s.id from o_grant_allocation a join o_service_line s on s.id = a.service_line_id where a.agency_id = $1 and a.deleted_at is null and a.removed_at is null and s.id <> $2 and s.member_id = $3 and s.service_date = $4::date and s.payer_id is null`, [event.ctx.agency.id, event.record.id, event.record.member_id, event.record.service_date]);
+    for (const t of twins) await checkDuplicateFunding(event.ctx, { serviceLineId: t.id });
+  }
   if (event.object === 'claim' && event.type === 'updated' && event.changes && ('status' in event.changes || 'voided_at' in event.changes)) {
     const lines = await query<{ service_line_id: string }>(`select a.service_line_id from o_grant_allocation a join o_service_line s on s.id = a.service_line_id where a.agency_id = $1 and s.claim_id = $2 and a.deleted_at is null and a.removed_at is null`, [event.ctx.agency.id, event.record.id]);
     for (const line of lines) await checkDuplicateFunding(event.ctx, { serviceLineId: line.service_line_id });

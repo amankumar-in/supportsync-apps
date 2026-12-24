@@ -40,7 +40,7 @@ export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
 }
 /** The case page's “Last contact”, from the one place every list asks. */
 export async function lastContact(ctx: Ctx, episode: RecordRow): Promise<string | null> {
-  const [row] = await query<{ on: string | null }>(`select to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]);
+  const [row] = await query<{ on: string | null }>(`select to_char(${lastContactSql('e', episode.last_contact_on !== null)}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]);
   return row?.on ?? null;
 }
 

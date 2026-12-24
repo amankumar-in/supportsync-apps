@@ -33,7 +33,7 @@ interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>
 /** Sound recording for the visit note. It runs only while every person in the visit has agreed: it waits when somebody new comes in, and
  *  ends when a person takes their agreement back. `id` is the run in visit_capture; `words` says that the devices also send speech for the transcript. */
 interface Recording { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; bySeat: string | null; why: 'host' | 'joined' | null; words: boolean; answers: Map<string, Agreed> }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>;
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>; /** The captions of this room are in the AI activity log once. */ logged?: boolean;
   /** Who reads captions, and in which language. */ readers: Map<string, CaptionLanguage>; saveChat: boolean; private: boolean;
   /** Observers waiting for the member's answer, and who answered. */ observing: Map<string, Map<string, boolean>>; names: NameRules }
 /** Captions made from what people say: each person's device sends its own speech, so every line has a name. */
@@ -290,6 +290,7 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   if (running >= 2) return;
   room.inFlight.set(conn.seat.id, running + 1);
   const at = now();
+  if (!room.logged) { room.logged = true; void import('./speech-log.js').then((m) => m.logSpeech(room.agencyId, conn.seat.user_id ?? `visit:${room.visitId}`, 'visit', 'captions', 'speech service')).catch(logFailure('caption log')); }
   try {
     const { transcribeLive } = await import('./speech.js');
     const heard = await transcribeLive(pcm, room.language, room.vocabulary);

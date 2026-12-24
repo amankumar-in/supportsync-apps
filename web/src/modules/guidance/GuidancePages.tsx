@@ -12,7 +12,7 @@ import { LoadError } from '../clinical/shared';
 import '../../styles/guidance.css';
 import { Back } from '../../ui/Page';
 
-interface Source { id: string; title: string; issuer: string; label: string; label_name?: string; number: string | null; edition: string; plan: string | null; url: string | null; checked_on: string | null; caution: string | null; pages: number; restricted: boolean }
+interface Source { id: string; title: string; issuer: string; label: string; label_name?: string; number: string | null; edition: string; plan: string | null; url: string | null; language: string; checked_on: string | null; caution: string | null; pages: number; restricted: boolean }
 interface Hit { source_id: string; title: string; issuer: string; label: string; edition: string; page: number | null; text: string; caution: string | null; link: string }
 export const LABEL_COLOR: Record<string, string | undefined> = { law: 'red', Law: 'red', state: 'blue', 'State policy': 'blue', plan: 'green', 'Health plan': 'green', 'Agency policy': 'purple' };
 
@@ -54,7 +54,7 @@ export function GuidancePage() {
 export function GuidanceReaderPage() {
   const { id } = useParams();const [params, setParams] = useSearchParams(); const page = Math.max(1, Number(params.get('page') ?? 1) || 1); const q = useQuery({ queryKey: ['guidance', 'read', id, page], queryFn: () => act<{ source: Source; pages: Array<{ page: number; text: string }> }>('read_guidance_pages', { source_id: id, page, count: 1 }), placeholderData: keepPreviousData });
   if (q.error) return <LoadError page error={q.error} onRetry={() => void q.refetch()} />; if (!q.data) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>; const s = q.data.source; const text = q.data.pages.find((p) => p.page === page)?.text;
-  const facts = [s.issuer, s.number, s.edition, s.plan && s.plan !== s.issuer ? s.plan : null, s.checked_on ? `Checked ${formatDate(s.checked_on)}` : null].filter(Boolean).join(' · '); const turn = <Pagination simple current={page} pageSize={1} total={s.pages} onChange={(n) => setParams({ page: String(n) }, { replace: true })} showSizeChanger={false} />;
+  const facts = [s.issuer, s.number, s.edition, s.plan && s.plan !== s.issuer ? s.plan : null, s.language, 'For all staff', s.checked_on ? `Checked ${formatDate(s.checked_on)}` : null].filter(Boolean).join(' · '); const turn = <Pagination simple current={page} pageSize={1} total={s.pages} onChange={(n) => setParams({ page: String(n) }, { replace: true })} showSizeChanger={false} />;
   return (
     <div className="ss-page">
       <header className="ss-page-head"><div className="gd-head"><Back to="/documents/guidance" label="Guidance" /><div><Typography.Title level={3} className="ss-page-title">{s.title}</Typography.Title><Typography.Text type="secondary">{facts}</Typography.Text>{s.caution && <Tag color="gold" className="gd-caution">{s.caution}</Tag>}</div></div>

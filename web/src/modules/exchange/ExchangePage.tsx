@@ -60,7 +60,7 @@ function Files() {
   );
 }
 
-const STAGE: Record<string, [Tone, string]> = { building: ['info', 'Being prepared'], errors: ['warn', 'Errors to fix'], ready: ['info', 'Ready to send'], sent: ['info', 'Sent'], received: ['good', 'Received'], reported: ['good', 'Confirmed by plan'], rejected: ['bad', 'Rejected by plan'], overdue: ['bad', 'Overdue'] };
+const STAGE: Record<string, [Tone, string]> = { building: ['info', 'In progress'], errors: ['warn', 'Errors to fix'], ready: ['info', 'Ready to send'], sent: ['info', 'Sent'], received: ['good', 'Received'], reported: ['good', 'Confirmed by plan'], rejected: ['bad', 'Rejected by plan'], overdue: ['bad', 'Overdue'] };
 const stageTag = (i: CalendarItem) => { const [tone, words] = STAGE[i.stage] ?? (['none', i.direction === 'inbound' ? 'Expected' : 'Not started'] as [Tone, string]); return <Status tone={tone}>{words}</Status>; };
 
 function Due({ data, options, open }: { data: Overview; options: Options; open: (what: 'receive' | 'prepare', start: Start) => void }) {
@@ -82,7 +82,7 @@ function Due({ data, options, open }: { data: Overview; options: Options; open: 
       columns={[
         { title: 'File', key: 'f', render: (_, i) => <><b>{i.kindName}</b><span className="bl-under">{i.direction === 'inbound' ? 'From the plan' : 'To the plan'}{i.file ? `, ${i.file.number}` : ''}</span></> },
         { title: 'Health plan', key: 'p', render: (_, i) => i.payerName },
-        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap">{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && <span className="bl-under">Not confirmed with the plan</span>}</> },
+        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap">{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && <span className="bl-under">Due date not confirmed</span>}</> },
         { title: 'Period', key: 'r', render: (_, i) => <span className="bl-nowrap">{period(i.periodStart, i.periodEnd)}</span> },
         { title: 'Status', key: 's', render: (_, i) => stageTag(i) },
       ]} />
@@ -95,7 +95,7 @@ function Log({ options }: { options: Options }) {
   const set = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k); return next; }); setPage(1); };
   const [from, to] = [get('from'), get('to')]; const list = useLog({ direction: get('direction'), kind: get('kind'), payerId: get('payer'), status: get('status'), from, to, q, page, pageSize: 25 }); const active = ['direction', 'kind', 'payer', 'status', 'from'].filter(get).length; const statuses = picklist('exchange_file_status')?.options ?? [];
   const columns: NonNullable<TableProps<FileRow>['columns']> = [
-    { title: 'File', key: 'n', render: (_, f) => <><b>{nameOf(options, f.kind)}{(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}</b><span className="bl-under">{f.number}{f.file_name ? `, ${f.file_name}` : ''}</span></> },
+    { title: 'File', key: 'n', width: 280, render: (_, f) => <><b>{nameOf(options, f.kind)}{(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}</b><span className="bl-under bl-break">{f.number}{f.file_name ? `, ${f.file_name}` : ''}</span></> },
     { title: 'Health plan', key: 'p', render: (_, f) => f.payer_name }, { title: 'Period', key: 'r', render: (_, f) => <span className="bl-nowrap">{period(f.period_start, f.period_end)}</span> },
     { title: 'Status', key: 's', render: (_, f) => (f.deleted_at ? <Status tone="none">Removed</Status> : <FileStatus file={f} />) },
     { title: 'Direction', key: 'd', render: (_, f) => option('exchange_direction', f.direction)?.label ?? f.direction }, { title: 'Date', key: 'c', render: (_, f) => <span className="bl-nowrap">{formatDateTime(f.delivered_at ?? f.created_at)}</span> },
@@ -103,7 +103,7 @@ function Log({ options }: { options: Options }) {
   ];
   return <>
     <div className="ss-list-toolbar">
-      <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="File name, number or fingerprint" aria-label="Search files" value={text} onChange={(e) => setText(e.target.value)} />
+      <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="File name, number or hash" aria-label="Search files" value={text} onChange={(e) => setText(e.target.value)} />
       <FilterFold active={active}>
         <Select allowClear aria-label="Direction" placeholder="Direction" value={get('direction')} onChange={(v: string) => set({ direction: v })} options={(picklist('exchange_direction')?.options ?? []).map((x) => ({ value: x.value, label: x.label }))} />
         <Select allowClear aria-label="File type" placeholder="File type" value={get('kind')} onChange={(v: string) => set({ kind: v })} options={options.files.map((f) => ({ value: f.id as string, label: f.name }))} />

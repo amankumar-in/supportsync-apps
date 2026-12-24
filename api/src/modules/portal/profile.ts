@@ -1,6 +1,7 @@
 // The member's own details in the member app: what to call them, how to reach them, where they live and who to call in an
 // emergency. Precedent: MyChart (Personal Information). The name to use, pronouns and emergency contact are saved at once. Phone,
 // email and addresses wait for staff to verify them (changes.ts), because plan forms are filled from the record (PORT-088).
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { query } from '../../db/client.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
@@ -19,7 +20,7 @@ export type ProfileInput = Partial<Record<Field, string | null>> & { emergency?:
 
 const own = (view: View) => { if (!view.self) throw new HttpError(403, 'nothing_to_show', NEUTRAL); };
 const contactOf = async (view: View) => (await query<EmergencyContact & { id: string }>(`select id, first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and is_emergency and deleted_at is null and revoked_on is null order by updated_at desc limit 1`, [view.agency.id, view.member.id]))[0] ?? null;
-const choices = async (view: View, key: string) => (await picklistOptions(view.agency.id, key)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+const choices = async (view: View, key: string) => (await optionsIn(view.agency.id, key, screenLanguage(view.lang))).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, own: o.own }));
 
 export async function getProfile(view: View) {
   own(view);
@@ -34,6 +35,8 @@ export async function getProfile(view: View) {
   return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...(shown as Record<Field, string | null>), address_private: confidential_address === true, checking: Object.keys(waiting.patch), declined: waiting.declined, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
 }
 
+/** The same words for everybody whose contact details only staff change now. They never say why. */
+export const callToChange = (lang: string) => (lang === 'es' ? 'Llame a su equipo de atención para cambiar sus datos de contacto.' : 'Call your care team to change your contact information.');
 const tidy = (value: string | null | undefined, max = 120) => (value ?? '').trim().slice(0, max) || null;
 const tenDigits = (value: string | null) => { const d = (value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); if (d.length !== 10) throw badRequest('Enter a 10-digit phone number.'); return d; };
 
@@ -49,8 +52,8 @@ export async function saveProfile(view: View, input: ProfileInput) {
     const had = key === 'phone' ? (before.phone ?? '').replace(/\D/g, '').slice(-10) || null : before[key];
     if (value !== had) { patch[key] = value; changed.add(FIELD_NAMES[key]); }
   }
-  // Under a safety hold, a phone number or email is changed only with staff, who can tell that it is the member asking (COMP-145).
-  if (view.member.safety_hold && ('phone' in patch || 'email' in patch)) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de atención para cambiar su teléfono o correo electrónico.' : 'Contact your care team to change your phone number or email.');
+  // Under a safety hold, nothing that reaches the member or stands for them is changed here: staff can tell that it is the member asking (COMP-145, PLAT-161).
+  if (view.member.safety_hold && (input.emergency || Object.keys(patch).some((k) => k !== 'preferred_name' && k !== 'pronouns'))) throw badRequest(callToChange(view.lang));
   const ctx = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id);
   const reason = 'Changed by the member in the member website';
   let person: EmergencyContact | null = null;

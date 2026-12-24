@@ -8,10 +8,12 @@ import type { SavedView, ViewConfig } from '../../lib/types';
 import { Choose, searchBox } from '../../ui/Choose';
 
 type Who = 'me' | 'team' | 'all';
+/** Whoever customizes the product shares any list with everyone; whoever runs compliance shares its registers. The server decides the same way. */
+export const sharesWithAll = (can: (p: string) => boolean, def?: { group?: string }) => can('setup.customize') || (def?.group === 'compliance' && can('compliance.manage'));
 export function ViewDialog({ object, view, name = '', config, onClose, onSaved }: { object: string; /** The view to rename or share; without it a new one is made. */ view?: SavedView; name?: string; config: ViewConfig; onClose: () => void; onSaved: (id: string) => void }) {
-  const { can, meta } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm<{ name: string; who: Who; teams?: string[]; roles?: string[]; locked?: boolean }>(); const [busy, setBusy] = useState(false); const who = Form.useWatch('who', form);
-  const admin = can('setup.customize'); const own = meta.teams.find((t) => t.id === meta.membership.team_id); const teams = admin ? meta.teams : own ? [own] : [];
-  const options = [{ value: 'me' as const, label: 'Only me' }, ...(teams.length ? [{ value: 'team' as const, label: teams.length === 1 ? teams[0]!.name : 'Teams' }] : []), ...(admin ? [{ value: 'all' as const, label: 'Everyone' }] : [])];
+  const { can, meta, object: typeOf } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm<{ name: string; who: Who; teams?: string[]; roles?: string[]; locked?: boolean }>(); const [busy, setBusy] = useState(false); const who = Form.useWatch('who', form);
+  const admin = can('setup.customize'); const everyone = sharesWithAll(can, typeOf(object)); const own = meta.teams.find((t) => t.id === meta.membership.team_id); const teams = admin ? meta.teams : own ? [own] : [];
+  const options = [{ value: 'me' as const, label: 'Only me' }, ...(teams.length ? [{ value: 'team' as const, label: teams.length === 1 ? teams[0]!.name : 'Teams' }] : []), ...(everyone ? [{ value: 'all' as const, label: 'Everyone' }] : [])];
   const roles = useQuery({ queryKey: ['setup-roles'], enabled: admin && who === 'all', queryFn: () => api<{ roles: Array<{ key: string; name: string }> }>('/api/setup/roles') }).data?.roles ?? [];
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); const team_ids = v.who === 'team' ? (teams.length === 1 ? [teams[0]!.id] : v.teams ?? []) : null; const { forRoles: _r, locked: _l, ...shows } = view?.config ?? config; const all = admin && v.who === 'all'; if (!all) delete shows.forEveryone;

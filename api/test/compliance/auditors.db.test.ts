@@ -1,0 +1,51 @@
+// An outside auditor: nothing before the approval, then only the approved program and dates, for reading only, until the last day. Fictional data only.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const url = process.env.TEST_DATABASE_URL; const PASS = 'violet-Harbor-lamp-1!';
+describe.skipIf(!url)('outside auditors', () => {
+  let app: Awaited<ReturnType<typeof import('../../src/app.js')['buildApp']>>; let db: typeof import('../../src/db/client.js'); let agencyId: string; const people: Record<string, { id: string; cookie: string }> = {}; const id: Record<string, string> = {};
+  const call = async (who: string, method: string, path: string, payload?: unknown) => { const r = await app.inject({ method: method as 'GET', url: path, headers: { cookie: people[who]!.cookie, 'x-agency-id': agencyId, origin: 'http://localhost:5173' }, ...(payload === undefined ? {} : { payload: payload as object }) }); let b: any = null; try { b = JSON.parse(r.payload); } catch { /* a file */ } return { s: r.statusCode, b, text: r.payload }; }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const act = (who: string, name: string, input: object) => call(who, 'POST', `/api/actions/${name}`, input);
+  const list = async (object: string, who = 'auditor') => { const r = await call(who, 'POST', `/api/o/${object}/query`, {}); expect(r.s, `${object}: ${r.text.slice(0, 200)}`).toBe(200); return (r.b.records as Array<{ id: string }>).map((x) => x.id).sort(); };
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); const engine = await import('../../src/platform/engine.js'); await (await import('../../src/db/migrate.js')).runMigrations(); const { syncObjectTables } = await import('../../src/platform/ddl.js'); await syncObjectTables(); app = await (await import('../../src/app.js')).buildApp({ logger: false }); await syncObjectTables();
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-aud-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Audit Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id; let n = 0;
+    for (const [key, role] of [['officer', 'privacy_officer'], ['auditor', 'auditor'], ['worker', 'care_manager']] as const) {
+      const email = `${key}@${slug}.test`; const user = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name: `ZZTEST ${key}`, email, password: PASS });
+      const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.19.0.${++n}`, origin: 'http://localhost:5173' }, payload: { email, password: PASS } }); people[key] = { id: user, cookie: r.cookies.map((c) => `${c.name}=${c.value}`).join('; ') };
+    }
+    const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId); const make = async (key: string, object: string, data: Record<string, unknown>) => (id[key] = (await engine.createRecord(sys, object, data, { system: true, skipHooks: true })).id);
+    const payer = await make('payer', 'payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' });
+    for (const p of ['in', 'out']) {
+      const program = await make(`program_${p}`, 'program', { name: `ZZTEST program ${p}`, type: 'ecm' }); const member = await make(`member_${p}`, 'member', { first_name: 'ZZTEST', last_name: p === 'in' ? 'Inside' : 'Beyond', date_of_birth: '1980-01-01', status: 'active' });
+      const episode = await make(`episode_${p}`, 'episode', { member_id: member, program_id: program, payer_id: payer, stage: 'enrolled', enrolled_on: '2026-02-01', care_manager_id: people.worker!.id });
+      await make(`note_${p}`, 'note', { member_id: member, episode_id: episode, type: 'care_coordination', status: 'draft', narrative: 'ZZTEST', author_id: people.worker!.id, service_date: '2026-03-01' });
+    }
+    await make('note_late', 'note', { member_id: id.member_in, episode_id: id.episode_in, type: 'care_coordination', status: 'draft', narrative: 'ZZTEST', author_id: people.worker!.id, service_date: '2026-09-01' });
+    // The same member also has a case in the other program.
+    await make('episode_both', 'episode', { member_id: id.member_in, program_id: id.program_out, payer_id: payer, stage: 'enrolled', enrolled_on: '2026-02-01' }); await make('note_both', 'note', { member_id: id.member_in, episode_id: id.episode_both, type: 'care_coordination', status: 'draft', narrative: 'ZZTEST', author_id: people.worker!.id, service_date: '2026-03-01' });
+  }, 180_000);
+  afterAll(async () => { await app?.close(); await db?.query(`delete from agency where id = $1`, [agencyId]).catch(() => undefined); await db?.pool.end().catch(() => undefined); });
+  const approval = () => ({ user_id: people.auditor!.id, organization: 'ZZTEST County', purpose: 'Yearly review', program_ids: [id.program_in], from_on: '2026-01-01', to_on: '2026-06-30', starts_on: '2026-01-01', ends_on: '2099-01-01' });
+
+  it('opens nothing before the privacy officer approved it, and only they approve', async () => {
+    expect(await call('auditor', 'GET', '/api/meta')).toMatchObject({ s: 403, b: { code: 'access_ended' } }); expect((await act('worker', 'approve_auditor_access', approval())).s).toBe(403);
+    expect((await act('officer', 'approve_auditor_access', { ...approval(), user_id: people.worker!.id })).b.message).toMatch(/role Auditor/); expect((await act('officer', 'approve_auditor_access', { ...approval(), part2: true })).b.message).toMatch(/lawyer/);
+    const ok = await act('officer', 'approve_auditor_access', approval()); expect(ok.s, ok.text).toBe(200); expect((await call('auditor', 'GET', '/api/meta')).s).toBe(200);
+  });
+  it('shows the approved program and dates only', async () => {
+    expect(await list('member')).toEqual([id.member_in]); expect(await list('episode')).toEqual([id.episode_in]); expect(await list('note')).toEqual([id.note_in]);
+    for (const [object, key] of [['member', 'member_out'], ['episode', 'episode_both'], ['note', 'note_both'], ['note', 'note_late'], ['note', 'note_out']]) expect((await call('auditor', 'GET', `/api/o/${object}/${id[key!]}`)).s, key).toBe(404);
+    expect((await call('auditor', 'GET', `/api/o/note/${id.note_in}`)).s).toBe(200);
+  });
+  it('changes and takes away nothing', async () => {
+    expect((await call('auditor', 'PATCH', `/api/o/member/${id.member_in}`, { last_name: 'Changed' })).s).toBe(403); expect((await call('auditor', 'POST', '/api/o/task', { subject: 'ZZTEST' })).s).toBe(403);
+    expect((await call('auditor', 'POST', '/api/o/member/export', { format: 'csv' })).s).toBe(403); expect([403, 404]).toContain((await call('auditor', 'GET', '/api/reports')).s); expect((await call('auditor', 'POST', `/api/clinical/members/${id.member_in}/chart-paper`, { parts: ['notes'] })).s).toBe(403);
+  });
+  it('keeps what was opened for the privacy officer, and closes at once', async () => {
+    const { b } = await act('officer', 'list_auditor_access', {}); expect(b.accesses[0]).toMatchObject({ state: 'active', organization: 'ZZTEST County' }); const access = b.accesses[0].id as string;
+    await expect.poll(async () => ((await act('officer', 'show_auditor_views', { access_id: access })).b.entries as Array<{ record_id: string }>).map((e) => e.record_id)).toContain(id.note_in);
+    expect((await act('officer', 'end_auditor_access', { access_id: access, reason: 'Audit is finished' })).s).toBe(200); expect((await call('auditor', 'POST', '/api/o/member/query', {})).s).toBe(403);
+  });
+});

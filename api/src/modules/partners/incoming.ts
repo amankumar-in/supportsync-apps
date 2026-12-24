@@ -42,15 +42,15 @@ export async function programsForPartners(agency: AgencyRow): Promise<Array<{ id
 const said = (label: string, max: number) => z.string({ error: `${label} is required.` }).trim().min(1, `${label} is required.`).max(max); const maybe = (max: number) => z.string().trim().max(max).nullish();
 export const sendInput = z.object({
   person_first_name: said('First name', 100), person_last_name: said('Last name', 100), person_dob: z.string({ error: 'Date of birth is required.' }).regex(/^\d{4}-\d\d-\d\d$/, 'Date of birth is required.'),
-  person_cin: maybe(20), person_phone: maybe(40), person_language: maybe(60), member_aware: z.enum(['yes', 'no', 'unsure'], { error: 'Answer this question.' }), program_id: z.uuid('Program is required.'), reason: said('Reason', 4000), referrer_phone: said('Your phone', 40),
-  consent: z.literal(true, { error: 'Confirm this before you send the referral.' }),
+  person_cin: maybe(20), person_phone: maybe(40), person_language: maybe(60), member_aware: z.enum(['yes', 'no', 'unsure'], { error: 'This answer is required.' }), program_id: z.uuid('Program is required.'), reason: said('Reason', 4000), referrer_phone: said('Your phone', 40),
+  consent: z.literal(true, { error: 'Confirm that you have permission to share.' }),
 });
-export const sendingWords = (agency: Pick<AgencyRow, 'name'>) => `My organization may share this information with ${agency.name}.`;
+export const sendingWords = (agency: Pick<AgencyRow, 'name'>) => `I confirm that my organization has permission to share this information with ${agency.name}.`;
 
 export async function sendReferral(agency: AgencyRow, s: Session, input: z.infer<typeof sendInput>, from: { ip: string; userAgent?: string }): Promise<{ reference: string | null }> {
   // A link opens one referral. Only somebody the agency made a partner user sends new ones.
   if (!s.partner_user_id) throw new HttpError(403, 'forbidden', 'Sign in on the partner page to send a referral.');
-  const program = (await programsForPartners(agency)).find((p) => p.id === input.program_id); if (!program) throw fieldError('program_id', 'Choose a program.');
+  const program = (await programsForPartners(agency)).find((p) => p.id === input.program_id); if (!program) throw fieldError('program_id', 'Program is required.');
   const base = systemCtxFor(agency); if (input.person_dob > agencyToday(base)) throw fieldError('person_dob', 'Date of birth cannot be in the future.');
   const [recent] = await query<{ n: number }>(`select count(*)::int as n from partner_sent where agency_id = $1 and organization_id = $2 and sent_at > $3`, [agency.id, s.organization_id, new Date(now().getTime() - 3_600_000)]);
   if (recent!.n >= HOURLY) throw new HttpError(429, 'too_many', 'Too many referrals were sent in the last hour. Try again later, or call the agency.');

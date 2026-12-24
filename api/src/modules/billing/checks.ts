@@ -174,7 +174,8 @@ export interface LineFacts {
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
-  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null;
+    /** Present for community health worker, doula and asthma services: whether the person's qualification is on file, and what is open. */ worker?: { benefit: 'chw' | 'doula' | 'asthma'; payer: string | null; file: boolean; problem: string | null } | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
   /** A visit by video or phone for a payer, other than Medi-Cal ECM, with no rule on file for how it is coded (TELE-067). */
@@ -199,7 +200,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
+export const overridableCodes = [...REVIEWED, 'no_authorization', 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
 /** Programs around a release from custody. Two published sources disagree about their billing, so nothing is billed until the rule is confirmed (PROG-185). */
 export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
 /** The kind of program that service codes are listed under: care after a release is ECM and uses the ECM codes. */
@@ -239,6 +240,10 @@ export function checkLine(f: LineFacts): LineCheckResult {
     for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
     if (f.workforce.scope) add('outside_scope', 'warning', 'other', f.workforce.scope, 'Credentialing');
     if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
+    const w = f.workforce.worker;
+    // No file yet is said; a file that shows the person does not qualify holds. For asthma, a worker's general qualification is never enough.
+    if (w?.problem) add('worker_not_qualified', w.file || w.benefit === 'asthma' ? 'hold' : 'warning', 'worker_qualification', `${w.problem} Complete it on the staff page, under Credentials and training.`, 'Credentialing');
+    if (w?.benefit === 'doula' && f.workforce.enrollment && !f.workforce.enrollment.known) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `No participation of the doula with ${w.payer ?? 'the payer'} is on file. An application that was sent does not count. Add it under Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 
   const cs = f.cs ?? null;

@@ -4,7 +4,7 @@
 // approver), an audit history and a place in Setup like everything else.
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { forbidden } from '../lib/errors.js';
-import { area, bool, date, datetime, multi, num, pick, text, user } from './helpers.js';
+import { area, bool, date, datetime, multi, num, pick, ref, text, user } from './helpers.js';
 
 definePicklist('report_release_status', 'Report release status', [
   { value: 'requested', label: 'Pending approval', color: 'gold' },
@@ -42,7 +42,7 @@ defineObject({
     pick('status', 'Status', 'report_release_status', { required: true, default: 'requested' }),
     text('recipient', 'Recipient', { required: true, maxLength: 300 }),
     pick('recipient_type', 'Recipient type', 'report_recipient_type'),
-    pick('recipient_state', 'Recipient state', 'us_state'),
+    pick('recipient_state', 'Recipient state', 'us_state'), ref('recipient_organization_id', 'Recipient organization', 'organization'),
     area('purpose', 'Purpose', { required: true, maxLength: 2000 }),
     bool('names_members', 'Names members', { readOnly: true }),
     pick('disclosure_purpose', 'Disclosure purpose', 'disclosure_purpose', { readOnly: true }),

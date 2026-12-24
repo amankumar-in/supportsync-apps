@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, apiStream } from '../../lib/api';
 import { announceChanged } from '../../lib/refresh';
 import { absolute, runCard, type Answer, type CardSpec, type Shown } from './browser';
+import type { ReportDefinition, RunBody } from '../reports/api';
 
 export interface CardStep { id: string; title: string; button: string; details: Array<{ label: string; value: string; path?: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled' | 'expired' | 'ready' | 'unknown'; result: string | null; expires_at: string | null; card?: CardSpec | null }
 /** What only this screen knows of a card: it is running here, why it did not work, and what came back. Gone after a reload, on purpose. */
@@ -15,7 +16,8 @@ export interface StepItem { kind: 'step'; title: string; ok: boolean; read?: { o
 const noDash = (s: string) => s.replace(/\s*—\s*/g, ', ');
 export type Item =
   | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | StepItem | { kind: 'confirm'; step_id: string }
-  | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string };
+  | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string }
+  | { kind: 'report'; report_id?: string; definition?: ReportDefinition; body?: RunBody };
 type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Item; step?: CardStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'private'; items: Array<{ label: string; value: string }> } | { type: 'done'; status: string };
 interface Stored { id: string; title: string; running: boolean; items: Item[]; steps: CardStep[] }
 
@@ -23,6 +25,10 @@ const KEY = 'supportsync.assistant';
 const remembered = (): string | null => { try { return sessionStorage.getItem(KEY); } catch { return null; } };
 const remember = (id: string | null) => { try { if (id) sessionStorage.setItem(KEY, id); else sessionStorage.removeItem(KEY); } catch { /* private window: the conversation is still in the list */ } };
 const words = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
+
+/** The health plan and program chosen on the panel, kept on this device. */
+export const ABOUT_KEY = 'supportsync.assistant.about';
+export const aboutRules = (): { plan?: string | null; program?: string | null } => { try { return JSON.parse(localStorage.getItem(ABOUT_KEY) ?? '{}') as { plan?: string; program?: string }; } catch { return {}; } };
 
 export function useChat() {
   const navigate = useNavigate();
@@ -75,7 +81,7 @@ export function useChat() {
     // New words call off a card that still waited, as the server does.
     setSteps((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, s.status === 'waiting' ? { ...s, status: 'cancelled' as const } : s.status === 'running' && s.card ? { ...s, status: 'unknown' as const } : s])));
     setItems((all) => [...all, { kind: 'user', text, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
-    await run('/api/assistant/say', { conversation_id: current.current, text, page: { path: `${window.location.pathname}${window.location.search}`, title: document.title }, documents: files.map((f) => f.id) }, current.current);
+    await run('/api/assistant/say', { conversation_id: current.current, text, about: aboutRules(), page: { path: `${window.location.pathname}${window.location.search}`, title: document.title }, documents: files.map((f) => f.id) }, current.current);
   }, [run]);
   const decide = useCallback(async (step: string, confirm: boolean) => {
     setSteps((all) => (all[step] ? { ...all, [step]: { ...all[step]!, status: confirm ? 'running' : 'cancelled' } } : all));

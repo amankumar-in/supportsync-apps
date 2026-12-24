@@ -11,13 +11,14 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, type Operator } from './access.js';
+import { CALIFORNIA_ONLY } from '../../platform/sensitive.js';
 import { isFictionalOnly } from './tenant-info.js';
 
 registerDdl(`create table if not exists pc_processor (
   id uuid primary key, service text not null, provider text not null, name text not null, purpose text not null, countries text[] not null default '{}', baa_reference text, baa_signed_on date, baa_ends_on date,
   no_training boolean not null default false, terms text, approved_at timestamptz, approved_by_name text, removed_at timestamptz, created_at timestamptz not null, updated_at timestamptz not null)`,
 `create unique index if not exists pc_processor_one on pc_processor (service, provider) where removed_at is null`,
-`alter table pc_processor add column if not exists data text[] not null default '{}'`, `alter table pc_processor add column if not exists region text`,
+`alter table pc_processor add column if not exists data text[] not null default '{}'`, `alter table pc_processor add column if not exists region text`, `alter table pc_processor add column if not exists in_california boolean not null default false`,
 // The list as it stands in the agreement with one agency, and when somebody last compared it with the register.
 `create table if not exists pc_processor_list (agency_id uuid primary key references agency(id) on delete cascade, services jsonb not null, attached_on date not null, by_name text not null, compared_at timestamptz not null, compared_by_name text not null)`);
 
@@ -27,9 +28,9 @@ export const DATA = { contact: 'Names and contact details', health: 'Health reco
 export type Service = keyof typeof SERVICES;
 export interface Processor {
   id: string; service: Service; provider: string; name: string; purpose: string; countries: string[]; baa_reference: string | null; baa_signed_on: string | null; baa_ends_on: string | null;
-  data: Array<keyof typeof DATA>; region: string | null; no_training: boolean; terms: string | null; created_at: Date; approved_at: Date | null; approved_by_name: string | null; updated_at: Date;
+  data: Array<keyof typeof DATA>; region: string | null; /** Everything it keeps and processes stays in California. */ in_california: boolean; no_training: boolean; terms: string | null; created_at: Date; approved_at: Date | null; approved_by_name: string | null; updated_at: Date;
 }
-const COLUMNS = `id, service, provider, name, purpose, countries, baa_reference, baa_signed_on::text as baa_signed_on, baa_ends_on::text as baa_ends_on, no_training, terms, data, region, created_at, approved_at, approved_by_name, updated_at`;
+const COLUMNS = `id, service, provider, name, purpose, countries, baa_reference, baa_signed_on::text as baa_signed_on, baa_ends_on::text as baa_ends_on, no_training, terms, data, region, in_california, created_at, approved_at, approved_by_name, updated_at`;
 export const listProcessors = () => query<Processor>(`select ${COLUMNS} from pc_processor where removed_at is null order by service, name`);
 
 export type ProcessorInput = Omit<Processor, 'id' | 'created_at' | 'approved_at' | 'approved_by_name' | 'updated_at'> & { id?: string | null; approved: boolean };
@@ -57,10 +58,10 @@ export async function saveProcessor(o: Operator, i: ProcessorInput): Promise<str
   const id = i.id ?? randomUUID();
   const approvedAt = i.approved ? before?.approved_at ?? at : null; const approvedBy = i.approved ? before?.approved_by_name ?? o.user.name : null;
   await query(
-    `insert into pc_processor (id, service, provider, name, purpose, countries, baa_reference, baa_signed_on, baa_ends_on, no_training, terms, approved_at, approved_by_name, created_at, updated_at, data, region) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16)
+    `insert into pc_processor (id, service, provider, name, purpose, countries, baa_reference, baa_signed_on, baa_ends_on, no_training, terms, approved_at, approved_by_name, created_at, updated_at, data, region, in_california) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17)
      on conflict (id) do update set service = excluded.service, provider = excluded.provider, name = excluded.name, purpose = excluded.purpose, countries = excluded.countries, baa_reference = excluded.baa_reference, baa_signed_on = excluded.baa_signed_on,
-       baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at, data = excluded.data, region = excluded.region`,
-    [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at, i.data, i.region || null]);
+       baa_ends_on = excluded.baa_ends_on, no_training = excluded.no_training, terms = excluded.terms, approved_at = excluded.approved_at, approved_by_name = excluded.approved_by_name, updated_at = excluded.updated_at, data = excluded.data, region = excluded.region, in_california = excluded.in_california`,
+    [id, i.service, i.provider, i.name, i.purpose, i.countries, i.baa_reference || null, i.baa_signed_on || null, i.baa_ends_on || null, i.no_training, i.terms || null, approvedAt, approvedBy, at, i.data, i.region || null, i.in_california]);
   await consoleAudit(o, { action: before ? 'processor.change' : 'processor.add', area: 'operations', target: id, summary: `${i.name}: ${before ? 'changed' : 'added'} in the service register${i.approved && !before?.approved_at ? ' and approved for member data' : !i.approved && before?.approved_at ? ', approval taken back' : ''}.`, before: before ?? null, after: { ...i, id } });
   return id;
 }
@@ -79,6 +80,13 @@ export async function processorProblem(agency: Pick<AgencyRow, 'settings'>, serv
   if (!p) return `${what} is not in the register of approved services.`;
   const problem = p.approved_at ? approvalProblem(p, dayIn(DEFAULT_ZONE)) : { text: '' };
   return problem ? `${what} (${p.name}) is not approved for members’ information.${problem.text ? ` ${problem.text}` : ''}` : null;
+}
+
+/** Records of a sensitive service or an abortion go to no company that keeps them outside California, or where nobody recorded that it does not (Civil Code 56.101(c), COMP-172). */
+export async function taggedProblem(agency: Pick<AgencyRow, 'settings'>, service: Service, provider: string, tags: readonly string[]): Promise<string | null> {
+  if (isFictionalOnly(agency) || !tags.some((t) => (CALIFORNIA_ONLY as string[]).includes(t))) return null;
+  const [p] = await query<{ in_california: boolean }>(`select in_california from pc_processor where service = $1 and provider = $2 and removed_at is null`, [service, provider.trim().toLowerCase()]);
+  return p?.in_california ? null : `${WHAT[service]} is not recorded as keeping its data in California, and this record may not leave the state.`;
 }
 
 // ---------- What stands in the agreement with an agency ----------
@@ -105,7 +113,12 @@ export async function listsToCompare(): Promise<Array<{ agency: string; title: s
   }
   return out;
 }
+/** The register as an agency reads it. */
+export async function servicesFor(agencyId: string) {
+  const list = await listDifference(agencyId);
+  return { attached_on: list?.attached_on ?? null, compared_at: list?.compared_at ?? null, services: (await listProcessors()).map((p) => ({ id: p.id, service: SERVICES[p.service], name: p.name, purpose: p.purpose, data: p.data.map((d) => DATA[d]), region: p.region, countries: p.countries, in_california: p.in_california, agreement: p.baa_reference ? p.baa_signed_on : null, approved: Boolean(p.approved_at), added: p.created_at  })) };
+}
 defineAction({
   name: 'list_outside_services', title: 'List outside services', effect: 'read', permission: ['setup.agency'], description: 'Every outside service that may touch this agency’s data: what it does, which data, where it is, its agreement, and whether it is approved for member information.', input: z.object({}),
-  run: async (ctx) => { const list = await listDifference(ctx.agency.id); return { attached_on: list?.attached_on ?? null, compared_at: list?.compared_at ?? null, services: (await listProcessors()).map((p) => ({ id: p.id, service: SERVICES[p.service], name: p.name, purpose: p.purpose, data: p.data.map((d) => DATA[d]), region: p.region, countries: p.countries, agreement: p.baa_reference ? p.baa_signed_on : null, approved: Boolean(p.approved_at), added: p.created_at })) }; },
+  run: (ctx) => servicesFor(ctx.agency.id),
 });

@@ -11,6 +11,7 @@ import { useSecondPerson } from './SecondPerson';
 import { errorText, FormDialog, ReasonField } from './shared';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
+import { CostCodeField } from '../time/CostCode';
 import type { Charge } from './types';
 
 export interface Share { source_id: string; name: string; percent: number; plan: boolean }
@@ -44,5 +45,17 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
       )}
       {ask === 'return' && <FormDialog<{ reason: string }> title="Return funding change" ok="Return" onClose={() => setAsk(null)} onSave={(v) => run('decide_service_funding', { approve: false, note: v.reason.trim() }, () => 'Funding change returned')}><ReasonField /></FormDialog>}
     </div>
+  );
+}
+
+/** The agency's own accounting code. It never goes on a claim. */
+export function ChargeCostCode({ charge, canEdit }: { charge: Charge; canEdit: boolean }) {
+  const { picklist, option } = useMeta(); const refresh = useBillingRefresh(); const [open, setOpen] = useState(false); const label = charge.cost_code ? option('wf_cost_code', charge.cost_code)?.label ?? 'Unknown code' : 'None';
+  return (
+    <span className="bl-row">{label}{canEdit && !charge.voided_at && <Button size="small" onClick={() => setOpen(true)}>Change</Button>}
+      {open && <FormDialog<{ cost_code?: string }> title="Change cost code" ok="Save cost code" initial={{ cost_code: charge.cost_code ?? undefined }} onClose={() => setOpen(false)} onSave={async (v) => { await act('set_charge_cost_code', { charge_id: charge.id, cost_code: v.cost_code ?? null }); refresh(); }}>
+        <CostCodeField codes={(picklist('wf_cost_code')?.options ?? []).map((o) => ({ value: o.value, label: o.label, active: o.active !== false }))} current={charge.cost_code} />
+      </FormDialog>}
+    </span>
   );
 }

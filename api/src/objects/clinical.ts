@@ -163,7 +163,7 @@ defineObject({
     pick('category', 'Category', 'form_category', { required: true, default: 'other' }), pick('status', 'Status', 'form_status', { default: 'draft', readOnly: true }),
     area('description', 'Description'), multi('note_types', 'Note types', 'note_type'), ref('program_id', 'Program', 'program'),
     // Who a note template is offered to, and who approved it (CLIN-040, 055, 057).
-    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), bool('copy_forward', 'Copy forward allowed', { default: false }),
+    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), json('program_ids', 'Programs', { listOf: 'program' }), json('role_ids', 'Roles', { listOf: 'role' }), bool('copy_forward', 'Copy forward allowed', { default: false }),
     num('approved_version', 'Approved version', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     tags('languages', 'Languages'), multi('who_may_fill', 'Completed by', 'form_filler'),
     json('draft', 'Draft', { }),
@@ -221,7 +221,7 @@ defineObject({
     ref('form_id', 'Form', 'form_definition', { required: true }), ref('form_version_id', 'Form version', 'form_version', { readOnly: true }), num('version', 'Form version', { readOnly: true }),
     text('form_key', 'Form key', { readOnly: true }), text('form_name', 'Form', { readOnly: true, searchable: true }), pick('category', 'Category', 'form_category', { readOnly: true }),
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
-    pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 5 }),
+    pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 10 }),
     pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
     pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
@@ -272,7 +272,7 @@ defineObject({
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
     pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
-    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 5 }), text('sent_how', 'Sent by', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
+    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 10 }), text('sent_how', 'Sent by', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Assignment', columns: 3, fields: ['number', 'name', 'member_id', 'episode_id', 'packet_id', 'status', 'due_date', 'reminder_days', 'sent_how'] }],
   listColumns: ['number', 'name', 'member_id', 'status', 'due_date', 'sent_how'], defaultSort: { field: 'due_date', dir: 'asc' }, hooks: { beforeSave: keepDefaults },

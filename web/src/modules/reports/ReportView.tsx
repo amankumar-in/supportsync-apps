@@ -87,7 +87,6 @@ function ReportPage({ id }: { id: string }) {
   const chartFirst = !isPack && (isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge');
   const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const groups = result?.rows.filter((r) => r.level === 1 && !r.total).length ?? 0;
   const things = result ? (result.recordCount === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : '';
-  const mayExport = can('data.export') && (isPack || can(`${definition.object}.export`));
   const records = Boolean(result?.details) && definition.showDetails !== false; const looks = values === null ? definition : { ...definition, chart: { ...definition.chart, showLabels: values } };
   const file: FileSource = { path: `/api/reports/${report.id}/export`, reportId: report.id, body: { dashboard: filters, ...(search ? { search } : {}) }, phi: result?.phi, figures: grouped, records, columns: records && isOwn(view) ? arranged(result!.details!.columns, view).map((c) => c.field) : undefined };
   const tools = records && result!.details && (
@@ -98,7 +97,7 @@ function ReportPage({ id }: { id: string }) {
   );
   const table = records && <DetailTable result={result!} highlights={definition.highlights} loading={run.isFetching} view={view} onWidths={(widths) => setView({ widths })} onPage={(page, pageSize) => setPaging({ page, pageSize })} />;
   // A list of members' records can go to somebody outside, once the privacy officer agrees.
-  const about = meta.objects.find((o) => o.key === definition.object); const named = mayExport && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
+  const about = meta.objects.find((o) => o.key === definition.object); const mayExport = mayExport && (isPack || can(`${definition.object}.export`)); const named = mayExport && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
   const schedule = can('reports.build') && mayExport && !outside;
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
@@ -132,7 +131,7 @@ function ReportPage({ id }: { id: string }) {
             <SaveView report={report} filters={filters} />
             <Button type="text" icon={<Icon name="info" />} onClick={() => setPanel('how')}>How this is counted</Button>
           </div>
-          {!report.totalsOnly && !outside && <AskBar definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
+          {!report.totalsOnly && !outside && <AskBar bar={report.dashboardFields} definition={definition} value={filters} onChange={(next) => { setFilters(next); setPaging((p) => ({ ...p, page: 1 })); }} />}
           {needsReason(run.error) ? <ReasonToOpen onOpened={() => run.refetch()} /> : run.error ? <Nothing title={(run.error as { code?: string }).code === 'report_too_slow' ? 'This report takes too long' : 'Could not run the report'} action={<><Button onClick={() => void run.refetch()}>Try again</Button>{(run.error as { code?: string }).code === 'report_too_slow' && can('data.export') && !outside && <Button onClick={() => setPanel('export')}>Run in the background</Button>}</>}>{(run.error as Error).message}</Nothing>
             : !result ? <Skeleton active paragraph={{ rows: 8 }} /> : result.missing ? <MissingModule result={result} /> : (
               <div className={run.isFetching ? 'rp-result ss-widget-loading' : 'rp-result'}>

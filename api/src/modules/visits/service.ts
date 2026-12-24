@@ -18,7 +18,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, visibleIds } from '../../platform/engine.js';
 import { consentInForce } from '../clinical/consents.js';
-import { processorProblem } from '../platform-console/processors.js';
+import { processorProblem, taggedProblem } from '../platform-console/processors.js';
 import { logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
 import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
@@ -250,11 +250,13 @@ export async function visitView(ctx: Ctx, id: string) {
 
 // ----- taking a seat -----
 /** Before a real member's visit, every service that carries the sound and picture must have a signed agreement on record. */
-async function mediaAllowed(agency: AgencyRow): Promise<void> {
+async function mediaAllowed(agency: AgencyRow, visit: { sensitive_tags?: unknown }): Promise<void> {
   const provider = mediaProvider();
   if (!provider.carriesMedia) return;
   const problem = await processorProblem(agency, 'media', provider.key);
   if (problem) throw conflict(`Video visits with real members are held. ${problem} Use a phone visit, or ask your administrator.`);
+  // The words are the same for everybody and name no reason: a guest reads them too.
+  if (await taggedProblem(agency, 'media', provider.key, (visit.sensitive_tags as string[] | null) ?? [])) throw conflict('Video is not available for this visit. Use a phone visit.');
 }
 
 // ----- consent to telehealth -----
@@ -312,7 +314,7 @@ export async function staffSeat(ctx: Ctx, id: string, userAgent?: string | null,
   const { visit, slot } = await staffVisit(ctx, id);
   if (visit.place !== 'video') throw badRequest('This session has no video room.');
   if (visit.status === 'ended') throw conflict('This visit has ended.');
-  await mediaAllowed(ctx.agency);
+  await mediaAllowed(ctx.agency, slot.row as { sensitive_tags?: unknown });
   const host = involved(slot.row, ctx.user.id);
   if (host && visit.status === 'not_started') await consentBlock(ctx, visit, askConsent);
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and user_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, ctx.user.id]);
@@ -409,7 +411,7 @@ export async function publicJoin(room: string, input: JoinInput, userAgent?: str
   const window = windowOf(slot.start, slot.end, settings, at);
   if (window.state === 'early') throw conflict('This visit is not open yet.');
   if (window.state === 'expired' || CALLED_OFF.includes(slot.row.status)) throw new HttpError(410, 'expired', 'This link has expired. Contact your care team.');
-  await mediaAllowed(agency);
+  await mediaAllowed(agency, slot.row as { sensitive_tags?: unknown });
   const visit = await ensureVisit(agency, slot);
   if (visit.status === 'ended') throw new HttpError(410, 'ended', 'This visit has ended.');
   // Coming back after a dropped connection: the same seat, without the waiting room, for a set time.
@@ -453,7 +455,7 @@ export async function portalJoin(agency: AgencyRow, input: { eventRef: string; m
   const window = windowOf(slot.start, slot.end, settings, at);
   if (window.state === 'early') throw conflict('This visit is not open yet.');
   if (window.state === 'expired') throw new HttpError(410, 'expired', 'This visit can no longer be joined. Contact your care team.');
-  await mediaAllowed(agency);
+  await mediaAllowed(agency, slot.row as { sensitive_tags?: unknown });
   const visit = await ensureVisit(agency, slot);
   if (visit.status === 'ended') throw new HttpError(410, 'ended', 'This visit has ended.');
   const [mine] = await query<SeatRow>(`select * from visit_seat where visit_id = $1 and portal_account_id = $2 and state in ('waiting','admitted') order by joined_at desc limit 1`, [visit.id, input.accountId]);

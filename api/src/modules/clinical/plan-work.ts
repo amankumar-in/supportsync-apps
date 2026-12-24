@@ -4,6 +4,7 @@
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { loadPerson } from '../messaging/people.js';
 import { langOf } from '../messaging/rules.js';
+import { assertMaySend, sendKey } from '../workforce/trainee-grants.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -138,10 +139,10 @@ defineAction({
   name: 'send_plan_summary', title: 'Send the plan to the member', effect: 'final', permission: ['care_plan.edit'], description: 'Puts the plain summary of the approved care plan on the member’s website for them to read, and records that the plan was shared. The member confirms that they read it.',
   input: z.object({ care_plan_id: z.uuid().describe('The approved care plan.'), language: z.enum(['en', 'es']).describe('Language of the text.'), text: z.string().trim().min(10, 'Write what the member should read.').max(2000, 'Use 2,000 characters or fewer.').describe('The text, as the person checked it.') }),
   run: async (ctx, i) => {
-    const { plan, goals, left_out } = await summaryParts(ctx, i.care_plan_id); if (!goals.length && left_out) throw badRequest('Every open goal is marked to be left out of the member’s copy.');
+    await assertMaySend(ctx, 'care_plan', i.care_plan_id); const { plan, goals, left_out } = await summaryParts(ctx, i.care_plan_id); if (!goals.length && left_out) throw badRequest('Every open goal is marked to be left out of the member’s copy.');
     const title = SAY.en.title; const { id } = await createTodo(ctx, String(plan.member_id), { kind: 'review', title: i.language === 'es' ? SAY.es.title : title, detail: i.text, ...(i.language === 'es' ? { in_spanish: { title: SAY.es.title } } : {}), source_key: `care_plan_summary:${plan.id}` });
     await sysUpdate(ctx, 'care_plan', String(plan.id), { summary_shared_at: now().toISOString(), summary_shared_how: i.language === 'es' ? 'Sent to the member website in Spanish' : 'Sent to the member website' });
-    await logEvent(ctx, 'care_plan', plan, 'update', 'Sent the plan summary to the member website'); return { todo_id: id };
+    await logEvent(ctx, 'care_plan', plan, 'update', 'Sent the plan summary to the member website'); await closeTask(ctx, sendKey('care_plan', String(plan.id))); return { todo_id: id };
   },
 });
 

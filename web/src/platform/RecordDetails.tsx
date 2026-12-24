@@ -48,6 +48,7 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
     // A choice that goes with this one and no longer fits is taken out with it.
     const values: Record<string, unknown> = { [field.key]: next, _version: record.updated_at };
     for (const child of def.fields) if (child.dependsOn?.field === field.key && isFilled(record, child)) { const fits = next === null ? [] : child.dependsOn.map[String(next)]; const had = record[child.key]; if (!fits) continue; const left = Array.isArray(had) ? had.filter((v) => fits.includes(String(v))) : fits.includes(String(had)) ? had : null; if (JSON.stringify(left) !== JSON.stringify(had)) values[child.key] = left; }
+    values._was = Object.fromEntries(Object.keys(values).filter((k) => k !== '_version').map((k) => [k, record[k] ?? null]));
     try {
       const saved = await save.mutateAsync({ id: record.id, values }); const pending = (saved as { _pending?: unknown })._pending;
       if (typeof pending === 'string') message.info(pending, 8); else message.success(`${field.label} saved`);

@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
+import { useOtherPrograms } from '../../../lib/offered';
 import type { ListResult } from '../../../lib/types';
 import { LookupInput } from '../../../platform/FieldInput';
 import { errorText } from '../api';
@@ -51,7 +52,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   const options = suggestions.data?.signers ?? [];
   // To start with, the member signs (when there is one); staff add themselves or a helper by ticking them.
   const chosen = picked ?? options.filter((s) => s.kind === 'member' && !s.blocked).map(keyOf);
-  const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
+  const others = useOtherPrograms('document_template', { member_id: member }, open); const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id));
 
   const start = async () => {
     if (!documentId && !template) { setTried(true); return; }

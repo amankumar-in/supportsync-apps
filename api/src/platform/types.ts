@@ -46,8 +46,12 @@ export interface FieldDef {
   wholeFile?: boolean;
   /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
   privateOf?: string;
+  /** Part of an address that nobody reads on the record while it is confidential: the yes/no field that says so, or 'household' for somebody who lives with the member (platform/confidential-address.ts). */
+  apart?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
+  /** Read-only on the page of this agency (page layout). Only what a person sends from a form is refused; steps of the product still set it. */
+  locked?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
   ownControl?: boolean;
   /** The default is only for a person entering the record, never for one the software makes on their behalf. */
@@ -78,6 +82,8 @@ export interface FieldDef {
   after?: string;
   /** Only some of the choices go with an answer to another field. An answer that is not listed allows every choice. */
   dependsOn?: { field: string; map: Record<string, string[]> };
+  /** Records offered in the picker: those whose field `key` holds the answer to the field `from` of this form (a person's own certificates). */
+  offers?: { key: string; from: string };
   /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
   access?: Record<string, 'hidden' | 'read'>;
   /** Another way to enter and show the same kind of value: a number as stars or as hours and minutes, a text of which only the end is shown, a long text as an address, a link to a document as a file. */
@@ -104,6 +110,9 @@ export interface SectionDef {
   columns?: 1 | 2 | 3 | 4;
   fields: string[];
   collapsed?: boolean;
+  /** Fields of this section that a person must fill in, and fields that a person only reads on this page (what the product fills in still arrives). */
+  required?: string[];
+  locked?: string[];
 }
 
 export interface RelatedDef {

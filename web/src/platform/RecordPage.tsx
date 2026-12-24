@@ -13,6 +13,7 @@ import { usePreference } from '../lib/preference';
 import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
+import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
@@ -94,7 +95,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const tabKey = asked ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
-  const { message, modal } = App.useApp();
+  const { message, modal } = App.useApp(); const undo = useUndo();
   const def = getObject(object);
   const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
   const sendFor = useSendForReview(object, record?.id); const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
@@ -143,9 +144,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const layout = layoutFor(object);
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
-    title: `Delete this ${def.label.toLowerCase()}?`, content: 'An administrator can restore it.', okText: 'Delete', okButtonProps: { danger: true },
+    title: `Delete ${String(record._name || `this ${def.label.toLowerCase()}`)}?`, content: `The ${def.label.toLowerCase()} leaves every list. You can undo this for ten minutes; after that an administrator can restore it.`, okText: 'Delete', okButtonProps: { danger: true },
     onOk: async () => {
-      try { await remove.mutateAsync(id); message.success(`${def.label} deleted`); navigate(listPath(def)); }
+      try { await remove.mutateAsync(id); undo(`${def.label} deleted`, () => restore(object, id), 'Restored'); navigate(listPath(def)); }
       catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); }
     },
   });

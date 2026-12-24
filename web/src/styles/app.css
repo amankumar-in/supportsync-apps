@@ -65,6 +65,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; pointer-events: none; user-select: none; }
 /* The words stand in the open sky of the picture, which is light in both themes. */
 .ss-auth-greeting { position: relative; max-width: 11em; margin: 0; padding: var(--ss-48) var(--ss-48) 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.1; letter-spacing: -0.025em; color: var(--ss-navy); text-wrap: balance; }
+.ss-auth-art[data-own] { object-position: 50% 50%; }
 :root[data-theme='dark'] .ss-auth-art { filter: brightness(0.86); }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
@@ -124,7 +125,6 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
-.ss-notifications-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ss-notice { cursor: pointer; }
 .ss-notice-unread { background: var(--ss-coral-tint); }
 
@@ -227,8 +227,8 @@ th:hover > .ls-edge::after { opacity: 1; }
 .at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
-.at-start { display: flex; gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.at-start .at-open { flex: 1; margin: 0; }
+.at-start { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.at-start .at-open { flex: 1; margin: 0; white-space: nowrap; }
 .at-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .at-note { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 var(--ss-24); }
 .at-draft { overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
@@ -360,8 +360,13 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-table-away { margin: 0; padding: var(--ss-8) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .ss-table-away .ant-btn { padding: 0; height: auto; font-size: inherit; }
 
-/* An empty table says so in readable words. */
-.ant-table-wrapper .ant-table-placeholder .ant-table-cell, .ant-table-wrapper .ant-table-expanded-row-fixed { color: var(--ant-color-text-tertiary); }
+/* A table without rows (platform/DataTable.tsx): its words, and no heads. */
+.dt-empty { padding-block: var(--ss-12); color: var(--ant-color-text-secondary); text-align: start; }
+.dt-empty > p { margin: 0; }
+.dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
+.dt-empty:has(> .pg-nothing) { padding-block: 0; }
+/* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -486,8 +491,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
 /* An empty part of a record page is one quiet line with its button, not a page of its own. */
-td .pg-nothing p { margin-inline: auto; }
-:is(.ss-list-embedded, .crm-tab) > .pg-nothing { padding: var(--ss-8) 0; }
+:is(.ss-list-embedded, .crm-tab) > :is(.pg-nothing, .dt-empty > .pg-nothing) { padding: var(--ss-8) 0; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: 4px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
@@ -715,7 +719,7 @@ td .pg-nothing p { margin-inline: auto; }
 
 /* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
 .ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
-.ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; }
+.ant-form-item .ant-form-item-label > label, .ant-form-large .ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; min-height: 0; }
 /* The room the library keeps for a colon that is never shown sends a label that just fits to a second line. */
 .ant-form-vertical .ant-form-item-label > label::after { display: none; }
 /* A finger needs more than the drawing of a switch. */
@@ -727,6 +731,7 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-active { flex: 1; min-width: 0; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
+.ai-optional { color: var(--ant-color-text-secondary); }
 
 /* Roles, what a person can do, and copying access */
 .rl-gap { margin-top: 24px; }
@@ -738,4 +743,3 @@ td .pg-nothing p { margin-inline: auto; }
 .rl-people { list-style: none; margin: 0 0 8px; padding: 0; }
 .rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
 .rl-people span { color: var(--ant-color-text-secondary); }
-.ai-optional { color: var(--ant-color-text-secondary); }

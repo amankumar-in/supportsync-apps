@@ -1,6 +1,8 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
+import { emancipatedOf } from '../documents/who-signs.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
@@ -136,7 +138,7 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
   const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null; outside_safety_hold: boolean | null; authority_covers: string | null }>(`select ${CONTACT_COLUMNS}, authority_covers, outside_safety_hold, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
   const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
   for (const contact of contacts) {
-    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: birth?.adult ?? true };
+    const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: (birth?.adult ?? true) || Boolean(emancipatedOf(member, today)) };
     const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
     let basis: 'consent' | 'authority' | 'emergency' | 'none' = answer.basis;
     let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
@@ -171,7 +173,7 @@ export interface MemberRow extends MemberFacts {
   care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; discreet_notices: boolean | null; staff_assisted: boolean | null; notices_off: string[] | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
   quiet_start: string | null; quiet_end: string | null; spoken_language: string | null; written_language: string | null; preferred_contact: string | null; best_time: string | null;
 }
-const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent,
+const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent, emancipated_basis, emancipated_on::text as emancipated_on,
   phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, discreet_notices, staff_assisted, notices_off, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
 
 export async function loadMember(agencyId: string, id: string): Promise<MemberRow | null> {
@@ -347,7 +349,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null, icon: view.agency.branding?.iconUrl || null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? (spanishApproved(view.settings) ? l.es : null) : l.en)?.trim() || null]).filter(([, v]) => v)),
@@ -733,7 +735,7 @@ export async function markMessagesRead(view: View, proven = true) {
 const LANGUAGE_CODES: Record<string, string> = { en: 'english', es: 'spanish' };
 
 /** The languages a member can ask to be called in: the agency's own list. */
-export const languageChoices = async (agencyId: string) => (await picklistOptions(agencyId, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+export const languageChoices = async (agencyId: string, lang?: 'en' | 'es') => (await optionsIn(agencyId, 'language', screenLanguage(lang))).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, own: o.own }));
 /** Reading in the app's language also sets what documents come in, unless the member reads another language on paper. */
 const readingWith = (lang: 'en' | 'es', now: string | null) => ([null, '', 'english', 'spanish'].includes(now) ? (lang === 'es' ? 'spanish' : 'english') : now);
 
@@ -755,7 +757,7 @@ export async function getPrefs(view: View) {
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
     discreet: m.discreet_notices === true, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id),
+    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id, view.lang),
   };
 }
 
@@ -777,6 +779,13 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (typeof input.unsafe_to_text === 'boolean') patch.unsafe_to_text = input.unsafe_to_text;
   if (input.notices) patch.notices_off = withChoices(m.notices_off, input.notices);
+  // Under a safety hold only staff change how the member is reached (PLAT-161). Making it safer stays possible: quieter words, and a number marked as unsafe.
+  if (m.safety_hold) {
+    const had: Record<string, unknown> = { ...m, quiet_start: m.quiet_start?.slice(0, 5) ?? null, quiet_end: m.quiet_end?.slice(0, 5) ?? null };
+    const reaches = ['ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'quiet_start', 'quiet_end', 'notices_off'].some((k) => k in patch && JSON.stringify(patch[k] || null) !== JSON.stringify(had[k] || null) && !(k === 'ok_text' && patch[k] === false && input.unsafe_to_text))
+      || (input.safe_number !== undefined && (input.safe_number ? normalizePhone(input.safe_number) : null) !== (m.safe_phone ?? null)) || (input.unsafe_to_text === false && m.unsafe_to_text === true) || (input.discreet === false && m.discreet_notices === true);
+    if (reaches) throw badRequest((await import('./profile.js')).callToChange(view.lang));
+  }
   if (typeof input.discreet === 'boolean') patch.discreet_notices = input.discreet;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if (input.safe_number !== undefined) { const phone = input.safe_number ? normalizePhone(input.safe_number) : null; if (input.safe_number && !phone) throw badRequest(view.lang === 'es' ? 'Escriba un número de teléfono de 10 dígitos.' : 'Enter a 10-digit phone number.'); patch.safe_phone = phone; }
@@ -1127,6 +1136,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   // Never invented: these refusals come straight from the requirement rows (PORT-006, PORT-069, MEMB-054, 056).
   if (member.is_minor_consent) throw badRequest('This member consents to their own care. Their record cannot be shared with a helper.');
   const age = ageOn(member.date_of_birth, today);
+  if (basis === 'parent_guardian_of_minor' && emancipatedOf(member, todayIn(ctx.agency.timezone))) throw fieldError('basis', 'This member is emancipated, so a parent’s or guardian’s grant does not apply. They may choose a helper themselves.');
   if ((basis === 'parent_guardian_of_minor' || basis === 'member_choice') && age === null) throw fieldError('basis', 'Add the member’s date of birth first.');
   if (basis === 'parent_guardian_of_minor' && age! >= 18) throw fieldError('basis', 'This member is 18 or older. A parent’s or guardian’s grant ends at 18. For an adult choose Conservator, Court order or Chosen by the member.');
   if (basis === 'member_choice') {

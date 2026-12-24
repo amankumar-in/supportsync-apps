@@ -44,7 +44,7 @@ export function InboxFilters({ rows, programs, filters, set, end }: { /** A phon
     setChosen(id); const found = views.data?.views.find((v) => v.id === id); if (!found) return set({});
     set(Object.fromEntries((found.config.filters ?? []).filter((x) => (KEYS as readonly string[]).includes(x.field)).map((x) => [x.field, String(x.value)])));
   };
-  const remove = (v: SavedView) => modal.confirm({ title: `Delete the view ${v.name}?`, okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => {
+  const remove = (v: SavedView) => modal.confirm({ title: `Delete the view ${v.name}?`, content: 'Everybody it is shared with loses it. The referrals stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => {
     try { await api(`/api/views/${v.id}`, { method: 'DELETE' }); setChosen(undefined); await client.invalidateQueries({ queryKey: ['views', 'referral'] }); } catch (e) { void message.error((e as Error).message); }
   } });
   const some = Object.keys(filters).length > 0;

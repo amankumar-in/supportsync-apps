@@ -92,3 +92,5 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-contact-row { display: grid; grid-template-columns: 1fr 1fr 150px 1.2fr 32px; gap: 0 var(--ss-12); align-items: end; }
 .cp-contact-row > .ant-btn { margin-bottom: 24px; }
 @media (max-width: 767px) { .cp-contact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
+.cp-steps { margin: 0; white-space: pre-line; max-width: 80ch; }
+.cp-kit { display: flex; flex-direction: column; gap: var(--ss-8); }

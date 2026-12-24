@@ -1,8 +1,8 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
-import { assertExport } from '../platform/record-rights.js';
 import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
+import { assertExport } from '../platform/record-rights.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -115,7 +115,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const [types, resources, staff, sites] = await Promise.all([
       query(`select id, name, color, description, default_duration, modalities, default_location_type, service_code, place_of_service, buffer_before, buffer_after, telehealth_allowed, group_allowed, capacity, requires_authorization, intake_form, min_notice_minutes, max_advance_days, slot_increment, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, online_bookable, default_reminders, note_type from o_appointment_type where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by position nulls last, name`, [ctx.agency.id]),
       query(`select id, name, type, site_id, capacity, features, color, allow_double_booking from o_schedule_resource where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by type, name`, [ctx.agency.id]),
-      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
+      query(`select m.user_id as id, u.name, u.image, m.title, m.credentials, m.team_id, m.languages, p.specialties, p.populations, c.id as calendar_id, c.color from staff_account m join "user" u on u.id = m.user_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null left join o_calendar c on c.agency_id = m.agency_id and c.type = 'personal' and c.staff_id = m.user_id and c.deleted_at is null where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]),
       query(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [ctx.agency.id]),
     ]);
     // Everyone gets a personal calendar the first time the calendar is opened, so teammates can be added to the side panel.
@@ -298,7 +298,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if ((await getEvent(ctx, ref.id, null)).event.access !== 'details') throw notFound('Calendar entry');
     const [messages, reminders] = await Promise.all([
       query(`select id, channel, kind, status, subject, send_after, created_at, sent_at, error, (member_id is not null) as to_member from outbox_message where agency_id = $1 and related_event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
-      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 order by created_at desc limit 200`, [ctx.agency.id, ref.id]),
+      query(`select occurrence, reminder, recipient, outcome, created_at from calendar_reminder_log where agency_id = $1 and event_id = $2 and ($3::text is null or occurrence = $3) order by created_at desc limit 200`, [ctx.agency.id, ref.id, ref.occurrence ?? null]),
     ]);
     return { messages, reminders };
   });
@@ -307,8 +307,8 @@ export async function calendarRoutes(app: FastifyInstance) {
     const q = request.query as Record<string, string | undefined>;
     const date = q.date ?? agencyToday(ctx); const result = await agenda(ctx, date, Number(q.days ?? 1), csvList(q.staff_ids ?? q.staff_id), csvList(q.calendar_ids));
     if (q.format !== 'csv') return result;
-    assertExport(ctx, 'calendar_event');
     if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
+    assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
     return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
   });

@@ -28,7 +28,7 @@ export async function requirePermission(ctx: HookContext, permission: string, me
   const rows = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id)) limit 1`, [ctx.agencyId, ctx.userId, permission]);
   if (!rows.length) throw forbidden(message);
 }
-const MANAGE_MESSAGE = 'Your role does not allow you to change grants. Ask an administrator for the “Manage grants, budgets and deliverables” permission.';
+const MANAGE_MESSAGE = 'Your role does not allow you to change grants. Ask an administrator for the “Manage grants and deliverables” permission.';
 
 definePicklist('funder_type', 'Funder type', [c('federal', 'Federal'), c('federal_pass_through', 'Federal pass-through'), c('state', 'State'), c('county', 'County'), c('foundation', 'Foundation'), c('corporate', 'Corporate'), c('individual', 'Individual donor'), c('other', 'Other')]);
 definePicklist('grant_status', 'Grant status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true), c('declined', 'Declined', 'default', true), c('withdrawn', 'Withdrawn', 'default', true)], true);
@@ -51,9 +51,9 @@ async function grantOf(ctx: HookContext, id: unknown): Promise<Grant | null> {
   return rows[0] ?? null;
 }
 /** Everything under a closed grant is read-only; nothing can be added to a grant that was declined or withdrawn. */
-async function guardGrant(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null, what: string) {
+async function guardGrant(ctx: HookContext, next: Record<string, unknown>, existing: RecordRow | null, what: string, permission = 'grants.manage') {
   if (isSystemWrite(next)) return;
-  await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
+  await requirePermission(ctx, permission, permission === 'grants.budget' ? 'Your role does not allow you to change grant budgets.' : MANAGE_MESSAGE);
   if (existing && next.grant_id !== undefined && next.grant_id !== existing.grant_id) throw badRequest(`${An(what)} can’t be moved to another grant.`);
   const grant = await grantOf(ctx, next.grant_id ?? existing?.grant_id);
   if (!grant) return;
@@ -129,7 +129,7 @@ defineObject({
   defaultSort: { field: 'position', dir: 'asc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
-      await guardGrant(ctx, next, existing, 'budget line');
+      await guardGrant(ctx, next, existing, 'budget line', 'grants.budget');
       notNegative(next, 'budgeted', 'The budgeted amount');
       const code = next.code !== undefined ? String(next.code ?? '').trim() : null;
       if (code) {
@@ -289,7 +289,7 @@ defineObject({
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Funding source', { required: true, searchable: true }), pick('type', 'Type', 'funding_source_type', { required: true, default: 'other' }), ref('payer_id', 'Payer', 'payer', { visibleWhen: { field: 'type', in: ['medi_cal_plan'] } }),
-    ref('grant_id', 'Grant', 'grant', { readOnly: true }), pick('cost_code', 'Cost code', 'wf_cost_code', { help: 'The agency adds and retires codes under Admin, Dropdown lists.' }), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
+    ref('grant_id', 'Grant', 'grant', { readOnly: true }), pick('cost_code', 'Cost code', 'wf_cost_code'), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Funding source', columns: 2, fields: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active', 'system_created', 'notes'] }],
   listColumns: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active'],
@@ -297,11 +297,17 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       if (isSystemWrite(next)) return;
-      await requirePermission(ctx, 'grants.manage', MANAGE_MESSAGE);
+      await requirePermission(ctx, 'funding.manage', 'Your role does not allow you to change funding sources.');
+      if (!existing && next.type === 'medi_cal_plan') throw fieldError('type', 'The funding source of a health plan is added by itself when the plan is set up as a payer.');
       if (!existing && next.type === 'grant') throw badRequest('A grant’s funding source is created when the grant is activated.');
       if (existing?.system_created && next.type !== undefined && next.type !== existing.type) throw badRequest('The type of this funding source can’t be changed.');
     },
-    beforeDelete: (_ctx, existing) => { if (existing.system_created) throw badRequest('This funding source can’t be deleted. Mark it inactive instead.'); },
+    beforeDelete: async (ctx, existing) => {
+      if (existing.system_created) throw badRequest('This funding source can’t be deleted. Mark it inactive instead.');
+      // Whatever is coded to it keeps its source: time, expenses and the shares of a charge.
+      const [used] = await ctx.query(`select 1 where exists (select 1 from o_staff_time where agency_id = $1 and funding_source_id = $2 and deleted_at is null) or exists (select 1 from o_staff_expense where agency_id = $1 and funding_source_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and funding @> jsonb_build_array(jsonb_build_object('source_id', $3::text)))`, [ctx.agencyId, existing.id, existing.id]);
+      if (used) throw badRequest('Time, expenses or charges use this funding source, so it can’t be deleted. Mark it inactive instead.');
+    },
   },
 });
 

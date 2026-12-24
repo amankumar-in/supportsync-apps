@@ -18,14 +18,15 @@ list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green
 list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),
 ], true);
-list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email'), c('todo', 'Member to-do')], true);
+list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email'), c('todo', 'Member to-do'), c('push', 'Browser notification')], true);
 list('todo_kind', 'To-do type', [c('answer', 'Question'), c('upload', 'Upload'), c('confirm', 'Confirmation'), c('rsvp', 'Yes or no'), c('review', 'Information to read')], true);
 list('template_use', 'Automatic message', [
   c('appointment_reminder', 'Appointment reminder'), c('appointment_confirm', 'Request to confirm an appointment'), c('appointment_created', 'Appointment booked'), c('appointment_changed', 'Appointment changed'), c('appointment_cancelled', 'Appointment canceled'),
   c('appointment_offer', 'Time offered from the waitlist'), c('appointment_taken', 'Offered time taken'), c('appointment_accepted', 'Requested appointment booked'), c('appointment_proposed', 'Another time proposed'), c('appointment_declined', 'Requested time not available'),
   c('appointment_feedback', 'Question after a visit'), c('text_warning', 'Warning about unencrypted texts'),
+  c('push_any', 'Every browser notification'), c('push_message', 'New message'), c('push_task', 'Task'), c('push_calendar', 'Reminder or arrival'), c('push_approval', 'Approval that waits'),
 ], true);
-list('template_scope', 'Visibility', [c('team', 'Everyone at the agency'), c('personal', 'Private')], true);
+list('template_scope', 'Visibility', [c('team', 'Everyone at the agency'), c('group', 'One team'), c('personal', 'Private')], true);
 list('queue_assignment', 'Assignment method', [c('manual', 'Manual'), c('round_robin', 'Round robin'), c('least_busy', 'Least busy')], true);
 list('broadcast_status', 'Broadcast status', [c('draft', 'Draft', 'default'), c('scheduled', 'Scheduled', 'gold'), c('sending', 'Sending', 'blue'), c('sent', 'Sent', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('broadcast_audience', 'Broadcast audience', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
@@ -83,18 +84,20 @@ defineObject({
 defineObject({
   key: 'message_template', label: 'Message template', plural: 'Message templates', group: 'messaging', icon: 'snippets', hidden: true, nameField: 'name',
   description: 'Message templates',
+  // A private template is its writer's, one of a team is that team's; whoever sets the product up sees them all but the private ones.
+  rowFilter: (ctx, p) => `(coalesce(t.scope, 'team') = 'team' or t.owner_id = ${p(ctx.user.id)} or t.created_by = ${p(ctx.user.id)} or (t.scope = 'group' and (${p(ctx.can('setup.customize'))}::boolean or t.team_id = ${p(ctx.membership.team_id ?? '')})))`,
   fields: [
     text('name', 'Name', { required: true, searchable: true, maxLength: 120 }), pick('channel', 'Channel', 'template_channel', { default: 'any', required: true }),
     pick('purpose', 'Purpose', 'message_purpose', { default: 'operational', required: true }),
     pick('language', 'Language', 'language', { default: 'english', required: true }), ref('variant_of_id', 'Language variant of', 'message_template'),
-    pick('folder', 'Folder', 'template_folder'), pick('scope', 'Visibility', 'template_scope', { default: 'team' }),
+    pick('folder', 'Folder', 'template_folder'), pick('scope', 'Visibility', 'template_scope', { default: 'team' }), text('team_id', 'Team', { visibleWhen: { field: 'scope', in: ['group'] } }),
     pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
     text('shortcut', 'Shortcut', { maxLength: 30 }), json('document_ids', 'Files', { listOf: 'document' }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     pick('used_for', 'Sent for', 'template_use', { help: 'The product sends this template by itself for that event, in place of its own words.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'team_id', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
   listColumns: ['name', 'channel', 'purpose', 'language', 'folder', 'approved', 'active'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
@@ -105,6 +108,15 @@ defineObject({
       if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
       if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(?!agency\.|link\.|me\.|(?:member|person)\.(?:first_name|preferred_name))/.test(body)) {
         throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency’s name and the link.');
+      }
+      const channel = String(next.channel ?? existing?.channel ?? 'any'); const scope = next.scope ?? existing?.scope ?? 'team'; const given = (next.used_for === undefined ? existing?.used_for : next.used_for) as string | null | undefined;
+      if (scope === 'group') { const team = String(next.team_id ?? existing?.team_id ?? ''); if (!team || !(await ctx.query(`select 1 from team where agency_id = $1 and id::text = $2`, [ctx.agencyId, team])).length) throw fieldError('team_id', 'Team is required.'); } else if (next.scope !== undefined) next.team_id = null;
+      if (given && scope !== 'team') throw fieldError('scope', 'A template that is sent by itself is for everyone at the agency.');
+      if (given && given.startsWith('push_') !== (channel === 'push')) throw fieldError('used_for', channel === 'push' ? 'Choose what the notification is about.' : 'This choice is for browser notifications.');
+      // It stands on a lock screen that others may read.
+      if (channel === 'push') {
+        if (!given) throw fieldError('used_for', 'Choose what the notification is about.'); const all = `${next.subject === undefined ? existing?.subject ?? '' : next.subject ?? ''}\n${body}`;
+        if (/\{\{\s*(?!agency\.name\s*(?:\||\}\}))/.test(all)) throw fieldError('body', 'A browser notification can only name the agency: others may read the screen.'); if (body.length > 150) throw fieldError('body', 'Use at most 150 characters.');
       }
       if ((next.channel ?? existing?.channel) === 'todo') {
         const title = String(next.subject ?? existing?.subject ?? '').trim();

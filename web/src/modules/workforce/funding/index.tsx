@@ -10,6 +10,7 @@ registerModule({
     { path: '/funding', element: page(() => import('./FundingHome'), 'FundingHome') },
     { path: '/funding/grants/:id', element: page(() => import('./GrantPage'), 'GrantPage') },
     { path: '/funding/flags', element: page(() => import('./FlagsPage'), 'FlagsPage') },
+    { path: '/funding/sources', element: page(() => import('./SourcesPage'), 'SourcesPage') },
     { path: '/funding/settings', element: page(() => import('./SettingsPage'), 'SettingsPage') },
   ],
 });

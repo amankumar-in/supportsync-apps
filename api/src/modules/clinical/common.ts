@@ -62,7 +62,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null };
   else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Complete a task on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n') }; }
   return createRecord(ctx, 'task', {
-    subject: usDays(input.subject).slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
+    subject: usDays(input.subject).slice(0, 250), priority: input.priority, due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });

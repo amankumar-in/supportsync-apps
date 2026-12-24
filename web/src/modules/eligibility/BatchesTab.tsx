@@ -14,7 +14,8 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { Facts, Lead, MoreActions, Nothing, Notice, Status } from '../../ui/Page';
 import { act as actOn } from '../cards/data';
 import { useBatch, useEligibilityOptions, useEligibilityRefresh } from './data';
-import { batchKindLabel, BatchStatusTag, count, errorText, saveCsv, StatusTag } from './shared';
+import { useSaveRows } from '../../platform/save-rows';
+import { batchKindLabel, BatchStatusTag, count, errorText, StatusTag } from './shared';
 import type { Batch, BatchItem } from './types';
 import { DataTable } from '../../platform/DataTable';
 
@@ -126,7 +127,7 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
   const counts = { all: items.length, changed: items.filter((i) => i.changed).length, done: 0, failed: 0, skipped: 0, queued: 0 };
   for (const item of items) counts[item.state] += 1;
   const shown = items.filter((i) => (show === 'all' ? true : show === 'changed' ? i.changed : show === 'problems' ? i.state === 'failed' || i.state === 'skipped' || (i.state === 'done' && i.result !== 'active') : i.state === show));
-  const exportRows = () => saveCsv(
+  const save = useSaveRows(); const exportRows = () => save?.(
     `${batch?.number ?? 'eligibility-batch'}.csv`,
     ['Member', 'Status', 'Result', 'Message', 'Changed since last check'],
     items.map((i) => [i.member_name, STATE_WORDS[i.state], i.result_label ?? '', i.message ?? '', i.changed ? 'Yes' : 'No']),
@@ -138,11 +139,11 @@ function BatchDrawer({ batchId, onClose, onOpenCheck }: { batchId: string | null
     <><Drawer open={Boolean(batchId) && !assigning} onClose={onClose} size={960} destroyOnHidden title={batch ? `Run ${batch.number}` : 'Run'}>
       {isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : error || !batch ? <Nothing title="This run could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, '')}</Nothing> : <>
         <Lead icon={!finished ? 'clock' : batch.failed_count ? 'warning' : 'ok'} tone={!finished ? undefined : batch.failed_count ? 'warn' : 'good'} title={batch.status === 'cancelled' ? `Stopped after ${data.progress.done} of ${data.progress.total}` : !finished ? `${data.progress.done} of ${data.progress.total} checked` : batch.failed_count ? `${count(batch.failed_count, 'member')} without an answer` : batch.total === 0 ? 'No members to check' : `${count(batch.total, 'member')} checked`}
-          actions={<><MoreActions items={[{ key: 'csv', label: 'Export results', onClick: exportRows }, ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
+          actions={<><MoreActions items={[...(save ? [{ key: 'csv', label: 'Export results', onClick: exportRows }] : []), ...(!finished && can('eligibility.run') ? [{ key: 'stop', label: 'Stop this run', danger: true, onClick: () => modal.confirm({ title: 'Stop this run?', content: `${count(waiting, 'member')} not asked about yet will be left out.`, okText: 'Stop run', cancelText: 'Keep running', okButtonProps: { danger: true }, onOk: () => act('cancel') }) }] : [])]} />{finished && (batch.failed_count ?? 0) > 0 && can('eligibility.run') && <Button type="primary" loading={busy === 'retry'} onClick={() => void act('retry')}>Run again</Button>}</>}>
           {[batch.title || batchKindLabel(batch.kind), `Date of service ${formatDate(batch.service_date)}`, formatDateTime(batch.started_at ?? batch.created_at)].join(' · ')}
           {!finished && <Progress percent={data.progress.percent} showInfo={false} aria-label="Progress" />}
         </Lead>
-        <Facts items={[['Active', String(batch.active_count ?? 0)], ['Not active', String(batch.inactive_count ?? 0)], ['Not found', String(batch.not_found_count ?? 0)], ['No answer', String(batch.failed_count ?? 0)], ['Could not be checked', String(batch.skipped_count ?? 0)], ['Changed since the last check', String(batch.changed_count ?? 0)]]} />
+        <Facts items={[['Active', String(batch.active_count ?? 0)], ['Inactive', String(batch.inactive_count ?? 0)], ['Not found', String(batch.not_found_count ?? 0)], ['No answer', String(batch.failed_count ?? 0)], ['Could not be checked', String(batch.skipped_count ?? 0)], ['Changed since the last check', String(batch.changed_count ?? 0)]]} />
         <div className="elig-show"><Choose label="Show" value={show} onChange={(v) => { setShow(String(v)); setPicked([]); }} options={[{ value: 'all', label: `All ${counts.all}` }, { value: 'problems', label: `To follow up ${open.length}` }, { value: 'changed', label: `Changed ${counts.changed}` }]} />{picked.length > 0 && can('task.create') && <Button size="small" onClick={() => setAssigning(true)}>Add {count(picked.length, 'follow-up task')}</Button>}</div>
         <DataTable<BatchItem> opens={{ run: (item) => onOpenCheck(item.check_id!), when: (item) => Boolean(item.check_id) }} cards={['Result', 'Answer']} size="middle" rowKey="member_id" dataSource={shown} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} locale={{ emptyText: <Nothing title="No members" /> }}
           rowSelection={can('task.create') ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]) } : undefined}

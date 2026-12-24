@@ -191,15 +191,3 @@ export function PublishModal({ open, version, needsApproval, onClose, onPublish 
     </Modal>
   );
 }
-
-export function TranslatorModal({ open, formId, onClose, onDone }: { open: boolean; formId: string; onClose: () => void; onDone: (next: FormDetail) => void }) {
-  const { message } = App.useApp();
-  const [name, setName] = useState(''); const [busy, setBusy] = useState(false);
-  return (
-    <Modal title="Record translator review" open={open} onCancel={onClose} okText="Record review" confirmLoading={busy} destroyOnHidden okButtonProps={{ disabled: name.trim().length < 3 }}
-      onOk={async () => { setBusy(true); try { onDone(await act<FormDetail>('record_translator_review', { form_id: formId, reviewer: name.trim() })); message.success('Review recorded'); setName(''); onClose(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } }}>
-      <Form layout="vertical" component="div"><Form.Item label="Translator who reviewed the Spanish" extra="The review holds for the wording as it is now."><Input aria-label="Translator who reviewed the Spanish" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></Form.Item></Form>
-    </Modal>
-  );
-}
-

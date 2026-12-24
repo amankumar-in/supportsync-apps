@@ -13,7 +13,7 @@ export const POSITIONS: Position[] = [
   { key: 'ready', label: 'Ready to bill', about: 'Passed the checks and is on no claim yet.' },
   { key: 'draft', label: 'On a draft claim', about: 'On a claim that nobody approved yet.' },
   { key: 'approved', label: 'Approved', about: 'On an approved claim that was not sent yet.' },
-  { key: 'submitted', label: 'Sent', about: 'On a claim that was sent. The payer has not taken it in yet.' },
+  { key: 'submitted', label: 'Submitted', about: 'On a claim that was submitted. The payer has not taken it in yet.' },
   { key: 'accepted', label: 'Accepted', about: 'The payer took the claim in and has not decided it.' },
   { key: 'rejected', label: 'Rejected', about: 'The claim was turned back before the payer processed it.' },
   { key: 'processed', label: 'Processed, not posted', about: 'The payer decided the claim. Nothing is posted for this charge yet.' },

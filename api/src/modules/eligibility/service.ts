@@ -2,6 +2,7 @@
 // payer's connection, read the 271, store both with who asked and when, update the coverage, and
 // tell the care manager when something changed. Also batches and the monthly re-check.
 import { reachOf } from '../../platform/staff-roles.js';
+import { intervalFor, readRules, ruleDue, type RecheckRule } from './schedules.js';
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -51,6 +52,9 @@ export interface EligibilitySettings {
   recheckDays: number;
   /** Re-check every active member at the start of each month. */
   monthlyRecheck: boolean;
+  scheduleApprovedBy: string | null;
+  /** Re-check rules per payer and program. */
+  rules: RecheckRule[];
   /** Check members this many days before an appointment, every morning. Empty: never. */
   appointmentDays: number | null;
   /** Service type codes asked about when the person running the check does not choose. */
@@ -82,6 +86,8 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     transport: isTransportName(raw?.transport) ? raw!.transport as TransportName : isTransportName(envTransport) ? envTransport : 'simulator',
     recheckDays: Number.isFinite(days) && days >= 1 && days <= 365 ? Math.floor(days) : 30,
     monthlyRecheck: raw?.monthlyRecheck !== false,
+    scheduleApprovedBy: typeof raw?.scheduleApprovedBy === 'string' ? raw.scheduleApprovedBy : null,
+    rules: readRules(raw?.recheckRules),
     appointmentDays: raw?.appointmentDays === null ? null : Number.isInteger(raw?.appointmentDays) && (raw!.appointmentDays as number) >= 1 && (raw!.appointmentDays as number) <= 14 ? raw!.appointmentDays as number : 2,
     defaultServiceTypes: types.length ? types : ['30'],
     fallbackAssigneeId: typeof raw?.fallbackAssigneeId === 'string' ? raw.fallbackAssigneeId : null,
@@ -119,6 +125,8 @@ export interface RunInput {
   force?: boolean;
   batchId?: string | null;
   reason?: 'on_demand' | 'recheck' | 'batch' | 'monthly';
+  /** A check of an automatic run: who approved the schedule it follows (ELIG-089). */
+  scheduledBy?: string | null;
   /** The system is acting on its own (batches and the monthly job): skip the per-person permission checks. */
   system?: boolean;
   background?: boolean;
@@ -361,7 +369,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const key = clientKey ? `k:${String(input.idempotencyKey).slice(0, 120)}` : `a:${ctx.user.id}:${String(member.id)}:${String(payer.id)}:${serviceDate}:${typesKey}`;
   const base = {
     ...(input.leadId ? { lead_id: member.id } : { member_id: member.id }), payer_id: payer.id, coverage_id: coverage?.id ?? null, service_date: serviceDate, service_date_to: input.serviceDateTo && dateOnly(input.serviceDateTo) !== serviceDate ? dateOnly(input.serviceDateTo) : null, service_type: serviceTypes.join(','),
-    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
+    status: 'pending', method: transport, test_check: practice, run_at: startedAt.toISOString(), ...(input.scheduledBy !== undefined ? { scheduled_by: input.scheduledBy ?? '' } : input.system && input.reason === 'monthly' ? {} : { run_by: ctx.user.id }),
     idempotency_key: key, batch_id: input.batchId ?? null, run_reason: input.reason ?? 'on_demand', subscriber_id_sent: prepared.subscriberId,
   };
   const claimed = await claim(ctx, key, clientKey, Boolean(input.force), () => createRecord(ctx, 'eligibility_check', base, { system: true }));
@@ -674,7 +682,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
         try {
           const result = await runCheck(ctx, {
             memberId: item.member_id, payerId: str(batch.payer_id) || null, serviceDate: dateOnly(batch.service_date), serviceTypes, batchId, system: true, background: true,
-            reason: monthly ? 'monthly' : 'batch', idempotencyKey: `batch:${batchId}:${item.member_id}`,
+            reason: monthly ? 'monthly' : 'batch', ...((batch.criteria as Row | null)?.automatic ? { scheduledBy: settings.scheduleApprovedBy } : {}), idempotencyKey: `batch:${batchId}:${item.member_id}`,
           }, deps);
           const status = str(result.check.status);
           next.check_id = result.check.id; next.result = status; next.result_label = statusLabels[status] ?? status; next.message = str(result.check.headline) || null; next.changed = result.changes.length > 0;
@@ -789,26 +797,30 @@ export async function runMonthlyRecheck(at: Date = now(), deps: ServiceDeps = {}
   return started;
 }
 
-/**
- * Members with an appointment in the coming days are checked each morning, for the month of the visit, unless that month was
- * already answered within the days the agency chose. The batch says it was automatic; its results show on the day sheet and the visit.
- */
 export async function askForStaleRechecks(at: Date = now(), options: { agencyIds?: string[] } = {}): Promise<number> {
   let made = 0;
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);
   for (const agency of agencies) await inAgency(agency.id, async () => {
     try {
       const ctx = await systemContext(agency.id); if (!ctx) return;
-      const today = todayIn(agency.timezone, at); const before = addCalendarDays(today, -eligibilitySettings(ctx).recheckDays);
+      const today = todayIn(agency.timezone, at); const settings = eligibilitySettings(ctx);
+      // The shortest interval in use narrows the search; each member is then held to the interval of their payer and program.
+      const own = await query<{ days: number | null }>(`select min(eligibility_recheck_days)::int as days from o_payer where agency_id = $1 and deleted_at is null`, [agency.id]);
+      const shortest = Math.min(settings.recheckDays, own[0]?.days ?? settings.recheckDays, ...settings.rules.map((r) => (r.on && r.intervalDays) || settings.recheckDays));
       // Members with an open case whose newest answer has passed the interval. Checks never run are the monthly run's work.
-      const stale = await query<{ coverage_id: string; member_id: string; verified: string; care_manager_id: string | null; episode_id: string; payer: string }>(
-        `select distinct on (c.member_id) c.id as coverage_id, c.member_id, to_char(c.last_verified_on, 'YYYY-MM-DD') as verified, e.care_manager_id, e.id as episode_id, coalesce(p.short_name, p.name) as payer
+      const stale = await query<{ coverage_id: string; member_id: string; verified: string; care_manager_id: string | null; episode_id: string; payer: string; payer_id: string; payer_days: number | null; programs: string[] }>(
+        `select distinct on (c.member_id) c.id as coverage_id, c.member_id, to_char(c.last_verified_on, 'YYYY-MM-DD') as verified, e.care_manager_id, e.id as episode_id, coalesce(p.short_name, p.name) as payer, p.id as payer_id, p.eligibility_recheck_days::int as payer_days,
+                array(select distinct x.program_id from o_episode x where x.agency_id = c.agency_id and x.member_id = c.member_id and x.deleted_at is null and coalesce(x.stage, '') <> 'closed' and x.program_id is not null) as programs
            from o_coverage c join o_payer p on p.id = c.payer_id join o_episode e on e.agency_id = c.agency_id and e.member_id = c.member_id and e.deleted_at is null and coalesce(e.stage, '') <> 'closed'
-          where c.agency_id = $1 and c.last_verified_on < $2::date and ${coverageInUseSql('c', '$3::date')} order by c.member_id, coalesce(c.rank, 1) limit 200`, [agency.id, before, today]);
+          where c.agency_id = $1 and c.last_verified_on < $2::date and ${coverageInUseSql('c', '$3::date')} order by c.member_id, coalesce(c.rank, 1) limit 1000`, [agency.id, addCalendarDays(today, -shortest), today]);
       const { createTask } = await import('../clinical/common.js');
+      // The intake coordinator asks; without one, the care manager.
+      const [intake] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [agency.id]);
       for (const row of stale) {
-        if (!row.care_manager_id) continue;
-        await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: row.care_manager_id, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
+        const interval = intervalFor(settings.rules, row.payer_id, row.programs) ?? row.payer_days ?? settings.recheckDays;
+        const assignee = intake?.user_id ?? row.care_manager_id;
+        if (!assignee || row.verified >= addCalendarDays(today, -interval)) continue;
+        await createTask(ctx, { subject: `Check eligibility again with ${row.payer}`, assignee_id: assignee, member_id: row.member_id, episode_id: row.episode_id, due_date: today, source: 'Eligibility', source_key: `eligibility:${row.coverage_id}:stale:${row.verified}` });
         made += 1;
       }
     } catch (error) { console.error('Re-check tasks failed for agency', agency.id, (error as Error).message); }
@@ -816,6 +828,61 @@ export async function askForStaleRechecks(at: Date = now(), options: { agencyIds
   return made;
 }
 
+/** The members with a scheduled or confirmed visit in the coming business days, by the month of the visit. */
+async function upcomingVisits(agency: { id: string; timezone: string }, days: number, at: Date): Promise<Map<string, Map<string, string | null>>> {
+  // The days are business days: on a Friday, one day ahead is Monday.
+  const { addBusinessDays } = await import('../workflow/calendar.js'); const { agencySetup } = await import('../workflow/store.js');
+  const last = addBusinessDays(todayIn(agency.timezone, at), days, (await agencySetup(agency.id)).calendar); const to = new Date(Date.parse(`${last}T00:00:00Z`) + 2 * 86_400_000);
+  const { loadRows, expandRows } = await import('../scheduling/events.js');
+  const rows = await loadRows(agency.id, at, to, { where: `t.kind = 'appointment' and t.status in ('scheduled', 'confirmed')` });
+  const { instances } = await expandRows(agency.id, rows, at, to, agency.timezone);
+  const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter(Boolean))] as string[];
+  const asks = new Map((typeIds.length ? await query<{ id: string; codes: string }>(`select id, eligibility_service_types as codes from o_appointment_type where agency_id = $1 and id = any($2::uuid[]) and eligibility_service_types is not null`, [agency.id, typeIds]) : []).map((t) => [t.id, t.codes]));
+  // Per month of the visit, each member with the service types their first visit's type asks about, or none.
+  const visits = new Map<string, Map<string, string | null>>();
+  for (const i of instances) {
+    const day = todayIn(agency.timezone, i.start);
+    if (day > last) continue;
+    for (const m of [i.row.member_id, ...(i.row.roster ?? []).filter((r) => r.status === 'enrolled').map((r) => r.member_id)]) if (m) { const month = visits.get(day.slice(0, 7)) ?? new Map<string, string | null>(); visits.set(day.slice(0, 7), month); month.set(m, month.get(m) ?? asks.get(String(i.row.appointment_type_id)) ?? null); }
+  }
+  return visits;
+}
+
+/** The runs the agency set up per payer and program, once on each day they are due. */
+export async function runRecheckRules(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
+  const started: string[] = [];
+  for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) await inAgency(agency.id, async () => {
+    const ctx = await systemContext(agency.id); if (!ctx) return; const today = todayIn(agency.timezone, at);
+    for (const rule of eligibilitySettings(ctx).rules) {
+      try {
+        if (!ruleDue(rule, today, hourIn(agency.timezone, at))) continue;
+        const [first] = await query(`insert into startup_step (key, agency_id, done_at) values ($1, $2, $3) on conflict do nothing returning 1`, [`recheck_rule:${rule.id}:${today}`, agency.id, at]);
+        if (!first) continue;
+        await query(`delete from startup_step where agency_id = $1 and key like 'recheck_rule:%' and done_at < $2`, [agency.id, new Date(at.getTime() - 40 * 86_400_000)]);
+        const visits = rule.every === 'before_visit' ? await upcomingVisits(agency, rule.daysBefore ?? 2, at) : new Map([[today.slice(0, 7), null]]);
+        const [payer] = await query<{ name: string }>(`select coalesce(short_name, name) as name from o_payer where agency_id = $1 and id = $2 and deleted_at is null`, [agency.id, rule.payerId]);
+        if (!payer) continue;
+        for (const [month, members] of visits) {
+          // Nobody already answered today is asked again.
+          const ids = (await query<{ id: string }>(`select distinct c.member_id as id from o_coverage c where c.agency_id = $1 and c.payer_id = $2 and ${coverageInUseSql('c', '$3::date')}
+              and ($4::uuid[] is null or c.member_id = any($4::uuid[]))
+              and ($5::uuid is null or exists (select 1 from o_episode e where e.agency_id = c.agency_id and e.member_id = c.member_id and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and e.program_id = $5))
+              and not exists (select 1 from o_eligibility_check k where k.agency_id = c.agency_id and k.member_id = c.member_id and k.deleted_at is null and k.active is not null and to_char(k.service_date, 'YYYY-MM') = $6 and k.created_at > $7)`,
+          [agency.id, rule.payerId, today, members ? [...members.keys()] : null, rule.programId, month, new Date(at.getTime() - 86_400_000)])).map((r) => r.id);
+          if (!ids.length) continue;
+          const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Scheduled: ${payer.name}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
+          started.push(batch.id);
+        }
+      } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Scheduled eligibility check failed for agency', agency.id, (error as Error).message); }
+    }
+  });
+  return started;
+}
+
+/**
+ * Members with an appointment in the coming days are checked each morning, for the month of the visit, unless that month was
+ * already answered within the days the agency chose. The batch says it was automatic; its results show on the day sheet and the visit.
+ */
 export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = {}, options: { agencyIds?: string[]; start?: boolean } = {}): Promise<string[]> {
   const started: string[] = [];
   for (const agency of await query<{ id: string; timezone: string }>(`select id, timezone from agency where ${moduleOn('id', 'eligibility')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null])) await inAgency(agency.id, async () => {
@@ -826,23 +893,16 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
       const [first] = await query(`insert into startup_step (key, agency_id) values ($1, $2) on conflict do nothing returning 1`, [`appointment_eligibility:${today}`, agency.id]);
       if (!first) return;
       await query(`delete from startup_step where agency_id = $1 and key like 'appointment_eligibility:%' and done_at < $2`, [agency.id, new Date(at.getTime() - 30 * 86_400_000)]);
-      // The days are business days: on a Friday, one day ahead is Monday.
-      const { addBusinessDays } = await import('../workflow/calendar.js'); const { agencySetup } = await import('../workflow/store.js'); const last = addBusinessDays(today, days, (await agencySetup(agency.id)).calendar); const from = at; const to = new Date(Date.parse(`${last}T00:00:00Z`) + 2 * 86_400_000);
-      const { loadRows, expandRows } = await import('../scheduling/events.js');
-      const rows = await loadRows(agency.id, from, to, { where: `t.kind = 'appointment' and t.status in ('scheduled', 'confirmed')` });
-      const { instances } = await expandRows(agency.id, rows, from, to, agency.timezone);
-      const visits = new Map<string, Set<string>>();
-      for (const i of instances) {
-        const day = todayIn(agency.timezone, i.start);
-        if (day > last) continue;
-        for (const m of [i.row.member_id, ...(i.row.roster ?? []).filter((r) => r.status === 'enrolled').map((r) => r.member_id)]) if (m) visits.set(day.slice(0, 7), (visits.get(day.slice(0, 7)) ?? new Set()).add(m));
-      }
+      const visits = await upcomingVisits(agency, days, at);
       for (const [month, members] of visits) {
-        const done = new Set((await query<{ member_id: string }>(`select distinct member_id from o_eligibility_check where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and to_char(service_date, 'YYYY-MM') = $3 and active is not null and created_at > $4`, [agency.id, [...members], month, new Date(at.getTime() - settings.freshDays * 86_400_000)])).map((r) => r.member_id));
-        const ids = (await query<{ id: string }>(`select m.id from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null and exists (select 1 from o_coverage c where c.member_id = m.id and c.deleted_at is null and coalesce(c.status, 'active') = 'active')`, [agency.id, [...members].filter((m) => !done.has(m))])).map((r) => r.id);
-        if (!ids.length) continue;
-        const batch = await createBatch(ctx, { kind: 'members', memberIds: ids, serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Automatic: appointments in the next ${count(days, 'day')}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
-        started.push(batch.id);
+        const done = new Set((await query<{ member_id: string }>(`select distinct member_id from o_eligibility_check where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and to_char(service_date, 'YYYY-MM') = $3 and active is not null and created_at > $4`, [agency.id, [...members.keys()], month, new Date(at.getTime() - settings.freshDays * 86_400_000)])).map((r) => r.member_id));
+        const ids = (await query<{ id: string }>(`select m.id from o_member m where m.agency_id = $1 and m.id = any($2::uuid[]) and m.deleted_at is null and exists (select 1 from o_coverage c where c.member_id = m.id and c.deleted_at is null and coalesce(c.status, 'active') = 'active')`, [agency.id, [...members.keys()].filter((m) => !done.has(m))])).map((r) => r.id);
+        // One run for each set of service types the visits ask about.
+        for (const codes of new Set(ids.map((id) => members.get(id) ?? null))) {
+          const mine = ids.filter((id) => (members.get(id) ?? null) === codes);
+          const batch = await createBatch(ctx, { kind: 'members', memberIds: mine, ...(codes ? { serviceTypes: codes.toUpperCase().split(/[\s,;]+/).filter(Boolean) } : {}), serviceDate: month === today.slice(0, 7) ? today : `${month}-01`, title: `Automatic: appointments in the next ${count(days, 'day')}` }, { system: true, ...(options.start === false ? { start: false } : {}) }, deps);
+          started.push(batch.id);
+        }
       }
     } catch (error) { if (!(error instanceof HttpError && error.statusCode === 400)) console.error('Appointment eligibility check failed for agency', agency.id, (error as Error).message); }
   });
@@ -857,6 +917,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runMonthlyRecheck().then((ids) => { if (ids.length) log.info({ batches: ids.length }, 'Monthly eligibility re-check started'); }).catch((error: Error) => log.error({ error: error.message }, 'Monthly eligibility re-check failed'));
     askForStaleRechecks().catch((error: Error) => log.error({ error: error.message }, 'Eligibility re-check tasks failed'));
     escalateChanges().catch((error: Error) => log.error({ error: error.message }, 'Coverage change escalation failed'));
+    runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));

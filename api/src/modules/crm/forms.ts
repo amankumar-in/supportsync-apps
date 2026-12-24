@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { enterAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
+import { newChallenge, passChallenge } from '../../lib/challenge.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldError, forbidden, notFound } from '../../lib/errors.js';
@@ -171,7 +172,7 @@ export async function showForm(token: string, lang: Lang = 'en') {
     return { key: q.key, label: q.label || (q.key === 'need' && kindOf(c) === 'partner' ? 'Message' : f?.label) || q.key, type: f?.type ?? 'text', required: q.required === true, hidden: q.hidden === true, param: q.param, showIf: q.showIf, once: q.once,
       options: f?.picklist ? (await picklistOptions(form.agency_id, f.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) : undefined };
   }));
-  return { ...said, lang: 'en' as Lang, consentText: c.consentText || DEFAULT_CONSENT, questions };
+  return { ...said, lang: 'en' as Lang, consentText: c.consentText || DEFAULT_CONSENT, questions, challenge: newChallenge(token) };
 }
 
 const shown = (q: Question, answers: Record<string, unknown>) => { if (!q.showIf) return true; const given = answers[q.showIf.key]; return Array.isArray(given) ? given.includes(q.showIf.value) : String(given ?? '') === q.showIf.value; };
@@ -212,6 +213,7 @@ export async function submitForm(token: string, raw: Record<string, unknown>, fr
   const site = typeof raw.referrer === 'string' && /^[a-z0-9.-]{3,100}$/i.test(raw.referrer) ? raw.referrer.toLowerCase() : null;
   const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: [facts.source_detail ?? form.name, site && `from ${site}`].filter(Boolean).join(' · ').slice(0, 250), campaign_id: c.campaignId ?? undefined, ...(kindOf(c) === 'member' && c.programId ? { program_id: c.programId } : {}), consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
   await checkRecord(ctx, 'lead', null, { status: 'new', ...lead }, { system: true });
+  await passChallenge(form.agency_id, token, raw.challenge);
   await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, ...(site ? { referrer: site } : {}), consent: true, consent_text: wording, consent_at: now().toISOString() } });
   await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
   return { ok: true };

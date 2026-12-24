@@ -68,7 +68,7 @@ export interface AppointmentType {
   allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; online_bookable: boolean | null; default_reminders: Reminder[] | null; note_type: string | null;
 }
 export interface Resource { id: string; name: string; type: string; site_id: string | null; capacity: number | null; features: string[] | null; color: string | null; allow_double_booking: boolean | null }
-export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; calendar_id: string | null; color: string | null }
+export interface StaffInfo { id: string; name: string; image: string | null; title: string | null; credentials: string | null; team_id: string | null; languages: string[] | null; specialties?: string[] | null; populations?: string[] | null; calendar_id: string | null; color: string | null }
 
 export interface ScheduleSet { name: string; staff_ids: string[]; resource_ids: string[] }
 export interface SavedFilters {

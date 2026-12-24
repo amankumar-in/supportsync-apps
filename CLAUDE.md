@@ -130,6 +130,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Work without a connection** (`modules/offline`): one store, one outbox and one list of received items for the whole product; no module keeps its own copy on a device. What can be made offline is a kind (`registerOfflineKind` in `offline/kinds.ts`)
   that runs the function of its screen inside one transaction with its line in the list, so each item counts exactly once. What cannot be saved is never dropped: changed meanwhile goes to its author, no longer allowed goes to a supervisor. A device keeps only a visit the person
   chose, for 24 hours, and never a tagged record, a confidential address or a safety hold (`offline/pack.ts`). The role needs `offline.use`, which no role has by itself; a trainee never. Whatever ends a person's access calls `removeDevices`. Signatures and care tasks need a connection.
+- **A person's own record** (`ctx.ownMembers`, their own and that of whoever they act for on the member website) opens to nobody through their staff role, whatever the role, and they change nothing in it: the engine asks (`accessSql`, `mayPutMembers`). A list written by hand gets it with `openSql`.
+- A safety hold is lifted only by a supervisor or the Safety Administrator (`lockOf` in `platform/staff-roles.ts`). Contact details do not change on the member website while it stands.
+- Every address that answers without a sign-in is named in `OPEN` (`app.ts`). Any other one that sends an answer without having asked who is there is stopped by `refuseUnrecognized`.
+- A code goes to no phone number that more than one person shares (`messaging/send.ts`).
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
   Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member and writes the choice in the audit trail; every other save refuses.
   A step that saves as the system asks first: `mayPutMembers` for an entry in the calendar, `assertSubject` for a letter, form or signature request, `getRecord(ctx, 'member', id)` for the rest.
@@ -156,6 +160,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   only `/api/session` and signing out (`OPEN_AUTH` in `app.ts`), so every area with a sign-in mounts `ScreenLock`. Whatever changes a way to sign in asks `mayChangeWays` and tells the person (`tellStaff`).
 - **Support access** (`platform-console/support-access.ts`): an Operator opens an agency's records only with that agency's approval, a passkey and an end within 4 hours. Operators need the same second step at sign-in as staff (`secondStepLacks`). `ctx.support` then only reads: `supportMay` lets through reads and lists, never a file, export, setup page or the AI, and `supportAnswers` stops every answer that is
   a file. Each request is in the agency's audit trail with the number of the access. A step of an Operator on `/api/console/agencies/:id/…` of a real agency names the agency's written request (`reference_needed`) and needs training and agreements on record (`assertPapers`).
+- **Trainees** (`platform/trainee-grants.ts`): a safety hold closes the member to a trainee, and approvals for tags never include one. Their supervisor of record opens one member by named tags until a day within the placement
+  (`workforce/trainee-grants.ts`). `approvedTags(ctx, memberId)` needs the member to count such a grant. A step that sends something outside calls `assertMaySend`, which gives it to the supervisor.
 - **Roles** (`platform/staff-roles.ts`): the main role (`membership.role_id`) names a person's work and decides where work is routed; additional roles with dates (`staff_role`) only add to what they may do. Whether somebody may do a thing is `ctx.can`, and in SQL `held_permissions(m.agency_id, m.user_id)`, never `r.permissions`;
   how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
   Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. Nobody approves their own request.
@@ -295,6 +301,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **A service that a plan and a grant share** (`workforce/funding/double-funding.ts`) gets a flag; one person proposes one of four outcomes and a second decides. It changes no claim. A charge a grant pays for is held (`paidElsewhere` in `billing/lines.ts`).
   Every cost on a grant passes `awardProblem` (`award-room.ts`): the period, the budget line and the award. A report already sent whose figures change is marked with `markReports`.
+- **Who may give a preventive benefit** (`workforce/worker-rules.ts`, `worker-files.ts`): how a community health worker, doula or asthma worker qualifies is one record, `program_qualification`; certificates, CPR, training and enrollments are read from where they are kept.
+  The staff page, the assignment dialog and the charge check ask there. A picker that offers only the records of a person chosen in the same form sets `offers` on the field.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
@@ -308,6 +316,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
 - **Grievances**: who decides (`handled_by`) is set from the member's plan requirement when a grievance is filed; on the plan's way staff record the filing, the plan's decision and later levels, and the clocks count from the filing.
   The last day to appeal, and until when services can continue, come from `appealDates` (`modules/compliance/appeals.ts`): do not count them elsewhere. Letters start from the active letter template with that use (`letter_use`) in the member's written language.
+- **Forms outside the chart** (`modules/forms/open.ts`): a form opened to the public waits under Assessments, From website, until somebody with `intake.mailbox` files it to a member. Every public page that takes entries uses the
+  product's own check against robots (`lib/challenge.ts`); only `/book/`, `/f/` and `/web-form/` may stand inside another website, never a private link. A form on the agency's own PDF is filled, signed and filed by `forms/own-pdf.ts`.
+  A form speaks the languages of `forms-eval.ts`, each read by a named translator before it is published. Text on any PDF is drawn with `drawLine` and `linesFor` (`lib/any-script.ts`), or other scripts come out as question marks.
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
@@ -321,6 +332,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Forms of health plans and the state** live in one library (`modules/planforms/library`, console > Plan forms): each edition by its fingerprint, the boxes read from the PDF, and a map a named person decided box by box and a
   second one approved. The matcher only proposes (`matcher.ts`; its test is the quality floor). An active map never changes; a form keeps the map it was started on (`form_map_id`). What a box can be filled from is the closed list in `library/fields.ts`.
   The way to a plan is the entry "Plan forms" of the route register (`planforms/routes-register.ts`), every send goes on the one list of sent documents (`planforms/steps.ts`, `ledger`), and a form worked by hand uses the same fields and steps.
+  Which form a plan asks for, by when and with how much notice is a selection rule (`planforms/selection.ts`, console > Plan forms > Selection rules): proposed until a named person approves it, and only then used by a real agency. What another record
+  says differently and what the assistant offers stand beside a box (`suggestions`), never in it: `save` under `asAssistant` only suggests.
   A real agency gives a plan a completed copy or an electronic signature only with the plan's written word on the payer; until then it copies the values onto the plan's own form (`copy-sheet.ts`).
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
@@ -333,7 +346,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
   name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
-- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
+- After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies. What a `useQuery` asks never counts as a change, also as a POST.
 
 ## Actions and the assistant
 The assistant (`api/src/modules/assistant`) does in chat what the person could do by clicking: through the same routes, with their session,
@@ -412,6 +425,7 @@ Medication administration works the same way and is chosen per program; orders a
 the member is one list: a confirmed medication order updates its line, and stopping the order can stop the line.
 
 The time clock and expenses are also switches (`feature.time_clock`, `feature.expenses`), and the clock is turned on per person. It is one button; signing in or out says nothing about hours.
+Cost codes (`time/cost-codes.ts`) are the agency's own list, on Admin > Funding sources and cost codes: a form uses `CostCodeField` (hidden without codes), a save `checkCostCode`, a new charge or entry `defaultCostCode`. A plan's funding source is made with the payer, a grant's with the grant.
 Approved hours nobody split by funding source become staff time "Not assigned" under the agency's own funds. Time off is one record: the `out_of_office` entry says when, its
 `time_off_request` holds the reason and the decision (`workforce/time-off.ts` keeps them in line). Why somebody is off (`privateOf` on the field) is read by them, their
 supervisor and who manages staff, HR or pay; everyone else reads that they are off. Open cases per person are counted only by `caseCounts` in `workforce/caseloads.ts`, led and backup apart. Clocked time

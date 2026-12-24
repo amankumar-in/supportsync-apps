@@ -160,6 +160,9 @@ export async function inquireStatus(ctx: Ctx, claimIds: string[]): Promise<{ res
   const unsent = claims.filter((c) => !SENT.includes(String(c.status)) && c.status !== 'rejected');
   if (unsent.length) throw badRequest(`Claim ${unsent[0]!.number} has not been sent, so the payer has nothing to report on it.`);
   if (new Set(claims.map((c) => c.payer_id)).size > 1) throw badRequest('Ask one payer at a time: these claims went to different payers.');
+  // One question names one billing provider, so claims of several providers are asked in turn.
+  const billers = [...new Set(claims.map((c) => (c.billing_provider_id as string | null) ?? ''))];
+  if (billers.length > 1) { const got = []; for (const b of billers) got.push(...(await inquireStatus(ctx, claims.filter((c) => (c.billing_provider_id ?? '') === b).map((c) => String(c.id)))).results); return { results: got }; }
   const payer = (await find(ctx, 'payer', claims[0]!.payer_id))!; const payerId = String(payer.id);
   const gate = await sendGate(ctx.agency, { what: 'claims', payerId });
   if (gate.go === 'stop') throw conflict(`${gate.message ?? 'Nothing was sent.'} Ask by phone or on the payer’s portal, and record the answer on the claim.`);

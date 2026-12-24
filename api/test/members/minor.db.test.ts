@@ -61,6 +61,7 @@ describe.skipIf(!url)('facts about a minor', () => {
     await set(true, 'ZZTEST the member names them as safe');
     const apart = await engine.getRecord(admin, 'member_contact', helper.id);
     expect(apart).toMatchObject({ outside_safety_hold: true, outside_safety_hold_by: admin.user.id });
+    await db.query(`update membership set role_id = (select id from role where agency_id = $1 and key = 'supervisor') where agency_id = $1 and user_id = $2`, [admin.agency.id, admin.user.id]); // An administrator lifts no hold.
     await engine.updateRecord(admin, 'member', m.id, { safety_hold: false, safety_hold_reason: 'ZZTEST lifted' });
     expect(await engine.getRecord(admin, 'member_contact', helper.id)).toMatchObject({ outside_safety_hold: false, outside_safety_hold_on: null, outside_safety_hold_by: null });
   });

@@ -37,6 +37,7 @@ route('GET /api/messaging/me', 'get_my_message_signature', 'Get my email block a
 route('PATCH /api/messaging/me', 'update_my_away_notice', 'Change my email block or out-of-office', 'change', 'Changes the current user\'s message signature text or out-of-office with cover.', { fields: { outOfOffice: 'from, until, coverUserId or coverQueueId, note' } });
 route('GET /api/messaging/notifications', 'list_my_notifications', 'List my notifications', 'read', 'Lists the current user\'s notifications.', { fields: { filter: 'all, unread, assigned, mentions, bookmarked, archived or snoozed' } });
 route('GET /api/messaging/notification-preferences', 'get_notification_preferences', 'Get my notification preferences', 'read', 'Returns how the current user is notified for each kind of event.');
+route('GET /api/messaging/push-words', 'get_browser_notification_words', 'Words of a browser notification', 'read', 'The words the person’s browser shows for their newest notification.');
 route('PATCH /api/messaging/notification-preferences', 'update_notification_preferences', 'Change my notification preferences', 'change', 'Changes the current user\'s notification choices, quiet hours and pause.', { fields: { digestHour: 'hour of the daily summary, 0 to 23', events: 'per event: in_app, email, push' } });
 
 route('GET /api/messaging/broadcasts', 'list_broadcasts', 'List bulk messages', 'read', 'Lists broadcasts and their counts.');
