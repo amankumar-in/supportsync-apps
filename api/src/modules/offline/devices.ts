@@ -51,6 +51,12 @@ defineAction({
 });
 
 defineAction({
+  name: 'check_offline_password', title: 'Check a password for offline work', effect: 'read', permission: ['offline.use'], description: 'Whether a password may open the work kept on a device. It is only checked here; the device keeps no copy of it, and neither do we.',
+  input: z.object({ password: z.string().max(200).describe('The password the person chose for this device.') }),
+  run: async (ctx, i) => { assertMayKeep(ctx); const problem = await passwordProblem(i.password, { userId: ctx.user.id }); if (problem) throw fieldError('password', problem); return { ok: true }; },
+});
+
+defineAction({
   name: 'unlock_offline_device', title: 'Open offline storage on this device', effect: 'change', permission: [], description: 'Gives the signed-in person the server’s half of the key of their own device. A device that was removed gets nothing and erases what it keeps.',
   input: z.object(deviceInput),
   run: async (ctx, i) => {

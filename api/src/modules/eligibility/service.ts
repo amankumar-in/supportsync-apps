@@ -452,7 +452,7 @@ export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { 
   const differences = identityDifferences(member, coverage, asked.subscriberId, parsed);
   const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
   if (!belongsTo(asked.traceNumber, traces, differences)) {
-    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
+    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
     return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
   }
   const previous = asked.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);

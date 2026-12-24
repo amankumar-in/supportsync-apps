@@ -34,7 +34,7 @@ import { registerRequestKeys } from './platform/request-keys.js';
 import { registerHandover } from './modules/documents/handover.js';
 
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
-const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/messaging/unsubscribe/', 'public'], ['/api/status', 'public'], ['/api/portal/face', 'public'], ['/api/portal/recovery/', 'sign-in'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
+const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/v1/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/messaging/unsubscribe/', 'public'], ['/api/status', 'public'], ['/api/portal/face', 'public'], ['/api/portal/recovery/', 'sign-in'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
@@ -68,6 +68,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
+      // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
+      : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
       : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });

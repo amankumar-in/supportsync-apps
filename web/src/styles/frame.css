@@ -183,3 +183,6 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .sh-viewers { display: inline-flex; align-items: center; min-height: 28px; margin-inline-start: var(--ss-8); padding: 0; border: 0; background: none; cursor: pointer; }
 .sh-viewers .ant-avatar + .ant-avatar { margin-inline-start: calc(var(--ss-4) * -1); }
 .sh-viewers .is-editing { outline: 2px solid var(--ant-color-primary); }
+
+.ss-printed-by { display: none; }
+@media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: 9px; color: #333; } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
