@@ -64,7 +64,7 @@ describe.skipIf(!url)('documents shared and arriving', () => {
     await expect(act(ana, 'invite_to_document', { document_id: doc.id, emails: ['pat@elsewhere.example.org'], days: 7 })).rejects.toThrow(/domain/);
     await expect(act(ana, 'invite_to_document', { document_id: doc.id, emails: ['pat@notpartner.example.org'], days: 7 })).rejects.toThrow(/domain/);
     const about = await add(ana, 'about.pdf', { memberId: member.id });
-    await expect(act(ana, 'invite_to_document', { document_id: about.id, emails: ['pat@partner.example.org'], days: 7 })).rejects.toThrow(/about a member/);
+    await expect(act(ana, 'invite_to_document', { document_id: about.id, emails: ['pat@partner.example.org'], days: 7 })).rejects.toThrow(/Member and sensitive documents/);
     const { path } = await act(ana, 'invite_to_document', { document_id: doc.id, emails: ['Pat@Partner.example.org'], days: 7 }); const token = path.split('/').pop();
     const at = `/api/public/files/${token}`;
     const closed = await post(at, {}); expect(closed.statusCode).toBe(401); expect(closed.json().code).toBe('email_needed'); expect(closed.body).not.toContain('flyer');

@@ -125,7 +125,10 @@ describe.skipIf(!url)('forms', () => {
 
     const id = await published([{ key: 'rel', type: 'lookup', label: 'Relative', lookup: { object: 'member' } }]);
     const one = (await start(id)).b.response;
-    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } })).s).toBe(400);
+    // The care manager in training sees only the forms they started, so they get one of their own.
+    const theirs = (await start(id, 'toni')).b.response;
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: {} })).s).toBe(404);
+    expect((await request('toni', 'PATCH', `/api/clinical/responses/${theirs.id}`, { answers: { rel: { id: hidden.id, name: 'x' } } })).s).toBe(400);
     // The name comes from the record, never from what was sent.
     const chosen = await request('ana', 'PATCH', `/api/clinical/responses/${one.id}`, { answers: { rel: { id: member.id, name: 'made up' } } });
     expect(chosen.b.response.answers.rel.name).toContain('Formperson');
