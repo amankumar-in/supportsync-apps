@@ -106,11 +106,11 @@ export const VISIT_SETTING_NOTES: Record<string, string> = {
   opensMinutesBefore: 'Proposed default (15 minutes). Not confirmed.',
   closesHoursAfter: 'Proposed default (24 hours). Not confirmed.',
   joinButtonMinutes: 'Proposed default (10 minutes).',
-  identifiersRequired: 'Off unless a program requires it. One county therapy program in the research asks for two.',
+  identifiersRequired: 'Off unless a program requires it.',
   onWithdraw: 'Proposed default (ask the member). Not confirmed.',
-  keep: 'No retention period is set by the law sources on file. Your lawyer sets it. Not confirmed.',
+  keep: 'No retention period is set by law. Ask your lawyer to set one. Not confirmed.',
   draftDays: 'Proposed default (14 days). Not confirmed.',
-  consentText: 'Use only wording your lawyer approved. Until approval is recorded, members are not asked to accept consent on the join page; staff take it.',
+  consentText: 'Use only lawyer-approved wording. Until approval is recorded, staff take consent instead of the join page.',
 };
 
 const num = (v: unknown, fallback: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback);

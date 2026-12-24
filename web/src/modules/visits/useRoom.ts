@@ -138,7 +138,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
         case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, closes: typeof msg.seconds === 'number' ? Date.now() + msg.seconds * 1000 : undefined, rooms: msg.rooms as BreakoutState['rooms'] }); return;
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
-        case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
+        case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} is asking you to join ${String(msg.room ?? 'a room')}.` }); return;
         case 'recording': setRecording(recordingOf(msg)); return;
         case 'withdrawn_ask': setWithdrawn(String(msg.id)); return;
         case 'withdrawn_done': setWithdrawn(null); note({ kind: 'withdrawn', name: msg.who ? String(msg.who) : undefined, text: String(msg.choice ?? '') }); return;
