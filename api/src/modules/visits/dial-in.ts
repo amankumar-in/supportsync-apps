@@ -5,7 +5,7 @@
 // shown to anybody and a caller is told that phone audio is not connected. The direct connection between devices cannot do it.
 import { randomInt } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { across, enterAgency } from '../../db/scope.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, conflict } from '../../lib/errors.js';
@@ -50,8 +50,9 @@ async function visitFor(dialed: string, pin: string): Promise<{ agency: AgencyRo
   const digits = (v: string) => v.replace(/\D/g, '').slice(-10);
   const rows = await queryAs<{ id: string; agency_id: string }>('public', `select id, agency_id from video_visit where dial_pin = $1 and status <> 'ended'`, [pin]);
   for (const row of rows) {
-    enterAgency(row.agency_id);
-    const agency = await agencyOf(row.agency_id); if (!agency || digits(visitSettings(agency).phoneLine ?? '') !== digits(dialed)) continue;
+    // Two agencies can have the same PIN on one day: the dialed number says whose it is, and only then the work goes on inside that agency.
+    const agency = await across('public', () => agencyOf(row.agency_id)); if (!agency || digits(visitSettings(agency).phoneLine ?? '') !== digits(dialed)) continue;
+    enterAgency(agency.id);
     // The same hours as for the link of the visit.
     const [visit] = await query<VisitRow>(`select * from video_visit where id = $1 and agency_id = $2`, [row.id, agency.id]); const event = visit && await loadEventRow(agency.id, visit.event_id); if (!event || event.deleted_at) continue;
     const settings = visitSettings(agency); const slot = await slotFor(agency, event, visit.occurrence || null, now(), settings); if (slot && windowOf(slot.start, slot.end, settings, now()).state === 'open' && !(await phoneBarred(agency, visit))) return { agency, visit };

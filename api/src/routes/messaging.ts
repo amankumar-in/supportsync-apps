@@ -6,7 +6,6 @@ import { assertClean } from '../modules/documents/storage.js';
 import { settingWords } from '../lib/words.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
-import { inAgency } from '../db/scope.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -36,7 +35,7 @@ import { cleanDoc, docText, readEmailHtml } from '../modules/messaging/rich-text
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
-import { across, enterAgency } from '../db/scope.js';
+import { across, enterAgency, inAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
@@ -771,7 +770,7 @@ async function webhookRoutes(app: FastifyInstance) {
     for (const n of zeptoNotices(event)) {
       const whose = await recordMailNotice(n.ids, n.what === 'delivered' ? 'delivered' : 'failed', n.what === 'bounced' ? 'The email bounced: the address does not accept mail.' : n.what === 'complaint' ? 'The person marked the email as unwanted.' : null);
       // Whoever calls our email unwanted gets no more of it.
-      if (whose && n.what === 'complaint') { enterAgency(whose.agencyId); await setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null); }
+      if (whose && n.what === 'complaint') await inAgency(whose.agencyId, () => setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null)); // One report can hold emails of several agencies.
     }
     await markTaken(...call);
     return reply.code(204).send();
