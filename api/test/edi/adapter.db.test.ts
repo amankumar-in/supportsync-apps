@@ -2,6 +2,7 @@
 // A direct secure-file-transfer connection sends an 837P with the connection's IDs and never the same file twice;
 // collecting from the payer's folder hands a 999 to billing and an 834 to enrollment; a 278 request is built from the
 // authorization and the payer's answer updates it. The SFTP server is a fake that keeps files in memory.
+import { cinKey } from '../cin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 
@@ -85,18 +86,18 @@ describe.skipIf(!url)('EDI adapter', () => {
     remote.set('/out/enroll_20261221.834', Buffer.from(e834));
     const result = await adapter.collect(ctx, connectionId);
     expect(result.find((r) => r.name === 'enroll_20261221.834')).toMatchObject({ kind: '834' });
-    const [member] = await db.query<{ id: string; first_name: string; date_of_birth: string; zip: string | null }>(`select id, first_name, to_char(date_of_birth, 'YYYY-MM-DD') as date_of_birth, zip from o_member where agency_id = $1 and upper(cin) = '91234567Q'`, [ctx.agency.id]);
+    const [member] = await db.query<{ id: string; first_name: string; date_of_birth: string; zip: string | null }>(`select id, first_name, to_char(date_of_birth, 'YYYY-MM-DD') as date_of_birth, zip from o_member where agency_id = $1 and cin__match = '${await cinKey(ctx.agency.id, '91234567Q')}'`, [ctx.agency.id]);
     expect(member).toMatchObject({ first_name: 'LUZ', date_of_birth: '1980-02-02' });
     const [coverage] = await db.query<{ effective_date: string }>(`select to_char(effective_date, 'YYYY-MM-DD') as effective_date from o_coverage where member_id = $1 and payer_id = $2`, [member!.id, payerId]);
     expect(coverage!.effective_date).toBe('2026-12-01');
     // Someone the plan ended who was never on file is not created.
-    expect(await db.query(`select 1 from o_member where agency_id = $1 and upper(cin) = '99999999Z'`, [ctx.agency.id])).toEqual([]);
+    expect(await db.query(`select 1 from o_member where agency_id = $1 and cin__match = '${await cinKey(ctx.agency.id, '99999999Z')}'`, [ctx.agency.id])).toEqual([]);
     // A second collection does not read the same file again.
     expect((await adapter.collect(ctx, connectionId)).some((r) => r.name === 'enroll_20261221.834')).toBe(false);
   });
 
   it('sends a 278 authorization request through the payer’s folder, and the plan’s answer from the folder approves it', async () => {
-    const [member] = await db.query<{ id: string }>(`select id from o_member where agency_id = $1 and upper(cin) = '91234567Q'`, [ctx.agency.id]);
+    const [member] = await db.query<{ id: string }>(`select id from o_member where agency_id = $1 and cin__match = '${await cinKey(ctx.agency.id, '91234567Q')}'`, [ctx.agency.id]);
     await engine.createRecord(ctx, 'billing_provider', { legal_name: 'ZZTEST EDI Agency', npi: '1234567893', tax_id: '123456789', street: '1 Test St', city: 'Santa Maria', state: 'CA', zip: '93454-1234', is_default: true }, { system: true });
     const auth = await engine.createRecord(ctx, 'authorization', { member_id: member!.id, payer_id: payerId, type: 'initial', status: 'draft', service_code: 'G9008', modifiers: 'U1', diagnosis_code: 'Z59.00' }, { system: true });
     const { requestAuthorization } = await import('../../src/modules/billing/auth-request.js');

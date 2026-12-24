@@ -2,6 +2,7 @@
 // approvals. The rules are in platform/sensitive.ts, and the database enforces them (db/tags.ts).
 // Precedents: Epic break-the-glass (reason, time, every view logged), Box Shield labels (who may use a label is decided per role).
 // For counsel: the reasons in the list, how long an opening lasts, and whether approving a role is enough for Part 2 records.
+import { storedValues } from '../../platform/sealed-fields.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { sealBlobs } from '../documents/storage.js';
 import { z } from 'zod';
@@ -124,8 +125,9 @@ export async function setTags(ctx: Ctx, object: string, id: string, tags: string
       await q(`update ${table} set sensitive_tags = $3, updated_at = $4, updated_by = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, tags, at, ctx.user.id]);
       await q(`update audit_log set changes = changes where agency_id = $1 and object = $2 and record_id = $3 and sealed_changes is null`, [ctx.agency.id, object, id]);
     } else {
-      // The words come back readable: they were opened as the row was read, and are written once more without a tag.
-      const c = sealedColumns(def); const all = [...c.text, ...c.lists, ...c.json]; const values = all.map((k) => (c.json.includes(k) && row[k] != null ? JSON.stringify(row[k]) : row[k]));
+      // The words come back readable: they were opened as the row was read, and are written once more without a tag. What is encrypted on every record stays encrypted.
+      const c = sealedColumns(def); const all = [...c.text, ...c.lists, ...c.json]; const always = storedValues(ctx.agency.id, def.fields, Object.fromEntries(def.fields.filter((f) => f.sealed && all.includes(f.key)).map((f) => [f.key, row[f.key]])));
+      const values = all.map((k) => (k in always ? always[k] : c.json.includes(k) && row[k] != null ? JSON.stringify(row[k]) : row[k]));
       await q(`update ${table} set sensitive_tags = null, updated_at = $3, updated_by = $4, ${all.map((k, n) => `"${k}" = $${n + 5}`).join(', ')} where id = $1 and agency_id = $2`, [id, ctx.agency.id, at, ctx.user.id, ...values]);
       for (const [child, k] of Object.entries(TAG_CHILDREN)) if (k.parent === table) for (const r of await q<Record<string, unknown>>(`select ctid::text as at, ${[...k.text, ...k.json].map((x) => `"${x}"`).join(', ')} from ${child} where ${k.by} = $1`, [id]))
         await q(`update ${child} set ${[...k.text, ...k.json].map((x, n) => `"${x}" = $${n + 2}`).join(', ')}${child === 'doc_text' ? `, tsv = to_tsvector('simple', left($2, 300000))` : ''} where ctid = $1::tid`, [r.at, ...k.text.map((x) => r[x]), ...k.json.map((x) => (r[x] == null ? null : JSON.stringify(r[x])))]);

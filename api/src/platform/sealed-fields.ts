@@ -10,6 +10,14 @@ export function sealedAs(agencyId: string, field: Pick<FieldDef, 'type'>, value:
   if (value === null || value === undefined || value === '') return value; if (field.type === 'json') return JSON.stringify({ sealed: sealValue(agencyId, JSON.stringify(value), 'j') });
   return sealValue(agencyId, String(value));
 }
+/** For a write that does not go through the engine: the same values with those of encrypted fields as they are stored, each number with its key. */
+export function storedValues(agencyId: string, fields: Array<Pick<FieldDef, 'key' | 'type' | 'sealed' | 'custom'>>, values: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...values };
+  for (const f of fields) if (f.sealed && !f.custom && f.key in values) {
+    const v = values[f.key]; out[f.key] = sealedAs(agencyId, f, v); if (f.sealed === true) out[`${f.key}__match`] = v === null || v === undefined || v === '' ? null : matchKey(agencyId, f.key, String(v));
+  }
+  return out;
+}
 /** A filter on such a field. `col` is the column as this person may ask about it, `match` the column with its key. */
 export function sealedFilter(field: Pick<FieldDef, 'label' | 'sealed' | 'key'>, agencyId: string, filter: { op: string; value?: unknown }, col: string, match: string, p: (v: unknown) => string): string {
   const list = [filter.value].flat().filter((v) => v !== undefined && v !== null && v !== '').map(String); const empty = `${col} is null`;

@@ -51,6 +51,27 @@ describe.skipIf(!url)('duplicates', () => {
     expect(await linked()).toBe(extra.id);
   });
 
+  it('finds people by an encrypted number, and keeps it encrypted through a merge and back', async () => {
+    const { findLinked } = await import('../../src/modules/imports/rows.js'); const byCin = async (cin: string) => (await findLinked(admin, 'member', cin, null)).id;
+    // Read as bytes, because a question for the words gets them opened.
+    const stored = async (id: unknown) => { const [r] = await db.query<{ cin: Buffer | null; key: string | null }>(`select convert_to(cin, 'UTF8') as cin, cin__match as key from o_member where id = $1`, [id]); return { cin: r!.cin?.toString('utf8') ?? null, key: r!.key }; };
+    const one = await member('Numberone', { first_name: 'Zzone', date_of_birth: '1961-01-01', mbi: '1EG4TE5MK73' }); const two = await member('Numbertwo', { first_name: 'Qqtwo', date_of_birth: '1972-02-02', mbi: '1EG4TE5MK73', cin: '93456789A' });
+    expect((await pairs()).find((x) => [x.a.id, x.b.id].includes(String(one.id)))?.reasons).toEqual(['Same Medicare ID']);
+    for (const last of ['Leadone', 'Leadtwo']) await engine.createRecord(admin, 'lead', { type: 'member', source: 'website_form', first_name: 'ZZTEST', last_name: last, cin: '94567890A' });
+    expect(((await run(admin, 'list_duplicate_pairs', { object: 'lead' })) as { pairs: Array<{ reasons: string[] }> }).pairs.map((x) => x.reasons)).toEqual([['Same Medi-Cal ID']]);
+    expect(await byCin('93456789a')).toBe(two.id);
+    // A lead that was sensitive for a while keeps its number encrypted when the tag is taken off.
+    const { setTags } = await import('../../src/modules/security/sensitive-records.js'); const [tagged] = await db.query<{ id: string }>(`select id from o_lead where agency_id = $1 and last_name = 'Leadone'`, [admin.agency.id]); const lead = async () => { const [r] = await db.query<{ cin: Buffer; key: string }>(`select convert_to(cin, 'UTF8') as cin, cin__match as key from o_lead where id = $1`, [tagged!.id]); return { cin: r!.cin.toString('utf8'), key: r!.key }; };
+    const { key } = await lead(); await (await import('../../src/db/scope.js')).inAgency(admin.agency.id, async () => { await setTags(admin, 'lead', tagged!.id, ['sensitive_service']); await setTags(admin, 'lead', tagged!.id, []); }); const back = await lead(); expect(back.cin).toMatch(/^\{\{sealed1:/); expect(back.key).toBe(key);
+    const cookie = String((await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${admin.agency.slug}.test`, password: 'violet-Harbor-lamp-1!' } })).headers['set-cookie']); const post = (path: string, payload: object) => app.inject({ method: 'POST', url: path, payload, headers: { cookie, 'x-agency-id': admin.agency.id } });
+    const before = await stored(two.id); expect(before.cin).toMatch(/^\{\{sealed1:/); const body = { masterId: one.id, duplicateId: two.id, reason: 'Same person' };
+    // A merge that is refused leaves the number where it was.
+    expect((await post('/api/o/member/merge', { ...body, values: { cin: '93456789A', date_of_birth: 'never' } })).statusCode).toBe(400); let now = await stored(two.id); expect(now.cin).toMatch(/^\{\{sealed1:/); expect(now.key).toBe(before.key); expect(await byCin('93456789A')).toBe(two.id);
+    expect((await post('/api/o/member/merge', { ...body, values: { cin: '93456789A' } })).statusCode).toBe(200); now = await stored(one.id); expect(now.cin).toMatch(/^\{\{sealed1:/); expect(now.key).toBe(before.key); expect(await byCin('93456789A')).toBe(one.id);
+    const [log] = await db.query<{ id: string }>(`select id from merge_log where agency_id = $1 and duplicate_id = $2 and undone_at is null`, [admin.agency.id, two.id]); expect((await post(`/api/merges/${log!.id}/undo`, { reason: 'Two people' })).statusCode).toBe(200);
+    expect(await stored(one.id)).toEqual({ cin: null, key: null }); now = await stored(two.id); expect(now.cin).toMatch(/^\{\{sealed1:/); expect(now.key).toBe(before.key); expect(await byCin('93456789A')).toBe(two.id);
+  });
+
   it('shows the plan and open cases of each record before a merge', async () => {
     const a = await member('Facts'); const b = await member('Facts');
     const { records } = (await run(admin, 'compare_duplicates', { object: 'member', ids: [a.id, b.id] })) as { records: Array<{ id: string; plan: string | null; open_cases: string | null }> };

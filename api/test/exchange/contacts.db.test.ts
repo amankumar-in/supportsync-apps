@@ -1,5 +1,6 @@
 // The contacts an ECM return file reports, against a count by hand, and ECM after a release from custody: the same benefit, in the same file, one row per member.
 // Every person and ID here is fictional.   TEST_DATABASE_URL=… npx vitest run test/exchange/contacts.db.test.ts
+import { cinKey } from '../cin.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -125,11 +126,11 @@ describe.skipIf(!url)('contacts in the ECM return file', () => {
   });
 
   it('a member file finds the open case after a release from custody, and starts new ones in that program', async () => {
-    await db.query(`update o_member set cin = '90000001A' where id = $1`, [bo.id]);
+    await db.query(`update o_member set cin = '90000001A', cin__match = $2 where id = $1`, [bo.id, await cinKey(ctx.agency.id, '90000001A')]);
     const mine = mifRow(1, { 'Member First Name': 'Bo', 'Member Last Name': 'ZZTEST', 'Member Date of Birth (MM/DD/YYYY)': '05/05/1980' }); const fresh = { ...mifRow(2), 'MIF.T1.33': '1' }; const plain = mifRow(3);
     await db.query(`update o_episode set stage = 'closed', closed_on = '2026-02-28' where id = $1`, [boEcm.id]);
     const { file } = await inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: 'MIF_ZZTEST.csv', data: await writeMif([mine, fresh, plain]), source: 'upload' }); await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });
-    const of = (table: string, cin: string) => db.query<{ program_id: string }>(`select x.program_id from ${table} x join o_member m on m.id = x.member_id where x.agency_id = $1 and m.cin = $2 and x.deleted_at is null`, [ctx.agency.id, cin]);
+    const of = async (table: string, cin: string) => db.query<{ program_id: string }>(`select x.program_id from ${table} x join o_member m on m.id = x.member_id where x.agency_id = $1 and m.cin__match = $2 and x.deleted_at is null`, [ctx.agency.id, await cinKey(ctx.agency.id, cin)]);
     expect(await of('o_referral', '90000001A')).toEqual([]); expect(await of('o_authorization', '90000001A')).toEqual([{ program_id: release.id }]);
     expect(await of('o_referral', '90000002A')).toEqual([{ program_id: release.id }]); expect(await of('o_referral', '90000003A')).toEqual([{ program_id: ecm.id }]);
   });
