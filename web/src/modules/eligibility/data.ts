@@ -38,7 +38,7 @@ export function useBatch(id: string | null | undefined) {
   return useQuery({
     queryKey: ['eligibility', 'batch', id], enabled: Boolean(id),
     queryFn: () => api<BatchDetail>(`/api/eligibility/batches/${id}`),
-    refetchInterval: (query) => (query.state.data && !query.state.data.progress.finished ? 2000 : false),
+    refetchInterval: (query) => (query.state.data && !query.state.data.progress.finished ? (['queued', 'running'].includes(query.state.data.batch.status) ? 2000 : 15000) : false),
   });
 }
 

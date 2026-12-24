@@ -33,7 +33,7 @@ export function OutsideCalendars() {
   const { message } = App.useApp();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const [finishing, setFinishing] = useState(params.has('code'));
+  const [finishing, setFinishing] = useState(params.has('code') && !params.get('state')?.startsWith('mail-'));
   const [editing, setEditing] = useState<Connection | null>(null);
   const [leaving, setLeaving] = useState<Connection | null>(null);
   const [apple, setApple] = useState(false);
@@ -45,7 +45,8 @@ export function OutsideCalendars() {
   const handled = useRef(false);
   useEffect(() => {
     const code = params.get('code'); const state = params.get('state'); const refused = params.get('error');
-    if (handled.current || !(refused || (code && state))) return;
+    // A state that starts with "mail-" belongs to email logging on the same page.
+    if (handled.current || state?.startsWith('mail-') || !(refused || (code && state))) return;
     handled.current = true;
     setParams({}, { replace: true });
     if (refused) { void message.info('The calendar was not connected.'); return; }

@@ -18,7 +18,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord as engineCreate, getRecord, onRecordEvent, updateRecord as engineUpdate, type WriteOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, openReview } from '../clinical/common.js';
-import { getDocument } from '../documents/files.js';
+import { getDocument, setKind } from '../documents/files.js';
 import { Refused } from '../platform-console/readiness/golive-rules.js';
 import { attachBlank, MANUAL_LABEL, MANUAL_STEP_LABEL, newManualItem, recordStep, signedCopyUnchanged, type ManualEvent, type ManualItem, type ManualStep } from '../platform-console/readiness/manual.js';
 import { loadSubject, type Subject } from './facts.js';
@@ -103,6 +103,7 @@ export async function stepByHand(ctx: Ctx, id: string, i: StepInput): Promise<Re
   if (i.step === 'receipt' && !i.reference?.trim() && !i.proof_document_id) throw fieldError('reference', 'Enter how the plan confirmed: a number, a name, or a file.'); if (i.step === 'rejected' && !i.note?.trim()) throw fieldError('note', 'The plan’s reason is required.');
   if (['filled', 'signed'].includes(i.step) && !i.document_id) throw fieldError('document_id', i.step === 'filled' ? 'Upload the filled form.' : 'Upload the signed form.');
   const file = i.document_id ? await fileFor(ctx, r, i.document_id, i.step) : null; const proof = i.proof_document_id ? await fileFor(ctx, r, i.proof_document_id, 'proof') : null;
+  if (file) await setKind(ctx.agency.id, file.id, 'manual_item'); if (proof) await setKind(ctx.agency.id, proof.id, 'evidence');
   const item = itemOf(r); const before = stepsOf(r); let shown: Step | null = null;
   // An answer proves that the plan has the form. When it comes before anybody recorded the receipt, the receipt is recorded with it, and says so.
   if ((i.step === 'accepted' || i.step === 'rejected') && before.at(-1)?.step === 'sent') { shown = { ...ruled(() => recordStep(item, { step: 'receipt', by: ctx.user.name, on: i.on, note: 'Shown by the plan’s answer' })), at: now().toISOString() }; }
@@ -164,7 +165,7 @@ export async function viewByHand(ctx: Ctx, id: string) {
 // ---------- The authorization a form asks for ----------
 
 /** How authorization requests go to this plan, in the words a form is sent by. */
-export async function requestRoute(agencyId: string, payerId: string, what: 'authorization' | 'plan_forms' = 'authorization'): Promise<string | null> { const { chosenRoutes } = await import('../billing/route-register.js'); const type = (await chosenRoutes(agencyId, payerId))[what]?.type; return type === 'paper' ? 'mail' : type ?? null; }
+export async function requestRoute(agencyId: string, payerId: string, what: 'authorization' | 'plan_forms' = 'authorization'): Promise<string | null> { const { chosenRoutes } = await import('../billing/route-register.js'); const type = (await chosenRoutes(agencyId, payerId))[what]?.type; return type === 'paper' ? 'mail' : type === 'payer_api' ? null : type ?? null; }
 /** A request form that went out and belongs to no authorization yet. */
 export async function sentRequestForm(agencyId: string, episodeId: string): Promise<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null } | null> { const [f] = await query<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null }>(`select id, number, form_title as title, sent_via as via, to_char(agency_day(agency_id, sent_at), 'YYYY-MM-DD') as "on", sent_reference as reference from o_plan_form where agency_id = $1 and episode_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and form_kind = 'authorization' and authorization_id is null and status in ('sent', 'acknowledged') order by sent_at desc limit 1`, [agencyId, episodeId]); return f ?? null; }
 const isEcm = async (agencyId: string, episodeId: string): Promise<boolean> => Boolean((await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and e.agency_id = $2 and ${isEcmSql('p')}`, [episodeId, agencyId])).length);

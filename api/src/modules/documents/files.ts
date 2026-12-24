@@ -12,7 +12,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { HttpError, badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
+import { HttpError, badRequest, forbidden, ifMissing, logFailure, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
@@ -25,7 +25,7 @@ import { cleanName, extensionOf, keepBuffer, readStored, sealBlobs, sha256Of, ty
 import { extractText } from './text.js';
 import './tables.js';
 import './library-tables.js';
-import { assertLevel, blockedFolderIds, fileGrantSql, fileLevel, folderAccess, grantedFolderIds, type Grant } from './access.js';
+import { assertLevel, blockedFolderIds, fileGrantSql, fileLevel, folderAccess, grantedFolderIds, withinFolder, type Grant } from './access.js';
 export { blockedFolderIds };
 
 export interface DocumentRow {
@@ -130,6 +130,8 @@ export interface ListQuery {
   folderId?: string | null; inFolder?: boolean; q?: string; category?: string; tag?: string; kind?: string; memberId?: string; object?: string; recordId?: string;
   trash?: boolean; starred?: boolean; recent?: boolean; mine?: boolean; expiring?: boolean; sensitive?: boolean; signature?: string; fileType?: string;
   sort?: string; dir?: 'asc' | 'desc'; page?: number; pageSize?: number; viaRecord?: boolean;
+  /** Only this folder and what is under it. */
+  within?: string;
   /** Shared with this person by someone else. */
   shared?: boolean; ownerId?: string; from?: string; to?: string; ids?: string[];
 }
@@ -172,6 +174,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
     const record = params.p(input.recordId);
     where.push(`(exists (select 1 from doc_link l where l.document_id = d.id and l.object = ${params.p(input.object)} and l.record_id = ${record})${input.object === 'member' ? ` or d.member_id = ${record}` : ''})`);
   }
+  if (input.within) where.push(`d.folder_id = any(${params.p([...withinFolder(folders, input.within)])}::uuid[])`);
   if (input.starred) where.push('d.starred = true');
   if (input.mine) where.push(`(d.owner_id = ${params.p(ctx.user.id)} or d.created_by = ${params.p(ctx.user.id)})`);
   if (input.sensitive) where.push('d.sensitive = true');
@@ -258,6 +261,8 @@ export async function searchableText(ctx: Ctx, id: string, reason?: string): Pro
 /** Every look at a file is written to the audit trail: who, when, from where, and what they did. Never the content. */
 export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'> & { sensitive?: boolean | null }, action: AccessAction, summary?: string, reason?: string): Promise<void> {
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: action === 'view' ? 'view' : `document_${action}`, object: 'document', recordId: doc.id, recordLabel: doc.name, summary: summary ?? null, reason: reason ?? null, restricted: Boolean(doc.sensitive) && ['view', 'download', 'print'].includes(action), ...(action === 'download' ? { rows: 1 } : {}), ip: ctx.ip, userAgent: ctx.userAgent });
+  // Imported here: the notices look at the document as each person may see it.
+  await (await import('./folder-watch.js')).tellWatchers(ctx.agency.id, doc.id, action, { id: ctx.user.id, name: ctx.user.name }).catch(logFailure('Folder notices'));
 }
 
 export async function documentActivity(ctx: Ctx, id: string) {
@@ -343,7 +348,7 @@ export async function createDocument(ctx: Ctx, input: NewDocument): Promise<Docu
   const record = await createRecord(ctx, 'document', internal({
     name, folder_id: input.folderId ?? null, category: input.category ?? null, description: input.description ?? null, tags: input.tags ?? [],
     sensitive: Boolean(input.sensitive), expires_on: input.expiresOn ?? null, document_date: input.documentDate ?? null, member_id: memberId,
-    kind: input.kind ?? 'file', mime: input.mime, extension: extensionOf(name), size: input.size, sha256: input.sha256, version: 1, pages: input.pages ?? null,
+    kind: input.kind ?? (input.source === 'generated' ? 'generated' : 'file'), mime: input.mime, extension: extensionOf(name), size: input.size, sha256: input.sha256, version: 1, pages: input.pages ?? null,
     locked: Boolean(input.locked), lock_reason: input.lockReason ?? null, source: input.source ?? 'upload', signature_status: input.signatureStatus ?? null,
     ...(input.ownerId ? { owner_id: input.ownerId } : {}),
   }), { system: true });
@@ -361,6 +366,9 @@ export async function createDocument(ctx: Ctx, input: NewDocument): Promise<Docu
   if (tags.size) { await closeFile(ctx, record.id, [...tags]); return openTags('inherit', () => getDocument(ctx, record.id, { viaRecord: true })); }
   return getDocument(ctx, record.id, { viaRecord: true });
 }
+
+/** Says what an uploaded file turned out to be: proof of a send, a paper signature. A document the product made keeps its own kind. */
+export const setKind = (agencyId: string, id: string, kind: 'evidence' | 'manual_item' | 'paper_signature') => query(`update o_document set kind = $3 where id = $1 and agency_id = $2 and kind = 'file'`, [id, agencyId, kind]);
 
 /** Stores content the server made (a letter, a filled form, a signed copy) as a new document. */
 export async function createDocumentFromBuffer(ctx: Ctx, data: Buffer | Uint8Array, input: Omit<NewDocument, 'sha256' | 'size'>): Promise<DocumentRow> {
@@ -406,9 +414,11 @@ export async function assertChangeable(ctx: Ctx, doc: DocumentRow, tried: string
 }
 
 /** The person's access to the file itself, for changes on top of what their role allows. */
-export async function assertFileLevel(ctx: Ctx, doc: DocumentRow, need: 'commenter' | 'editor' | 'manager'): Promise<void> {
+export async function assertFileLevel(ctx: Ctx, doc: DocumentRow, need: 'viewer' | 'commenter' | 'editor' | 'manager'): Promise<void> {
   assertLevel(await fileLevel(ctx, await allFolders(ctx.agency.id), doc), need, 'this document');
 }
+/** Whatever makes a copy that leaves this screen (a download, a print, a new file from it) is closed to a previewer. */
+export const assertTakesAway = (ctx: Ctx, doc: DocumentRow) => assertFileLevel(ctx, doc, 'viewer');
 
 export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; size: number; mime: string; name: string; text?: string | null }, note: string | null, restoredFrom: number | null = null): Promise<DocumentRow> {
   if (!ctx.can('document.edit')) throw forbidden();
@@ -564,7 +574,7 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
   if (!requirements.length) return [];
   const { documents } = await listDocuments(ctx, { memberId, pageSize: 500, viaRecord: true, sort: 'created_at', dir: 'desc' });
   return requirements.map((req) => {
-    const matches = documents.filter((d) => d.category === req.category && (!req.must_be_signed || d.kind === 'signed' || d.signature_status === 'completed'));
+    const matches = documents.filter((d) => d.category === req.category && (!req.must_be_signed || d.kind === 'signed' || d.kind === 'paper_signature' || d.signature_status === 'completed'));
     const current = matches.find((d) => !d.expires_on || d.expires_on >= today);
     const chosen = current ?? matches[0] ?? null;
     let state: ChecklistItem['state'] = 'missing';

@@ -2,6 +2,7 @@
 // search and filters.
 import { EnforceNotice, useClearanceList } from './Clearance';
 import { App, Button, Input, Select, Skeleton, Typography } from 'antd';
+import { StartImport } from '../../imports/StartImport';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -24,7 +25,7 @@ const FILTERS = ['role', 'program', 'language', 'site', 'tag', 'status'] as cons
 
 export function DirectoryPage() {
   const { can, meta } = useMeta();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false); const [importing, setImporting] = useState(false);
   const { message, modal } = App.useApp();
   // The filters stand in the address: a filtered list can be linked, saved as a view, and comes back after opening a person.
   const [params, setParams] = useSearchParams(); const [chosen, setChosen] = useState<string>(); const [naming, setNaming] = useState(false); const [saving, setSaving] = useState(false);
@@ -72,7 +73,7 @@ export function DirectoryPage() {
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (
-    <StaffPageFrame title="Directory" actions={can('setup.users') && <>{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
+    <StaffPageFrame title="Directory" actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <EnforceNotice />
@@ -94,6 +95,7 @@ export function DirectoryPage() {
         </>
       )}
       {naming && <ViewDialog object="staff_profile" config={{ filters: Object.entries(set).map(([field, value]) => ({ field, op: 'eq', value })) }} onClose={() => setNaming(false)} onSaved={(id) => { setChosen(id); void views.refetch(); }} />}
+      {importing && <StartImport object="staff" types={[{ key: 'staff', plural: 'Staff' }]} onClose={() => setImporting(false)} />}
       {adding && <AddStaffDialog onClose={() => setAdding(false)} />}
     </StaffPageFrame>
   );

@@ -5,9 +5,12 @@ const STANDARD = ['abn_option', 'claim_accident', 'claim_epsdt_referral', 'claim
 const MEDI_CAL = ['closure_reason', 'cs_discontinue', 'ecm_core_service', 'ecm_population', 'not_enrolled_reason', 'plan_service', 'referral_loop_closure', 'referral_loop_status', 'tr_household', 'tr_pof'];
 const LAW = ['amendment_decision', 'delay_form', 'disclosure_basis', 'disclosure_category', 'med_schedule_class', 'privacy_decision', 'privacy_exception', 'privacy_risk'];
 /** Lists whose values and order are fixed and whose labels the agency may change: the stages that health plans and the state count. */
-export const RENAMED_ONLY = ['episode_stage'];
+// Lists the product decides by, whose words an agency may still change (ELIG-244): every value stays, in its place.
+const DECIDED_BY = ['auth_type', 'auth_evidence', 'coverage_change_outcome'];
+export const RENAMED_ONLY = ['episode_stage', ...DECIDED_BY];
 export const LOCK_LISTS = [...STANDARD, ...MEDI_CAL, ...LAW];
 export function lockReason(key: string): string {
+  if (DECIDED_BY.includes(key)) return 'SupportSync uses these values to decide what happens, so they can be renamed, but none added, removed or moved.';
   if (RENAMED_ONLY.includes(key)) return 'Health plans and the state count cases by these stages, so none can be added, removed, moved or skipped.';
   if (STANDARD.includes(key)) return 'These values come from a national standard and can’t be changed.';
   if (MEDI_CAL.includes(key)) return 'These values come from Medi-Cal and can’t be changed.';

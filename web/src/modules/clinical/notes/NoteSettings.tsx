@@ -16,6 +16,7 @@ import { Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { usePickLabel } from '../shared';
+import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
 interface Values {
@@ -117,7 +118,7 @@ function Assign({ template, onClose, onSaved }: { template: RecordRow; onClose: 
         <Form.Item name="note_types" label="Note types"><Select mode="multiple" placeholder="Every type" showSearch={searchBox(types.length)} options={types} /></Form.Item>
         <Form.Item name="program_id" label="Program"><Select allowClear placeholder="Every program" options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: p._name }))} /></Form.Item>
         <Form.Item name="appointment_type_ids" label="Appointment types"><Select mode="multiple" placeholder="Every type" options={(visits.data?.records ?? []).map((p) => ({ value: p.id, label: p._name }))} /></Form.Item>
-        <Form.Item name="credentials" label="Staff credentials"><Select mode="tags" open={false} suffixIcon={null} placeholder="Everyone" tokenSeparators={[',']} /></Form.Item>
+        <Form.Item name="credentials" label="Staff credentials"><Select mode="tags" open={false} suffix={null} placeholder="Everyone" tokenSeparators={[',']} /></Form.Item>
         <Form.Item name="copy_forward" label="Copy forward from the last note" valuePropName="checked" required><Switch aria-label="Copy forward from the last note" /></Form.Item>
       </Form>
     </Drawer>
@@ -161,7 +162,7 @@ export function NoteSettings() {
   const [form] = Form.useForm<Values>(); const [adding, setAdding] = useState(false);
   const tab = params.get('tab') ?? 'general';
   const back = { to: '/notes', label: 'Notes' };
-  if (!can('setup.customize')) return <Page><Head title="Note settings" back={back} /><Nothing title="Access denied">Only someone who sets up the agency changes these. Ask an administrator.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Note settings" back={back} /><Nothing title="Access denied">Only someone who sets up the agency changes these. <AskAdmin /></Nothing></Page>;
   const all = q.data?.settings as unknown as Record<string, unknown> | undefined;
   const values = all ? Object.fromEntries(KEYS.map((k) => [k, all[k] ?? null])) as unknown as Values : null;
   const approveAll = async () => {

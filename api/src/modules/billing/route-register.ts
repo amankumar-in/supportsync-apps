@@ -18,12 +18,12 @@ import { providerFor } from './payer-rules.js';
 import { rememberRoute } from './claim-hand.js';
 
 export type Transaction = 'claims_out' | 'ack_in' | 'remit_in' | 'claim_status' | 'eligibility' | 'authorization' | 'plan_forms';
-export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 'invoice' | 'direct_edi' | 'clearinghouse';
+export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 'invoice' | 'direct_edi' | 'clearinghouse' | 'payer_api';
 export const TRANSACTIONS: Transaction[] = ['claims_out', 'ack_in', 'remit_in', 'claim_status', 'eligibility', 'authorization', 'plan_forms'];
 /** What each kind of work can go by. An authorization request is sent by staff: no electronic connection for it exists yet. */
-export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper'], plan_forms: ['portal', 'fax', 'secure_email', 'paper'] };
+export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper', 'direct_edi', 'clearinghouse', 'payer_api'], plan_forms: ['portal', 'fax', 'secure_email', 'paper'] };
 const fits = (transaction: unknown, type: unknown) => { if (!ALLOWED[transaction as Transaction]?.includes(type as RouteType)) throw badRequest(`${label('route_transaction', transaction)} can’t be sent by “${label('route_type', type)}”.`); };
-const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse'];
+const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse', 'payer_api'];
 const label = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
 
 /** The onboarding steps of an electronic route, in the order a payer takes an agency through them. */

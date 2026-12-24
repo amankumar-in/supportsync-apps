@@ -2,6 +2,7 @@
 // person has read it and keyed the referral. Connecting a mail server needs a mail provider, so the connection shows "Not connected"; an email saved as a
 // file can be added by hand, and goes the same way a connected message will.
 import { holdersOf } from '../../platform/by-role.js';
+import { assertClean } from '../documents/storage.js';
 import { randomUUID } from 'node:crypto';
 import PostalMime from 'postal-mime';
 import { z } from 'zod';
@@ -37,7 +38,7 @@ async function one(ctx: Ctx, id: string): Promise<Row & { raw: string }> {
 
 /** Keeps one message. A connected mailbox calls this too; a message that came already is not kept twice. */
 export async function receiveEmail(ctx: Ctx, raw: Buffer): Promise<{ id: string; added: boolean }> {
-  const mail = await PostalMime.parse(raw);
+  await assertClean(raw); const mail = await PostalMime.parse(raw);
   if (!mail.from?.address && !mail.subject) throw badRequest('That file is not an email. Save the message from the mail program as an .eml file.');
   const key = mail.messageId || `${mail.from?.address}|${mail.date}|${mail.subject}`;
   const [old] = await query<{ id: string }>(`select id from intake_message where agency_id = $1 and message_key = $2`, [ctx.agency.id, key]);

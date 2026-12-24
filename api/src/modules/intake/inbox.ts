@@ -418,7 +418,7 @@ export async function detail(ctx: Ctx, id: string) {
     matchAsked: r.member_id ? null : (await query<{ name: string | null }>(`select u.name from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.referral_id = $2 and t.source_key like $3 and t.status not in ('done', 'cancelled') and t.deleted_at is null limit 1`, [ctx.agency.id, id, `referral:${id}:match:%`]))[0] ?? null, mayDecideMatch: mayDecideMatch(ctx),
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
-    planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: intakeSettings(ctx),
+    planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: { ...intakeSettings(ctx), notEligibleReport: ((ctx.agency.settings as { eligibility?: { notEligibleReport?: string } } | null)?.eligibility?.notEligibleReport || null) },
     eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id)) : null, minor: isMinor(r.person_dob), dual: member && isOpen(r.status) ? await dualPlan(query, ctx.agency.id, String(member.id), r.program_id) : null,
     careTeam: member ? { care_manager_id: member.care_manager_id ?? null, backup_care_manager_id: member.backup_care_manager_id ?? null } : null,
   };

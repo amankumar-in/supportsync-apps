@@ -30,6 +30,7 @@ import { eligibilityAsker } from '../billing/claim-identity.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
+import { every, once, type Job } from '../../lib/jobs.js';
 
 type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
@@ -71,6 +72,8 @@ export interface EligibilitySettings {
   duplicateMinutes: number; timeoutSeconds: number;
   /** Automatic runs: the day of the month, the hour they start, how many days an answer spares a member the next run, checks per minute, and the hours in which a payer may be asked. */
   monthlyDay: number; runHour: number; freshDays: number; perMinute: number; askFrom: number | null; askTo: number | null;
+  /** What the plan must be told when a referral is closed for a member who is not eligible. Null: not confirmed. */
+  notEligibleReport: string | null;
   /** The agency's day, for a connection that changes on a date. */
   today: string; notifyIds: string[];
   /** The built-in stand-in for a payer answers only where every record is fictional. */
@@ -99,6 +102,7 @@ export function eligibilitySettings(ctx: Pick<Ctx, 'agency'>, env: Record<string
     quietKinds: Array.isArray(raw?.quietKinds) ? (raw!.quietKinds as unknown[]).map(String) : [], agingDays: Number(raw?.agingDays) >= 1 ? Number(raw!.agingDays) : 3,
     duplicateMinutes: whole(raw?.duplicateMinutes, 0, 240, 15), timeoutSeconds: whole(raw?.timeoutSeconds, 5, 60, 20), monthlyDay: whole(raw?.monthlyDay, 1, 28, 1), runHour: whole(raw?.runHour, 0, 23, 5), freshDays: whole(raw?.freshDays, 1, 31, 7), perMinute: whole(raw?.perMinute, 1, 600, 60),
     askFrom: raw?.askFrom === null || raw?.askFrom === undefined ? null : whole(raw.askFrom, 0, 23, 0), askTo: raw?.askTo === null || raw?.askTo === undefined ? null : whole(raw.askTo, 1, 24, 24),
+    notEligibleReport: typeof raw?.notEligibleReport === 'string' && raw.notEligibleReport.trim() ? raw.notEligibleReport.trim() : null,
     notifyIds: Array.isArray(raw?.notifyIds) ? (raw!.notifyIds as unknown[]).map(String) : [], today: todayIn(ctx.agency.timezone), simulatorAllowed: isFictionalOnly(ctx.agency),
   };
 }
@@ -451,7 +455,7 @@ export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { 
   const differences = identityDifferences(member, coverage, asked.subscriberId, parsed);
   const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
   if (!belongsTo(asked.traceNumber, traces, differences)) {
-    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
+    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
     return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
   }
   const previous = asked.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
@@ -982,7 +986,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
   return started;
 }
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 /** Batch files of every agency: unsent ones are tried again, and ones with no answer are told about. */
 export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?: string[] } = {}): Promise<{ sent: number; overdue: number }> {
   const out = { sent: 0, overdue: 0 };
@@ -1008,8 +1012,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
-  setTimeout(tick, 30_000).unref();
-  timer = setInterval(tick, 60 * 60 * 1000);
-  timer.unref();
+  once(tick, 30_000);
+  timer = every(tick, 60 * 60 * 1000);
 }
-export function stopEligibilityJobs(): void { if (timer) clearInterval(timer); timer = null; }
+export function stopEligibilityJobs(): void { if (timer) timer.stop(); timer = null; }

@@ -16,6 +16,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
 import { AGING_BUCKETS, memberAccount, memberAccounts, memberBillingSettings, type AgingBucket } from './member-billing.js';
+import { OPENING_FOR_MEMBER } from './opening-balances.js';
 import { codeLibrary, codeRows, memberServiceNames } from './member-names.js';
 import { carcText } from './reference.js';
 import { create, find, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
@@ -55,7 +56,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const entries = await rows(ctx, 'billing_transaction', `t.member_id = $2 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit', 'refund') and ($3::date is null or t.posted_on >= $3)`, [memberId, from], 'order by t.posted_on asc, t.created_at asc');
   // The charges shown: every one the member still owes on, and any that a payment listed below went to, so the two tables agree.
   const net = new Map<string, number>();
-  for (const e of entries) if (e.service_line_id) net.set(String(e.service_line_id), round2((net.get(String(e.service_line_id)) ?? 0) + n(e.amount)));
+  for (const e of entries) { const to = e.service_line_id ?? e.opening_id; if (to) net.set(String(to), round2((net.get(String(to)) ?? 0) + n(e.amount))); }
   const paidNow = new Set([...net].filter(([, total]) => Math.abs(total) > 0.005).map(([id]) => id));
   const owing = account.lines.filter((l) => l.owes > 0.005 || paidNow.has(l.id) || (from !== null && l.service_date >= from));
   const lineRows = owing.length ? await rows(ctx, 'service_line', 't.id = any($2::uuid[])', [owing.map((l) => l.id)]) : [];
@@ -82,7 +83,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     statement_date: day, activity_from: from, previous_balance: last ? n(last.balance) : null,
     charges: owing.map((l) => {
       const row = lineRows.find((r) => r.id === l.id);
-      return { number: l.number, service_date: l.service_date, description: called(l.id), description_es: called(l.id, 'es'), charge: l.charge, plan_paid: round2(n(row?.paid) - l.paid_by_member), adjusted: n(row?.adjusted), your_share: l.share, you_paid: l.paid_by_member, you_owe: l.owes,
+      return { number: l.number, service_date: l.service_date, description: l.opening ? OPENING_FOR_MEMBER.en : called(l.id), description_es: l.opening ? OPENING_FOR_MEMBER.es : called(l.id, 'es'), charge: l.charge, plan_paid: l.opening ? 0 : round2(n(row?.paid) - l.paid_by_member), adjusted: n(row?.adjusted), your_share: l.share, you_paid: l.paid_by_member, you_owe: l.owes,
         reasons: [...new Set(reasons.filter((r) => r.service_line_id === l.id).map((r) => carcText(String(r.reason_code))))] };
     }),
     payments: [...byRef.values()].filter((p) => Math.abs(p.amount) > 0.005),

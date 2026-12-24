@@ -2,7 +2,7 @@
 // so its results are the real results and nothing of it stays. A real run saves row by row, can be paused, and can be run again:
 // a record that is already here and did not change is left alone. Nothing reacts to an imported record: no task, message, deadline
 // or claim. What the software cannot decide goes to the review queue. Precedents: Salesforce sandbox loads and Bulk API jobs; PL-223, PL-224, PL-228.
-import { outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
+import { atOnce, outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -11,15 +11,18 @@ import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, deleteRecord, resolveObject, updateRecord } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
-import { keepBuffer, sha256Of } from '../documents/storage.js';
+import { keepBuffer, keepUpload, sha256Of } from '../documents/storage.js';
 import { splitMoment, toIsoDay } from '../imports/detect.js';
 import { cellOf, findLinked, RowReader, type ColumnMap, keptRecord } from '../imports/rows.js';
 import { systemCtx } from '../workflow/store.js';
+import { postOpenings, takeBackOpenings } from '../billing/opening-balances.js';
+import { closePrior } from './prior-tags.js';
 import { currentFiles, raise, stagedBytes, stagedTable, warnPrivacy } from './files.js';
 import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mapping.js';
 import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap, usDay } from './tables.js';
 import { TARGETS, targetOf } from './targets.js';
 import { loadOwn, OWN_EXPORT, ownKind, type OwnTable } from './own-export.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 export type Mode = 'dry' | 'real' | 'delta'; export type ResultState = 'created' | 'updated' | 'unchanged' | 'quarantined' | 'held' | 'skipped' | 'failed';
 export const RESULT_STATES: ResultState[] = ['created', 'updated', 'unchanged', 'quarantined', 'held', 'skipped', 'failed'];
@@ -29,6 +32,8 @@ export interface Candidate { id: string; name: string; reasons: string[] }
 interface Result { file_id: string; n: number; object: string; external_id: string | null; member_key: string | null; state: ResultState; reason: string | null; detail: string | null; record_id: string | null; before: Record<string, unknown> | null }
 interface Made { action: string; record_id: string; saved: { in: Record<string, unknown>; out: Record<string, unknown> }; row_hash: string }
 interface Unit { sheet: SheetMap; file: FileRow; order: number[]; headers: string[]; rows: string[][]; fields: FieldDef[]; all: FieldDef[]; reader: RowReader }
+/** “Same Medi-Cal ID (CIN), phone number, name and date of birth” from the single reasons. */
+const whyAlike = (list: string[]): string => { const all = [...new Set(list)]; const same = all.filter((r) => r.startsWith('Same ')).map((r, i) => (i ? r.slice(5) : r)); return [same.join(', '), ...all.filter((r) => !r.startsWith('Same '))].filter(Boolean).join('. '); };
 interface W { ctx: Ctx; p: Project; run: Run; m: Mapping; dry: boolean; units: Unit[]; seen: Map<string, ResultState>; items: Map<string, { reason: Reason; decision: Decision | null }>; docs: Map<string, FileRow[]>; used: Set<string> }
 
 const tidy = (v: unknown): string => JSON.stringify(v ?? null);
@@ -130,7 +135,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const known = said?.do ? null : await knownById(w, object, ext); if (known) link = known;
   if (target.identity && !link) {
     if (said?.do === 'link' && said.id) link = said.id; else if (said?.do !== 'create') {
-      link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', [...new Set(found.flatMap((c) => c.reasons))].join(', '), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
+      link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', whyAlike(found.flatMap((c) => c.reasons)), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
     }
   }
   const reason = why(w, file, n);
@@ -144,7 +149,8 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const blank = Object.fromEntries(u.all.filter((f) => !f.required && !f.readOnly && f.default !== undefined && data[f.key] === undefined).map((f) => [f.key, null]));
   const id = String((await createRecord(ctx, object, { ...blank, ...data, ...extra.data, ...(['coverage', 'authorization'].includes(object) ? { imported_unverified: true } : {}), ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id);
   if (object === 'episode' && data.stage === 'closed' && !data.closed_on) { await query(`update o_episode set closed_on = null where id = $1`, [id]); missing.push('closed_on'); }
-  await remember(w, u, n, ext, id, 'created', data, rowHash, dates, missing); await extra.after?.(id); if (extra.original) await summaryOf(w, extra.original, String(data.member_id ?? '')); return out('created', { record_id: id });
+  if (object === 'legacy_record' && !w.dry) await closePrior(p.agency_id, id);
+  await remember(w, u, n, ext, id, 'created', data, rowHash, dates, missing); await extra.after?.(id); if (extra.original) await summaryOf(w, extra.original, String(data.member_id ?? ''), extra.data.restricted === true); return out('created', { record_id: id });
 }
 const MARK = { [Symbol.for('supportsync.system_write')]: true };
 const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -164,9 +170,10 @@ async function strong(w: W, object: string, data: Record<string, unknown>): Prom
 
 async function remember(w: W, u: { file: FileRow; sheet: { object: string } }, n: number, ext: string, id: string, action: string, data: Record<string, unknown>, rowHash: string, dates: Record<string, string | undefined>, missing: string[]): Promise<void> {
   const object = u.sheet.object; const now_ = await raw(object, id, w.p.agency_id); const saved = { in: data, out: pick(now_ ?? {}, Object.keys(data)) };
-  await query(`insert into mig_record (agency_id, project_id, object, external_id, record_id, run_id, file_id, n, mapping_version, row_hash, saved, source_dates, missing, action, imported_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+  // What was brought in is kept to compare the next export with. Of a tagged record it is sealed like the record itself.
+  await query(`insert into mig_record (agency_id, project_id, object, external_id, record_id, run_id, file_id, n, mapping_version, row_hash, saved, source_dates, missing, action, imported_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,case when $16 then ss_seal_json($11::jsonb, $1) else $11::jsonb end,$12,$13,$14,$15)
     on conflict (agency_id, project_id, object, external_id) do update set run_id = excluded.run_id, file_id = excluded.file_id, n = excluded.n, mapping_version = excluded.mapping_version, row_hash = excluded.row_hash, saved = excluded.saved, source_dates = excluded.source_dates, record_id = excluded.record_id`,
-    [w.p.agency_id, w.p.id, object, ext, id, w.run.id, u.file.id, n, w.run.mapping_version, rowHash, JSON.stringify(saved), JSON.stringify(dates), missing, action, now()]);
+    [w.p.agency_id, w.p.id, object, ext, id, w.run.id, u.file.id, n, w.run.mapping_version, rowHash, JSON.stringify(saved), JSON.stringify(dates), missing, action, now(), Boolean((now_?.sensitive_tags as string[] | null | undefined)?.length)]);
   await query(`insert into import_external_id (agency_id, object, system, external_id, record_key, created_at) values ($1,$2,$3,$4,$5,$6) on conflict (agency_id, object, system, external_id) do update set record_key = excluded.record_key`, [w.p.agency_id, object, systemOf(w.p), ext, id, now()]);
 }
 
@@ -194,6 +201,8 @@ async function prepareData(w: W, u: Unit, n: number, ext: string, data: Record<s
   if (said?.do === 'release' && said.sensitivity) sensitivity = said.sensitivity;
   // "Not restricted" is never assumed: a label nobody matched, and a kind of record the privacy approver named, wait for that person.
   if (!sensitivity && (label || p.settings.sensitive_types.includes(type))) await stop(hold('restriction', label ? `The label “${label}” is not matched to a sensitivity.` : 'This kind of record may be restricted and has no label.', { restricted: true, critical: true }));
+  // An amendment is at least as restricted as the record it amends.
+  const [first] = data.amends_id && (!sensitivity || sensitivity === 'none') ? await query<{ sensitivity: string }>(`select sensitivity from o_legacy_record where agency_id = $1 and id = $2 and restricted`, [p.agency_id, data.amends_id]) : []; if (first?.sensitivity && first.sensitivity !== 'none') sensitivity = first.sensitivity;
   const name = read.special('file'); const found = docsOf(w, name);
   if (!found.length) { const bad = name ? (await query<{ problem: string }>(`select problem from mig_file where project_id = $1 and kind = 'unreadable' and lower(name) = lower($2) and replaced_by is null limit 1`, [p.id, name.split(/[\\/]/).at(-1)]))[0] : null; await stop(hold(bad ? 'unreadable' : 'missing_original', bad ? `${name}: ${bad.problem}` : name ? `The original “${name}” is not in the export.` : 'The export names no original for this record.', { restricted: Boolean(sensitivity && sensitivity !== 'none'), critical: true })); }
   // Who wrote it and who signed it should be one person. A co-signature or a member's own signature on a consent is a matter for a person to look at.
@@ -205,9 +214,9 @@ async function prepareData(w: W, u: Unit, n: number, ext: string, data: Record<s
 export function signedByOther(author: string, evidence: string): boolean { const flat = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^a-z ]/g, ' '); const named = /\bby\s+(?!member|patient|client)([A-Z][\p{L}.'’-]+(?:\s+[A-Z][\p{L}.'’-]+)+)/u.exec(evidence); if (!named) return false; const words = flat(author).split(/\s+/).filter((x) => x.length > 1); const signer = new Set(flat(named[1]!).split(/\s+/)); return words.length > 0 && !words.some((x) => signer.has(x)); }
 const isSummary = (f: Pick<FileRow, 'mime'>, data: Buffer) => f.mime === 'application/xml' && /<(\w+:)?(ClinicalDocument|ContinuityOfCareRecord)[\s>]/.test(data.subarray(0, 4000).toString('utf8'));
 /** A C-CDA or CCR is kept as it is and also goes to the outside records queue, where a clinician accepts or rejects each entry. Nothing reaches the chart by itself. */
-async function summaryOf(w: W, f: FileRow, memberId: string): Promise<void> {
+async function summaryOf(w: W, f: FileRow, memberId: string, restricted = false): Promise<void> {
   if (w.dry || f.mime !== 'application/xml' || !memberId) return; const data = await stagedBytes(w.p.agency_id, f); if (!isSummary(f, data)) return; const { receiveRecord } = await import('../health-exchange/receive.js');
-  await receiveRecord(w.ctx, { data, fileName: f.name, memberId, connection: { id: w.p.id, name: w.p.source_system } }).catch(async (e: Error) => { await log(w.ctx, w.p.id, 'summary_failed', e.message, f.name); const { raise } = await import('./files.js'); await raise(w.p.id, `summary:${f.id}`, `The entries of the health summary ${f.name} could not be read`, false); });
+  await receiveRecord(w.ctx, { data, fileName: f.name, memberId, connection: { id: w.p.id, name: w.p.source_system }, restricted }).catch(async (e: Error) => { await log(w.ctx, w.p.id, 'summary_failed', e.message, f.name); const { raise } = await import('./files.js'); await raise(w.p.id, `summary:${f.id}`, `The entries of the health summary ${f.name} could not be read`, false); });
 }
 /** The member a health summary names for certain: same ID number, birth date and last name. */
 async function namedBy(w: W, f: FileRow): Promise<string | null> {
@@ -219,7 +228,7 @@ async function namedBy(w: W, f: FileRow): Promise<string | null> {
 /** Copies an original out of staging into the agency's own store, where it stays. A trial run only reads it. */
 async function originalOf(w: W, f: FileRow): Promise<{ data: Record<string, unknown> }> {
   const data = await stagedBytes(w.p.agency_id, f); let text: string | null = null;
-  if (!w.dry) { await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); text = (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null; }
+  if (!w.dry) { await keepUpload(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); text = (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null; }
   return { data: { file_name: f.name, mime: f.mime, size: f.size, pages: f.pages, sha256: f.sha256, text_layer: text } };
 }
 
@@ -228,12 +237,12 @@ async function change(w: W, u: Unit, n: number, ext: string, made: Made, data: R
   const { ctx, p } = w; const object = u.sheet.object; const reason = why(w, u.file, n); const fresh = Object.keys(data).filter((k) => tidy(data[k]) !== tidy(made.saved.in[k])); const edited = fresh.filter((k) => tidy(valueOf(current, k)) !== tidy(made.saved.out[k]) && tidy(valueOf(current, k)) !== tidy(data[k]));
   if (object === 'legacy_record' && extra.original && extra.original.sha256 !== current.sha256) {
     // A signed original is never replaced. The new file is a later version beside it.
-    const id = String((await createRecord(ctx, object, { ...data, ...extra.data, version: Number(current.version ?? 1) + 1, ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id); await updateRecord(ctx, object, made.record_id, { replaced_by_id: id, ...MARK }, { system: true, quiet: true, incomplete: true, reason }); await remember(w, u, n, ext, id, 'version', data, rowHash, dates, []); return out('created', { record_id: id, detail: 'A later version of the original' });
+    const id = String((await createRecord(ctx, object, { ...data, ...extra.data, version: Number(current.version ?? 1) + 1, ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id); if (!w.dry) await closePrior(p.agency_id, id, (current.sensitive_tags as string[] | null) ?? []); if (current.restricted && !extra.data.restricted) await query(`update o_legacy_record set restricted = true where agency_id = $1 and id = $2`, [p.agency_id, id]); await updateRecord(ctx, object, made.record_id, { replaced_by_id: id, ...MARK }, { system: true, quiet: true, incomplete: true, reason }); await remember(w, u, n, ext, id, 'version', data, rowHash, dates, []); return out('created', { record_id: id, detail: 'A later version of the original' });
   }
   const said = decided(w, object, ext, 'conflict'); const settled = said?.row === rowHash ? said : null;
   if (edited.length && !settled) { const label = (k: string) => u.fields.find((f) => f.key === k)?.label ?? k; return hold('conflict', `${edited.map(label).join(', ')} changed in the prior system and here.`, { candidates: [{ id: made.record_id, name: rowHash, reasons: edited }] }); }
-  const take = fresh.filter((k) => !edited.includes(k) || settled?.do === 'take'); const patch = { ...Object.fromEntries(take.map((k) => [k, data[k]])), ...(object === 'legacy_claim' || object === 'legacy_record' ? extra.data : {}) }; const before = pick(current, Object.keys(patch));
-  if (Object.keys(patch).length) await updateRecord(ctx, object, made.record_id, { ...patch, ...MARK }, { system: true, quiet: true, incomplete: true, reason }); await remember(w, u, n, ext, made.record_id, made.action, data, rowHash, dates, []);
+  const take = fresh.filter((k) => !edited.includes(k) || settled?.do === 'take'); const patch = { ...Object.fromEntries(take.map((k) => [k, data[k]])), ...(object === 'legacy_claim' || object === 'legacy_record' ? extra.data : {}) }; if (object === 'legacy_record' && current.restricted) patch.restricted = true; /* Only the privacy officer takes a restriction off, never a later export. */ const before = pick(current, Object.keys(patch));
+  if (Object.keys(patch).length) await updateRecord(ctx, object, made.record_id, { ...patch, ...MARK }, { system: true, quiet: true, incomplete: true, reason }); if (object === 'legacy_record' && !w.dry) await closePrior(p.agency_id, made.record_id); await remember(w, u, n, ext, made.record_id, made.action, data, rowHash, dates, []);
   if (object === 'legacy_claim' && ['paid', 'void', 'written_off'].includes(String(data.status))) for (const x of await query<{ id: string }>(`select id from o_legacy_open_item where agency_id = $1 and legacy_claim_id = $2 and status <> 'resolved' and deleted_at is null`, [p.agency_id, made.record_id])) await updateRecord(ctx, 'legacy_open_item', x.id, { status: 'resolved', outcome: data.status === 'paid' ? 'paid' : 'written_off' }, { system: true, quiet: true, reason });
   return out(take.length || Object.keys(patch).length ? 'updated' : 'unchanged', { record_id: made.record_id, before });
 }
@@ -251,6 +260,7 @@ async function looseFiles(w: W): Promise<Result[]> {
     if (!member) { done.push({ ...base, member_key: hit?.member ?? null, ...(await item(w, { file: f }, 0, 'legacy_record', ext, 'orphan', hit?.member ? `Member ${hit.member} is not in the export.` : 'No row of the export names this file.')) }); continue; }
     const hash = hashOf([f.sha256, member]); const [made] = await query<Made>(`select * from mig_record where agency_id = $1 and project_id = $2 and object = 'legacy_record' and external_id = $3`, [w.p.agency_id, w.p.id, ext]); if (made?.row_hash === hash) { done.push({ ...base, member_key: hit?.member ?? null, ...out('unchanged', { record_id: made.record_id }) }); continue; }
     const data = { member_id: member, type: 'document', title: hit?.title?.trim() || f.name, ...(hit?.date ? { service_date: toIsoDay(hit.date, 'mdy', now().getUTCFullYear()) } : {}) }; const id = String((await createRecord(w.ctx, 'legacy_record', { ...data, ...(await originalOf(w, f)).data, version: made ? 2 : 1, source_system: w.p.source_system, external_id: ext, ...MARK }, { system: true, quiet: true, incomplete: true, reason: why(w, f, 0) })).id);
+    if (made) { const old = await raw('legacy_record', made.record_id, w.p.agency_id); if (!w.dry) await closePrior(w.p.agency_id, id, (old?.sensitive_tags as string[] | null) ?? []); if (old?.restricted) await query(`update o_legacy_record set restricted = true where agency_id = $1 and id = $2`, [w.p.agency_id, id]); }
     if (made) await updateRecord(w.ctx, 'legacy_record', made.record_id, { replaced_by_id: id, ...MARK }, { system: true, quiet: true, incomplete: true }); await remember(w, { file: f, sheet: { object: 'legacy_record' } }, 0, ext, id, 'created', data, hash, {}, []); await summaryOf(w, f, member); done.push({ ...base, member_key: hit?.member ?? null, ...out('created', { record_id: id }) });
   }
   return done;
@@ -274,7 +284,7 @@ const docsOf = (w: W, name: string): FileRow[] => { const path = name.trim().rep
 
 // ---------- Working through a run ----------
 
-const store = async (w: W, list: Result[]) => { if (!list.length) return; const write = () => query(`insert into mig_result (run_id, file_id, n, object, external_id, member_key, state, reason, detail, record_id, before) select $1, x.file_id, x.n, x.object, x.external_id, x.member_key, x.state, x.reason, x.detail, x.record_id, x.before from jsonb_to_recordset($2::jsonb) as x(file_id uuid, n integer, object text, external_id text, member_key text, state text, reason text, detail text, record_id uuid, before jsonb) on conflict (run_id, file_id, n) do update set state = excluded.state, reason = excluded.reason, detail = excluded.detail, record_id = excluded.record_id, before = excluded.before`, [w.run.id, JSON.stringify(w.dry ? list.map((r) => ({ ...r, record_id: null, before: null })) : list)]); await (rehearsing() ? outside(write) : write()); };
+const store = async (w: W, list: Result[]) => { if (!list.length) return; const write = () => query(`insert into mig_result (run_id, file_id, n, object, external_id, member_key, state, reason, detail, record_id, before) select $1, x.file_id, x.n, x.object, x.external_id, x.member_key, x.state, x.reason, x.detail, x.record_id, case when x.object = 'legacy_record' and x.before is not null and exists (select 1 from o_legacy_record l where l.id = x.record_id and l.sensitive_tags is not null) then ss_seal_json(x.before, $3) else x.before end from jsonb_to_recordset($2::jsonb) as x(file_id uuid, n integer, object text, external_id text, member_key text, state text, reason text, detail text, record_id uuid, before jsonb) on conflict (run_id, file_id, n) do update set state = excluded.state, reason = excluded.reason, detail = excluded.detail, record_id = excluded.record_id, before = excluded.before`, [w.run.id, JSON.stringify(w.dry ? list.map((r) => ({ ...r, record_id: null, before: null })) : list), w.p.agency_id]); await (rehearsing() ? outside(write) : write()); };
 const total = (w: W) => w.units.reduce((n, u) => n + u.rows.length, 0);
 async function progress(w: W, unit: number, at: number): Promise<boolean> { const done = w.units.slice(0, unit).reduce((n, u) => n + u.rows.length, 0) + at; const write = () => query(`update mig_run set cursor = $2, lease_until = $3 where id = $1 and status = 'running' returning id`, [w.run.id, JSON.stringify({ unit, row: at, done, total: total(w) }), new Date(now().getTime() + LEASE_MS)]); return (await (rehearsing() ? outside(write) : write())).length > 0; }
 const CHUNK = 40; const LEASE_MS = 120_000;
@@ -311,6 +321,8 @@ async function close(w: W): Promise<void> {
   const counts: Run['counts'] = {}; for (const r of await query<{ object: string; state: ResultState; n: number }>(`select object, state, count(*)::int as n from mig_result where run_id = $1 group by 1, 2`, [w.run.id])) (counts[r.object] ??= {})[r.state] = r.n;
   const missing = w.run.mode === 'delta' ? await query<{ object: string; external_id: string }>(`select object, external_id from mig_record m where m.project_id = $1 and m.external_id not like 'file:%' and m.object = any($3) and not exists (select 1 from mig_result r where r.run_id = $2 and r.object = m.object and r.external_id = m.external_id) order by 1, 2 limit 5000`, [w.p.id, w.run.id, [...new Set(w.units.map((u) => u.sheet.object))]]) : [];
   const [s] = await query<Run>(`update mig_run set status = 'done', counts = $2, missing = $3, finished_at = $4, lease_until = null where id = $1 and status = 'running' returning *`, [w.run.id, JSON.stringify(counts), JSON.stringify(missing), now()]); if (!s) return;
+  // A balance that arrives after the change of system goes into the ledger too.
+  if (w.run.mode !== 'dry' && w.p.cut_over_at) await atOnce(() => postOpenings(w.ctx, w.p.id, w.p.source_system));
   // An item that this run no longer met has solved itself, for example with a better export.
   await query(`update mig_item set state = 'released', decided_at = $3 where project_id = $1 and state = 'open' and last_run is distinct from $2 and ($4::uuid is null)`, [w.p.id, w.run.id, now(), w.run.wave_id]);
   if (w.run.mode !== 'dry' && counts.legacy_record?.created) { await query(`update agency set settings = jsonb_set(settings, '{prior_system}', '{"on": true}'), updated_at = $2 where id = $1`, [w.p.agency_id, now()]); }
@@ -335,6 +347,7 @@ async function partOf(run: Run): Promise<boolean> {
 export async function rollBack(ctx: Ctx, projectId: string, runId: string, reason: string): Promise<Run> {
   const p = await openProject(ctx, projectId, { lead: true }); const r = await runOf(p.id, runId); if (!reason.trim()) throw badRequest('Reason is required.'); if (r.mode === 'dry') throw badRequest('A trial run leaves nothing to roll back.'); if (!['done', 'cancelled', 'failed'].includes(r.status)) throw conflict('This run cannot be rolled back now.');
   if (p.cut_over_at && p.closed_at) throw conflict('The prior system is retired, so its import can no longer be rolled back.'); const [later] = await query<{ number: number }>(`select number from mig_run where project_id = $1 and mode <> 'dry' and number > $2 and status not in ('rolled_back') and coalesce(wave_id::text, '') = coalesce($3, '') order by number desc limit 1`, [p.id, r.number, r.wave_id]); if (later) throw conflict(`Roll back run ${later.number} first.`);
+  if (p.cut_over_at) await atOnce(() => takeBackOpenings(ctx, p.id));
   const [s] = await query<Run>(`update mig_run set status = 'undoing', rolled_back_by_name = $2, rollback_reason = $3, rolled_back_at = $4, lease_until = null where id = $1 returning *`, [r.id, ctx.user.name, reason.trim(), now()]); await log(ctx, p.id, 'roll_back', `Run ${r.number}: ${reason.trim()}`); await query(`update mig_signoff set withdrawn_at = $2 where project_id = $1 and withdrawn_at is null`, [p.id, now()]);
   // What was proved about this import is no longer proof: the samples are drawn again, and a recorded change of system is taken back.
   await query(`delete from mig_sample where project_id = $1`, [p.id]); await query(`delete from mig_check where project_id = $1 and kind = 'parallel'`, [p.id]); await query(`update mig_project set signed_off_at = null, cut_over_at = null where id = $1`, [p.id]); await reach(p.id, 'reconciling', true); kick(); return s!;
@@ -364,10 +377,10 @@ async function undo(run: Run): Promise<void> {
   await query(`update mig_run set status = 'rolled_back', rollback_result = $2, lease_until = null where id = $1`, [run.id, JSON.stringify({ removed, restored, kept })]);
 }
 
-let busy = false; let timer: NodeJS.Timeout | null = null;
+let busy = false; let timer: Job | null = null;
 export async function drainMigrations(): Promise<void> { if (busy) return; busy = true; try { while (await migrationStep()); } finally { busy = false; } }
 const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e.message))); };
-export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = setInterval(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); timer.unref(); }
+export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = every(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); }
 /** What a rollback takes back, and what a loaded full export leaves behind: setup, messages and history have no undo of their own. */
 export async function rollbackPreview(ctx: Ctx, projectId: string, runId: string): Promise<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }> {
   const p = await openProject(ctx, projectId); const rows = await query<{ object: string; state: string; own: boolean; n: number }>(`select r.object, r.state, r.record_id is null as own, count(*)::int as n from mig_result r join mig_run u on u.id = r.run_id where r.run_id = $1 and u.project_id = $2 and r.state in ('created', 'updated') group by 1, 2, 3`, [runId, p.id]); const sum = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).reduce((n, r) => n + r.n, 0);

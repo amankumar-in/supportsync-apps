@@ -1,4 +1,5 @@
 // A text that arrived: whose number it was written to, whether the provider already answered STOP or HELP, and its pictures, which are kept with the conversation. Nothing in it is trusted.
+import { whyLeftOut } from '../documents/storage.js';
 import { query } from '../../db/client.js';
 import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -25,7 +26,8 @@ export async function receiveText(params: Record<string, string>, fetchImpl?: ty
   for (let i = 0; i < Math.min(Number(params.NumMedia) || 0, 10); i += 1) {
     const mime = (params[`MediaContentType${i}`] ?? '').split(';')[0]!.toLowerCase(); const name = `${mime.startsWith('image/') ? 'Picture' : 'File'} ${i + 1}${ENDINGS[mime] ? `.${ENDINGS[mime]}` : ''}`;
     const data = await fetchTextMedia(params[`MediaUrl${i}`] ?? '', fetchImpl);
-    if (data) files.push(await keepFile(place.agencyId, { name, mime, data, object: 'conversation', recordId: null, uploadedBy: null, description: UNVERIFIED })); else lost.push(`${name} could not be read. Ask the person to send it again.`);
+    const why = data ? await whyLeftOut(data) : 'it could not be read';
+    if (data && !why) files.push(await keepFile(place.agencyId, { name, mime, data, object: 'conversation', recordId: null, uploadedBy: null, description: UNVERIFIED })); else lost.push(`${name} was not kept: ${why}. Ask the person to send it again.`);
   }
   return receiveInbound(place.agencyId, { channel: 'sms', from: params.From, to: params.To ?? null, body: params.Body?.trim() || (files.length || lost.length ? '' : params.Body ?? ''), providerId: params.MessageSid ?? null, attachments: files, warnings: lost, queueId: place.queueId, answered: place.answersKeywords || Boolean(params.OptOutType) });
 }

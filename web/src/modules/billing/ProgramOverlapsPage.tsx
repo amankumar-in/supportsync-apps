@@ -1,7 +1,5 @@
 // Services one member had in two programs at the same time, by month. A clinician and a biller each say whether they were separate; a correction becomes a task.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-// A month is chosen here and never typed, so nothing typed can be lost.
-// eslint-disable-next-line no-restricted-imports
 import { Form, Input } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';

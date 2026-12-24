@@ -319,8 +319,8 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
 /** The product's own comprehensive assessment. Where a plan's form is the assessment, this one is not offered. */
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
 export interface StartResponseInput { answerSource?: string | null; formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
-export async function startResponse(ctx: Ctx, input: StartResponseInput) {
-  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
+/** The published form that may be started for this member: license, language and age are asked here, for a start now and for a form that goes along without a connection. */
+export async function formToStart(ctx: Ctx, input: Pick<StartResponseInput, 'formId' | 'formKey' | 'episodeId' | 'memberId' | 'language'>) {
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
   if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
     const { assessmentSource } = await import('../planforms/assessment.js');
@@ -339,6 +339,12 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
     if (minAge !== null && age < minAge) throw badRequest(`This form is for members age ${minAge} and older.`);
     if (maxAge !== null && age > maxAge) throw badRequest(`This form is for members age ${maxAge} and younger.`);
   }
+  return { formRecord, published, def, language, facts, age };
+}
+
+export async function startResponse(ctx: Ctx, input: StartResponseInput) {
+  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
+  const { formRecord, published, def, language, facts } = await formToStart(ctx, input);
   const settings = settingsOf(ctx);
   const practiceSetting = def.settings?.practiceModeSetting as keyof typeof settings | undefined;
   // The state's transition tool starts from a clinician's recorded decision, and from nothing else.
@@ -788,7 +794,7 @@ export async function printResponse(ctx: Ctx, id: string) {
       { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
       { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
-    signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
+    signatures: response.signed_at ? [{ role: `Signed${response.signed_as ? ` as ${String(response.signed_as)}` : ''} by`, name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),
   });
 }

@@ -3,6 +3,8 @@
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
 import { holdersOf } from '../../platform/by-role.js';
+import { taskLines } from '../../platform/task-lines.js';
+import { publish } from '../developer/events.js';
 import { rulesOf, ruleStates, type Tick } from './renewal-rules.js';
 import { hasAgreed } from './engagement.js';
 import { isEcmSql } from './program-rules.js';
@@ -203,7 +205,7 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
     // The graduation review opens with where it came from, so that nobody types it again.
     await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
-    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()} Notify the plan with its discontinuation form. The current authorization doesn’t change.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description_rich: taskLines([['Recorded at renewal', input.note.trim()], 'Notify the plan with its discontinuation form. The current authorization doesn’t change.']), assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };
@@ -477,6 +479,7 @@ export async function flagExpiring(): Promise<number> {
     for (const userId of new Set([a.owner, ...people.map((p) => p.user_id)].filter(Boolean) as string[])) await notify(a.agency_id, userId, { event: 'authorization.expiring', kind: left < 0 || left <= 7 ? 'warning' : 'info', title, body, link: `/o/member/${a.member_id}?tab=case` });
     if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);
+    await publish(a.agency_id, stage === 0 ? 'authorization.lapsed' : 'authorization.alert_sent', { object: 'authorization', id: a.id });
     told += 1;
   });
   return told;

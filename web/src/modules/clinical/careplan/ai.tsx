@@ -10,18 +10,18 @@ import { useMeta } from '../../../lib/meta';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
 import type { NoteCard } from '../../../ui/document/Editor';
-import { useDrafts, type Draft } from '../../ai/Drafts';
+import { PROPOSED, Sources, useDrafts, type Draft, type Fact } from '../../ai/Drafts';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
 import type { PlanView } from './data';
 
 export interface Change { key: string; type: 'new_goal' | 'progress' | 'new_action' | 'check'; title: string; detail: string | null; goal: string | null; goal_id: string | null; was: string | null; status: string | null; status_label: string | null; domain: string | null; action: string | null; sources: Array<{ note_id: string; date: string; quote: string }> }
-export interface Proposals { draft: Draft<{ changes: Change[] }> | null; changes: Change[]; chosen: Record<string, boolean>; rows: Record<string, string[]>; goals: string[]; statusOf: (goalId: string) => Change | undefined; cards: NoteCard[]; /** What two notes disagree about: a question for the member, not a change. */ asks: ReactNode[]; bar: ReactNode; accepted: number; undecided: number; start: () => void; starting: boolean; dialog: ReactNode }
+export interface Proposals { draft: Draft<{ changes: Change[]; facts?: Fact[] }> | null; changes: Change[]; chosen: Record<string, boolean>; rows: Record<string, string[]>; goals: string[]; statusOf: (goalId: string) => Change | undefined; cards: NoteCard[]; /** What two notes disagree about: a question for the member, not a change. */ asks: ReactNode[]; bar: ReactNode; accepted: number; undecided: number; start: () => void; starting: boolean; dialog: ReactNode }
 const day = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
 
 export function useProposals(view: PlanView, onVersion: (id: string) => void): Proposals {
   const { can, picklist } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm();
-  const q = useDrafts({ type: 'care_plan', id: view.plan.id }); const draft = (view.plan.status === 'active' ? q.data?.drafts.find((d) => d.kind === 'care_plan') : undefined) as Draft<{ changes: Change[] }> | undefined ?? null;
+  const q = useDrafts({ type: 'care_plan', id: view.plan.id }); const draft = (view.plan.status === 'active' ? q.data?.drafts.find((d) => d.kind === 'care_plan') : undefined) as Draft<{ changes: Change[]; facts?: Fact[] }> | undefined ?? null;
   const [edited, setEdited] = useState<Record<string, Partial<Change>>>({}); const [chosen, setChosen] = useState<Record<string, boolean>>({}); const [edit, setEdit] = useState<Change | null>(null); const [busy, setBusy] = useState(false); const [tasks, setTasks] = useState<string[]>([]);
   const all = useMemo(() => (draft?.content.changes ?? []).map((c) => ({ ...c, ...edited[c.key] })), [draft, edited]);
   // A change to a goal that is no longer on the plan has no place on the page.
@@ -45,8 +45,8 @@ export function useProposals(view: PlanView, onVersion: (id: string) => void): P
   });
   const rows: Record<string, string[]> = {}; for (const c of shown) if (c.type === 'new_action') (rows[c.goal_id!] ??= []).push(c.key);
   const bar = draft && (changes.length > 0 || checks.length > 0) ? (
-    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="pl-bar-from">from {draft.made_from}. The plan has not changed.</span>
-      {may && <span className="dc-do"><Button size="small" type="text" disabled={busy} onClick={dismiss}>Reject all</Button>{undecided > 0 && <Button size="small" disabled={busy} onClick={() => setChosen(Object.fromEntries(changes.map((c) => [c.key, chosen[c.key] ?? true])))}>Accept all</Button>}</span>}</div>
+    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="pl-bar-from">{PROPOSED}, from {draft.made_from}. The plan has not changed.</span>
+      {may && <span className="dc-do"><Button size="small" type="text" disabled={busy} onClick={dismiss}>Reject all</Button>{undecided > 0 && <Button size="small" disabled={busy} onClick={() => setChosen(Object.fromEntries(changes.map((c) => [c.key, chosen[c.key] ?? true])))}>Accept all</Button>}</span>}<Sources facts={draft.content.facts} /></div>
   ) : null;
   const dialog = (
     <Modal open={Boolean(edit)} title="Edit suggestion" okText="Accept with changes" onCancel={() => setEdit(null)} onOk={() => form.submit()} destroyOnHidden>

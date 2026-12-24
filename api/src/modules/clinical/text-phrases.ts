@@ -28,9 +28,11 @@ export function fillPhrase(body: string, facts: Record<string, string>): string 
 /** Fills in what is known without a member. */
 const always = (ctx: Ctx) => ({ today: usDay(agencyToday(ctx)), me: ctx.user.name });
 defineAction({
-  name: 'list_text_phrases', title: 'List text phrases', effect: 'read', permission: ['note.view'], description: 'The text phrases this person can use in notes and forms: their own and the agency’s. With a member, the fields in the text are filled in from that member’s record.',
+  name: 'list_text_phrases', title: 'List text phrases', effect: 'read', permission: [], description: 'The text phrases this person can use in notes, forms and messages: their own and the agency’s. With a member, the fields in the text are filled in from that member’s record.',
   input: z.object({ member_id: z.uuid().nullable().optional().describe('The member the note is about. Left out: the text keeps its fields.') }),
   run: async (ctx, i) => {
+    // Note writers use them in notes, and whoever writes messages uses them there (SCRM-149).
+    if (!ctx.can('note.view') && !ctx.can('conversation.view')) throw forbidden('Your role cannot use text phrases.');
     const all = await query<Phrase>(`select id, user_id, shortcut, body, updated_at from text_phrase where agency_id = $1 and (user_id is null or user_id = $2) order by shortcut, user_id nulls last`, [ctx.agency.id, ctx.user.id]);
     const m = i.member_id ? await getRecord(ctx, 'member', i.member_id) : null; const day = agencyToday(ctx);
     const facts: Record<string, string> = m ? { 'member.first_name': String(m.preferred_name || m.first_name || ''), 'member.name': `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim(), 'member.age': ageOn(m.date_of_birth, day), 'member.date_of_birth': usDay(m.date_of_birth), today: usDay(day), me: ctx.user.name } : {};

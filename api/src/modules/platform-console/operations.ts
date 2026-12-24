@@ -5,7 +5,6 @@ import { env } from '../../env.js';
 import { measured } from './health.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
-import { DEFAULT_ZONE } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -32,19 +31,10 @@ export async function openIncident(o: Operator, i: { title: string; severity: nu
   const [n] = await query<{ n: number }>(`insert into pc_pack_setting (key, value, updated_at) values ('incident_number', '1', $1) on conflict (key) do update set value = to_jsonb((pc_pack_setting.value::text)::int + 1), updated_at = excluded.updated_at returning (value::text)::int as n`, [at]); const [made] = await query<{ id: string }>(`insert into pc_incident (number, title, severity, component, everyone, agencies, public, owner_id, started_at, made_by_name) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [`SI-${String(n!.n).padStart(4, '0')}`, i.title.trim(), i.severity, i.component, i.everyone, i.everyone ? [] : i.agencies, i.public, o.user.id, i.started_at ?? at, o.user.name]);
   if (i.alert_id) await query(`update pc_alert set incident_id = $2, state = 'acknowledged', acked_by_name = coalesce(acked_by_name, $3), acked_at = coalesce(acked_at, $4) where id = $1`, [i.alert_id, made!.id, o.user.name, at]); await consoleAudit(o, { action: 'incident.open', area: 'operations', target: made!.id, summary: `Opened the incident "${i.title.trim()}".`, after: { severity: i.severity, component: i.component } }); await updateIncident(o, made!.id, { state: 'investigating', text: i.text, tell: true }); return made!.id;
 }
-/** Word of an incident or of planned maintenance to each agency's named contacts, its administrators and privacy officers (PLAT-205). Null: every agency. */
-export async function tellAgencies(agencies: string[] | null, words: (zone: string) => { title: string; body: string }): Promise<number> {
-  const { notifyMany } = await import('../messaging/notify.js'); let told = 0;
-  for (const a of await query<{ id: string; timezone: string | null }>(`select id, timezone from agency where status <> 'closed' and ($1::uuid[] is null or id = any($1))`, [agencies])) await inAgency(a.id, async () => {
-    const people = await holdersOf(a.id, ['agency_admin', 'privacy_officer']); if (!people.length) return;
-    await notifyMany(a.id, people.map((p) => p.user_id), { kind: 'warning', ...words(a.timezone ?? DEFAULT_ZONE), link: '/status' }); told += people.length;
-  });
-  return told;
-}
 /** An update is added, never changed. With `tell`, the administrators and privacy officers of the affected agencies hear it. */
 export async function updateIncident(o: Operator, id: string, i: { state: State; text: string; tell: boolean; cause?: string | null; follow_up?: string | null }): Promise<number> {
   plain(i.text, i.cause, i.follow_up); const [x] = await query<Incident>(`select * from pc_incident where id = $1`, [id]); if (!x) throw notFound('Incident'); if (x.state === 'resolved') throw badRequest('This incident is resolved. Open a new one.'); if (i.state === 'resolved' && !i.cause?.trim()) throw badRequest('Cause is required to resolve an incident.'); if (i.state === 'resolved' && !x.privacy_answer) throw badRequest('Record first whether personal information was affected.');
-  const told = i.tell ? await tellAgencies(x.everyone ? null : x.agencies, () => ({ title: `${COMPONENTS[x.component]}: ${STATES[i.state].toLowerCase()}`, body: i.text.trim() })) : 0;
+  let told = 0; if (i.tell) { const { notifyMany } = await import('../messaging/notify.js'); for (const a of await query<{ id: string }>(`select id from agency where status <> 'closed' and ($1 or id = any($2))`, [x.everyone, x.agencies])) await inAgency(a.id, async () => { const people = await holdersOf(a.id, ['agency_admin', 'privacy_officer']); if (x.severity <= 2) { const { tellContacts } = await import('../compliance/outages.js'); told += await tellContacts(a.id, `SupportSync: ${COMPONENTS[x.component]}, ${STATES[i.state].toLowerCase()}`, `${x.title}\n\n${i.text.trim()}${i.state === 'resolved' ? '' : '\n\nYour agency’s procedure and paper forms are in the downtime kit.'}`); } if (!people.length) return; await notifyMany(a.id, people.map((p) => p.user_id), { kind: 'warning', title: `${COMPONENTS[x.component]}: ${STATES[i.state].toLowerCase()}`, body: i.text.trim(), link: '/status' }); told += people.length; }); }
   await query(`insert into pc_incident_update (incident_id, at, by_name, state, text, public, told) values ($1,$2,$3,$4,$5,$6,$7)`, [id, now(), o.user.name, i.state, i.text.trim(), x.public, told]); await query(`update pc_incident set state = $2, resolved_at = case when $2 = 'resolved' then $3::timestamptz end, cause = coalesce($4, cause), follow_up = coalesce($5, follow_up) where id = $1`, [id, i.state, now(), i.cause?.trim() || null, i.follow_up?.trim() || null]); await consoleAudit(o, { action: 'incident.update', area: 'operations', target: id, summary: `${x.number}: ${STATES[i.state]}. ${told} people told.` }); return told;
 }
 /** Whether personal information was affected is asked for every incident, because it starts the clocks of the breach rules (45 CFR 164.410). */

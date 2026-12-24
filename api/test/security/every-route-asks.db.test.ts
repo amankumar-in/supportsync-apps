@@ -30,4 +30,18 @@ describe.skipIf(!url)('every route asks who is there', () => {
   it('hands nothing out from a route that forgot to ask', async () => {
     const r = await app.inject({ method: 'GET', url: '/api/zztest/forgotten' }); expect(r.statusCode).toBe(401); expect(r.body).not.toContain('ZZTEST');
   });
+
+  it('tells a browser at the address of the app that it may ask, before anybody is signed in', async () => {
+    // The app and the server have two addresses: the browser sends OPTIONS first, without the cookie, and gives up on anything but a good answer.
+    const base = await app.listen({ port: 0, host: '127.0.0.1' }); const origin = process.env.WEB_ORIGINS!.split(',')[0]!; const wrong: string[] = [];
+    for (const [method, path] of routes) {
+      if (path.startsWith('/fhir/') || path.startsWith('/api/v1/')) continue;
+      const r = await app.inject({ method: 'OPTIONS', url: path.replace(/:[a-z_]+(\([^)]*\))?/gi, ID).replace('*', 'x'), headers: { origin, 'access-control-request-method': method, 'access-control-request-headers': 'content-type,x-agency-id' } });
+      if (r.statusCode !== 204 || r.headers['access-control-allow-origin'] !== origin || !String(r.headers['access-control-allow-methods']).includes(method) || r.body) wrong.push(`${method} ${path}: ${r.statusCode}`);
+    }
+    expect(wrong).toEqual([]);
+    const ask = (from: string) => fetch(`${base}/api/meta`, { method: 'OPTIONS', headers: { origin: from, 'access-control-request-method': 'GET', 'access-control-request-headers': 'x-agency-id' } });
+    const ours = await ask(origin); expect(ours.status).toBe(204); expect(ours.headers.get('access-control-allow-credentials')).toBe('true'); expect((await ask('https://zztest.example')).headers.get('access-control-allow-origin')).toBeNull();
+    const real = await fetch(`${base}/api/meta`, { headers: { origin } }); expect(real.status).toBe(401); expect(real.headers.get('access-control-allow-origin')).toBe(origin);
+  }, 300_000);
 });

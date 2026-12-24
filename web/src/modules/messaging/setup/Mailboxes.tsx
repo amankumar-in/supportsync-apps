@@ -11,7 +11,7 @@ import { Nothing, Notice, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { errorText, useBootstrap } from '../data';
 
-interface Mailbox { id: string; provider: string; address: string; purpose: 'intake' | 'team' | 'personal'; queue_name: string | null; user_name: string | null }
+interface Mailbox { id: string; provider: string; address: string; purpose: 'intake' | 'team' | 'personal'; queue_name: string | null; user_name: string | null; logging?: boolean }
 const PROVIDERS = [{ value: 'google', label: 'Google Workspace' }, { value: 'microsoft', label: 'Microsoft 365' }, { value: 'imap', label: 'Other (IMAP)' }, { value: 'fax', label: 'Fax line' }, { value: 'phone', label: 'Phone line (voicemail)' }];
 const isNumber = (p: string | undefined) => p === 'fax' || p === 'phone';
 const base64 = (file: File) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(r.error); r.readAsDataURL(file); });
@@ -36,7 +36,7 @@ export function Mailboxes() {
         { title: 'Address', dataIndex: 'address', render: (v: string) => <strong>{v}</strong> },
         { title: 'Used for', render: (_, b) => used(b) },
         { title: 'Provider', dataIndex: 'provider', render: (v: string) => PROVIDERS.find((p) => p.value === v)?.label ?? v },
-        { title: 'Status', render: () => <Status tone="warn">Not connected</Status> },
+        { title: 'Status', render: (_, b) => (b.logging ? <Status tone="good">Email logged</Status> : <Status tone="warn">Not connected</Status>) },
         { title: '', key: 'more', width: 48, render: (_, b) => (
           <Dropdown trigger={['click']} menu={{ items: [
             isNumber(b.provider)

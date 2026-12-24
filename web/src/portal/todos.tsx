@@ -2,6 +2,7 @@
 // page with that one thing on it and one button to finish it. Precedents: MyChart "To Do" and the GOV.UK task list and
 // "one thing per page" patterns. A button is never grayed out: pressing it says what is missing.
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Input, Progress, Tag } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -244,7 +245,7 @@ function SentView({ todo }: { todo: Todo }) {
 
 function Ask({ todo, seen, onSent }: { todo: Todo; seen: boolean; onSent: () => void }) {
   const { t } = usePortal();
-  const [text, setText] = useState('');
+  const [text, setText] = useState(''); useTyped('answer', text, setText);
   const [choice, setChoice] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

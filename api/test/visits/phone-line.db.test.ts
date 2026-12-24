@@ -22,7 +22,7 @@ describe.skipIf(!url)('the agency phone line', () => {
   });
 
   it('does not ring a number marked “Do not call”', async () => {
-    const id = await session(await h.member({ phone_no_calls: true })); await expect(phone.placeCall(h.ana, id, { my_phone: '805-555-0199' })).rejects.toThrow('Do not call'); expect(await calls(id)).toHaveLength(0);
+    const id = await session(await h.member({ phone_no_calls: true })); await expect(phone.placeCall(h.ana, id, { my_phone: '805-555-0199' })).rejects.toThrow('Don’t call'); expect(await calls(id)).toHaveLength(0);
   });
 
   it('only simulates outside production, and logs the call without a number', async () => {

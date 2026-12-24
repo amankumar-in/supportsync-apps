@@ -6,7 +6,12 @@ import { env } from '../env.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import type { AgencyRow } from '../lib/context.js';
-import { HttpError } from '../lib/errors.js';
+import { HttpError, logFailure } from '../lib/errors.js';
+import { limitTries } from '../lib/tries.js';
+import { resolveExchange } from '../modules/health-exchange/settings.js';
+import { inputOf, interfacesOn, openApi, OPS, refusedService, type File } from '../modules/portal/connected.js';
+import { viewOfConnection, type View } from '../modules/portal/service.js';
+import { keepTally } from '../modules/portal/visibility.js';
 import { bulkFile, bulkStatus, cancelBulk, startBulk } from '../modules/export/bulk-fhir.js';
 import * as fhir from '../modules/health-exchange/fhir-api.js';
 import { acknowledge, looksLikeHl7, readHl7 } from '../modules/health-exchange/hl7.js';
@@ -57,6 +62,31 @@ export async function fhirRoutes(app: FastifyInstance) {
       const done = await receiveRecord(c.ctx, { data, fileName: `${c.app.name} ${dayIn(c.agency.timezone, now())}`, connection: { id: c.app.id, name: c.app.name } }); await fhir.logRequest(c.agency.id, { appId: c.app.id, memberId: null, action: 'receive', resource: hl7 ? 'HL7' : 'Document', status: 200, results: done.records.length });
       if (hl7) return reply.type('application/hl7-v2').send(messages.map((m) => acknowledge(m, now(), null)).join('')); return reply.code(201).type(FHIR_JSON).send(JSON.stringify(fhir.outcome('informational', done.repeated ? `Already received as ${done.records[0]!.number}.` : `Received as ${done.records.map((r) => r.number).join(', ')}.`, 'information')));
     } catch (error) { if (!hl7) throw error; const known = error instanceof HttpError; if (!known) request.log.error(error); await fhir.logRequest(c.agency.id, { appId: c.app.id, memberId: null, action: 'receive', resource: 'HL7', status: known ? error.statusCode : 500, results: 0 }); return reply.type('application/hl7-v2').send(acknowledge(messages[0] ?? null, now(), known ? error.message : 'The message could not be saved. Send it again.')); }
+  });
+
+  // ----- What a member's app may do beside reading: forms, booking, messages, visit links, documents (portal/connected.ts) -----
+  await app.register(async (inner) => {
+    inner.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: 64 * 1024 }, (_r, body, done) => { try { done(null, body ? JSON.parse(body as string) : undefined); } catch { done(new HttpError(400, 'invalid_json', 'The request body is not valid JSON.'), undefined); } });
+    inner.setErrorHandler((error, request, reply) => {
+      const e = error as Error & { statusCode?: number; code?: string }; const status = error instanceof HttpError ? error.statusCode : error instanceof ZodError ? 400 : e.statusCode && e.statusCode < 500 ? e.statusCode : 500; if (status >= 500) request.log.error(error); if (status === 401) reply.header('www-authenticate', 'Bearer');
+      const field = error instanceof ZodError ? error.issues[0] : null;
+      return reply.code(status).header('cache-control', 'no-store').send({ code: error instanceof HttpError ? error.code : status >= 500 ? 'error' : 'invalid', message: status >= 500 ? 'Something went wrong. Please try again.' : field ? `${field.path.join('.') || 'Input'}: ${field.message}` : e.message });
+    });
+    inner.get(`${slug}/services/openapi.json`, async (request) => openApi(here(request).base));
+    for (const o of OPS) inner.route({ method: o.method, url: `${slug}/services/${o.path}`, handler: async (request, reply) => {
+      const h = here(request); const ended = () => new HttpError(401, 'signed_out', 'This connection has ended. Sign in again.'); const b = await smart.bearer(h.agency, request.headers.authorization); if (!b || b.app.kind !== 'member' || !b.token.account_id || !b.token.member_id) throw ended();
+      limitTries(request, `services:${b.token.id}`, 120); let status = 200; let view: View | null = null;
+      try {
+        if (!interfacesOn(h.agency) || !resolveExchange(h.agency.settings).member_apps) throw new HttpError(403, 'not_available', 'The agency does not offer this.'); if (!smart.servicesIn(b.token.scopes).includes(o.service)) throw refusedService();
+        view = await viewOfConnection(h.agency.id, b.token.account_id, b.token.member_id, { ip: request.ip, lang: request.headers['x-language'] });
+        const answer = await o.run(view, inputOf(o, { params: request.params, query: request.query, body: request.body }, String(request.headers['user-agent'] ?? '') || null)); reply.header('cache-control', 'no-store'); if (!o.file) return answer ?? { ok: true };
+        const f = answer as File; return reply.type(f.mime).header('x-content-type-options', 'nosniff').header('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.name)}`).send(f.data);
+      } catch (error) { status = error instanceof HttpError ? error.statusCode : error instanceof ZodError ? 400 : 500; throw error; }
+      finally {
+        if (view?.seen) await keepTally(h.agency.id, view.member.id, { key: view.account!.id, name: `${view.actorName} (${b.app.name})` }, view.seen);
+        await fhir.logRequest(h.agency.id, { appId: b.app.id, memberId: b.token.member_id, action: status >= 400 ? o.method : o.method === 'GET' ? 'read' : 'change', resource: o.service, status, results: null }).catch(logFailure('Connected app request could not be logged'));
+      }
+    } });
   });
 
   // ----- Bulk export -----

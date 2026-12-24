@@ -9,7 +9,7 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
-import { sha256Of, virusScanner } from '../documents/storage.js';
+import { scanBytes, sha256Of, virusScanner } from '../documents/storage.js';
 import { readTable, type Table } from '../exchange/table.js';
 import { officerFor } from '../compliance/settings.js';
 import { guessFields, isCredential, profile } from '../imports/detect.js';
@@ -65,7 +65,7 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
   if (data && !problem && describesExport(name, data)) { out.described++; return; }
   const type = ext(name); let scan = 'not scanned'; let why = problem; const sheets: Array<Partial<FileRow>> = [];
   if (data && virusScanner().connected) {
-    const tmp = path.join(path.resolve(env.UPLOAD_DIR), 'tmp', `${sha}.scan`); await mkdir(path.dirname(tmp), { recursive: true }); await writeFile(tmp, data, { mode: 0o600 }); const r = await virusScanner().scan(tmp).catch(() => null); await unlink(tmp).catch(() => undefined);
+    const r = await scanBytes(data).catch(() => null);
     if (!r) why = 'The file could not be checked for viruses. Upload it again.'; else if (!r.clean) { why = 'The file did not pass the virus check.'; await warnPrivacy(ctx, p, `A file did not pass the virus check: ${name}`); } else scan = 'clean';
   }
   if (!why && data) try {

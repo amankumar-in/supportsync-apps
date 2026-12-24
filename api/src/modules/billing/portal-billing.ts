@@ -8,6 +8,7 @@ import { assertAllowed, episodeRules, type View } from '../portal/service.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { memberAccount, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
+import { OPENING_FOR_MEMBER } from './opening-balances.js';
 import { memberServiceNames } from './member-names.js';
 import { receiptPdf, superbillPdf, websiteStatementPdf, type Paper } from './member-papers.js';
 import { addMethod, createPlan, endPlan, memberPaymentSetup, planConsentText, planCourse, processorFor, startPayment, type Frequency } from './processor.js';
@@ -53,11 +54,11 @@ export async function portalBilling(view: View) {
   const receipts = await rows(ctx, 'member_receipt', `t.member_id = $2 and t.status <> 'voided'`, [view.member.id], 'order by t.received_on desc limit 24');
   // Nothing at all for a member who was never billed: the page then says so in one line.
   const { open, partial } = await byEpisode(view);
-  const lines = account.lines.filter((l) => l.owes > 0.005 && open(l.id));
+  const lines = account.lines.filter((l) => l.owes > 0.005 && (l.opening ? !partial : open(l.id)));
   const owes = partial ? Math.round(lines.reduce((sum, l) => sum + l.owes, 0) * 100) / 100 : account.owes;
   return {
     available: true as const, owes, credit: partial ? 0 : account.unapplied_credit, balance: partial ? owes : Math.max(0, account.balance),
-    charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: called(l.id, view.lang), you_owe: l.owes })),
+    charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: l.opening ? OPENING_FOR_MEMBER[view.lang === 'es' ? 'es' : 'en'] : called(l.id, view.lang), you_owe: l.owes })),
     statements: (partial ? [] : statements).map((s) => ({ id: s.id, number: s.number, date: isoDate(s.statement_date), amount_due: Math.max(0, n(s.balance)) })),
     receipts: (partial ? [] : receipts).map((r) => ({ id: r.id, number: r.number, date: isoDate(r.received_on), amount: n(r.amount), how: r.method })),
     can_pay: !partial && processorFor(ctx).connected && account.balance > 0.005, /** Whether a payment company is connected at all. */ online: processorFor(ctx).connected, test: processorFor(ctx).test,

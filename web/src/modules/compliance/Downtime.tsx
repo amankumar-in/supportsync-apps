@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Section, Status } from '../../ui/Page';
 import { Ask } from '../programs/Ask';
+import { Outages } from './Outages';
 
 interface Kit { id: string; made_at: string; made_by_name: string; parts: string[]; pages: number; apart: Apart[] }
 interface Apart { title: string; why: string }
@@ -32,6 +33,7 @@ export function Downtime() {
           { title: 'Printed', render: (_, k) => <strong>{formatDateTime(k.made_at)}</strong> }, { title: 'Printed by', dataIndex: 'made_by_name' }, { title: 'Contents', render: (_, k) => k.parts.map((p) => d.parts.find((x) => x.key === p)?.name ?? p).join(', ') }, { title: 'Pages', dataIndex: 'pages' }, { title: 'Print separately', render: (_, k) => k.apart.map((a) => a.title).join(', ') },
         ]} />
       </Section>
+      <Outages />
       {asking === 'steps' && <Ask title="Downtime procedure" ok="Save procedure" done="Procedure saved" wide initial={{ steps: d.steps }} onClose={() => setAsking(null)} run={(v) => act('save_downtime_steps', { steps: v.steps })}>
         <Form.Item name="steps" label="What staff do, step by step" rules={[{ required: true, whitespace: true, message: 'Procedure is required.' }]}><Input.TextArea autoSize={{ minRows: 10, maxRows: 24 }} maxLength={6000} /></Form.Item>
       </Ask>}

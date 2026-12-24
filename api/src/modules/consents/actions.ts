@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 import { recordPaper, requestDetail } from '../documents/esign.js';
 import { recordWithdrawal } from './withdraw.js';
-import { addStarterForms, approveWording, listForms, retireForm, saveForm, saveTranslation, viewForm } from './forms.js';
+import { addStarterForms, approveWording, fillBlanks, listForms, retireForm, saveForm, saveTranslation, viewForm } from './forms.js';
 import { consentOptions, sendConsents, signInPerson } from './send.js';
 import './hold-task.js';
 import './policy.js';
@@ -40,6 +40,12 @@ defineAction({
    
     verbal_allowed: z.boolean().optional().describe('Whether this consent may be given by voice.'), verbal_script: optional('Words staff read aloud for verbal consent.', 8000), in_use: z.boolean().optional().describe('False keeps the form out of the list staff send from.'),
   }), run: (ctx, i) => saveForm(ctx, i),
+});
+defineAction({
+  name: 'fill_consent_blanks', title: 'Fill in blanks', effect: 'draft', permission: ['setup.customize'],
+  description: 'Fills the blanks of a consent form’s wording, for example the date of the privacy notice. get_consent_form lists them with the sentence each one stands in and a proposed answer.',
+  input: z.object({ form_key: formKey, language: z.enum(['english', 'spanish']).default('english').describe('Which wording is filled in.'), answers: z.array(z.object({ blank: z.string().max(200).describe('The blank as it stands in the text, with its brackets.'), text: z.string().max(1000).describe('The words to print there. A date as YYYY-MM-DD.') })).max(40).describe('One answer for each blank.') }),
+  run: (ctx, i) => fillBlanks(ctx, i),
 });
 defineAction({
   name: 'save_consent_translation', title: 'Save translation', effect: 'draft', permission: ['setup.customize'],

@@ -1,5 +1,8 @@
 import { lazy } from 'react';
-import { registerBulkAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { NearMe } from './NearMe';
+import { TextFromPhone } from '../../platform/TextFromPhone';
+import { AcceptFromQueue } from './AcceptFromQueue';
 import { AddToCampaign, CampaignPeople, CampaignResults, CampaignsOf } from './Campaign';
 import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
@@ -15,7 +18,7 @@ import { RestrictedLeads } from './RestrictedLeads';
 
 registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadAttempts lead={record} /><CampaignsOf object="lead" id={record.id} /></> }));
 registerRecordExtras('organization', (record) => ({
-  actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
+  actions: <><TextFromPhone number={record.phone} /><SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} /></>,
   tabs: [
     { key: 'people', label: 'People', children: <PartnerPeople record={record} /> }, { key: 'referrals', label: 'Referrals', children: <PartnerReferrals record={record} /> },
     { key: 'agreements', label: 'Agreements', children: <PartnerAgreements record={record} /> }, { key: 'requests', label: 'Requests', children: <PartnerRequests record={record} /> }, { key: 'hierarchy', label: 'Hierarchy', children: <PartnerBranches record={record} /> },
@@ -26,7 +29,7 @@ registerRecordLayout('organization', [
   { key: 'requests', label: 'Requests', tabs: ['requests'] }, { key: 'hierarchy', label: 'Hierarchy', tabs: ['hierarchy'] }, { key: 'rel-task-organization_id', label: 'Tasks', tabs: ['rel-task-organization_id'] }, { key: 'messages', label: 'Messages', tabs: ['messages'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'files', label: 'Files', tabs: ['files'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
 registerRecordExtras('contact', (record) => ({
-  actions: record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null,
+  actions: <><TextFromPhone number={record.mobile ?? record.phone} />{record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null}</>,
   tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }, ...(record.type === 'referral_partner' ? [{ key: 'referrals', label: 'Referrals', children: <ReferralVolume record={record} of="contact" /> }] : [])], side: <CampaignsOf object="contact" id={record.id} />,
 }));
 registerRecordExtras('campaign', (record) => ({ tabs: [{ key: 'people', label: 'People', children: <CampaignPeople campaign={record} /> }, { key: 'results', label: 'Results', children: <CampaignResults campaign={record} /> }] }));
@@ -38,6 +41,7 @@ for (const object of ['contact', 'lead'] as const) registerBulkAction(object, ({
 // A member's duplicates stand in the member's one notice (members/MemberNotice.tsx).
 for (const object of ['lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
 
+for (const object of ['contact', 'organization', 'opportunity', 'crm_request'] as const) registerRecordExtras(object, (record, _def, can) => ({ actions: record.queue_id && !record.owner_id && can(`${object}.edit`) ? <AcceptFromQueue object={object} record={record} /> : null }));
 registerListFoot('lead', () => <><HiddenLeads /><RestrictedLeads object="lead" /></>);
 registerListFoot('crm_request', () => <RestrictedLeads object="crm_request" />);
 registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });
@@ -47,6 +51,7 @@ registerListViews('lead', [
   { id: 'open', name: 'Open leads', config: { filters: [open] } }, { id: 'waiting', name: 'Not accepted', config: { filters: [open, { field: 'owner_id', op: 'is_empty' }] } },
   { id: 'late', name: 'Response overdue', config: { filters: [{ field: 'status', op: 'in', value: ['new'] }, { field: 'first_response_at', op: 'is_empty' }, { field: 'response_due_at', op: 'relative', value: 'before_now' }], sort: [{ field: 'response_due_at', dir: 'asc' }] } },
 ]);
+registerListAction('organization', () => <NearMe />);
 registerListViews('organization', [
   { id: 'partners', name: 'Referral partners', config: { filters: [{ field: 'relationships', op: 'in', value: ['referral_partner', 'referral_source'] }], columns: ['name', 'type', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'] } },
   { id: 'visits', name: 'Visits overdue', config: { filters: [{ field: 'visit_every_days', op: 'is_not_empty' }, late], columns: ['name', 'type', 'owner_id', 'visit_every_days', 'last_contact_date', 'next_follow_up'], sort: [{ field: 'next_follow_up', dir: 'asc' }] } },

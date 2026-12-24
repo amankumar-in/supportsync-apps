@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { assertClean } from '../modules/documents/storage.js';
 import { assertExport } from '../platform/record-rights.js';
 import { moduleOpen } from '../modules/platform-console/holdings.js';
 import { count, usDay } from '../lib/words.js';
@@ -40,6 +41,7 @@ import { addBusinessDays } from '../modules/workflow/calendar.js';
 import { agencySetup } from '../modules/workflow/store.js';
 import { keepFile, readKept } from '../modules/exchange/store.js';
 import { conditionText } from '../modules/exchange/validate.js';
+import { every, once, type Job } from '../lib/jobs.js';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.');
 const uuid = (label: string) => z.string().refine(isUuid, `Choose ${label}.`);
@@ -51,6 +53,7 @@ async function upload(request: FastifyRequest): Promise<{ data: Buffer; fileName
   if (!part) throw badRequest('Choose a file to upload.');
   const data = await part.toBuffer();
   if (part.file.truncated) throw badRequest('The file is too large (50 MB at most).');
+  await assertClean(data);
   const fields: Record<string, string> = {};
   for (const [key, value] of Object.entries(part.fields)) {
     const field = Array.isArray(value) ? value[0] : value;
@@ -204,7 +207,7 @@ export async function tellBackup(ctx: Ctx, today = todayIn(ctx.agency.timezone))
   }
   return told;
 }
-let reportingTimer: NodeJS.Timeout | null = null; let pickupTimer: NodeJS.Timeout | null = null;
+let reportingTimer: Job | null = null; let pickupTimer: Job | null = null;
 
 export async function exchangeRoutes(app: FastifyInstance) {
   // Every six hours: a task for each required file that nobody has started.
@@ -216,9 +219,9 @@ export async function exchangeRoutes(app: FastifyInstance) {
         for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) await inAgency(a.id, async () => { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await tellBackup(ctx); await followUpSentFiles(ctx); });
       } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
     };
-    reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();
-    setTimeout(() => { void tick(); }, 90_000).unref();
-    pickupTimer ??= setInterval(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); void retryDueSends().catch((error: Error) => app.log.error({ error: error.message }, 'Sending plan files again failed')); }, 10 * 60 * 1000); pickupTimer.unref();
+    reportingTimer = every(() => { void tick(); }, 6 * 60 * 60 * 1000);
+    once(() => { void tick(); }, 90_000);
+    pickupTimer ??= every(() => { void collectDuePlanFiles().catch((error: Error) => app.log.error({ error: error.message }, 'Collecting plan files failed')); void retryDueSends().catch((error: Error) => app.log.error({ error: error.message }, 'Sending plan files again failed')); }, 10 * 60 * 1000);
   });
   // ---------- what every screen needs ----------
   app.get('/api/exchange/options', async (request) => {

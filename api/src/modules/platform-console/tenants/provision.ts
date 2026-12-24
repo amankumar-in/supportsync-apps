@@ -130,7 +130,9 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.onboarding !== false && input.kind === 'production') {
       const token = await createLink(id, operator);
       questionnaireUrl = `${publicBaseUrl()}/questionnaire/${token}`;
-      await startProject({ agencyId: id, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
+      const company = request?.opportunity_id ? await (await import('../sales/company.js')).companyAgency() : null;
+      const sold = company ? await (await import('../sales/onboarding-plan.js')).salePlan(company.id, request!.opportunity_id!) : null;
+      await startProject({ agencyId: id, startOn: sold?.started_on ?? null, handover: request?.opportunity_id ? await (await import('../sales/company.js')).handoverOf(request.opportunity_id) : null, targetOn: input.targetOn ?? null, contactName: input.admin?.name ?? null, contactEmail: input.admin?.email ?? null }, operator);
       onboardingUrl = (await projectView({ agencyId: id }, 'supportsync')).link;
     }
     if (request) {

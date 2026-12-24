@@ -1,25 +1,30 @@
-import { useQuery } from '@tanstack/react-query';
+import { StoppedPage } from './platform/Stopped';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HOME, places } from './lib/sign-in';
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { OpenLink } from './platform/OpenLink';
-import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
+import { App as AntApp, ConfigProvider, Spin, type ConfigProviderProps } from 'antd';
 import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
 import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
-import { ApiError, activeAgency } from './lib/api';
+import { api, ApiError, activeAgency } from './lib/api';
+import type { Meta } from './lib/types';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { startWords } from './lib/own-words';
 import { BrandContext, setPageIcon } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
+import { people, sweep, useAlone } from './lib/offline';
 import './console/staff';
 import './portal/staff';
 import './modules/assistant';
 import './modules/guidance';
 
+import { OWN_ADDRESS } from './config';
+import { OwnHome } from './portal/OwnHome';
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
 import { ClosedPage } from './shell/Service';
@@ -27,6 +32,7 @@ const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
+const SignIdentityReturn = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.SignIdentityReturn })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
 const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
@@ -57,10 +63,12 @@ const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) =
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
 const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
 const StatusPage = lazy(() => import('./modules/status/StatusPage').then((m) => ({ default: m.StatusPage })));
+const AccessibilityPage = lazy(() => import('./modules/accessibility/AccessibilityPage').then((m) => ({ default: m.AccessibilityPage })));
 const ExportFormatPage = lazy(() => import('./modules/export/FormatPage').then((m) => ({ default: m.FormatPage })));
 const QuestionnairePublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.QuestionnairePublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
 const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
+const OfflineAlone = lazy(() => import('./modules/offline/OfflinePage').then((m) => ({ default: m.OfflineAlone })));
 const PortalApp = lazy(() => import('./portal/PortalApp').then((m) => ({ default: m.PortalApp })));
 
 export type Appearance = 'light' | 'dark' | 'system';
@@ -93,7 +101,7 @@ function Loading() {
 }
 
 function CannotLoad({ message, retry }: { message: string; retry: () => void }) {
-  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={message} extra={<Button type="primary" onClick={retry}>Try again</Button>} /></div>;
+  return <div className="ss-center-screen"><StoppedPage kind={navigator.onLine ? 'failed' : 'offline'} title={navigator.onLine ? 'SupportSync did not load' : undefined} why={navigator.onLine ? message : undefined} onRetry={retry} /></div>;
 }
 function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
   const mine = useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: 0 });
@@ -109,6 +117,14 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   useEffect(() => {
     if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);
+  // Light or dark and the spacing are kept with the person, so they are the same on every device; this browser keeps a copy for the pages before sign-in.
+  const client = useQueryClient(); const look = data?.membership.preferences.look as { appearance?: Appearance; compact?: boolean } | undefined;
+  useEffect(() => { if (look?.appearance) setAppearance(look.appearance); if (look?.compact !== undefined) setCompact(look.compact); // eslint-disable-next-line react-hooks/exhaustive-deps -- only what was kept decides; the setters are made anew on every draw.
+  }, [look?.appearance, look?.compact]);
+  const keepLook = (next: { appearance: Appearance; compact: boolean }) => {
+    setAppearance(next.appearance); setCompact(next.compact); client.setQueryData<Meta>(['meta'], (m) => m && { ...m, membership: { ...m.membership, preferences: { ...m.membership.preferences, look: next } } });
+    void api('/api/me/preferences', { method: 'PATCH', json: { look: next } }).catch(() => undefined);
+  };
   if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (error instanceof ApiError && error.code === 'forbidden' && activeAgency.get()) {
@@ -118,15 +134,21 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   }
   // Signed in, but this account has no staff side (a member or an Operator who came to a staff address): to where it belongs.
   if (error instanceof ApiError && error.code === 'no_agency') return <Elsewhere message={error.message} retry={() => void refetch()} />;
-  if (error || !data) {
-    const message = error instanceof ApiError ? error.message : 'Something went wrong while loading SupportSync.';
-    return <CannotLoad message={message} retry={() => void refetch()} />;
-  }
+  // What is on the screen stays there when a later look at the setup finds no server.
+  if (!data) return <NotLoaded error={error} again={() => void refetch()} />;
   return (
     <MetaProvider meta={data}>
-      <AppShell appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} />
+      <AppShell appearance={appearance} setAppearance={(a) => keepLook({ appearance: a, compact })} compact={compact} setCompact={(c) => keepLook({ appearance, compact: c })} />
     </MetaProvider>
   );
+}
+
+/** The app could not be loaded. Without a connection, a device that keeps offline work opens that work. */
+function NotLoaded({ error, again }: { error: Error | null; again: () => void }) {
+  const away = !error || (error instanceof ApiError && error.status === 0); const alone = useAlone(); const [kept, setKept] = useState<boolean | null>(away ? null : false);
+  useEffect(() => { if (away) void people().then((list) => setKept(list.length > 0), () => setKept(false)); }, [away]);
+  if (kept || alone) return <OfflineAlone />; if (kept === null) return <Loading />;
+  return <div className="ss-center-screen"><StoppedPage kind={away ? 'offline' : 'failed'} title={away ? undefined : 'SupportSync did not load'} why={error instanceof ApiError && !away ? error.message : undefined} onRetry={again} /></div>;
 }
 
 export function App() {
@@ -145,6 +167,7 @@ export function App() {
   }, [dark]);
 
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
+  useEffect(() => { void sweep().catch(() => undefined); }, []);
   const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
@@ -155,14 +178,17 @@ export function App() {
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/sign-in" element={<SignInPage />} />
+            <Route path="/sign-in" element={OWN_ADDRESS ? <OwnHome /> : <SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
+            <Route path="/accessibility" element={<AccessibilityPage />} />
+            <Route path="/accessibility/:key" element={<AccessibilityPage />} />
             <Route path="/export-format" element={<ExportFormatPage />} />
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/n/:to" element={<OpenLink />} />
+            <Route path="/sign/identity" element={<SignIdentityReturn />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
             <Route path="/shared/:token" element={<SharedFilePage />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />
@@ -193,9 +219,9 @@ export function App() {
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />
-            <Route path="/console/*" element={<><ScreenLock /><ConsoleApp /></>} />
+            <Route path="/console/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><ConsoleApp /></>} />
             <Route path="/my/*" element={<PortalApp />} />
-            <Route path="/*" element={<><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
+            <Route path="/*" element={OWN_ADDRESS ? <OwnHome /> : <><ScreenLock /><SignedIn appearance={appearance} setAppearance={setAppearance} compact={compact} setCompact={setCompact} onBrand={setBrand} /></>} />
           </Routes>
         </Suspense>
         </RouteBoundary>

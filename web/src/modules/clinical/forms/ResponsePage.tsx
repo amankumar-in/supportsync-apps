@@ -24,7 +24,7 @@ import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
-import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
+import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
@@ -38,6 +38,7 @@ import { Comments, SendDialog } from './ResponseParts';
 import { ResponseStatus } from './status';
 import '../../../styles/assessment.css';
 import { OrRestricted } from '../../../modules/security/RestrictedRecords';
+import { AskAdmin } from '../../../platform/denied';
 
 const SOURCES = [{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }, { value: 'video', label: 'By video' }, { value: 'paper', label: 'From paper' }];
 /** Who gave the form its answers, by name. */
@@ -52,7 +53,7 @@ export function ResponsePage() {
   if (query.isLoading) return <Page><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (query.error || !query.data) {
     const status = query.error instanceof ApiError ? query.error.status : 0;
-    return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : status === 404 ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || status === 404 ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? 'An administrator can give you access.' : status === 404 ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
+    return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : status === 404 ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || status === 404 ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : status === 404 ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
   }
   return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} pen={pen} />;
 }
@@ -307,6 +308,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
+    proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
     ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),

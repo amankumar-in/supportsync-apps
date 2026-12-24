@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, fieldError, HttpError, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldError, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { guarded } from '../../platform/guardrails.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';

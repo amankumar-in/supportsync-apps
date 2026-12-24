@@ -2,6 +2,7 @@
 // go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
+import { settingWords } from '../lib/words.js';
 import '../modules/clinical/plan-start.js';
 import '../modules/clinical/review-work.js';
 import { refusePaper, traineesOn } from '../modules/clinical/trainees.js';
@@ -53,6 +54,7 @@ import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettin
 import * as supervision from '../modules/clinical/supervision.js';
 import { badRequest, HttpError } from '../lib/errors.js';
 import { part2Page } from '../modules/compliance/disclosures.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -62,7 +64,7 @@ const category = z.enum(disclosureCategories);
 const decision = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(4000).nullish() });
 const bool = (value: unknown) => value === 'true' || value === '1' || value === true;
 
-let transitionTimer: NodeJS.Timeout | null = null;
+let transitionTimer: Job | null = null;
 
 /** The name of a care plan level, and whether the agency uses it. */
 const level = z.object({ label: z.string().trim().min(1).max(30), shown: z.boolean() });
@@ -72,8 +74,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
-    transitionTimer = setInterval(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
-    transitionTimer.unref();
+    transitionTimer = every(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
   });
   // ----- Settings and reference lists -----
   app.get('/api/clinical/settings', async (request) => {
@@ -104,7 +105,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     if (body.traineesOn === false && (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'trainee' and m.status <> 'deactivated' limit 1`, [ctx.agency.id])).length) throw badRequest('Somebody still has the Trainee role. Change their role or deactivate them first.');
     const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body }; await forgetConfirmed(ctx, settingsOf(ctx), body);
     await query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed clinical settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed clinical settings: ${settingWords(Object.keys(body))}`, ip: ctx.ip });
     return { settings: { ...defaultClinicalSettings, ...next } };
   });
   app.get('/api/clinical/reference', async (request) => {

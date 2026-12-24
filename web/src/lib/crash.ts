@@ -3,6 +3,7 @@
 // After a release, a tab that was already open can ask for a file of the old build. The server keeps the old files
 // for a while (scripts/carry-assets.mjs), so this is rare; when it does happen the page reloads once to pick up the new
 // build. Every other failure is sent to the server, so a broken screen is known about without a report from a person.
+import { API_URL } from '../config';
 
 const RELOAD_KEY = 'ss.reloadedAt';
 const RELOAD_GAP_MS = 60_000;
@@ -30,14 +31,22 @@ export function reloadOnce(): boolean {
 
 export type ErrorKind = 'render' | 'script' | 'promise' | 'chunk';
 
-/** Sends one failure to the server. The address is sent without its query string. */
-export function reportError(kind: ErrorKind, error: unknown, extra?: string): void {
+/** The number of an error, as the server writes them (platform-console/health.ts). */
+const SIGNS = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+const newNumber = () => { const s = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => SIGNS[b % SIGNS.length]).join(''); return `${s.slice(0, 4)}-${s.slice(4)}`; };
+const numbers = new Map<string, string>();
+
+/** Sends one failure to the server and answers with its number. The address is sent without its query string. */
+export function reportError(kind: ErrorKind, error: unknown, extra?: string): string {
   const message = (error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? 'Unknown error')).slice(0, 500);
-  if (sent.has(message) || sent.size >= MAX_REPORTS) return;
+  const known = numbers.get(message); if (known) return known;
+  const reference = newNumber(); numbers.set(message, reference);
+  if (sent.size >= MAX_REPORTS) return reference;
   sent.add(message);
   const stack = [error instanceof Error ? error.stack : '', extra].filter(Boolean).join('\n').slice(0, 6000);
-  const body = JSON.stringify({ kind, message, stack: stack || undefined, path: window.location.pathname, release: document.documentElement.dataset.release });
-  void fetch('/api/client-errors', { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true, credentials: 'include' }).catch(() => undefined);
+  const body = JSON.stringify({ kind, message, reference, stack: stack || undefined, path: window.location.pathname, release: document.documentElement.dataset.release });
+  void fetch(`${API_URL}/api/client-errors`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: true, credentials: 'include' }).catch(() => undefined);
+  return reference;
 }
 
 /** Starts listening for failures outside the screens React draws. Called once, before the app is drawn. */
