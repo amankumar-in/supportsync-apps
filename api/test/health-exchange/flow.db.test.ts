@@ -48,7 +48,7 @@ describe.skipIf(!url)('health record exchange', () => {
   });
 
   it('checks consent before a summary leaves, and logs it', async () => {
-    const body = { kinds: ['problem', 'medication', 'result'], recipient: { kind: 'other', name: 'ZZTEST Clinic', organization_id: orgId, purpose: 'treatment' } }; const seen = (await call('POST', `/api/health-exchange/members/${milaId}/preview`, admin, body)).body; const secretOne = seen.groups.flatMap((g: Json) => g.entries).find((e: Json) => e.name === 'Zztestorphine'); expect(secretOne).toMatchObject({ allowed: false });
+    const body = { kinds: ['problem', 'medication', 'result'], recipient: { kind: 'other', name: 'ZZTEST Clinic', organization_id: orgId, purpose: 'treatment' }, route: 'in_person' }; const seen = (await call('POST', `/api/health-exchange/members/${milaId}/preview`, admin, body)).body; const secretOne = seen.groups.flatMap((g: Json) => g.entries).find((e: Json) => e.name === 'Zztestorphine'); expect(secretOne).toMatchObject({ allowed: false });
     expect(JSON.stringify((await call('POST', `/api/health-exchange/members/${milaId}/preview`, manager, body)).body)).not.toContain('Zztestorphine'); expect((await call('POST', `/api/health-exchange/members/${milaId}/send`, admin, { ...body, format: 'ccda' })).status).toBe(403);
     const sent = await call('POST', `/api/health-exchange/members/${milaId}/send`, admin, { ...body, format: 'ccda', left_out: [secretOne.key] }); expect(sent.status).toBe(200); expect(sent.body.disclosure.id).toBeTruthy(); const [d] = await db.query<Json>(`select * from o_disclosure where id = $1`, [sent.body.disclosure.id]); expect(d).toMatchObject({ recipient_name: 'ZZTEST Clinic', purpose: 'treatment', member_id: milaId });
   });

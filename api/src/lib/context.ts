@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
 import { passwordExpires } from '../auth/passwords.js';
-import { policyOf } from '../auth/policy.js';
 import { factOf, signInLacks } from '../auth/devices.js';
 import { checkSession } from '../auth/sessions.js';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -118,7 +117,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // A passkey or two-step verification, as the agency requires it: until it is set up, only the screens needed to set it up work.
-  const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
+  const policy = await (await import('../modules/platform-console/two-step.js')).policyHere(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
   const admin = ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p));
   if (!settingUp && request.staff && policy.requireTwoStep !== 'off') {

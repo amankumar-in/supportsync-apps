@@ -68,6 +68,8 @@ describe.skipIf(!url)('demos run from the console', () => {
     expect(made!.opportunity_id).toBeTruthy();
     // The video room is there from the start, and its link is in the first email.
     expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toContain('/visit/');
+    // What the booker reads says demo and with whom.
+    expect((await mails()).find((m) => m.kind === 'booking_confirmation')!.body).toContain(`Your demo with ${operator.user.name} is booked`);
 
     await run((s) => demos.moveDemo(s, made!.id, { start: free.slots[1]!.start }));
     const [moved] = (await run((s) => demos.listDemos(s, 'upcoming'))).filter((d) => d.email === email);
@@ -79,6 +81,8 @@ describe.skipIf(!url)('demos run from the console', () => {
     const link = (await mails()).find((m) => m.kind === 'booking_moved')!.body.match(/\/appointment\/(\S+)/)![1]!;
     expect((await booking.publicAppointmentView(link)).start).toBe(free.slots[1]!.start);
     expect((await booking.publicAppointmentView(link)).video_url).toContain('/visit/');
+    expect((await booking.publicAppointmentView(link)).demo).toEqual({ call: false, host: operator.user.name });
+    expect((await mails()).find((m) => m.kind === 'booking_moved')!.body).toContain(`Your demo with ${operator.user.name} is now on`);
 
     const before = (await mails()).length;
     await run((s) => demos.reassignDemo(s, moved!.id, second));

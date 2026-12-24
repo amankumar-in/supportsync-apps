@@ -194,6 +194,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
       expect((await error(() => forms.attachToReferral(supervisor, started.response.id, referral.id))).message).toMatch(/practice mode. It is not for referral/);
 
+      // The plan's rule decides for a program that has one, whatever the agency's own setting says.
+      await (await import('../../src/platform/actions.js')).runAction(admin, 'set_program_rule', { program_id: program.id, rule_key: 'mh_screening_designated', value: 'yes', confirmed: true, source_document: 'ZZTEST letter of the plan' });
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
@@ -322,6 +324,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a trainee’s note waits for the supervisor’s co-signature; return and co-sign both work', async () => {
+      expect((await error(() => notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' })))).message).toMatch(/Tell this member that you are a trainee/);
+      await db.query(`insert into trainee_disclosure (agency_id, member_id, user_id, answer, disclosed_on, recorded_by, recorded_at) values ($1,$2,$3,'accepts',$4,$3,now())`, [admin.agency.id, member.id, trainee.user.id, today]);
       const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
       const { note: sent, cosign } = await notes.signNote(trainee, note.id);
       expect(sent.status).toBe('pending_cosign');
@@ -404,6 +408,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const groups = await import('../../src/modules/clinical/group-notes.js'); const act = async (name: string, input: Record<string, unknown>) => (await (await import('../../src/platform/actions.js')).runAction(manager, name, input)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
       const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const late = await newMember('1992-04-04');
       const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
+      await db.query(`update o_calendar_event set location_type = 'site' where id = $1`, [instance_id]);
       const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/Take attendance first: 3 people have no attendance/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
       await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
@@ -593,7 +598,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a signed note updates the goals it addressed', async () => {
-      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, start_time: '05:00', end_time: '05:15', core_services: ['coordination'], narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
+      const { note } = await notes.createNote(manager, { member_id: member.id, episode_id: episode.id, type: 'care_plan', service_date: today, contact_method: 'phone', start_time: '05:00', end_time: '05:15', core_services: ['coordination'], narrative: 'Submitted the housing application together.', billable: false, goal_links: [{ goal_id: goalId, progress_pct: 40, progress_note: 'Application submitted.' }] });
       const other = await newMember('1988-08-08');
       expect((await error(() => notes.createNote(manager, { member_id: other.id, type: 'care_plan', service_date: today, narrative: 'x', goal_links: [{ goal_id: goalId }] }))).message).toMatch(/not on this member’s care plan/);
       expect(Number((await engine.getRecord(manager, 'care_plan_goal', goalId)).progress_pct)).toBe(10); // nothing until the note is signed

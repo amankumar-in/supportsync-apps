@@ -92,7 +92,7 @@ export function ConsoleApp() {
   if (operator.twoStep.missing) return (
     <div className="ss-center-screen"><div>
       <Alert type="warning" showIcon className="ss-gap-bottom" title={operator.twoStep.missing} />
-      <PasskeysCard />
+      {operator.twoStep.passkeys && <PasskeysCard />}
       <TwoStepCard />
       <Space className="ss-gap-top"><Button type="primary" onClick={() => void me.refetch()}>Continue to the console</Button><Button onClick={() => void signOut()}>Sign out</Button></Space>
     </div></div>
