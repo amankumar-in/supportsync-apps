@@ -945,6 +945,8 @@ async function emit(event: Parameters<Listener>[0]) {
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 export interface WriteOptions {
+  /** What the changed fields held when the person opened them. With it, somebody else's change to other fields is kept beside theirs, and only the same field asks (NFR-124). */
+  was?: Record<string, unknown>;
   system?: boolean; reason?: string; skipHooks?: boolean; version?: string;
   /** Records from an older system: saved and audited, but nothing reacts to them (no task, message, deadline or charge). */
   quiet?: boolean;
@@ -1060,12 +1062,20 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const rows = await q<RecordRow>(`select t.* from ${table} t where ${where.join(' and ')} for update`, sql.params);
       existing = rows[0] ?? null;
       if (!existing) throw notFound(object.label);
-      if (options.version && new Date(existing.updated_at).toISOString() !== new Date(options.version).toISOString()) {
-        throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
-      }
     }
     const existingCustom = (existing?.custom ?? {}) as Record<string, unknown>;
     const currentValue = (field: FieldDef) => (field.custom ? existingCustom[field.key] : existing?.[field.key]);
+    const newer = Boolean(existing && options.version && new Date(existing.updated_at).toISOString() !== new Date(options.version).toISOString());
+    if (newer) {
+      if (!options.was) throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
+      const both: FieldIssue[] = [];
+      for (const path of Object.keys(input)) {
+        const field = path === 'owner_id' ? null : object.fieldMap.get(path); if (field === undefined) continue; const at = field ? currentValue(field) ?? null : existing!.owner_id ?? null; const holds = at instanceof Date ? at.toISOString() : at;
+        const same = async (v: unknown) => sameValue(holds ?? (Array.isArray(v) ? [] : null), field ? (await coerce(ctx, object, field, v ?? null, [], holds, q)) ?? null : v || null);
+        if (!(await same(options.was[path])) && !(await same(input[path]))) both.push({ path, message: `${field?.label ?? 'Owner'} was changed by someone else while you were editing.` });
+      }
+      if (both.length) throw Object.assign(new HttpError(409, 'record_changed', both.length === 1 ? both[0]!.message : 'Someone else changed the same fields while you were editing.'), { fields: both });
+    }
 
     // Defaults apply on create only. A value sent for a field that only the system sets is dropped first, so that the field still gets its default.
     const next: Record<string, unknown> = { ...input };
@@ -1202,7 +1212,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     }
     if (def.hooks?.afterSave && !options.skipHooks) await def.hooks.afterSave(hookCtx, saved, existing);
     if (options.checkOnly) throw new OnlyChecked(changes);
-    return { saved, existing, changes, changed: true };
+    return { saved, existing, changes, changed: true, newer };
   });
 
   // What was written about the record before it had this tag is closed with it: its files, activity and earlier changes.
@@ -1211,6 +1221,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
   if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { delete fresh[k]; delete (fresh._labels as Record<string, string>)[k]; }
+  if ('newer' in result && result.newer) fresh._merged = true;
   return fresh;
 }
 
@@ -1225,6 +1236,14 @@ export const updateRecord = (ctx: Ctx, key: string, id: string, patch: Record<st
 /** Runs a save with every rule, hook and permission and keeps nothing. Answers with what would change (nothing: the record already matches). */
 export async function checkRecord(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions = {}): Promise<Record<string, { from: unknown; to: unknown }>> {
   try { await save(ctx, key, id, input, { ...options, checkOnly: true, quiet: true }); return {}; } catch (error) { if (error instanceof OnlyChecked) return error.changes; throw error; }
+}
+
+/** What the save would say about the form of this one value: null when it is fine, or when this person cannot set the field. */
+export async function fieldProblem(ctx: Ctx, key: string, path: string, value: unknown, id: string | null): Promise<string | null> {
+  const object = fieldsFor(ctx, await resolveObject(ctx.agency.id, key), true); const field = object.fieldMap.get(path); if (!field || field.readOnly || field.sql || field.type === 'json' || !seesField(ctx, field, true)) return null;
+  const issues: FieldIssue[] = []; const clean = await coerce(ctx, object, field, value ?? null, issues, undefined, query); if (issues.length) return issues[0]!.message;
+  if (field.unique && clean !== null && clean !== undefined && clean !== '') { const dup = await query(`select 1 from ${tableOf(object.base)} t where t.agency_id = $1 and t.deleted_at is null and ${columnExpr(field)}::text = $2 and ($3::uuid is null or t.id <> $3::uuid) limit 1`, [ctx.agency.id, String(clean), id]); if (dup.length) return `${field.label}: another ${object.label.toLowerCase()} already has this value.`; }
+  return null;
 }
 
 export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {

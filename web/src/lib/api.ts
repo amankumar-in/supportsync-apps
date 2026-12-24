@@ -2,6 +2,7 @@ import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
+import { once, onlyAsks } from './once';
 import { announceChange } from './refresh';
 import { restrictedHeader } from './restricted';
 
@@ -18,6 +19,8 @@ export class ApiError extends Error {
     public readonly code: string,
     message: string,
     public readonly fields: Array<{ path: string; message: string }> = [],
+    /** The number of a failure of the server, which support can look up. */
+    public readonly reference?: string,
   ) {
     super(message);
     this.name = 'ApiError'; // A refusal by the server is an answer, not a broken screen (lib/crash.ts).
@@ -29,14 +32,21 @@ function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+type Init = RequestInit & { json?: unknown };
+export function api<T>(path: string, init: Init = {}): Promise<T> {
+  const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
+  if (method === 'GET' || init.body !== undefined || init.signal || init.keepalive || onlyAsks(path)) return send<T>(path, init);
+  return once(`${method} ${path} ${activeAgency.get() ?? ''} ${JSON.stringify(init.headers ?? null)} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, init, key));
+}
+
+async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   const { json, headers: extra, ...rest } = init;
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include',
       ...rest,
-      headers: headers(json !== undefined, extra),
+      headers: headers(json !== undefined, key ? { ...(extra as Record<string, string> | undefined), 'x-request-key': key } : extra),
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
   } catch {
@@ -54,13 +64,14 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (response.status === 403 && body?.code === 'password_expired' && location.pathname !== '/settings/security') location.assign('/settings/security?expired=1');
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return api<T>(path, init); }
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
     if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return api<T>(path, init); throw new ApiError(403, 'not_signed', 'Not signed.'); }
-    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
+    if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
+    throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.reference);
   }
   return body as T;
 }

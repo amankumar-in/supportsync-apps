@@ -201,3 +201,18 @@
 .ss-changes > li, .ss-structure > li { overflow-wrap: anywhere; }
 .ss-changes ul { padding-left: var(--ss-12); }
 .ss-address-note { color: var(--ant-color-warning-text); }
+
+/* What a refused save lists above the form (ui/antd.tsx). */
+.ss-wrong { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-error); border-radius: var(--ss-radius); }
+.ss-wrong ul { margin: var(--ss-4) 0 0; padding: 0; list-style: none; }
+.ss-wrong button { min-height: 24px; padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-error-text); font: inherit; text-align: start; text-decoration: underline; cursor: pointer; }
+/* A field that two people changed at the same time (platform/RecordForm.tsx). */
+.ss-clash { margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border: 1px solid var(--ant-color-warning); border-radius: var(--ss-radius); }
+.ss-both { margin: var(--ss-12) 0 0; padding: 0; border: 0; }
+.ss-both legend { margin: 0 0 var(--ss-4); padding: 0; border: 0; color: var(--ant-color-text-secondary); font-size: inherit; }
+.ss-drawer-footer.is-leaving { flex-wrap: wrap; align-items: center; }
+.ss-drawer-footer.is-leaving > b { margin-inline-end: auto; }
+.ss-steps { display: grid; grid-template-columns: 1fr auto; gap: var(--ss-4) var(--ss-8); margin-bottom: var(--ss-16); }
+.ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
+.ss-steps > b { grid-row: 1; }
+.ss-steps > .ant-progress { grid-column: 1 / -1; }

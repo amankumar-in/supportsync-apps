@@ -17,7 +17,7 @@ import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
 import {
-  readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  fieldProblem, readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
@@ -225,8 +225,14 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
-    const { _version, _reason, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined });
+    const { _version, _reason, _was, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
+    return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined, was: _was && typeof _was === 'object' ? _was as Record<string, unknown> : undefined });
+  });
+
+  /** What is wrong with the one field that was just left, by the same rules as the save. Nothing is saved, and nothing is said about the others. */
+  app.post<{ Params: { object: string } }>('/api/o/:object/check', async (request, reply) => {
+    const ctx = await requireMember(request); const { id, field, value } = z.object({ id: z.uuid().nullish(), field: z.string().max(80), value: z.unknown() }).parse(request.body); const object = await objectFor(ctx, request.params.object);
+    assertCan(ctx, `${object.key}.${id ? 'edit' : 'create'}`); if (id) await getRecord(ctx, object.key, id); return reply.header('x-unchanged', '1').send({ problem: await fieldProblem(ctx, object.key, field, value, id ?? null) });
   });
 
   app.delete<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request, reply) => {

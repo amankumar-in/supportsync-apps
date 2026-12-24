@@ -13,7 +13,14 @@ export const DATETIME_FORMATS = ['MMM D, YYYY h:mm A', ...DATE_FORMATS.flatMap((
 /** The ways a person may type a time, always with AM or PM: the picker reads "9:15" on the way to "9:15 PM", and would finish it as AM. */
 export const TIME_FORMATS = ['h:mm A', 'h:mm a', 'h:mmA', 'h:mma', 'h A', 'h a', 'hA', 'ha'];
 
+/** A few keys for a day counted from today: "t" is today, "+7" a week ahead, "-3" three days ago; w, m and y count weeks, months and years ("+2w", "t+1m"). Null when the text is none of these.
+ *  `now` is the agency's clock. Precedent: the date fields of Epic and Quicken. */
+export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
+  const at = /^(?:t|today|n|now)?\s*(?:([+-])\s*(\d{1,4})\s*([dwmy])?)?$/i.exec(text.trim()); if (!at || !text.trim()) return null;
+  const by = at[2] ? Number(at[2]) * (at[1] === '-' ? -1 : 1) : 0; return now().add(by, ({ w: 'week', m: 'month', y: 'year' } as const)[at[3]?.toLowerCase() as 'w'] ?? 'day');
+}
+
 /** The date in a field that is being left, read from its finished text and only when the whole text is a date with its full year. */
-export function typedDate(target: EventTarget | null, formats: string[]): Dayjs | null {
-  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : null;
+export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs): Dayjs | null {
+  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
 }
