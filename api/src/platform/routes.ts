@@ -1,6 +1,7 @@
 // HTTP routes shared by every record type.
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
+import { importsOf } from '../modules/imports/types.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
 import { holding } from '../modules/platform-console/holdings.js';
@@ -27,9 +28,9 @@ import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
 
-const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
+export const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
 /** Filters in brackets, up to three deep. */
-const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
+export const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
 const listSchema = z.object({
   q: z.string().max(200).optional(),
   filters: z.array(filterSchema).max(30).optional(),
@@ -86,7 +87,7 @@ export async function platformRoutes(app: FastifyInstance) {
       role: ctx.role,
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
       permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
+      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       people,
       teams,

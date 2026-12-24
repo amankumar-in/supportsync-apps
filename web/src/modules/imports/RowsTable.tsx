@@ -17,7 +17,7 @@ export function RowsTable({ view, states, editable }: { view: View; states: RowS
   const wide = Boolean(Grid.useBreakpoint().md); const { object } = useMeta(); const def = object(view.batch.object);
   const { batch: b } = view; const [page, setPage] = useState(1); const [comparing, setComparing] = useState<Row | null>(null); const { step, busy, problem } = useStep(b.id); const [cell, setCell] = useState<{ n: number; column: string; text: string } | null>(null);
   const rows = useQuery({ queryKey: ['import-rows', b.id, states.join(), page], queryFn: () => act<{ rows: Row[]; total: number }>('list_import_rows', { import_id: b.id, states, page, page_size: 50 }), refetchInterval: ['running', 'undoing'].includes(b.status) ? 3000 : false });
-  const shown = b.headers.filter((h) => b.mapping.some((m) => m.field && (m.column === h || m.join?.includes(h)))); const text = (r: Row, h: string) => r.fixes[h] ?? r.raw[b.headers.indexOf(h)] ?? '';
+  const list = b.source === 'list'; const shown = list ? [] : b.headers.filter((h) => b.mapping.some((m) => m.field && (m.column === h || m.join?.includes(h)))); const text = (r: Row, h: string) => r.fixes[h] ?? r.raw[b.headers.indexOf(h)] ?? '';
   const save = async () => { if (!cell) return; const c = cell; setCell(null); const r = rows.data?.rows.find((x) => x.n === c.n); if (r && text(r, c.column) !== c.text) await step('fix_import_row', { row: c.n, values: { [c.column]: c.text } }); };
   const said = (r: Row) => (r.decision && r.state !== 'duplicate' && editable ? { skip: 'Skip', update: 'Update existing', create: 'Add as new' }[r.decision.do] : ROW_STATE[r.state]?.[0]);
   const why = (r: Row) => (!r.issues.length && !(editable && r.state === 'duplicate') ? null : (
@@ -33,9 +33,11 @@ export function RowsTable({ view, states, editable }: { view: View; states: RowS
     <>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <DataTable<Row> rowKey="n" size="small" className="im-sheet" loading={rows.isLoading || busy === 'fix_import_row'} dataSource={rows.data?.rows ?? []} opens={editable ? { run: setComparing, when: (r) => r.candidates.length > 0 } : b.object === 'staff' ? null : { to: (r) => (r.record_id && r.state !== 'undone' ? `/o/${b.object}/${r.record_id}` : null) }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No rows' }} pagination={{ current: page, pageSize: 50, total: rows.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[
-        { title: 'Row', width: 64, align: 'right', render: (_, r) => r.n + 1 },
+        ...(list ? [{ title: view.type.label, key: 'who', render: (_: unknown, r: Row) => <strong>{r.record?._name ?? 'Not available'}</strong> }] : []),
+        ...(list ? [] : [{ title: 'Row', width: 64, align: 'right' as const, render: (_: unknown, r: Row) => r.n + 1 }]),
         { title: 'Result', width: 170, render: (_, r) => <><Tag tone={toneOf(ROW_STATE[r.state]?.[1])}>{said(r)}</Tag>{!wide && why(r)}</> },
         ...(wide && (rows.data?.rows ?? []).some((r) => why(r)) ? [{ title: 'Comments', key: 'why', render: (_: unknown, r: Row) => why(r) }] : []),
+        ...(list ? view.set.map((s) => { const f = def?.fields.find((x) => x.key === s.key) ?? view.type.fields.find((x) => x.key === s.key)!; return { title: editable ? `${f.label}, now` : f.label, key: s.key, render: (_: unknown, r: Row) => (r.record ? <FieldValue field={f} record={r.record} /> : null) }; }) : []),
         ...shown.map((h) => ({ title: h, key: h, render: (_: unknown, r: Row) => {
           const kept = saved(r, h); if (kept) return kept; const issue = r.issues.find((i) => i.column === h); const v = text(r, h); const on = cell?.n === r.n && cell.column === h;
           if (on) return <Input size="small" autoFocus className="im-cell-input" aria-label={h} value={cell.text} onChange={(e) => setCell({ ...cell, text: e.target.value })} onPressEnter={() => void save()} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === 'Escape') setCell(null); }} />;

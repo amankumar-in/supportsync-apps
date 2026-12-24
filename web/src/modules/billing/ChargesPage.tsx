@@ -15,6 +15,7 @@ import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { Service } from './Service';
+import { StartImport } from '../imports/StartImport';
 import { ChargeBatches } from './ChargeBatches';
 import { NewChargeDrawer } from './ChargeForm';
 import { ChargeGrid } from './ChargeGrid';
@@ -63,7 +64,7 @@ function ChargeList() {
   const asked = params.get('tab') ?? params.get('show') ?? params.get('status'); const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : params.get('charge') || params.get('batch') || params.get('member') || params.get('authorization') ? 'all' : 'ready';
   const p = { member: params.get('member'), payer: params.get('payer'), program: params.get('program'), staff: params.get('staff'), hold: params.get('hold'), authorization: params.get('authorization'), batch: params.get('batch'), from: params.get('from'), to: params.get('to'), state: params.get('state'), position: params.get('position') };
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<Charge[]>([]); const [busy, setBusy] = useState<string | null>(null);
-  const [ask, setAsk] = useState<ChargeStep | null>(null); const [adding, setAdding] = useState(params.get('add') === '1'); const [built, setBuilt] = useState<BuildResult | null>(null); const [eligibility, setEligibility] = useState(false);
+  const [ask, setAsk] = useState<ChargeStep | null>(null); const [adding, setAdding] = useState(params.get('add') === '1'); const [built, setBuilt] = useState<BuildResult | null>(null); const [eligibility, setEligibility] = useState(false); const [importing, setImporting] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const canEdit = can('service_line.edit'); const canBuild = can('claim.create'); const mayDecide = can('billing.submit');
 
@@ -127,7 +128,7 @@ function ChargeList() {
   return (
     <Page className="ss-list">
       <Head title="Charges" actions={<>
-        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
+        <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Check held charges again', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
       </>} />
@@ -159,6 +160,7 @@ function ChargeList() {
       <ChargeDrawer chargeId={params.get('charge')} onClose={() => update({ charge: null })} onBuild={canBuild ? (ids) => void build({ lineIds: ids }) : undefined} />
       <NewChargeDrawer open={adding} onClose={() => { setAdding(false); update({ add: null }); }} memberId={p.member} onCreated={(x) => go(x.status === 'held' ? 'held' : x.status === 'ready' ? (approval ? 'approve' : 'ready') : 'all')} />
       {ask && <ChargeStepDialog step={ask} charges={ask === 'accept' ? held : ask === 'release' ? byHand : open} onClose={() => setAsk(null)} onDone={() => setChosen([])} />}
+      {importing && <StartImport object="service_line" types={[{ key: 'service_line', plural: 'Charges' }]} onClose={() => setImporting(false)} />}
       {eligibility && <UnbilledEligibilityDialog onClose={() => setEligibility(false)} />}
       {built && <Modal open width={640} title={`${count(built.claims.length, 'draft claim')} created`} onCancel={() => setBuilt(null)} footer={<div className="bl-dialog-foot"><span /><Button onClick={() => setBuilt(null)}>Close</Button><Button type="primary" onClick={() => navigate(built.claims.length === 1 ? paths.claim(built.claims[0]!.id) : `${paths.claims}?tab=draft`)}>{built.claims.length === 1 ? 'Review claim' : 'Review claims'}</Button></div>}>
         <DataTable<BuildResult['claims'][number]> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={built.claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} columns={[{ title: 'Claim', render: (_, x) => <b>{x.number}</b> }, { title: 'Checks', render: (_, x) => (x.scrub_passed ? (x.scrub_results?.warnings.length ? <Status tone="warn">{count(x.scrub_results.warnings.length, 'warning')}</Status> : 'Passed') : <Status tone="bad">Needs a fix</Status>) }, { title: 'Amount', align: 'right', render: (_, x) => <Money value={x.total_charge} /> }]} />

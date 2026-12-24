@@ -6,9 +6,10 @@ import { assertCan, type Ctx } from '../../lib/context.js';
 import { HttpError, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { agencyObjects, invalidateAgencySetup } from '../../platform/engine.js';
+import { filterSchema, setSchema } from '../../platform/routes.js';
+import { agencyObjects, invalidateAgencySetup, type ListOptions } from '../../platform/engine.js';
 import { DATE_ORDERS } from './detect.js';
-import { assertMayImport, compareRow, controlBatch, decideRows, fixRow, importSettings, loadBatch, rowsOf, saveMapping, setColumns, startBatch, startCheck, startRun, startUndo, tableFromText, viewBatch, type Batch, type RowState } from './service.js';
+import { assertMayImport, compareRow, controlBatch, decideRows, fixRow, importSettings, loadBatch, rowsOf, saveMapping, setColumns, startBatch, startCheck, startMassUpdate, startRun, startUndo, tableFromText, viewBatch, type Batch, type RowState } from './service.js';
 import { importType, mayImport } from './types.js';
 
 const id = z.uuid('Import is required.').describe('The import.');
@@ -40,6 +41,14 @@ defineAction({
   name: 'start_import', title: 'Start an import', effect: 'draft', permission: ['data.import'], description: 'Reads pasted rows with a header row (CSV or tab-separated) and suggests a field for each column. Nothing is saved to records yet. Next: set_import_columns, check_import, run_import.',
   input: z.object({ object: z.string().min(1, 'Record type is required.').max(60).describe('Record type, for example lead, member or staff.'), text: z.string().min(1, 'Rows are required.').max(10_000_000).describe('The rows, with the header row first.') }),
   run: async (ctx, i) => { await assertMayImport(ctx, i.object); const b = await startBatch(ctx, { object: i.object, fileName: 'Pasted rows', table: tableFromText(i.text) }); return { import_id: b.id }; },
+});
+defineAction({
+  name: 'start_mass_update', title: 'Update every record of a list', effect: 'draft', permission: ['data.import'], description: 'Sets the same new values on every record of one type that a filter finds, up to 50,000. Every record is checked first and nothing is saved yet; get_import shows how many will change. Next: run_import, which can be undone with undo_import.',
+  input: z.object({
+    object: z.string().min(1, 'Record type is required.').max(60).describe('Record type, for example member or lead.'), set: z.record(z.string().max(80), z.unknown()).describe('Field to new value. Null empties the field.'), automations: z.boolean().default(true).describe('Workflows and automation rules react to the change.'),
+    list: z.object({ q: z.string().max(200).optional().describe('Search words.'), filters: z.array(filterSchema).max(30).default([]).describe('Filters: field, op, value, as in a list.'), match: z.enum(['and', 'or']).optional().describe('All filters (and) or any of them (or).'), within: z.array(setSchema(2)).max(10).optional().describe('Filters in brackets.'), current: z.boolean().default(true).describe('Leave out records that are out of use, as a list does.') }).describe('Which records: the filter of a list.'),
+  }),
+  run: async (ctx, { list, ...i }) => ({ import_id: (await startMassUpdate(ctx, { ...i, list: list as ListOptions })).id }),
 });
 defineAction({ name: 'get_import', title: 'Open an import', effect: 'read', permission: ['data.import'], description: 'One import: its columns with the field each is matched to, words to match, what is still missing, and the counts.', input: z.object({ import_id: id }), run: async (ctx, i) => viewBatch(ctx, await loadBatch(ctx, i.import_id)) });
 defineAction({

@@ -21,6 +21,7 @@ import { completeSets, countFilters, FilterBuilder, filterIsComplete } from './F
 import { Chosen, useMayChoose } from './list/Chosen';
 import { ViewDialog } from './list/Views';
 import { FieldEditor } from './RecordDetails';
+import { MassUpdate } from '../modules/imports/MassUpdate';
 import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
@@ -222,7 +223,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const masked = (id: string) => hideNames && !shownRows.has(id);
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
-  const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const canEdit = can(`${object}.edit`) && !def.addOnly;
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const inCell = canEdit && wide ? editableFields(def, false) : new Map<string, FieldDef>();
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
@@ -335,7 +336,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }] : []),
-            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && def.imports !== 'no' && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }, ...(def.imports === 'change' && can('data.bulk_edit') && canEdit && total > 0 ? [{ key: 'mass', icon: <Icon name="edit" />, label: `Update ${total.toLocaleString('en-US')} ${(total === 1 ? def.label : def.plural).toLowerCase()}`, onClick: () => setMassOpen(true) }] : [])] : []),
             ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(saved?.shared && can('setup.customize') ? [{ key: 'everyone', icon: <Icon name="pin" />, label: saved.config.forEveryone ? 'Remove as everyone’s default' : 'Make everyone’s default', onClick: () => void setForEveryone(!saved.config.forEveryone) }] : []), ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
@@ -346,7 +347,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const first = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def);
-  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
+  const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); 
   const few = plain && total <= pageSize; const none = plain && Boolean(data) && total === 0 && !error;
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
@@ -431,6 +432,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
+      {massOpen && <MassUpdate def={def} list={scope} total={total} narrowed={Boolean(q || filterCount || bound.length)} onClose={() => setMassOpen(false)} />}
       {owned && <ChangeOwner def={def} record={owned} open onClose={() => setOwned(null)} />}
       {viewDialog && <ViewDialog object={object} view={viewDialog === 'edit' ? saved ?? undefined : undefined} name={viewDialog === 'copy' ? `${activeView.name} copy` : ''} config={currentConfig()} onClose={() => setViewDialog(null)} onSaved={(id) => { void client.invalidateQueries({ queryKey: ['views', object] }).then(() => setViewId(id)); }} />}
     </>

@@ -47,6 +47,8 @@ export interface NotifyInput {
   urgent?: boolean;
   /** Who did it, for the filter by person. Left out, it is the person whose request this is. */
   actorId?: string | null;
+  /** The title and the text hold counts and numbers only, so the email may repeat them. Never set it when either can name a person or a health detail. */
+  countsOnly?: boolean;
 }
 export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; id: string | null }
 
@@ -83,7 +85,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, `Something needs your attention in SupportSync.\n\nOpen it: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `New notification from ${member[0].agency}`, `${input.countsOnly ? [input.title, input.body].filter(Boolean).join('\n') : 'Something needs your attention in SupportSync.'}\n\nOpen it: ${appUrl()}${input.link ?? '/notifications'}\n\n${input.countsOnly ? '' : 'This email leaves out the details on purpose. '}Change which emails you get: ${appUrl()}/notifications`, 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;

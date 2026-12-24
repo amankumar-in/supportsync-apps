@@ -46,7 +46,7 @@ export type Status = 'matching' | 'checking' | 'ready' | 'running' | 'paused' | 
 export type Mode = 'create' | 'update' | 'upsert';
 export type RowState = 'new' | 'create' | 'update' | 'same' | 'duplicate' | 'error' | 'skip' | 'working' | 'created' | 'updated' | 'unchanged' | 'failed' | 'skipped' | 'undone' | 'kept';
 export interface Batch {
-  id: string; agency_id: string; number: number; object: string; source: 'wizard' | 'api' | 'migration'; run_id: string | null; file_name: string; sha256: string | null; headers: string[]; row_count: number; status: Status; mode: Mode; match_field: string | null;
+  id: string; agency_id: string; number: number; object: string; source: 'wizard' | 'list' | 'api' | 'migration'; run_id: string | null; file_name: string; sha256: string | null; headers: string[]; row_count: number; status: Status; mode: Mode; match_field: string | null;
   mapping: ColumnMap[]; options: ImportOptions; counts: Partial<Record<RowState, number>>; problem: string | null; created_by: string; created_by_name: string; created_at: Date; started_at: Date | null; finished_at: Date | null; undo_until: Date | null; undone_at: Date | null; undone_by_name: string | null;
   undo_result: { undone: number; kept: number } | null; lease_until: Date | null; rows_removed_at: Date | null;
 }
@@ -86,6 +86,18 @@ export async function startBatch(ctx: Ctx, input: { object: string; fileName: st
   });
 }
 
+/** A mass update: every record of a filtered list gets the same new values. It runs like an update from a file: checked first, with the counts to
+ *  confirm, saved in the background, and undone in one step. Precedent: Salesforce Mass Update and HubSpot bulk edit. */
+export async function startMassUpdate(ctx: Ctx, input: { object: string; list: import('../../platform/engine.js').ListOptions; set: Record<string, unknown>; automations: boolean }): Promise<Batch> {
+  const type = await assertMayImport(ctx, input.object); const { listIds, objectFor } = await import('../../platform/engine.js'); const { importsOf } = await import('./types.js'); const o = await objectFor(ctx, input.object);
+  if (importsOf(o.base) !== 'change') throw badRequest(`${type.plural} cannot be changed in one step from a list.`); if (!ctx.can('data.bulk_edit') || !ctx.can(`${input.object}.edit`)) throw forbidden(`Your role does not allow you to change ${type.plural.toLowerCase()}.`);
+  const keys = Object.keys(input.set); if (!keys.length) throw badRequest('Choose at least one field.');
+  for (const k of keys) { const f = type.fields.find((x) => x.key === k); if (!f || f.unique || f.sensitive) throw badRequest(`${f?.label ?? k} cannot be set for many records at once.`); if (f.required && (input.set[k] === null || input.set[k] === '')) throw badRequest(`${f.label} is required.`); }
+  const { ids, total } = await listIds(ctx, input.object, input.list, MAX_ROWS); if (!total) throw badRequest(`No ${type.plural.toLowerCase()} match the list.`); if (!ids.length) throw badRequest(`The list has ${total.toLocaleString('en-US')} ${type.plural.toLowerCase()}. One update holds up to ${MAX_ROWS.toLocaleString('en-US')}. Add a filter.`);
+  const b = await startBatch(ctx, { object: input.object, fileName: `Update of ${count(total, 'record')}`, source: 'list', table: { headers: ['Record ID'], rows: ids.map((id) => [id]) }, mapping: [{ column: 'Record ID', field: 'id' }], mode: 'update', matchField: 'id', options: { set: input.set, automations: input.automations } });
+  return startCheck(ctx, b.id);
+}
+
 /** What the headings and the words in the file suggest, and what this agency chose for the same headings before. */
 async function firstGuess(ctx: Ctx, type: ImportType, headers: string[], rows: string[][]): Promise<ColumnMap[]> {
   const earlier = await query<{ mapping: ColumnMap[] }>(`(select mapping, updated_at as at from import_mapping where agency_id = $1 and object = $2) union all (select mapping, created_at as at from import_batch where agency_id = $1 and object = $2 and status = 'done' order by created_at desc limit 10) order by at`, [ctx.agency.id, type.key]);
@@ -109,7 +121,7 @@ function assertMine(ctx: Ctx, b: Batch) { if (b.created_by !== ctx.user.id && !c
 // ---------- Matching columns ----------
 
 export interface ColumnView { column: string; profile: Profile; map: ColumnMap[]; /** Words of the file with the list value each stands for. */ words: Array<{ word: string; count: number; target: string | null | undefined; suggested: string | null }>; ask_date_order: boolean; mixed_dates: boolean; example: string | null }
-export interface BatchView { batch: Omit<Batch, 'lease_until'>; type: Pick<ImportType, 'key' | 'label' | 'plural' | 'fields' | 'canUpdate' | 'matchFields'>; columns: ColumnView[]; problems: string[]; options: Record<string, Array<{ value: string; label: string }>> }
+export interface BatchView { batch: Omit<Batch, 'lease_until'>; type: Pick<ImportType, 'key' | 'label' | 'plural' | 'fields' | 'canUpdate' | 'matchFields'>; columns: ColumnView[]; problems: string[]; options: Record<string, Array<{ value: string; label: string }>>; /** A mass update: each field with its new value, and the name of a linked record or person. */ set: Array<{ key: string; value: unknown; name: string | null }> }
 export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
   const type = await importType(ctx, b.object); const { lease_until: _l, ...batch } = b; const reader = new RowReader(ctx, new Map(), []); const columns: ColumnView[] = []; const options: BatchView['options'] = {};
   if (['matching', 'checking', 'ready'].includes(b.status)) {
@@ -126,7 +138,11 @@ export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
     }
   }
   for (const x of type.fields) if (x.required && x.picklist && !options[x.key] && !b.mapping.some((m) => m.field === x.key)) options[x.key] = (await reader.options(x.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
-  return { batch, type: { key: type.key, label: type.label, plural: type.plural, fields: type.fields, canUpdate: type.canUpdate, matchFields: type.matchFields }, columns, options, problems: problemsOf(b, type, columns) };
+  return { batch, type: { key: type.key, label: type.label, plural: type.plural, fields: type.fields, canUpdate: type.canUpdate, matchFields: type.matchFields }, columns, options, problems: problemsOf(b, type, columns), set: await Promise.all(Object.entries(b.options.set ?? {}).map(async ([key, value]) => ({ key, value, name: await nameOfValue(ctx, type.fields.find((x) => x.key === key), value) }))) };
+}
+async function nameOfValue(ctx: Ctx, field: FieldDef | undefined, value: unknown): Promise<string | null> {
+  if (typeof value !== 'string' || !value || !field) return null; const { lookupNamed } = await import('../../platform/engine.js');
+  if (field.type === 'user') return (await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.id = $2`, [ctx.agency.id, value]))[0]?.name ?? null; return field.type === 'lookup' && field.ref ? (await lookupNamed(ctx, field.ref, [value]))[0]?.name ?? null : null;
 }
 /** What still stops the check, in the order of the screen. */
 function problemsOf(b: Batch, type: ImportType, columns: ColumnView[]): string[] {
@@ -139,7 +155,7 @@ function problemsOf(b: Batch, type: ImportType, columns: ColumnView[]): string[]
 }
 
 export async function setColumns(ctx: Ctx, id: string, input: { mapping?: ColumnMap[]; mode?: Mode; match_field?: string | null; options?: Partial<ImportOptions>; use_mapping?: string | null }): Promise<Batch> {
-  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (!['matching', 'ready'].includes(b.status)) throw conflict('This import can no longer be changed.');
+  const b = await loadBatch(ctx, id); assertMine(ctx, b); if (!['matching', 'ready'].includes(b.status)) throw conflict('This import can no longer be changed.'); if (b.source === 'list') throw badRequest('This update was started from a list. Cancel it and start again to change what it sets.');
   const type = await importType(ctx, b.object); let { mapping } = input; let mode = input.mode ?? b.mode; let match = input.match_field === undefined ? b.match_field : input.match_field;
   if (input.use_mapping) { const [m] = await query<{ mapping: ColumnMap[]; mode: Mode; match_field: string | null }>(`select mapping, mode, match_field from import_mapping where id = $1 and agency_id = $2 and object = $3`, [input.use_mapping, ctx.agency.id, b.object]); if (!m) throw notFound('Saved mapping'); const by = new Map(m.mapping.map((x) => [norm(x.column), x])); mapping = b.headers.flatMap((column) => { const all = m.mapping.filter((x) => norm(x.column) === norm(column)); return all.length ? all.map((x) => ({ ...x, column })) : [{ column, field: null }]; }); void by; mode = m.mode; match = m.match_field; }
   if (mapping) {
@@ -177,7 +193,7 @@ const cellReader = (b: Batch, r: Row) => (column: string) => r.fixes[column] ?? 
 
 /** Works out what one row would do. Nothing is kept: the check is a save that is taken back. */
 export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'issues' | 'candidates' | 'record_id' | 'changed'> & { data: Record<string, unknown> }> {
-  const { ctx, b, type } = w; const cell = cellReader(b, r); const { data, issues } = await w.reader.read(cell); if (b.mode !== 'update') for (const [k, v] of Object.entries(b.options.same ?? {})) if (data[k] === undefined || data[k] === null || data[k] === '') data[k] = v; const fail = (state: RowState = 'error') => ({ state, issues, candidates: [] as Candidate[], record_id: null, changed: [], data });
+  const { ctx, b, type } = w; const cell = cellReader(b, r); const { data, issues } = await w.reader.read(cell); if (b.mode !== 'update') for (const [k, v] of Object.entries(b.options.same ?? {})) if (data[k] === undefined || data[k] === null || data[k] === '') data[k] = v; Object.assign(data, b.options.set ?? {}); const fail = (state: RowState = 'error') => ({ state, issues, candidates: [] as Candidate[], record_id: null, changed: [], data });
   if (r.decision?.do === 'skip') return fail('skip');
   if (b.mapping.every((m) => !m.field || !cellOf({ ...m, fallback: null }, cell))) { issues.push({ field: null, column: null, message: 'The row is empty.', level: 'error' }); return fail(); }
   let id: string | null = null;
@@ -283,10 +299,10 @@ export async function rowsOf(ctx: Ctx, id: string, input: { state?: RowState[] |
   const b = await loadBatch(ctx, id); const p = [b.id, input.state?.length ? input.state : null]; const where = `batch_id = $1 and ($2::text[] is null or state = any($2))`;
   const [rows, [t]] = await Promise.all([query<Row>(`select n, raw, fixes, state, issues, candidates, decision, record_id, changed, saved, done_at from import_row where ${where} order by n limit $3 offset $4`, [...p, input.page_size, (input.page - 1) * input.page_size]), query<{ n: number }>(`select count(*)::int as n from import_row where ${where}`, p)]);
   // A finished row shows what was saved, not the words of the file. Names of linked records and hidden values come from the record as this person sees it.
-  const done = rows.filter((r) => r.record_id && r.saved && ['created', 'updated', 'kept'].includes(r.state)); const seen = new Map<string, Record<string, unknown>>();
+  const list = b.source === 'list'; const done = rows.filter((r) => r.record_id && (list || (r.saved && ['created', 'updated', 'kept'].includes(r.state)))); const seen = new Map<string, Record<string, unknown>>();
   if (done.length && b.object !== 'staff') { const { listRecords } = await import('../../platform/engine.js'); for (const x of (await listRecords(ctx, b.object, { filters: [{ field: 'id', op: 'in', value: done.map((r) => r.record_id) }], pageSize: done.length })).records) seen.set(x.id, x); }
   return { total: t!.n, rows: rows.map(({ saved, ...r }) => {
-    const x = r.record_id ? seen.get(r.record_id) : undefined; if (!x || !saved) return { ...r, saved: null }; const hidden = new Set(x._masked as string[]);
+    const x = r.record_id ? seen.get(r.record_id) : undefined; if (x && list && !saved) return { ...r, saved: null, record: x }; if (!x || !saved) return { ...r, saved: null }; const hidden = new Set(x._masked as string[]);
     return { ...r, saved: null, record: { ...x, ...Object.fromEntries(Object.entries(saved).filter(([k]) => !hidden.has(k))) } };
   }) };
 }
@@ -371,11 +387,11 @@ async function partOf(b: Batch): Promise<boolean> {
   return true;
 }
 export async function finish(b: Batch, status: Status, problem: string | null, until: Date | null = null): Promise<void> {
-  const [s] = await query<Batch>(`update import_batch set status = $2, problem = $3, finished_at = coalesce($4, finished_at), undo_until = coalesce($5, undo_until) where id = $1 and status = $6 returning *`, [b.id, status, problem, status === 'undone' ? null : now(), until, b.status]); if (!s || b.source !== 'wizard') return;
+  const [s] = await query<Batch>(`update import_batch set status = $2, problem = $3, finished_at = coalesce($4, finished_at), undo_until = coalesce($5, undo_until) where id = $1 and status = $6 returning *`, [b.id, status, problem, status === 'undone' ? null : now(), until, b.status]); if (!s || !['wizard', 'list'].includes(b.source)) return;
   const c = s.counts; const words = status === 'done' ? `${c.created ?? 0} added, ${c.updated ?? 0} updated, ${c.failed ?? 0} failed` : status === 'undone' ? `${c.undone ?? 0} undone, ${c.kept ?? 0} kept` : problem;
   await audit({ agencyId: b.agency_id, userId: b.created_by, userName: b.created_by_name, action: 'import', object: b.object, recordId: b.id, recordLabel: `Import ${b.number}`, summary: status === 'failed' ? 'An import stopped' : `Import finished: ${words}` });
   // Counts only: a notice never says who is in the file.
-  await notify(b.agency_id, b.created_by, { event: 'import.finished', title: status === 'failed' ? `Import ${b.number} stopped` : status === 'undone' ? `Import ${b.number} was undone` : `Import ${b.number} is finished`, body: words, link: `/imports/${b.id}` });
+  await notify(b.agency_id, b.created_by, { event: 'import.finished', title: status === 'failed' ? `Import ${b.number} stopped` : status === 'undone' ? `Import ${b.number} was undone` : `Import ${b.number} is finished`, body: words, link: `/imports/${b.id}`, countsOnly: true });
 }
 let busy = false; let timer: NodeJS.Timeout | null = null;
 export async function drainImports(): Promise<void> { if (busy) return; busy = true; try { while (await importStep()); } finally { busy = false; } }
