@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
+import type { PlanGuide } from '../../planforms/ServiceGuide';
 import type { RecordRow } from '../../../lib/types';
 import { act } from '../../cards/data';
 
 export interface CaseProgram {
   id: string; name: string; type: string; cell: { plan: string; level: number | null; meaning: string | null } | null;
   contacts: { months: Array<{ month: string; n: number }>; least: number; average: number | null; low: boolean } | null;
-  sources: Record<string, { label: string; text: string }>; service: { key: string; label: string } | null; contract: { ok: boolean; why: string | null }; guide: { limits: string | null; attachments: string | null; source: string; date: string; document_id: string | null } | null;
+  sources: Record<string, { label: string; text: string }>; service: { key: string; label: string } | null; contract: { ok: boolean; why: string | null }; guide: PlanGuide;
   outreach: null | { attempts: number; in_person: number; methods: number | null; days: number | null; confirmed: boolean; source: string | null; made: { n: number; in_person: number; methods: number } };
   papers: Array<{ id: string; label: string; state: string }>; transfer: null | { id: string; number: string; status: string; to: string; owner_user_id: string; effective_on: string | null; requested_on: string | null; note: string | null };
   housing: Array<{ service: string; label: string; entries: number; quantity: Array<{ unit: string; amount: number }>; cost: number; first: string; last: string; household: boolean }>; can_transfer: boolean;

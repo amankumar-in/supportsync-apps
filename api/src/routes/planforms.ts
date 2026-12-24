@@ -7,6 +7,7 @@ import { disclosureCategories } from '../modules/clinical/rules.js';
 import { badRequest } from '../lib/errors.js';
 import '../modules/planforms/steps.js';
 import '../modules/planforms/boxes.js';
+import { ensureGuides } from '../modules/planforms/service-guide.js';
 import '../modules/planforms/methods.js';
 import * as forms from '../modules/planforms/forms.js';
 import { addOwnBlank, blankOf, HAND_KINDS, lateByHand, type HandKind } from '../modules/planforms/hand.js';
@@ -24,6 +25,7 @@ export async function planFormRoutes(app: FastifyInstance) {
       forms.flagMissingConfirmations().then((n) => { if (n) app.log.info({ forms: n }, 'Plan forms with overdue confirmation flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Plan form confirmation check failed'));
       // The stored files of the form library are still the bytes that were stored.
       import('../modules/planforms/library/watch.js').then((m) => m.verifyFiles()).then((r) => { if (r.wrong.length) app.log.error({ forms: r.wrong }, 'A stored plan form has changed since it was saved'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Check of the stored plan forms failed'));
+      ensureGuides().then((m) => { if (m.length) app.log.info({ guides: m }, 'A plan’s reference guide could not be fetched in the edition on file: add it in the console'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Reference guide check failed'));
       lateByHand().then((n) => { if (n) app.log.info({ forms: n }, 'Late answers of plans turned into tasks'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late plan answers check failed'));
       import('../modules/casework/authorization.js').then(async (m) => { await (await import('../modules/casework/closing.js')).makeGraduationReviews(); await (await import('../modules/casework/auth-actions.js')).resendUnopened(); await m.flagExpiring(); await m.flagStreamlinedEnds(); await (await import('../modules/casework/auth-use.js')).flagUnits(); return m.flagLateDecisions(); }).then((n) => { if (n) app.log.info({ authorizations: n }, 'Late plan decisions flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Late decision check failed'));
       import('../modules/clinical/assessment-tasks.js').then((m) => m.syncAllAssessmentTasks()).catch((e: Error) => app.log.error({ error: e.message }, 'Assessment task check failed'));

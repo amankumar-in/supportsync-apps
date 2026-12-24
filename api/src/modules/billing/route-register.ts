@@ -27,7 +27,7 @@ const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse', 'payer_api'];
 const label = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
 
 /** The onboarding steps of an electronic route, in the order a payer takes an agency through them. */
-export const ONBOARDING: Array<{ key: string; label: string; help: string; required: boolean }> = [
+export const ONBOARDING: Array<{ key: string; label: string; help: string; required: boolean; /** One of these is needed, whichever. */ one_of?: boolean }> = [
   { key: 'agreement_requested', label: 'Trading partner agreement requested', help: 'Date the agreement was requested.', required: false },
   { key: 'agreement_signed', label: 'Trading partner agreement signed', help: 'The signed agreement and its date.', required: true },
   { key: 'questionnaire', label: 'Payer questionnaire or enrollment form completed', help: 'The form the payer requires before issuing IDs.', required: false },
@@ -42,8 +42,8 @@ const STATE_STEPS: typeof ONBOARDING = [
   { key: 'providers_linked', label: 'Each provider linked to the submitter', help: 'The record that links every provider number to the submitter.', required: true },
   { key: 'network_agreement', label: 'State network agreement signed', help: 'The signed agreement and its date.', required: true },
   // The state approves software only for the kinds of transaction that passed: one is enough to start, and each is approved by itself.
-  { key: 'state_test_real_time', label: 'State testing passed, real-time', help: 'The state’s approval of real-time checks.', required: false },
-  { key: 'state_test_batch', label: 'State testing passed, batch', help: 'The state’s approval of batch files.', required: false },
+  { key: 'state_test_real_time', label: 'State testing passed, real-time', help: 'The state’s approval of real-time checks.', required: false, one_of: true },
+  { key: 'state_test_batch', label: 'State testing passed, batch', help: 'The state’s approval of batch files.', required: false, one_of: true },
 ];
 export type EligibilityWay = 'real_time' | 'batch'; const WAYS: EligibilityWay[] = ['real_time', 'batch'];
 const stateRoute = (route: RecordRow, payerType: string) => route.transaction === 'eligibility' && payerType === 'medi_cal_ffs' && ELECTRONIC.includes(route.route_type as RouteType);

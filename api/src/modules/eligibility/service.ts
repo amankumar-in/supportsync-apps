@@ -27,7 +27,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { build270, validate270, type Build270Input } from './build270.js';
 import { cinWarning } from '../../lib/cin.js';
 import { eligibilityAsker } from '../billing/claim-identity.js';
-import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
+import { type OnFile, comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { serviceTypeLabel } from './codes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
@@ -291,6 +291,9 @@ export async function nextControlNumber(agencyId: string): Promise<number> {
 
 const DEFINITIVE = ['active', 'inactive', 'not_found'];
 
+/** The member's current coverage with other payers: what a payer reports about it is no news. */
+const coverageOnFile = (agencyId: string, memberId: string, payerId: string) => query<OnFile>(`select p.name, coalesce(p.type, '') as type from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.payer_id <> $3 and c.deleted_at is null and coalesce(c.status, 'active') = 'active'`, [agencyId, memberId, payerId]);
+
 async function previousAnswer(agencyId: string, memberId: string, payerId: string, exceptId: string): Promise<{ id: string; result: ComparableResult } | null> {
   const rows = await query<Row>(
     `select id, status, plan_name, coverage_end, aid_code, share_of_cost, managed_care_plan, pcp, summary from o_eligibility_check
@@ -495,7 +498,7 @@ export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { 
     return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
   }
   const previous = asked.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
-  const changes = compareResults(previous?.result ?? null, comparable(summary));
+  const changes = compareResults(previous?.result ?? null, comparable(summary), asked.leadId ? [] : await coverageOnFile(ctx.agency.id, String(member.id), String(payer.id)));
   const first = summary.rejections[0];
   const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
   let saved = await finish({
@@ -625,7 +628,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   // The corrected check keeps its words and its result, and proves nothing any more: every reader of coverage asks for "active".
   if (wrong) await updateRecord(ctx, 'eligibility_check', wrong.id, { replaced_by_id: check.id, active: null }, { system: true, reason: input.correctionReason!.trim() });
   const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
-  const changes = compareResults(previous?.result ?? null, summaryLike);
+  const changes = compareResults(previous?.result ?? null, summaryLike, await coverageOnFile(ctx.agency.id, String(member.id), String(payer.id)));
   check = await updateRecord(ctx, 'eligibility_check', check.id, { previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null }, { system: true });
   let taskId: string | null = null;
   try {

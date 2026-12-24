@@ -267,9 +267,10 @@ describe.skipIf(!url)('programs and health plans', () => {
       try { const give = (on: string) => make('service_delivery', { member_id: e.member_id, episode_id: e.id, delivered_on: on, quantity: 1, unit: 'day', evidence: 'ZZTEST log', staff_id: ctx.user.id }); await expect(give('2027-01-02')).rejects.toThrow(/January 1, 2027/); expect((await give('2026-12-30')).service).toBe('post_hospital_housing');
         await reviewPostHospitalStays(ctx.agency.id); await reviewPostHospitalStays(ctx.agency.id); expect(await tasks(`episode:${e.id}:post-hospital`)).toHaveLength(1); expect((await read('episode', e.id)).service_key).toBe('post_hospital_housing'); } finally { clock.setClockOffset(0); }
     });
-    it('asks only an ECM case for the plan’s ECM discontinuation form, so that a case of another program can close', async () => {
+    it('asks each program for its own discontinuation form of the plan, and a program without one can close', async () => {
       const plan = await make('payer', { name: 'ZZTEST Plan with ECM forms', type: 'medi_cal_mcp', form_set: 'cencal_ecm' }, false); const { closingView } = await import('../../src/modules/casework/closing.js'); const asked = async (program: string, approved = true) => { const e = await caseIn(program, { payer_id: plan.id }); if (approved) await make('authorization', { member_id: e.member_id, episode_id: e.id, payer_id: plan.id, program_id: id[program], status: 'approved', plan_reference: 'W0000001', start_date: today }, false); return (await closingView(ctx, String(e.id))).form; };
-      expect([(await asked('ecm')).required, (await asked('cs')).required, (await asked('chw')).required]).toEqual([true, false, false]);
+      expect([(await asked('ecm')).required, (await asked('cs')).required, (await asked('chw')).required]).toEqual([true, true, false]);
+      const { options } = await import('../../src/modules/planforms/forms.js'); const offered = async (program: string) => { const e = await caseIn(program, { payer_id: plan.id }); return (await options(ctx, { episodeId: String(e.id), kind: 'discontinuation' })).forms.map((f) => f.id); }; expect([await offered('ecm'), await offered('cs')]).toEqual([['FORM-E'], ['CS-CLOSE']]);
       // Closed from outreach or after a denial: no service was ever authorized, the plan's form cannot be made, and the case still closes.
       const never = await asked('ecm', false); expect(never.required).toBe(false); expect(never.notNeeded).toMatch(/approved service authorization/);
     });

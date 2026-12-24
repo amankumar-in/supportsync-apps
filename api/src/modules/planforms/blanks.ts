@@ -28,6 +28,12 @@ async function fromPublisher(form: FormDef): Promise<Buffer> {
   return bytes;
 }
 
+/** Another public document of a plan (its reference guide), or null when the publisher does not give it to software. Where blanks come from a local folder, the publisher's site is not called. */
+export async function fetchPublished(url: string): Promise<Buffer | null> {
+  if (process.env.PLANFORM_BLANK_DIR) return null;
+  try { const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(30_000) }); const bytes = r.ok ? Buffer.from(await r.arrayBuffer()) : null; return bytes?.subarray(0, 5).toString('latin1') === '%PDF-' ? bytes : null; } catch { return null; }
+}
+
 /** A blank kept in a local folder (several folders separated by ":"): by the form's name, else any PDF there with the
  *  mapped fingerprint. Used where the publisher's site is not to be called, such as tests. */
 async function fromFolders(dirs: string, form: FormDef): Promise<Buffer> {

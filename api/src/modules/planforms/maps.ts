@@ -1,6 +1,8 @@
 // The field maps for each plan's own forms. Built by docs/scripts/build_planform_maps.py from the plan's published
 // fillable PDFs: every control with its place on the page, its printed label and where its value comes from.
 import cencalEcm from './maps/cencal-ecm.json' with { type: 'json' };
+// Community Supports forms of the same plan, built by api/src/scripts/build-cs-form-maps.ts. A form is told apart by its program and its fingerprint, never by the letter the plan prints on it: both programs have a “Form E” (PROG-143).
+import cencalCs from './maps/cencal-cs.json' with { type: 'json' };
 import dhcsAscmi from './maps/dhcs-ascmi.json' with { type: 'json' };
 // What each box is called, in the full words of the printed form: the text layer around a box is often cut or belongs to the next column.
 import boxNames from './maps/names.json' with { type: 'json' };
@@ -76,7 +78,8 @@ function named<T extends { forms: unknown[] }>(set: T): T {
     return { ...c, title, section: n.sections[section]!, ...(asks === undefined ? {} : { asks: n.questions[asks]! }), ...(one ? { one: one.asks, asks: one.asks } : {}), ...(date ? { date, ...(PAST.test(title) ? { past: true as const } : {}) } : {}) }; }) }; }) };
 }
 
-const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...named(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...named(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
+const withCs = <T extends { forms: FormDef[] }>(set: T): T => ({ ...set, forms: [...set.forms, ...(cencalCs.forms as unknown as FormDef[])] });
+const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...withCs(named(cencalEcm as unknown as Omit<FormSet, 'key'>)) }, { key: 'dhcs_ascmi', ...named(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
 export const builtInSets = () => BUILT_IN;
 /** A newer edition keeps the names of the boxes that stand where they stood: the same box, on the same page, in the same place. */
 export function namesFromBefore(formId: string, controls: Control[]): Control[] {
