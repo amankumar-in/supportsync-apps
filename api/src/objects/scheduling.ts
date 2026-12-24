@@ -365,7 +365,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Holiday', { required: true, searchable: true }), date('date', 'Date', { required: true }), bool('repeats_yearly', 'Repeats yearly', { default: false }),
-    bool('closed', 'Closed', { default: true }), ref('site_id', 'Site', 'site'), text('notes', 'Notes'),
+    bool('closed', 'Office closed', { default: true }), ref('site_id', 'Site', 'site'), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Holiday', columns: 2, fields: ['name', 'date', 'repeats_yearly', 'closed', 'site_id', 'notes'] }],
   listColumns: ['date', 'name', 'repeats_yearly', 'closed', 'site_id'],

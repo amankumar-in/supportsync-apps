@@ -37,9 +37,9 @@ export function ActivitiesPage() {
           columns={[
             { title: 'Subject', key: 'subject', render: (_, e) => <><b>{e.subject ?? ONE[e.type] ?? e.type}</b>{e.text && <div className="ss-quiet">{e.text}</div>}</> },
             { title: 'Kind', key: 'type', render: (_, e) => ONE[e.type] ?? e.type },
-            { title: 'Record', key: 'record', render: (_, e) => e.record },
+            { title: 'Linked to', key: 'record', render: (_, e) => e.record },
             { title: 'Outcome', key: 'outcome', render: (_, e) => (e.outcome ? option('outreach_outcome', e.outcome)?.label ?? e.outcome : null) },
-            { title: 'By', key: 'by', render: (_, e) => e.by },
+            { title: 'Logged by', key: 'by', render: (_, e) => e.by },
             { title: 'Date and time', key: 'at', render: (_, e) => formatDateTime(e.occurred_at) },
           ]} />
       )}

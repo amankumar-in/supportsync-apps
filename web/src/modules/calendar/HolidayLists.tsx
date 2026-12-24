@@ -11,11 +11,11 @@ export function HolidayListButton() {
   const { modal, message } = App.useApp();
   if (!can('agency_holiday.create') || !can('agency_holiday.delete')) return null;
   const replaceWith = (key: string, label: string) => modal.confirm({
-    title: `Use ${label}?`, content: 'The public holidays on your list are replaced. Holidays you added stay.', okText: 'Replace',
+    title: `Use ${label}?`, content: 'The public holidays on your list will be replaced. Holidays you added yourself will stay.', okText: 'Replace',
     onOk: async () => {
       try { await api('/api/actions/use_holiday_list', { json: { list: key } }); void message.success('Holiday list saved'); }
       catch (error) { void message.error((error as Error).message); }
     },
   });
-  return <Dropdown menu={{ items: LISTS, onClick: ({ key }) => replaceWith(key, LISTS.find((l) => l.key === key)!.label) }} trigger={['click']}><Button>Public holidays <DownOutlined /></Button></Dropdown>;
+  return <Dropdown menu={{ items: LISTS, onClick: ({ key }) => replaceWith(key, LISTS.find((l) => l.key === key)!.label) }} trigger={['click']}><Button>Use public holidays <DownOutlined /></Button></Dropdown>;
 }

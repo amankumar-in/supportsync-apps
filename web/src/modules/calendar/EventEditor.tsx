@@ -489,7 +489,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Field icon={<LockOutlined />} label="Privacy" compact>
           <Radio.Group value={v.visibility} onChange={(e) => set('visibility', e.target.value)} className="cal-scope" aria-label="Visibility">
             <Radio value="default">Calendar default</Radio>
-            <Radio value="public">Public: details visible to calendar viewers</Radio>
+            <Radio value="public">Shared: calendar viewers see the details</Radio>
             <Radio value="private">Private: others see Busy only</Radio>
           </Radio.Group>
           <Segmented className="ss-gap-top" value={v.show_as} onChange={(s) => set('show_as', s as Values['show_as'])} options={[{ value: 'busy', label: 'Busy' }, { value: 'free', label: 'Free' }]} aria-label="Show as" />
@@ -497,7 +497,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
         <Field icon={<BellOutlined />} label="Reminders" compact>
           <Checkbox checked={v.use_default_reminders} onChange={(e) => patch({ use_default_reminders: e.target.checked, reminders: e.target.checked ? [] : v.reminders.length ? v.reminders : (calendarById.get(v.calendar_id ?? '')?.default_reminders ?? boot?.settings.default_reminders ?? []) })}>Use default reminders</Checkbox>
           {!v.use_default_reminders && <RemindersEditor value={v.reminders} onChange={(r) => set('reminders', r)} channels={isAppt ? ['in_app', 'email', 'sms'] : ['in_app', 'email']} />}
-          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to contact.</Typography.Text>}
+          {v.use_default_reminders && isAppt && <Typography.Text type="secondary" className="cal-note">Members get the appointment type’s reminders if they agreed to be contacted.</Typography.Text>}
         </Field>
       </div>
     </div>

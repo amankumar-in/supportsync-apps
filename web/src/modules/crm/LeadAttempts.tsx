@@ -10,5 +10,5 @@ export function LeadAttempts({ lead }: { lead: RecordRow }) {
   const { can } = useMeta();
   const q = useQuery({ queryKey: ['lead-attempts', lead.id, lead.updated_at], enabled: can('lead.view') && Boolean(lead.program_id), queryFn: () => act<{ done: number; required: number | null; next_after: string | null }>('lead_outreach_progress', { lead_id: lead.id }) });
   if (!q.data?.required) return null;
-  return <Side title="Attempts"><Facts items={[['Made', `${q.data.done} of ${q.data.required}`], ...(q.data.next_after ? [['Next from', formatDate(q.data.next_after)] as [string, string]] : [])]} /></Side>;
+  return <Side title="Contact attempts"><Facts items={[['Made', `${q.data.done} of ${q.data.required}`], ...(q.data.next_after ? [['Next from', formatDate(q.data.next_after)] as [string, string]] : [])]} /></Side>;
 }
