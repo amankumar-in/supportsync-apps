@@ -22,6 +22,7 @@ import { usePrintRecord } from './print';
 import { SaveReportDialog } from './build/forms';
 import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportVisual, SummaryTable, type DrillTarget } from './ResultView';
 import { ScheduleDrawer } from './ScheduleForm';
+import { RECIPIENTS, ShareNamed } from './ShareNamed';
 import { useShelf } from './shelf';
 import { SaveView, ViewDialog, ViewPicker } from './Views';
 import { VersionHistory } from './VersionHistory';
@@ -31,15 +32,16 @@ export const ReleaseStatus = ({ of }: { of: string }) => <Status tone={RELEASE_S
 
 function ReleaseDialog({ report, open, onClose }: { report: SavedReport; open: boolean; onClose: () => void }) {
   const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const dated = Boolean(report.dashboardFields.date);
-  const ask = async (v: { recipient: string; purpose: string; date?: string }) => {
+  const ask = async (v: { recipient: string; recipientType: string; purpose: string; date?: string }) => {
     setBusy(true);
-    try { const made = await api<{ id: string }>(`/api/reports/${report.id}/release-requests`, { json: { recipient: v.recipient, purpose: v.purpose, date: v.date ?? null } }); void message.success('Approval requested'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); navigate(`/reports/releases/${made.id}`); }
+    try { const made = await api<{ id: string }>(`/api/reports/${report.id}/release-requests`, { json: { recipient: v.recipient, recipientType: v.recipientType, purpose: v.purpose, date: v.date ?? null } }); void message.success('Approval requested'); await client.invalidateQueries({ queryKey: ['reports'] }); onClose(); navigate(`/reports/releases/${made.id}`); }
     catch (error) { void message.error((error as Error).message); } finally { setBusy(false); }
   };
   return (
     <Modal open={open} title="Ask for approval to share" width={640} okText="Ask for approval" onCancel={onClose} onOk={() => form.submit()} confirmLoading={busy} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ date: dated ? 'last_quarter' : undefined }} onFinish={(v) => void ask(v)}>
         <Form.Item name="recipient" label="Who receives it" rules={[{ required: true, min: 2, whitespace: true, message: 'Who receives it is required.' }]}><Input maxLength={300} placeholder="Organization and person" /></Form.Item>
+        <Form.Item name="recipientType" label="Recipient type" rules={[{ required: true, message: 'Recipient type is required.' }]}><Select options={RECIPIENTS} /></Form.Item>
         <Form.Item name="purpose" label="Purpose" rules={[{ required: true, min: 5, whitespace: true, message: 'Purpose is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         {dated && <Form.Item name="date" label="Period" rules={[{ required: true, message: 'Period is required.' }]}><Select showSearch={searchBox(PERIODS.length)} options={PERIODS} /></Form.Item>}
       </Form>
@@ -67,10 +69,10 @@ function Releases({ rows }: { rows: ReleaseRow[] }) {
 export function ReportViewPage() { const { id } = useParams(); return <ReportPage key={id} id={id!} />; }
 
 function ReportPage({ id }: { id: string }) {
-  const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate(saved.data?.view_of ? `/reports/${saved.data.view_of}` : '/reports'));
+  const navigate = useNavigate(); const { message } = App.useApp(); const { can, meta } = useMeta(); const client = useQueryClient(); const shelf = useShelf(() => navigate(saved.data?.view_of ? `/reports/${saved.data.view_of}` : '/reports'));
   const saved = useSavedReport(id, true); const report = saved.data; const isPack = report?.kind === 'pack';
   const [picked, setFilters] = useState<DashboardFilters | null>(null); const filters = picked ?? report?.preset ?? {}; const [paging, setPaging] = useState({ page: 1, pageSize: 50 }); const [drill, setDrill] = useState<DrillTarget | null>(null); const [period, setPeriod] = useState<string>();
-  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'view' | 'export' | 'print' | null>(null); const [asked, setAsked] = useState(''); const [search, setSearch] = useState(''); const [against, setAgainst] = useState<'previous' | 'year' | null>(null); const [values, setValues] = useState<boolean | null>(null); const [view, setView] = useColumnView(id); const [savingShare, setSavingShare] = useState(false);
+  const [panel, setPanel] = useState<'versions' | 'share' | 'schedule' | 'how' | 'release' | 'named' | 'view' | 'export' | 'print' | null>(null); const [asked, setAsked] = useState(''); const [search, setSearch] = useState(''); const [against, setAgainst] = useState<'previous' | 'year' | null>(null); const [values, setValues] = useState<boolean | null>(null); const [view, setView] = useColumnView(id); const [savingShare, setSavingShare] = useState(false);
   const run = useReportRun({ id: report && !isPack ? report.id : undefined }, { dashboard: filters, page: paging.page, pageSize: paging.pageSize, ...(search ? { search } : {}), ...(against ? { compare: against } : {}) }, { enabled: Boolean(report) && !isPack });
   usePrintRecord('report', report?.id);
   const back = { to: '/reports', label: 'Reports' };
@@ -93,6 +95,8 @@ function ReportPage({ id }: { id: string }) {
     </div>
   );
   const table = records && <DetailTable result={result!} highlights={definition.highlights} loading={run.isFetching} view={view} onWidths={(widths) => setView({ widths })} onPage={(page, pageSize) => setPaging({ page, pageSize })} />;
+  // A list of members' records can go to somebody outside, once the privacy officer agrees.
+  const about = meta.objects.find((o) => o.key === definition.object); const named = can('data.export') && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
   const schedule = can('reports.build') && can('data.export') && !outside;
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
@@ -101,6 +105,7 @@ function ReportPage({ id }: { id: string }) {
       <Head title={report.parent_name ?? report.name} back={back} tab="Report" status={status} about={report.description} actions={<>
         <MoreActions items={shelf.items(item, [
           ...(report.canChange ? [{ key: 'share', label: 'Name and sharing', onClick: () => setPanel(report.preset ? 'view' : 'share') }] : []),
+          ...(named ? [{ key: 'named', label: 'Share with names', onClick: () => setPanel('named') }] : []),
           ...(report.preset ? [] : [{ key: 'versions', label: 'Version history', onClick: () => setPanel('versions') }]),
         ])}>
           {report.canChange && !isPack && !report.preset && <Button icon={<Icon name="edit" />} onClick={() => navigate(`/reports/${report.id}/edit`)}>Edit</Button>}
@@ -140,7 +145,7 @@ function ReportPage({ id }: { id: string }) {
                 </>}
               </div>
             )}
-          {outside && <Releases rows={report.releases} />}
+          <Releases rows={report.releases} />
         </>
       )}
       {report.preset && <ViewDialog report={report} filters={report.preset} change open={panel === 'view'} onClose={() => setPanel(null)} />}
@@ -151,6 +156,7 @@ function ReportPage({ id }: { id: string }) {
       }} />
       <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
       {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
+      {named && <ShareNamed report={report} open={panel === 'named'} onClose={() => setPanel(null)} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}
       {!isPack && !outside && <ExportDialog source={file} open={panel === 'export'} onClose={() => setPanel(null)} />}
       {!isPack && !outside && <PrintPreview source={file} title={report.full_name} open={panel === 'print'} onClose={() => setPanel(null)} />}

@@ -60,7 +60,7 @@ async function mayGo(ctx: Ctx, memberId: string, t: MemberTerms): Promise<{ allo
 async function each<T, R>(list: T[], work: (item: T) => Promise<R>): Promise<R[]> { const out: R[] = []; for (let i = 0; i < list.length; i += 8) out.push(...(await Promise.all(list.slice(i, i + 8).map(work)))); return out; }
 
 /** The report as a plain list: totals over people who are not in the copy would say something about them. */
-export const asList = (def: ReportDefinition): ReportDefinition => ({ ...def, rows: [], cols: [], measures: [], highlights: [], blocks: [], showDetails: true, chart: { type: 'none' } });
+export const asList = (def: ReportDefinition): ReportDefinition => ({ ...def, rows: [], cols: [], measures: [], highlights: [], blocks: [], showDetails: true, chart: { type: 'table' } });
 export async function namesMembers(ctx: Ctx, def: ReportDefinition): Promise<boolean> { const root = (await loadObjects(ctx)).get(def.object); return Boolean(root && !def.blocks?.length && (root.key === 'member' || root.fieldMap.get('member_id')?.ref === 'member')); }
 
 export async function buildMemberRows(ctx: Ctx, def: ReportDefinition, terms: MemberTerms, options: RunOptions): Promise<{ result: ReportResult; members: SharedMember[]; kept: KeptBack[]; cautions: string[] }> {

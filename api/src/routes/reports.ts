@@ -2,6 +2,7 @@
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
+import { RELEASE_BASES, RELEASE_PURPOSES } from '../modules/reports/release-members.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
 import '../modules/reports/shelf.js';
 import { imageFile, keepImage } from '../modules/reports/boards.js';
@@ -407,7 +408,11 @@ export async function reportRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/reports/:id/release-requests', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const body = z.object({ recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000), date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional() }).parse(request.body ?? {});
+    const body = z.object({
+      recipient: z.string().trim().min(2, 'Say who will receive the report.').max(300), recipientType: z.enum(['plan', 'funder', 'county', 'state', 'provider', 'board', 'public']).nullable().optional(), state: z.string().regex(/^[A-Z]{2}$/).nullable().optional(), purpose: z.string().trim().min(5, 'Say why the report is being shared.').max(2000),
+      date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
+      names: z.object({ basis: z.enum(RELEASE_BASES), basisDetail: z.string().max(500).nullable().optional(), categories: z.array(z.string().max(60)).max(20), purpose: z.enum(RELEASE_PURPOSES) }).nullable().optional(),
+    }).parse(request.body ?? {});
     reply.code(201);
     return requestRelease(ctx, await getReport(ctx, request.params.id), body);
   });
@@ -417,16 +422,16 @@ export async function reportRoutes(app: FastifyInstance) {
     // Approvers see every request; everyone else sees their own.
     const all = ctx.can('report_release.view');
     const rows = await query(
-      `select r.id, r.number, r.report_id, r.report_name, r.report_version, r.status, r.recipient, r.purpose, r.threshold, r.requested_by, ru.name as requested_by_name, r.requested_at, r.decided_by, du.name as decided_by_name, r.decided_at, r.decision_note, r.expires_on, r.export_count, r.last_exported_at
+      `select r.id, r.number, r.report_id, r.report_name, r.report_version, r.status, r.recipient, r.recipient_type, coalesce(r.names_members, false) as names_members, r.member_count::int as member_count, r.purpose, r.threshold, r.requested_by, ru.name as requested_by_name, r.requested_at, r.decided_by, du.name as decided_by_name, r.decided_at, r.decision_note, r.expires_on, r.export_count, r.last_exported_at
          from o_report_release r left join "user" ru on ru.id = r.requested_by left join "user" du on du.id = r.decided_by
-        where r.agency_id = $1 and r.deleted_at is null and ($2::boolean or r.requested_by = $3) order by (r.status = 'requested') desc, r.requested_at desc limit 300`,
-      [ctx.agency.id, all, ctx.user.id],
+        where r.agency_id = $1 and r.deleted_at is null and (r.requested_by = $3 or (coalesce(r.names_members, false) and $4::boolean) or (not coalesce(r.names_members, false) and $2::boolean)) order by (r.status = 'requested') desc, r.requested_at desc limit 300`,
+      [ctx.agency.id, all, ctx.user.id, ctx.can('compliance.manage')],
     );
-    return { releases: rows, canApprove: ctx.can('report_release.edit'), me: ctx.user.id };
+    return { releases: rows, canApprove: ctx.can('report_release.edit'), canApproveNames: ctx.can('compliance.manage'), me: ctx.user.id };
   });
   /** The approved copy. Nothing else leaves for an outside reader. */
-  app.get<{ Params: { id: string }; Querystring: { format?: string } }>('/api/reports/releases/:id/file', async (request, reply) => {
-    const ctx = await requireMember(request); return send(reply, await releasedFile(ctx, request.params.id, request.query.format === 'xlsx' ? 'xlsx' : 'pdf'));
+  app.get<{ Params: { id: string }; Querystring: { format?: string; route?: string } }>('/api/reports/releases/:id/file', async (request, reply) => {
+    const ctx = await requireMember(request); return send(reply, await releasedFile(ctx, request.params.id, request.query.format === 'xlsx' ? 'xlsx' : 'pdf', request.query.route?.slice(0, 80) || null));
   });
   app.post<{ Params: { id: string } }>('/api/reports/releases/:id/decide', async (request) => {
     const ctx = await requireMember(request);

@@ -423,7 +423,9 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
  *  `asIf` narrows it to less than the role allows (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const access = asIf ?? ctx.role.record_access;
-  if (access === 'all' || (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))))) return null;
+  if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
+  // A trainee stays away from a member with a safety hold also where the agency lets trainees open every member.
+  if (access === 'all') return ctx.role.key === 'trainee' && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
   const me = sql.p(ctx.user.id);
   const team = access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
@@ -439,12 +441,10 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
     : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-<<<<<<< HEAD
-  return def?.key === 'referral' && !asIf ? `(${reach} and ${programOfReferralSql(alias, me)})` : reach;
-=======
-  const held = ctx.role.key === 'trainee' && def && linked ? traineeHoldClause(def, 't', agency, me) : null; 
-  const limits = [held, def?.key === 'referral' ? programOfReferralSql('t', me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
->>>>>>> 7a1a6c03
+  // A scope (`asIf`) stands beside the person's own access, which already holds the limits.
+  if (asIf) return reach;
+  const held = ctx.role.key === 'trainee' && def && linked ? traineeHoldClause(def, alias, agency, me) : null;
+  const limits = [held, def?.key === 'referral' ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {

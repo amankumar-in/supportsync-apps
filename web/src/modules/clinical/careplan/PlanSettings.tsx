@@ -1,12 +1,7 @@
 // The agency's own rules for care plans: how often a plan is reviewed, when staff are reminded, who approves, and what the levels are called.
-import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Modal, Select, Skeleton, Switch } from 'antd';
+import { App, Form, Input, InputNumber, Modal, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
-import { findRecords } from '../../../lib/lookup';
-import { useMeta } from '../../../lib/meta';
-import { UserInput } from '../../../platform/FieldInput';
-import { searchBox } from '../../../ui/Choose';
-import { Icon } from '../../../ui/Icon';
+import { Link } from 'react-router';
 import { Notice } from '../../../ui/Page';
 import { cPatch, errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import type { Levels } from './data';
