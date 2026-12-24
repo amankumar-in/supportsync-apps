@@ -105,4 +105,15 @@ describe.skipIf(!url)('sendToPerson', () => {
   it('only answers when asked, and leaves no trace', async () => {
     const m = await person(); const count = async () => (await db.query<{ n: number }>(`select (select count(*) from outbox_message where agency_id = $1)::int + (select count(*) from msg_block_log where agency_id = $1)::int as n`, [agencyId]))[0]!.n; const before = await count(); expect(await ask(m.id, { ask: true })).toMatchObject({ sent: true, messageId: null }); expect(await ask((await person({ ok_text: false })).id, { ask: true })).toMatchObject({ sent: false }); expect(await count()).toBe(before);
   });
+  it('tells the old phone of a member without an account when staff change it, unless they write why not (COMP-164)', async () => {
+    const saver = { ...ctx, user: { id: 'zztest-staff', name: 'ZZTEST Staff', email: 'zz@example.test' } }; const told = async (id: string) => (await db.query<{ to_address: string }>(`select to_address from outbox_message where member_id = $1 and kind = 'contact_notice'`, [id])).map((r) => r.to_address);
+    const change = (id: string, data: Record<string, unknown>) => engine.updateRecord({ ...saver, can: () => true, permissions: new Set(['*']) }, 'member', id, data);
+    const a = await person(); await change(a.id, { phone: '+18055558201' }); expect(await told(a.id)).toEqual([a.phone]); const b = await person(); await change(b.id, { email: `new-${Date.now()}@example.test` }); expect(await told(b.id)).toEqual([b.email]);
+    const c = await person(); await change(c.id, { phone: '+18055558202', old_contact_untold: 'ZZTEST shares the old phone with somebody dangerous' }); expect(await told(c.id)).toEqual([]);
+    expect((await db.query<{ old_contact_untold: string | null }>(`select old_contact_untold from o_member where id = $1`, [c.id]))[0]!.old_contact_untold).toBeNull(); expect((await db.query<{ reason: string }>(`select reason from audit_log where record_id = $1 and summary like 'The old phone or email was not told%'`, [c.id]))[0]?.reason).toMatch(/dangerous/);
+  });
+  it('lets the member’s own rule decide about a number or email that a helper shares with them (COMP-163)', async () => {
+    const m = await person({ ok_text: false, ok_email: false }); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Same number', phone: m.phone, email: m.email, may_receive_messages: true }); const to = { helperId: h.id };
+    expect(await why(m.id, { to })).toMatch(/member’s own number/); expect(await why(m.id, { to, channel: 'email', subject: 'ZZTEST' })).toMatch(/member’s own email/); await db.query(`update o_member_contact set phone = '+18055559955' where id = $1`, [h.id]); expect(await why(m.id, { to })).not.toMatch(/member’s own/);
+  });
 });

@@ -14,6 +14,7 @@ import { Icon } from '../../ui/Icon';
 import { Head, Notice, Page, Status } from '../../ui/Page';
 import { NewDisclosureDrawer } from '../clinical/consents/DisclosureLog';
 import { MemberReleases } from './MemberReleases';
+import { TestData } from './CaseFacts';
 import { useReload } from './ProgramActions';
 import { StepDialog, type Dialog } from './StepDialog';
 import type { Ask } from './types';
@@ -23,7 +24,7 @@ export function DisclosuresPage() {
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const reports = can('data.export') || can('privacy.grant_sensitive'); const asked = params.get('tab'); const tab = refused && asked === 'refused' ? 'refused' : reports && asked === 'reports' ? 'reports' : 'log';
   return (
     <Page>
-      <Head title="Disclosure log" tab="Disclosure log" actions={can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>} />
+      <Head title="Disclosure log" tab="Disclosure log" status={<TestData />} actions={can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>} />
       {(refused || reports) && <Tabs activeKey={tab} onChange={(t) => setParams(t === 'log' ? {} : { tab: t }, { replace: true })} items={[{ key: 'log', label: 'Disclosures' }, ...(reports ? [{ key: 'reports', label: 'Reports with member records' }] : []), ...(refused ? [{ key: 'refused', label: 'Refused' }] : [])]} />}
       {tab === 'reports' ? <MemberReleases /> : tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />

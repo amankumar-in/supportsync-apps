@@ -5,7 +5,8 @@
 // Nothing here appears on the member's chart or timeline: a complaint must not change how a member is treated.
 import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
-import { defineObject, definePicklist as list } from '../platform/registry.js';
+import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
+import { defineObject, getObject, definePicklist as list } from '../platform/registry.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
@@ -404,6 +405,18 @@ defineObject({
   listColumns: ['number', 'started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at'], defaultSort: { field: 'started_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('privacy.access_review') ? null : 'false'), writePermission: 'privacy.access_review', hooks: viaSteps('access review', (r) => Boolean(r.signed_at)),
 });
+
+/** A register that holds people takes no entry of a real agency before the signed privacy agreement with SupportSync is on record (COMP-235). A demo or practice agency holds fictional people only. */
+for (const key of ['grievance', 'incident_report', 'privacy_incident', 'records_request']) {
+  const def = getObject(key)!; const own = def.hooks?.beforeSave;
+  def.hooks = { ...def.hooks, beforeSave: async (ctx, next, existing) => {
+    if (!existing) {
+      const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
+      if (agency && mustBeFictional(agency) && platformInfo(agency).kind === 'production') throw badRequest(`${def.plural} open when SupportSync has recorded your signed business associate agreement. Contact SupportSync.`);
+    }
+    return own?.(ctx, next, existing);
+  } };
+}
 
 // ----- Refused disclosures -----
 defineObject({

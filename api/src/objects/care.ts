@@ -160,7 +160,7 @@ defineObject({
     multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { requiredWhen: [{ field: 'safety_hold', in: [true] }], sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
-    text('referring_provider', 'Referring provider', { maxLength: 160, offByDefault: true }), bool('signature_on_file', 'Signature on file for billing'), ref('photo_id', 'Photo', 'document'), pick('contact_checked', 'How you checked who asked for a new phone or email', 'identity_check_method', { help: 'Needed when the member uses the member website. It is recorded with the change and then cleared.' }), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), phone('employer_phone', 'Employer phone'), pick('school_status', 'School status', 'school_status'), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
+    text('referring_provider', 'Referring provider', { maxLength: 160, offByDefault: true }), bool('signature_on_file', 'Signature on file for billing'), ref('photo_id', 'Photo', 'document'), pick('contact_checked', 'How you checked who asked for a new phone or email', 'identity_check_method', { help: 'Needed when the member uses the member website. It is recorded with the change and then cleared.' }), text('old_contact_untold', 'Why the old phone or email is not told', { maxLength: 500, help: 'The old phone or email gets a short neutral notice. Fill this in only when the notice could put the member in danger. The reason is kept in the audit trail.' }), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), phone('employer_phone', 'Employer phone'), pick('school_status', 'School status', 'school_status'), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
     bool('is_minor_consent', 'Minor consent', { }),
     pick('minor_consent_law', 'Minor consent law relied on', 'minor_consent_law', { underAge: { field: 'date_of_birth', years: 18 }, help: 'Needed when “Minor consent” is ticked. It records the law; it does not decide whether the member qualifies.' }),
     // Facts about a minor, asked only for one. Emancipation: Family Code 7002. The other is not emancipation and covers medical, vision and dental care only: Family Code 6922.
@@ -175,7 +175,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'contact_checked'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'contact_checked', 'old_contact_untold'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'mail_returned_on', 'no_fixed_address', 'location_notes', 'location_times', 'location_ask_for', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -216,17 +216,22 @@ defineObject({
       }
       // A phone number or email is how a member gets back into the member website, so staff who change one for a member with an
       // account record how they checked who asked (PORT-037). Each change needs its own check.
-      const changed = existing && !ctx.system && (['phone', 'email'] as const).some((k) => next[k] !== undefined && String(next[k] ?? '').trim().toLowerCase() !== String(existing[k] ?? '').trim().toLowerCase());
-      if (changed) {
+      const changes = existing && !ctx.system ? (['phone', 'email'] as const).filter((k) => next[k] !== undefined && String(next[k] ?? '').trim().toLowerCase() !== String(existing[k] ?? '').trim().toLowerCase()) : [];
+      if (existing && changes.length) {
         const [account] = await ctx.query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agencyId, existing.id]);
         if (account) {
           if (!next.contact_checked) throw fieldError('contact_checked', 'This member uses the member website. Say how you checked who asked for this change.');
           await ctx.query(`insert into portal_event (agency_id, member_id, actor_kind, actor_name, action, detail, at) values ($1,$2,'staff',$3,'contact_changed_checked',$4,$5)`, [ctx.agencyId, existing.id, ctx.userName, JSON.stringify({ identity_method: next.contact_checked }), now()]);
-          // The old phone or email is told too (PORT-038). A change the member sent in is warned where staff verify it, which can also leave it untold for safety.
-          if (next.contact_checked !== 'member_sent_it') await (await import('../modules/portal/changes.js')).warnOldContact(ctx.agencyId, existing.id);
+        }
+        // The old phone or email is told too (PORT-038, COMP-164), unless staff write why that would put the member in danger. A change the member sent in is told where staff verify it.
+        const had = changes.filter((k) => existing[k]); const why = String(next.old_contact_untold ?? '').trim();
+        if (next.contact_checked !== 'member_sent_it' && had.length) {
+          if (why) await (await import('../platform/audit.js')).audit({ agencyId: ctx.agencyId, userId: ctx.userId, userName: ctx.userName, action: 'update', object: 'member', recordId: existing.id, summary: 'The old phone or email was not told of the change', reason: why });
+          else await (await import('../modules/portal/changes.js')).warnOldContact(ctx.agencyId, existing.id, had, Boolean(account));
         }
       }
       if (next.contact_checked !== undefined) next.contact_checked = null;
+      if (next.old_contact_untold !== undefined) next.old_contact_untold = null;
       // A safety hold turns discreet notifications on. Lifting it leaves them on until the member or staff turn them off.
       if (next.safety_hold === true && existing?.safety_hold !== true) next.discreet_notices = true;
       // A service a minor consented to alone names the law staff relied on (PORT-068). Asked of a person, when the tick or the law is set.

@@ -11,11 +11,12 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord } from '../../platform/engine.js';
+import { taggedProblem } from '../platform-console/processors.js';
 import { getObject } from '../../platform/registry.js';
 import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
@@ -273,6 +274,7 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   if (!fax.connected) throw new HttpError(409, 'fax_not_connected', 'Fax is not connected.');
   const doc = await getDocument(ctx, input.documentId);
   if (doc.mime !== 'application/pdf') throw badRequest('Only PDF documents can be faxed.');
+  const far = await taggedProblem(ctx.agency, 'fax', fax.name, (doc.sensitive_tags as string[] | null) ?? []); if (far) throw conflict(`Nothing was faxed. ${far}`);
   // Every check of the send runs before the pages leave, so a refused disclosure faxes nothing.
   const about = await memberBehind(ctx, doc); let pages = await readBlob(ctx.agency.id, doc.sha256); let part2 = false;
   if (about) {

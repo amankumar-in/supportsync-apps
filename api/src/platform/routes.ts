@@ -23,6 +23,7 @@ import {
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
+import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
@@ -80,6 +81,8 @@ export async function platformRoutes(app: FastifyInstance) {
     return {
       user: ctx.user,
       agency: ctx.agency,
+      /** Every record here is made up: a demo, a practice agency, or one whose privacy agreement is not on record. */
+      fictional: isFictionalOnly(ctx.agency),
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,

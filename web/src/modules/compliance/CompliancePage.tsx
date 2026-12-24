@@ -11,7 +11,7 @@ import { Head, Page } from '../../ui/Page';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { PrivacySignals } from '../security/PrivacySignals';
 import { RestrictedAccessTab } from '../security/RestrictedAccess';
-import { Due, StatusOf } from './CaseFacts';
+import { Due, StatusOf, TestData } from './CaseFacts';
 import { SupportAccessList } from '../security/SupportAccess';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
@@ -57,7 +57,7 @@ export function CompliancePage() {
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';
   return (
     <Page>
-      <Head title="Compliance" tab="Compliance" actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
+      <Head title="Compliance" tab="Compliance" status={<TestData />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'open' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
     </Page>

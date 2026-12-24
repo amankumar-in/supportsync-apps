@@ -27,6 +27,7 @@ import * as plans from '../modules/compliance/plans.js';
 import * as privacy from '../modules/compliance/privacy.js';
 import * as program from '../modules/compliance/program.js';
 import * as requests from '../modules/compliance/requests.js';
+import '../modules/compliance/agreements.js';
 import '../modules/compliance/auditors.js';
 import { sendMemberRelease } from '../modules/compliance/member-release.js';
 import '../modules/compliance/service-incidents.js';
