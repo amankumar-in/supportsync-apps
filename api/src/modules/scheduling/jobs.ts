@@ -174,6 +174,7 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   setInterval(guarded('calendar every minute', () => runMinuteJobs()), 60_000).unref();
   setInterval(guarded('safety check-ins', async () => { await (await import('./safety.js')).alertOverdueCheckins(); }), 60_000).unref();
   setInterval(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
+  setInterval(guarded('email logging', async () => { await (await import('../messaging/mail-log.js')).syncAllMail(); }), 5 * 60_000).unref();
   setInterval(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000).unref();
   setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
   setInterval(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000).unref();

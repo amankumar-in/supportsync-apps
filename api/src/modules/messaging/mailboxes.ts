@@ -11,6 +11,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { receiveEmail as intakeEmail } from '../intake/mailbox.js';
+import './mail-log.js';
 import { keepFile } from './files.js';
 import { createThread, receiveInbound, sendMessage } from './service.js';
 
@@ -20,9 +21,10 @@ registerDdl(`create table if not exists msg_mailbox (id uuid primary key default
 export const PROVIDERS = ['google', 'microsoft', 'imap', 'fax', 'phone'] as const;
 const isNumber = (provider: string) => provider === 'fax' || provider === 'phone';
 export const PURPOSES = ['intake', 'team', 'personal'] as const;
-interface Mailbox { id: string; provider: string; address: string; purpose: (typeof PURPOSES)[number]; queue_id: string | null; user_id: string | null; queue_name: string | null; user_name: string | null }
+interface Mailbox { id: string; provider: string; address: string; purpose: (typeof PURPOSES)[number]; queue_id: string | null; user_id: string | null; queue_name: string | null; user_name: string | null; logging: boolean }
 
-const LIST = `select b.id, b.provider, b.address, b.purpose, b.queue_id, b.user_id, q.name as queue_name, u.name as user_name from msg_mailbox b
+const LIST = `select b.id, b.provider, b.address, b.purpose, b.queue_id, b.user_id, q.name as queue_name, u.name as user_name,
+  (b.purpose = 'personal' and exists (select 1 from mail_connection c where c.agency_id = b.agency_id and c.user_id = b.user_id and c.address = b.address and not c.needs_sign_in)) as logging from msg_mailbox b
   left join o_message_queue q on q.id = b.queue_id left join "user" u on u.id = b.user_id where b.agency_id = $1`;
 
 /** Setup people see all of them; everybody else their own. */

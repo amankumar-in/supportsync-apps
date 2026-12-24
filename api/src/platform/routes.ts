@@ -63,6 +63,8 @@ type ActivityListener = (agencyId: string, object: string, recordId: string, typ
 const activityListeners: ActivityListener[] = [];
 /** Modules react to timeline entries (for example to keep "last contact" current). */
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
+/** For entries the product writes itself, such as logged mail: last-contact dates and follow-ups count them too. */
+export const activityLogged: ActivityListener = async (...entry) => { for (const listener of activityListeners) await listener(...entry); };
 
 const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
 const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
