@@ -1,8 +1,8 @@
 ---
 /** A piece of the app, drawn as a page part so that it is sharp and readable at every size. It shows only what the app shows. */
 import Icon from '../Icon.astro';
-interface Props { piece: 'member' | 'visit' | 'note' | 'claim' | 'units' | 'day' | 'summary' | 'queue'; /** The summary is about a man. */ he?: boolean; /** The member's next appointment, when it is not the usual one. */ next?: string; /** The note is signed already. */ signed?: boolean }
-const { piece, he = false, next = 'Tuesday, January 5, 9:30 AM', signed = false } = Astro.props;
+interface Props { piece: 'member' | 'visit' | 'note' | 'claim' | 'units' | 'day' | 'summary' | 'queue' | 'coverage' | 'files' | 'approvals'; /** With more of the screen around it. */ full?: boolean; /** The summary is about a man. */ he?: boolean; /** The member's next appointment, when it is not the usual one. */ next?: string; /** The note is signed already. */ signed?: boolean }
+const { piece, he = false, full = false, next = 'Tuesday, January 5, 9:30 AM', signed = false } = Astro.props;
 const steps = piece === 'claim'
   ? [['Draft', 'Nov 2'], ['Approved', 'Nov 3'], ['Sent', 'Nov 3'], ['With the payer', 'Nov 4'], ['Decided', 'Nov 18']]
   : [['Referral'], ['Outreach'], ['Enrolled'], ['Closing'], ['Closed']];
@@ -15,6 +15,9 @@ const at = piece === 'claim' ? 5 : 2;
   claim: 'Claim with two services, a total of $162.50 and its steps from draft to paid.',
   units: 'Authorization with 10 of 120 units used, active until March 14, 2027.',
   day: 'Calendar with visits for two days and three staff members.',
+  coverage: 'Coverage of a member: Medi-Cal ID, county, health plan, and the last check, active.',
+  files: 'The health plan sends the Member Information File. SupportSync returns the Return Transmission File.',
+  approvals: 'Units used and end dates of three authorizations.',
   queue: 'Billing work queues with the number of items and the amount in each.',
   summary: 'AI summary for a visit: recent care, questions to ask today and links to the notes.',
 }[piece]}>
@@ -27,6 +30,11 @@ const at = piece === 'claim' ? 5 : 2;
     {piece === 'claim' && <><p class="name">Claim CLM-001284 <span class="tag good">Paid</span></p><p class="dim"><span class="to">Mendez, Gloria,</span> Community Health Plan</p></>}
     <ol class="track">{steps.map(([s, d], i) => <li class:list={{ done: i < at, on: i === at }}><i>{i < at && <Icon name="check" size=".8em" />}</i><b>{s}</b>{d && <span>{d}</span>}</li>)}</ol>
   </>}
+  {piece === 'member' && full && <>
+    <p class="bar cut"><b>Upcoming</b><span class="to">Add task</span></p>
+    <p class="row item"><span><b>Prepare for care plan review</b><small>Casey Morales</small></span><span class="dim">Jan 6</span></p>
+    <p class="row item"><span><b>Renew housing application</b><small>Riley Park</small></span><span class="dim">Jan 12</span></p>
+  </>}
   {piece === 'claim' && <div class="lines">
     <p><span><code>G9008 U1</code><small>ECM in person, clinical staff</small></span><span>Oct 6</span><span>$112.50</span></p>
     <p><span><code>G9012 U2 GQ</code><small>ECM phone or telehealth, non&#8209;clinical staff</small></span><span>Oct 20</span><span>$50.00</span></p>
@@ -38,6 +46,7 @@ const at = piece === 'claim' ? 5 : 2;
   </>}
   {piece === 'note' && <>
     <p class="bar"><b class="name">Home visit</b>{signed ? <span class="tag good">Signed</span> : <span class="btn"><Icon name="sparkle" size="1.15em" />Write with AI</span>}</p>
+    {full && <dl class="facts"><div><dt>Member</dt><dd>Gloria Mendez</dd></div><div><dt>Date of service</dt><dd>Dec 22, 2026</dd></div><div><dt>Contact</dt><dd>In person</dd></div><div><dt>Place of service</dt><dd>12 Home</dd></div><div><dt>Outcome</dt><dd>Completed</dd></div><div><dt>Interventions</dt><dd>Health education</dd></div></dl>}
     <p class="cap">Narrative</p>
     <p class="say">Visited Gloria at home. She has her new blood pressure cuff and showed me two readings. We set up a ride for her clinic visit on {signed ? 'October 20' : 'January 11'} and reviewed the papers for her housing application.</p>
     <p class="bar end"><span class="dim">{signed ? 'Oct 6' : 'Dec 22'}, 10:00 to 11:00 AM</span>{signed ? <span>Riley Park</span> : <span class="btn solid"><Icon name="signature" size="1.15em" />Sign note</span>}</p>
@@ -50,6 +59,19 @@ const at = piece === 'claim' ? 5 : 2;
   {piece === 'queue' && <>
     <p class="name">Work queues</p>
     <div class="lines queue"><p class="dim"><span>Work queue</span><span>Items</span><span>At stake</span></p>{[['Charges on hold', '10', '$1,103.45'], ['Ready to bill', '3', '$225.00'], ['Draft claims to approve', '2', '$150.00'], ['No answer after 30 days', '3', '$487.50'], ['Remittances to post', '1', '$280.00']].map(([a, n, m]) => <p><b>{a}</b><span>{n}</span><span>{m}</span></p>)}</div>
+  </>}
+  {piece === 'files' && <div class="swap">
+    <p class="end"><Icon name="buildings" size="1.5em" /><b>Health plan</b></p>
+    <div class="ways"><p><span>Member Information File</span><i></i></p><p class="back"><span>Return Transmission File</span><i></i></p></div>
+    <p class="end us"><Icon name="users-three" size="1.5em" /><b>SupportSync</b></p>
+  </div>}
+  {piece === 'coverage' && <>
+    <p class="bar"><b class="name">Coverage</b><span class="tag good">Active</span></p>
+    <p class="row"><span class="dim">Medi-Cal ID (CIN)</span><span>91234567A</span></p><p class="row"><span class="dim">County</span><span>Santa Barbara</span></p><p class="row"><span class="dim">Coverage</span><span>Community Health Plan</span></p><p class="row"><span class="dim">Last checked</span><span>Dec 23, 2026</span></p>
+  </>}
+  {piece === 'approvals' && <>
+    <p class="name">Authorizations</p>
+    {[['Mendez, Gloria', 10, 120, 'Mar 14, 2027'], ['Tanaka, Hiro', 10, 120, 'Mar 14, 2027'], ['Okafor, Ben', 5, 144, 'Nov 7, 2027']].map(([n, u, of, end]: any) => <div class="auth"><p class="row"><b class="to">{n}</b><span>{u} of {of}</span></p><p class="meter"><i style={`width:${u / of * 100}%`}></i></p><p class="dim">Ends {end}</p></div>)}
   </>}
   {piece === 'day' && <div class="cal">
     <div class="hours">{[9, 10, 11, 12, 1, 2, 3].map((h, i) => <span style={`top:${(i + .25) / 6.5 * 100}%`}>{h}{i < 3 ? 'am' : 'pm'}</span>)}</div>
@@ -110,9 +132,16 @@ const at = piece === 'claim' ? 5 : 2;
   .ev { position: absolute; left: .3em; right: .5em; overflow: hidden; padding: .22em .55em; border-radius: .35em; font-size: .8667em; line-height: 1.35; color: #fff; }
   .ev span { display: flex; align-items: center; gap: .35em; font-weight: 580; white-space: nowrap; } .ev small { display: block; font-size: .94em; opacity: .95; }
   .ev em { overflow: hidden; text-overflow: ellipsis; font-style: normal; } .ev :global(svg) { flex: none; }
+  .cut { margin-top: 1.5em; padding-bottom: .55em; border-bottom: 1px solid #e3e9f2; } .cut b { font-size: 1.07em; color: var(--navy); }
+  .item { margin: 0; padding: .65em 0; border-bottom: 1px solid #e3e9f2; } .item:last-child { border: 0; padding-bottom: 0; } .item b { font-weight: 640; color: var(--navy); } .item small { display: block; font-size: .8667em; color: #55647c; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8em 1em; margin: 1.1em 0 1.3em; } .facts dt { font-size: .8667em; color: #55647c; } .facts dd { margin: 0; color: var(--navy); }
+  .swap { display: grid; gap: 1.15em; } .end { display: flex; align-items: center; justify-content: center; gap: .6em; padding: .8em; border-radius: .6em; background: #eaf0f9; color: var(--navy); font-size: 1.07em; } .us { background: var(--navy); color: #fff; }
+  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; text-align: center; font-weight: 600; color: var(--navy); line-height: 1.3; } .ways p { display: grid; gap: .6em; justify-items: center; align-content: space-between; }
+  .ways i { position: relative; width: 3px; height: 4.5em; background: var(--coral); } .ways i::after { content: ''; position: absolute; left: 50%; bottom: -.1em; width: .65em; height: .65em; border: solid var(--coral); border-width: 0 3px 3px 0; transform: translateX(-50%) rotate(45deg); } .back i::after { bottom: auto; top: -.1em; transform: translateX(-50%) rotate(225deg); }
+  .auth { padding-top: .3em; } .auth .dim { margin-top: .3em; font-size: .8667em; } .auth .row { margin-top: .6em; }
   .queue p { grid-template-columns: 1fr 3em 5.5em; } .queue b { font-weight: 640; color: var(--navy); } .queue p > :nth-child(2) { text-align: right; } .queue p:first-child { border-top: 0; }
   .g { background: #2f7a4b; } .p { background: #6b4a9c; } .b { background: #2a5b9c; }
   .summary ul { display: grid; gap: .35em; margin-top: .55em; padding-left: 1.1em; list-style: disc; } .summary .cap + ul { margin-top: .3em; } .summary p.dim { margin-top: 1em; }
   .bar.end .dim, .to { white-space: nowrap; }
-  @container (max-width: 21rem) { .track { font-size: .76em; } .track li { padding-right: .35em; } .bar.end { font-size: .9em; } .cal { grid-template-columns: 2.6em minmax(0, 1fr); } .cal > div:nth-child(2) { display: none; } }
+  @container (max-width: 21rem) { .track { font-size: .76em; } .track li { padding-right: .35em; } .bar.end { font-size: .9em; } .facts { grid-template-columns: 1fr 1fr; } .cal { grid-template-columns: 2.6em minmax(0, 1fr); } .cal > div:nth-child(2) { display: none; } }
 </style>

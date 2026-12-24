@@ -1,59 +1,28 @@
 ---
 import { PLATFORM } from '../../content/home';
-import Screen from './Screen.astro';
-import member from '../../assets/screens/member.png';
-import plan from '../../assets/screens/plan.png';
-import calendar from '../../assets/screens/cal.png';
-import claim from '../../assets/screens/claim.png';
-import memberPhone from '../../assets/screens/member-phone.png';
-import planPhone from '../../assets/screens/plan-phone.png';
-import calendarPhone from '../../assets/screens/cal-phone.png';
-import claimPhone from '../../assets/screens/claim-phone.png';
-const pictures = {
-  care: { image: member, phone: memberPhone, alt: 'Member page with case stages, coverage, the next appointment and recent activity.' },
-  notes: { image: plan, phone: planPhone, alt: 'Care plan document with the member’s own words, a summary and preferences.' },
-  schedule: { image: calendar, phone: calendarPhone, alt: 'Team calendar for a week, with visits for three staff members in different colors.' },
-  billing: { image: claim, phone: claimPhone, alt: 'Claim page with its status, two services, amounts and payer details.' },
-};
-const tabs = PLATFORM.parts.map((p) => ({ ...p, ...pictures[p.key] }));
+import Ui from '../ui/Ui.astro';
+const piece = { care: 'member', notes: 'note', schedule: 'day', billing: 'claim' } as const;
 ---
-<section class="product" id="product">
+<section id="product">
   <div class="wrap">
     <div class="top"><h2>{PLATFORM.title}</h2><p class="lead">{PLATFORM.text}</p></div>
-    <div class="tabs" role="tablist" aria-label="Product screens">
-      {tabs.map((t, i) => <button type="button" role="tab" id={`tab-${t.key}`} aria-controls={`panel-${t.key}`} aria-selected={i === 0} tabindex={i === 0 ? 0 : -1}>{t.tab}</button>)}
-    </div>
-    {tabs.map((t, i) => (
-      <div class:list={['panel', { off: i > 0 }]} role="tabpanel" id={`panel-${t.key}`} aria-labelledby={`tab-${t.key}`}>
-        <div class="about"><h3>{t.title}</h3><div><p>{t.text}</p><a class="link" href={t.link.href}>{t.link.label}</a></div></div>
-        <div class:list={['screen', { page: t.key === 'notes' }]}><Screen wide={t.image} phone={t.phone} alt={t.alt} /></div>
-      </div>
-    ))}
+    <div class="grid">{PLATFORM.parts.map((p) => <article><div class="shot"><Ui piece={piece[p.key]} full /></div><h3>{p.title}</h3><p>{p.text}</p><a class="link" href={p.link.href}>{p.link.label}</a></article>)}</div>
   </div>
 </section>
 <style>
-  .product { padding-block: var(--gap-section); scroll-margin-top: 4rem; }
+  section { padding-block: var(--gap-section); scroll-margin-top: 4rem; }
   .top { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; align-items: end; }
-  .tabs { display: flex; gap: .4rem; margin-top: 2.25rem; overflow-x: auto; scrollbar-width: none; padding: .25rem; margin-inline: -.25rem; }
-  .tabs button { flex: none; min-height: 3rem; padding: 0 1.35rem; border-radius: 999px; font-weight: 640; color: var(--navy); }
-  .tabs button:not([aria-selected='true']):hover { background: var(--mist); }
-  .tabs button[aria-selected='true'] { background: var(--navy); color: var(--white); }
-  .panel { margin-top: 1.75rem; padding: 2.75rem 3.5rem 0; background: var(--sky); border-radius: var(--round); overflow: hidden; }
-  .panel.off { display: none; }
-  .about { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 3rem; align-items: start; }
-  h3 { font-size: clamp(1.5rem, 1.2rem + 1.1vw, 2.125rem); letter-spacing: -.025em; line-height: 1.12; }
-  .about p { margin-bottom: .6rem; }
-  .screen { margin-top: 2.25rem; aspect-ratio: 1.665; }
-  .screen :global(img) { width: 100%; height: 100%; object-fit: cover; object-position: 0 0; border-radius: .75rem .75rem 0 0; box-shadow: 0 0 0 1px rgb(11 31 58 / .08), 0 1.5rem 3rem rgb(11 31 58 / .16); }
-  .screen.page { max-width: 52rem; margin-inline: auto; aspect-ratio: 1.206; }
-  @media (max-width: 60rem) { .top { grid-template-columns: 1fr; } .panel { padding: 2rem 2rem 0; } .about { grid-template-columns: 1fr; } }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3.25rem); font-weight: 680; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem 1.75rem; margin-top: 3.25rem; }
+  .shot { display: grid; align-items: center; height: 34rem; margin-bottom: 1.5rem; padding: 2rem 2.25rem; border-radius: var(--round); background: var(--sky); overflow: hidden; }
+  .shot :global(.ui) { font-size: clamp(.9375rem, .55rem + .62vw, 1.125rem); box-shadow: 0 1.25rem 2.75rem rgb(11 31 58 / .14); }
+  article:nth-child(4n + 2) .shot, article:nth-child(4n + 3) .shot { background: var(--navy); }
+  h3 { font-size: 1.625rem; }
+  article > p { max-width: 34rem; margin: .4rem 0 .7rem; }
+  @media (max-width: 64rem) { .top, .grid { grid-template-columns: 1fr; } .shot { height: auto; } .shot :global(.ui) { font-size: 1.0625rem; } }
   @media (max-width: 40rem) {
-    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-    .tabs button { padding-inline: .5rem; font-size: 1rem; }
-    .tabs button:not([aria-selected='true']) { background: var(--mist); }
-    .panel { margin-inline: calc(-1 * var(--edge)); border-radius: 0; padding: 1.75rem var(--edge) 0; }
-    .screen, .screen.page { margin: 1.5rem auto 0; max-width: 21rem; aspect-ratio: 1170 / 2010; }
-    .screen :global(img) { border-radius: 1.75rem 1.75rem 0 0; }
+    .grid { gap: 3rem; margin-top: 2.25rem; }
+    .shot { margin-inline: calc(-1 * var(--edge)); padding: 1.75rem var(--edge); border-radius: 0; }
+    .shot :global(.ui) { font-size: .9375rem; }
   }
 </style>
-<script>import '../../scripts/tabs';</script>

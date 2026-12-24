@@ -1,28 +1,23 @@
 ---
-import phone from '../../assets/screens/authorizations-phone.png';
-import authorizations from '../../assets/screens/authorizations.png';
 import { MEDI_CAL } from '../../content/home';
-import Icon from '../Icon.astro';
-import Crop from './Crop.astro';
+import Ui from '../ui/Ui.astro';
+const piece = ['files', 'coverage', 'approvals'] as const;
 ---
-<section class="dark">
+<section>
   <div class="wrap">
-    <div class="top"><h2>{MEDI_CAL.title}</h2><p class="lead">{MEDI_CAL.text}</p><a class="button plain" href={MEDI_CAL.link.href}>{MEDI_CAL.link.label}</a></div>
-    <div class="screen"><Crop wide={authorizations} phone={phone} width={900} alt="Active authorizations with units used, end date and care manager for each member." /></div>
-    <ul>{MEDI_CAL.points.map((i) => <li><Icon name={i.icon} size="2rem" /><h3>{i.title}</h3><p>{i.text}</p></li>)}</ul>
+    <div class="top"><h2>{MEDI_CAL.title}</h2><div><p class="lead">{MEDI_CAL.text}</p><a class="link" href={MEDI_CAL.link.href}>{MEDI_CAL.link.label}</a></div></div>
+    <ul>{MEDI_CAL.points.map((p, i) => <li><div class="shot"><Ui piece={piece[i]!} /></div><h3>{p.title}</h3><p>{p.text}</p></li>)}</ul>
   </div>
 </section>
 <style>
-  section { background: var(--coral-deep); color: #fff; padding-block: var(--gap-section); }
-  .wrap { display: grid; grid-template-columns: 5fr 8fr; gap: 4.5rem 4rem; align-items: center; }
-  h2, h3 { color: #fff; }
-  .top h2 { font-size: clamp(2.125rem, 1.4rem + 2.4vw, 3.375rem); }
-  .top .lead { margin-top: 1.25rem; }
-  .top .button { margin-top: 2rem; }
-  .screen :global(img) { width: 100%; border-radius: .75rem; box-shadow: 0 1.5rem 3.5rem rgb(70 10 0 / .35); }
-  ul { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.75rem 3.5rem; }
-  h3 { margin-top: .75rem; }
+  section { padding-block: var(--gap-section); }
+  .top { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; align-items: end; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3.25rem); font-weight: 680; }
+  .lead { margin-bottom: .75rem; }
+  ul { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.75rem 1.75rem; margin-top: 3.25rem; }
+  .shot { display: grid; align-items: center; height: 24rem; margin-bottom: 1.5rem; padding: 1.5rem; border-radius: var(--round); background: var(--sky); }
+  .shot :global(.ui) { box-shadow: 0 1rem 2.25rem rgb(11 31 58 / .12); }
   li p { margin-top: .3rem; }
-  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 3rem; } }
-  @media (max-width: 48rem) { ul { grid-template-columns: 1fr; gap: 1.75rem; } li { display: grid; grid-template-columns: 2rem 1fr; gap: 0 1.1rem; } h3 { margin-top: .1rem; } li p { grid-column: 2; } }
+  @media (max-width: 64rem) { .top { grid-template-columns: 1fr; } ul { grid-template-columns: 1fr; max-width: 34rem; margin-inline: auto; } .shot { height: auto; padding: 2rem; } }
+  @media (max-width: 40rem) { ul { margin-top: 2.25rem; } .shot { margin-inline: calc(-1 * var(--edge)); padding: 1.75rem var(--edge); border-radius: 0; } }
 </style>

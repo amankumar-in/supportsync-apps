@@ -1,27 +1,24 @@
 ---
-/** The end of a page: the coast in the evening, and the way to a demo. */
+/** The end of a page: the way to a demo, above the top of the app. */
 import { Picture } from 'astro:assets';
-import evening from '../assets/art/coast-evening.png';
+import cal from '../assets/screens/full-cal.png';
 import { DEMO } from '../content/navigation';
 import { CLOSING } from '../content/home';
 ---
 <section class="dark">
-  <div class="wrap words"><h2>{CLOSING.title}</h2><p class="lead">{CLOSING.text}</p><p class="act"><a class="button plain" href={DEMO}>{CLOSING.demo}</a><a class="button line" href="/contact/">{CLOSING.contact}</a></p></div>
-  <Picture src={evening} alt="" formats={['avif', 'webp']} widths={[800, 1300, 1900, evening.width]} sizes="(max-width: 47rem) 170vw, 100vw" quality={64} />
+  <div class="wrap"><h2>{CLOSING.title}</h2><p class="lead">{CLOSING.text}</p><p class="act"><a class="button plain" href={DEMO}>{CLOSING.demo}</a><a class="button line" href="/contact/">{CLOSING.contact}</a></p>
+    <Picture src={cal} alt="" formats={['avif', 'webp']} widths={[900, 1400, 2200]} sizes="(max-width: 47rem) 180vw, 68rem" quality={70} />
+  </div>
 </section>
 <style>
-  section { position: relative; background: var(--evening); overflow: hidden; }
-  .words { position: relative; z-index: 1; padding-top: clamp(4rem, 7vw, 6.5rem); text-align: center; }
-  h2 { color: #fff; }
-  .words { color: #fff; }
-  h2, .lead { margin-inline: auto; }
-  h2 { max-width: 14em; }
-  .lead { margin-top: 1.25rem; }
+  section { background: var(--blue); color: #fff; text-align: center; overflow: hidden; }
+  .wrap { padding-top: clamp(4rem, 7vw, 6.5rem); }
+  h2 { max-width: 14em; margin-inline: auto; color: #fff; font-weight: 680; }
+  .lead { margin: 1.25rem auto 0; }
   .act { display: flex; flex-wrap: wrap; justify-content: center; gap: .75rem; margin-top: 2rem; }
   .line { background: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .7); }
   .line:hover { background: rgb(255 255 255 / .12); }
-  section :global(picture) { display: block; margin-top: clamp(-20rem, -17vw, -6rem); }
-  section :global(img) { width: 100%; }
-  @media (min-width: 100rem) { section :global(img) { max-height: 58rem; object-fit: cover; object-position: 50% 100%; } }
-  @media (max-width: 47rem) { section :global(img) { width: 170%; max-width: none; margin-left: -32%; } }
+  .wrap :global(picture) { display: block; max-width: 68rem; height: clamp(14rem, 27vw, 24rem); margin: 3.5rem auto 0; overflow: hidden; border-radius: .875rem .875rem 0 0; box-shadow: 0 0 4rem rgb(11 31 58 / .35); }
+  .wrap :global(img) { width: 100%; }
+  @media (max-width: 47rem) { .wrap :global(img) { width: 200%; max-width: none; } }
 </style>

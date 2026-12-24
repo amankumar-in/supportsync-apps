@@ -1,38 +1,55 @@
 ---
-import { getImage } from 'astro:assets';
-import day from '../../assets/art/coast-day.png';
-import phone from '../../assets/art/coast-day-phone.png';
+/* The product leads: the whole app stands in the first view, at a size where it can be read, and its four areas can be tried there. */
+import Screen from './Screen.astro';
 import { DEMO } from '../../content/navigation';
-import { HERO } from '../../content/home';
-const set = async (src: ImageMetadata, widths: number[], format: 'avif' | 'webp') => (await getImage({ src, widths, format, quality: format === 'avif' ? 60 : 82 })).srcSet.attribute;
-const fallback = await getImage({ src: day, width: 1600, format: 'webp' });
-const wide = [1100, 1600, 2200, day.width]; const tall = [420, 780, 1170, phone.width];
+import { HERO, PLATFORM } from '../../content/home';
+import member from '../../assets/screens/full-member.png';
+import group from '../../assets/screens/full-group.png';
+import cal from '../../assets/screens/full-cal.png';
+import claim from '../../assets/screens/full-claim.png';
+import memberPhone from '../../assets/screens/member-phone.png';
+import groupPhone from '../../assets/screens/group-phone.png';
+import calPhone from '../../assets/screens/cal-phone.png';
+import claimPhone from '../../assets/screens/claim-phone.png';
+const pic = {
+  care: { wide: member, phone: memberPhone, alt: 'Member record with the next appointment, the open step, the stages of the case, coverage and recent activity.' },
+  notes: { wide: group, phone: groupPhone, alt: 'Group session note: what the group did, and a line and minutes for each person who attended.' },
+  schedule: { wide: cal, phone: calPhone, alt: 'Team calendar for a week, with visits for three staff members in different colors.' },
+  billing: { wide: claim, phone: claimPhone, alt: 'Claim with its status, two services, amounts and payer details.' },
+};
 ---
 <section class="hero">
-  <div class="wrap words">
-    <h1>{HERO.title}</h1>
-    <p class="lead">{HERO.text}</p>
-    <p class="act"><a class="button" href={DEMO}>{HERO.demo}</a><a class="button plain" href="#product">{HERO.see}</a></p>
+  <div class="wrap">
+    <div class="words"><h1>{HERO.title}</h1><div><p class="lead">{HERO.text}</p><p class="act"><a class="button" href={DEMO}>{HERO.demo}</a><a class="button plain" href="#product">{HERO.see}</a></p></div></div>
   </div>
-  <picture>
-    <source media="(max-width: 47rem)" type="image/avif" srcset={await set(phone, tall, 'avif')} sizes="100vw" width={phone.width} height={phone.height} />
-    <source media="(max-width: 47rem)" type="image/webp" srcset={await set(phone, tall, 'webp')} sizes="100vw" width={phone.width} height={phone.height} />
-    <source type="image/avif" srcset={await set(day, wide, 'avif')} sizes="100vw" />
-    <img src={fallback.src} srcset={await set(day, wide, 'webp')} sizes="100vw" width={day.width} height={day.height} fetchpriority="high" alt="Illustration: a community health worker and an older woman walk toward a small coastal town through hills of orange poppies and blue lupine." />
-  </picture>
+  <div class="stage">
+    <div class="tabs" role="tablist" aria-label="Product screens">{PLATFORM.parts.map((p, i) => <button type="button" role="tab" id={`tab-${p.key}`} aria-controls={`panel-${p.key}`} aria-selected={i === 0} tabindex={i === 0 ? 0 : -1}>{p.tab}</button>)}</div>
+    {PLATFORM.parts.map((p, i) => <div class:list={['window', { off: i > 0 }]} role="tabpanel" id={`panel-${p.key}`} aria-labelledby={`tab-${p.key}`}><Screen {...pic[p.key]} /></div>)}
+  </div>
 </section>
 <style>
-  .hero { position: relative; background: var(--sky); overflow: hidden; }
-  .words { position: relative; z-index: 1; padding-top: clamp(2rem, 4.4vw, 4.5rem); }
-  h1 { max-width: 11.5em; }
-  .lead { max-width: 39rem; margin-top: 1.5rem; color: #24344c; }
-  .act { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 2rem; }
-  picture { display: block; margin-top: calc(2.5rem - 28.4vw); }
-  img { width: 100%; height: auto; }
-  @media (min-width: 100rem) { .words { padding-top: calc(4.5rem + (100vw - 100rem) * .22); } }
-  @media (max-width: 47rem) {
-    .words { padding-top: 1.75rem; }
-    .act .button { flex: 1 1 auto; }
-    picture { margin-top: -7rem; }
+  h1 { font-size: clamp(2.5rem, 1.5rem + 2.9vw, 4rem); line-height: 1.02; font-weight: 680; letter-spacing: -.038em; }
+  .words { display: grid; grid-template-columns: 7fr 5fr; gap: 1.5rem 4rem; align-items: center; padding-block: 2rem 2.25rem; }
+  .words .lead { font-size: 1.1875rem; }
+  .act { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.5rem; }
+  .plain { box-shadow: inset 0 0 0 1.5px var(--line); }
+  .stage { background: var(--blue); padding: 1.1rem var(--edge) 3.5rem; }
+  .tabs { display: flex; justify-content: center; gap: .35rem; margin-bottom: 1.1rem; }
+  .tabs button { min-height: 2.75rem; padding: 0 1.2rem; border-radius: .6rem; font-weight: 620; color: #fff; }
+  .tabs button:not([aria-selected='true']):hover { background: rgb(255 255 255 / .16); }
+  .tabs button[aria-selected='true'] { background: #fff; color: var(--navy); }
+  .tabs :focus-visible { outline-color: #fff; }
+  .window { max-width: 82.5rem; margin-inline: auto; }
+  .window.off { display: none; }
+  .window :global(img) { width: 100%; aspect-ratio: 2640 / 1480; object-fit: cover; object-position: 0 0; border-radius: .875rem; box-shadow: 0 0 0 1px rgb(11 31 58 / .1), 0 2rem 4rem rgb(11 31 58 / .22); }
+  @media (max-width: 60rem) { .words { grid-template-columns: 1fr; } }
+  @media (max-width: 40rem) {
+    .words { padding-block: 1.75rem 2rem; }
+    .stage { padding-bottom: 2.5rem; }
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; }
+    .tabs button { padding: 0 .5rem; }
+    .window { max-width: 20.5rem; }
+    .window :global(img) { aspect-ratio: 1170 / 1680; border-radius: 1.5rem; }
   }
 </style>
+<script>import '../../scripts/tabs';</script>

@@ -1,25 +1,18 @@
 ---
-import records from '../../assets/screens/access-records.png';
-import recordsPhone from '../../assets/screens/access-records-phone.png';
-import privacy from '../../assets/screens/access-privacy.png';
+import audit from '../../assets/screens/audit.png';
 import { SECURITY } from '../../content/home';
 import Crop from './Crop.astro';
 ---
 <section>
   <div class="wrap">
-    <div class="screens">
-      <Crop wide={records} phone={recordsPhone} width={850} alt="A role’s record access: own records, team records or all records. Team records is chosen." />
-      <div class="wide"><Crop wide={privacy} width={850} alt="Privacy permissions of a role, such as who may see restricted records and who may use emergency access." /></div>
-    </div>
+    <div class="picture"><Crop wide={audit} width={640} alt="Audit log: the date and time, the person, and the record that was viewed." /></div>
     <div><h2>{SECURITY.title}</h2><p class="lead">{SECURITY.text}</p><a class="link" href={SECURITY.link.href}>{SECURITY.link.label}</a></div>
   </div>
 </section>
 <style>
   section { padding-block: var(--gap-section); }
-  .wrap { display: grid; grid-template-columns: 7fr 5fr; gap: 4.5rem; align-items: center; }
-  .screens { display: grid; gap: 1.25rem; }
-  h2 { font-size: clamp(2rem, 1.4rem + 2.1vw, 3.125rem); }
+  .wrap { display: grid; grid-template-columns: 7fr 6fr; gap: 5rem; align-items: center; }
+  h2 { font-size: clamp(2rem, 1.4rem + 2.2vw, 3.25rem); font-weight: 680; }
   .lead { margin: 1.25rem 0 1.5rem; }
-  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 2.25rem; } .screens { order: 1; } }
-  @media (max-width: 40rem) { .wide { display: none; } }
+  @media (max-width: 60rem) { .wrap { grid-template-columns: 1fr; gap: 2.5rem; } .picture { order: 1; } }
 </style>
