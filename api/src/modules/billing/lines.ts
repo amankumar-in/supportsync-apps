@@ -288,7 +288,7 @@ export async function repriceLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }, `Priced again: ${units} ${units === 1 ? 'unit' : 'units'} at the contract rate`);
 }
 
-export interface PlannedVisit { member_id: string; staff_id: string | null; program_id: string | null; episode_id: string | null; payer_id: string | null; date: string; minutes: number; telehealth: boolean; service_code: string | null; self_pay: boolean }
+export interface PlannedVisit { member_id: string; staff_id: string | null; program_id: string | null; episode_id: string | null; payer_id: string | null; date: string; minutes: number; telehealth: boolean; service_code: string | null; self_pay: boolean; /** How the contact took place. With it the payer's own rules add their modifiers, as they do on the charge. */ contact_method?: string | null }
 /** What a booked visit would be billed as, by the same choice of code, units and price as a signed note. Nothing is saved. `cache` is shared between the visits of one forecast. */
 export async function projectVisit(ctx: Ctx, v: PlannedVisit, cache: Map<string, unknown>) {
   const once = async <T,>(key: string, make: () => Promise<T>): Promise<T> => { if (!cache.has(key)) cache.set(key, await make()); return cache.get(key) as T; };
@@ -304,7 +304,10 @@ export async function projectVisit(ctx: Ctx, v: PlannedVisit, cache: Map<string,
   const staff = v.staff_id ? await once(`s${v.staff_id}`, () => staffFacts(ctx, v.staff_id)) : null; const codes = await once('codes', () => loadCodes(ctx));
   const coding = { date: v.date, classification: staff?.classification ?? null, telehealth: v.telehealth, outreach: false, code: v.service_code, modifiers: [] as string[], programType: (program?.type as string) ?? null };
   const chosen = selectRate(await once(`r${contract.id}`, () => contractRates(ctx, contract.id)), coding); const codeRow = chosen.rate ? null : selectCode(codes, coding); const code = chosen.rate?.service_code ?? codeRow?.code ?? v.service_code;
-  const priced = { ...out, contract_id: String(contract.id), code, modifiers: chosen.rate?.modifiers ?? codeRow?.modifiers ?? [] };
+  const own = chosen.rate?.modifiers ?? codeRow?.modifiers ?? [];
+  // The payer's rules (telehealth by phone or video, a modifier it always wants) are part of the code the charge gets: without them the note showed another code than its charge.
+  const ruled = v.contact_method === undefined ? [] : codingFrom(await once(`u${payerId}|${contract.id}|${v.date}`, () => rulesOf(ctx, payerId, String(contract.id), v.date)), { contact_method: v.contact_method, telehealth: v.telehealth, service_code: code }).modifiers;
+  const priced = { ...out, contract_id: String(contract.id), code, modifiers: [...new Set([...own, ...ruled])] };
   if (!code) return { ...priced, missing: staff && !staff.classification ? 'No staff classification' : 'No procedure code' }; if (!chosen.rate || chosen.rate.amount === null) return { ...priced, missing: 'No rate' };
   const { rule } = unitRuleFor(contract, chosen.rate, codeRow); const units = rule ? computeUnits(rule, v.minutes) : null; if (!units || units.needsMinutes) return { ...priced, missing: 'No unit rule' };
   const billed = await chargeRateFor(ctx, { service_code: code, modifier_1: priced.modifiers[0], modifier_2: priced.modifiers[1], modifier_3: priced.modifiers[2], modifier_4: priced.modifiers[3] }, chosen.rate as unknown as Row, v.date);

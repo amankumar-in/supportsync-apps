@@ -19,6 +19,8 @@ import type { NoteRow } from './data';
 import { AskAdmin } from '../../../platform/denied';
 import '../../../styles/notes.css';
 
+/** A note type that says how the contact took place fills that in: a "Phone contact" was a phone call, a "Home visit" was in person at home. Anything else stays the writer's answer. */
+export const METHOD_OF_TYPE: Record<string, { method: string; place?: string }> = { phone_contact: { method: 'phone' }, home_visit: { method: 'in_person', place: '12' } };
 interface Last { type?: string; contact_method?: string; place_of_service?: string; templates?: Record<string, string> }
 const lastOf = (key: string): Last => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Last; } catch { return {}; } };
 
@@ -110,7 +112,8 @@ export function NewNote() {
           <Button type="primary" loading={busy === 'new'} disabled={busy === 'copy'} onClick={() => form.submit()}>{quick ? 'Save draft' : 'Create note'}</Button>
         </>
       )} />
-      <Form<Values> form={form} layout="vertical" className="nt-form" initialValues={initial} onFinish={(v) => void create(v)} scrollToFirstError>
+      <Form<Values> form={form} layout="vertical" className="nt-form" initialValues={initial} onFinish={(v) => void create(v)} scrollToFirstError
+        onValuesChange={(changed: Partial<Values>) => { const m = changed.type ? METHOD_OF_TYPE[changed.type] : undefined; if (m) form.setFieldsValue({ contact_method: m.method, ...(m.place && !quick ? { place_of_service: m.place } : {}) }); }}>
         <TraineeWords />
         <p className="nt-provider">Provider: <b>{meta.user.name}</b>{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</p>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />

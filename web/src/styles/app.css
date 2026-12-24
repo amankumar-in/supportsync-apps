@@ -837,3 +837,6 @@ main:focus { outline: none; }
 /* Shown on a phone only. */
 .ss-only-narrow { display: none; }
 @media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }
+
+/* The question "is it you" takes the place of the dialog that asked for a signature instead of lying on top of it. */
+body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }

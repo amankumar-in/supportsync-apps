@@ -179,7 +179,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {noWay && (
         <div className="msg-no-way" role="note">
           <strong>{detail.person?.name ?? 'This person'} can’t be written to right now.</strong>
-          <ul className="msg-channel-why">{unavailable.filter((o) => o.channel !== 'note').map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}</ul>
+          {/* The reasons, one for each way, fold away: the box stood taller than the conversation it belongs to. */}
+          <details className="msg-why"><summary>Why</summary><ul className="msg-channel-why">{unavailable.filter((o) => o.channel !== 'note').map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}</ul></details>
           <div className="msg-no-way-act">
             {onCall && <Button size="small" icon={<Icon name="phone" />} onClick={onCall}>Log a call</Button>}
             {detail.person?.kind === 'member' && detail.person.memberId && can('member.edit') && <Link to={`/o/member/${detail.person.memberId}?tab=member-app`}><Button size="small">Invite to the member website</Button></Link>}
