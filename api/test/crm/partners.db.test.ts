@@ -163,4 +163,21 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     expect(await again()).toBe(2); expect(await again()).toBe(2);
     expect(await db.query(`select assignee_id from o_task where source_key = $1`, [`crm_duplicate:member:${done.body.memberId}`])).toEqual([{ assignee_id: supervisor.user.id }]);
   });
+
+  it('lets the people of a queue, and nobody else with own records only, see and accept what waits in it (SCRM-012)', async () => {
+    // Opportunities and requests are not on the agency's shared lists (contacts and organizations are).
+    const own = (who: Ctx): Ctx => { const permissions = new Set([...who.permissions, 'opportunity.view', 'opportunity.edit', 'crm_request.view', 'crm_request.edit']); return { ...who, role: { ...who.role, record_access: 'own' }, permissions, can: (p: string) => permissions.has(p) } as Ctx; };
+    const queue = await engine.createRecord(admin, 'task_queue', { name: 'ZZTEST Partners desk', active: true, member_ids: [ben.user.id] }, { system: true });
+    for (const object of ['opportunity', 'crm_request'] as const) {
+      const data = object === 'opportunity' ? { name: 'ZZTEST Queued contract', organization_id: org.id } : { subject: 'ZZTEST Queued request', organization_id: org.id };
+      const made = await engine.createRecord(admin, object, { ...data, queue_id: queue.id });
+      expect(made).toMatchObject({ owner_id: null, queue_id: queue.id });
+      await expect(engine.getRecord(own(cleo), object, made.id)).rejects.toThrow();
+      expect((await engine.getRecord(own(ben), object, made.id)).id).toBe(made.id);
+      expect((await queues.acceptRecord(own(ben), object, made.id)).owner_id).toBe(ben.user.id);
+      await expect(queues.acceptRecord(admin, object, made.id)).rejects.toThrow('already accepted');
+      await expect(engine.getRecord(own(cleo), object, made.id)).rejects.toThrow();
+    }
+  });
+
 });
