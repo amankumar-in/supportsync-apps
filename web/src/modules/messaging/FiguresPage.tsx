@@ -17,13 +17,13 @@ const span = (minutes: number | null) => (minutes === null ? 'No data' : minutes
 interface Line { name: string; value: string | number; note: string }
 const lines = (f: Figures): Line[] => [
   { name: 'Median time to first opening', value: span(f.minutes_to_open), note: `${f.opened} of ${f.received} incoming messages opened by staff` },
-  { name: 'Conversations escalated', value: f.escalated, note: 'Past reply target' },
+  { name: 'Conversations escalated', value: f.escalated, note: 'Conversations whose reply target passed' },
   { name: 'Texts sent', value: f.texts_sent, note: 'Texts that left SupportSync' },
   { name: 'Texts blocked', value: f.texts_blocked, note: 'Stopped by a sending rule' },
-  { name: 'Opt-outs', value: f.opt_outs, note: 'STOP and other requests to stop texts' },
-  { name: 'Opt-out rate', value: f.opt_out_percent === null ? 'No data' : `${f.opt_out_percent}%`, note: 'Of the numbers texted' },
-  { name: 'Median time to apply STOP', value: span(f.stop_minutes), note: 'Target: immediately' },
-  { name: 'Longest time to apply STOP', value: span(f.stop_longest), note: 'Slowest' },
+  { name: 'Opt-outs', value: f.opt_outs, note: 'Numbers that replied STOP or asked to stop texts' },
+  { name: 'Opt-out rate', value: f.opt_out_percent === null ? 'No data' : `${f.opt_out_percent}%`, note: 'Numbers that opted out, of the numbers texted' },
+  { name: 'Median time to apply STOP', value: span(f.stop_minutes), note: 'From the STOP to the last text blocked. Target: immediately' },
+  { name: 'Longest time to apply STOP', value: span(f.stop_longest), note: 'The slowest one in this period' },
 ];
 const PERIODS = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '90 days' }, { value: 365, label: '1 year' }];
 

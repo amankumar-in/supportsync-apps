@@ -192,7 +192,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
-          {!phone && where.kind === 'app' && shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}
+          {!phone && where.kind === 'app' && <span className="fr-short">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}

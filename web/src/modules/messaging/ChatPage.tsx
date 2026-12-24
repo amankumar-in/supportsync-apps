@@ -85,7 +85,7 @@ function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: str
       <div className="chat-writer-foot">
         <Upload showUploadList={false} multiple beforeUpload={(file) => { add(file); return false; }}><Button type="text" icon={<PaperClipOutlined />}>Attach</Button></Upload>
         {can('member.view') && <Button type="text" icon={<IdcardOutlined />} onClick={() => setLinking(true)}>Member</Button>}
-        <span className="msg-quiet chat-writer-tip">Enter to send, Shift + Enter for a new line</span>
+        {parentId ? <span className="chat-writer-tip" /> : <span className="msg-quiet chat-writer-tip">Enter to send, Shift + Enter for a new line</span>}
         <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={empty}>Send</Button>
       </div>
       <Modal title="Link a member" open={linking} onCancel={() => setLinking(false)} footer={null} destroyOnHidden>

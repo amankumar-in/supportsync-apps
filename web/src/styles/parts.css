@@ -242,10 +242,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* The head of a table stays in sight: under the top bar, or at the top of the box when the table is wider than its page. */
 .ss-content .ss-holds .ant-table-content { overflow: visible !important; }
-.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; }
+.ss-content .ss-holds .ant-table-thead > tr > th { position: sticky; top: var(--ss-top); z-index: 3; background: var(--ant-color-bg-container); }
 .ss-content .ss-holds .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
 .ss-slides .ant-table-content { max-height: calc(100dvh - var(--ss-top, 0px) - 96px); overflow: auto !important; }
-.ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; }
+.ss-slides .ant-table-thead > tr > th { position: sticky; top: 0; z-index: 3; background: var(--ant-color-bg-container); }
+:is(.ant-drawer, .ant-modal) :is(.ss-holds, .ss-slides).ant-table-wrapper .ant-table-thead > tr > th { background: var(--ant-color-bg-elevated); }
 .ss-slides .ant-table-thead > tr > th.ant-table-cell-fix { z-index: 4; }
 .ss-content :is(.ant-drawer, .ant-modal) .ss-holds .ant-table-thead > tr > th { top: 0; }
 .ss-print-frame { position: fixed; width: 0; height: 0; border: 0; visibility: hidden; }
