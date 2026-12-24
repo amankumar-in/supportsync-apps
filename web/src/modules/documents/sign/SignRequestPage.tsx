@@ -1,11 +1,11 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, Upload, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton, Upload, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime, formatPhone } from '../../../lib/format';
+import { formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { UserInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
@@ -19,41 +19,43 @@ import { RequestStatus } from './parts';
 import { useSize } from '../../../ui/size';
 import { Miss } from './Miss';
 import { Prepare } from './Prepare';
-import { KIND_LABEL, ROLE_LABEL, type LinkResult, type RequestDetail, type Signer } from './types';
+import { identityOptions, KIND_LABEL, ROLE_LABEL, type IdentityCheck, type LinkResult, type RequestDetail, type Signer } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
 import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
-const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
+const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (s.status === 'skipped' ? ['none', 'Not needed'] : open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'editor' ? 'Passed on' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
   : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
-    : s.status === 'viewed' ? ['info', 'Opened'] : s.active ? ['info', 'Waiting'] : ['none', 'Waiting for earlier signers']);
+    : s.status === 'viewed' ? ['info', 'Opened'] : open && s.not_before && s.status === 'waiting' && !s.active ? ['none', `Asked on ${formatDate(s.not_before)}`] : s.active ? ['info', s.role === 'editor' ? 'Editing' : 'Waiting'] : ['none', 'Waiting for earlier signers']);
 
 /** Why each way of sending was refused, one line each. */
 const Reasons = ({ text }: { text: string }) => <ul>{text.replace(/^Not sent\. /, '').replace(/ They can sign on the member website.*$/, '').split(/(?=Text: |Email: )/).map((line) => <li key={line}>{line}</li>)}</ul>;
 
-interface CorrectValues { name: string; email?: string; phone?: string; language: 'en' | 'es'; message?: string }
-function CorrectDrawer({ requestId, signer, onClose, onDone }: { requestId: string; signer: Signer; onClose: () => void; onDone: (link: LinkResult) => void }) {
+interface CorrectValues { identity?: IdentityCheck; access_code?: string; name: string; email?: string; phone?: string; language: 'en' | 'es'; message?: string }
+function CorrectDrawer({ requestId, signer, ways, onClose, onDone }: { ways: RequestDetail['ways']; requestId: string; signer: Signer; onClose: () => void; onDone: (link: LinkResult) => void }) {
   const [form] = Form.useForm<CorrectValues>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const outside = signer.kind === 'outside';
+  const outside = signer.kind === 'outside'; const checks = signer.kind !== 'staff' && signer.role !== 'in_person'; const identity = Form.useWatch('identity', form);
   const save = async () => {
     const v = await form.validateFields().catch(() => null);
     if (!v) return;
     setBusy(true); setProblem(null);
-    try { onDone({ ...(await api<LinkResult>(`/api/esign/requests/${requestId}/signers/${signer.id}/correct`, { json: { language: v.language, message: v.message || null, ...(outside ? { name: v.name, email: v.email || null, phone: v.phone || null } : {}) } })), name: v.name ?? signer.name }); }
+    try { onDone({ ...(await api<LinkResult>(`/api/esign/requests/${requestId}/signers/${signer.id}/correct`, { json: { language: v.language, message: v.message || null, ...(checks ? { identity: v.identity, access_code: v.identity === 'access_code' ? v.access_code || null : null } : {}), ...(outside ? { name: v.name, email: v.email || null, phone: v.phone || null } : {}) } })), name: v.name ?? signer.name }); }
     catch (e) { setProblem(errorText(e)); setBusy(false); }
   };
   return (
     <Drawer open title={`Correct ${signer.name}`} size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save and send a new link</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form form={form} layout="vertical" initialValues={{ name: signer.name, email: signer.email ?? '', phone: signer.phone ?? '', language: signer.language, message: signer.message ?? '' }}>
+      <Form form={form} layout="vertical" initialValues={{ name: signer.name, email: signer.email ?? '', phone: signer.phone ?? '', language: signer.language, message: signer.message ?? '', identity: signer.identity_check }}>
         {outside && <>
           <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item>
           <Form.Item label="Email" name="email" rules={[{ type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>
           <Form.Item label="Phone" name="phone"><Input maxLength={40} /></Form.Item>
         </>}
         <Form.Item label="Language" name="language"><Choose options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
+        {checks && <Form.Item label="Identity check" name="identity"><Select options={identityOptions(ways, signer.kind)} /></Form.Item>}
+        {checks && identity === 'access_code' && <Form.Item label="Access code" name="access_code" extra="Tell them this code yourself. It is not sent with the link and can’t be shown again." rules={[{ required: !signer.has_access_code, message: 'Access code is required.' }]}><Input autoComplete="off" maxLength={24} placeholder={signer.has_access_code ? 'Saved. Type a new one to change it.' : undefined} /></Form.Item>}
         <Form.Item label="Message" name="message" extra="No health information."><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>
       </Form>
       {!outside && <p className="sg-quiet">Name, email, and phone come from their record. Change them there, then send a new link.</p>}
@@ -89,7 +91,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const [asked, setAsked] = useState<boolean | null>(null);
   const showDoc = asked ?? !phone;
   const pdf = useQuery({ queryKey: ['esign-doc-bytes', request.signed_document_id ?? detail.document?.id], enabled: showDoc && Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(request.signed_document_id ?? detail.document!.id, { reason: 'Checking a signature request' }))).data });
-  const mine = signers.find((s) => s.kind === 'staff' && s.user_id === meta.user.id && s.status !== 'signed' && s.active);
+  const mine = signers.find((s) => s.kind === 'staff' && s.role !== 'editor' && s.user_id === meta.user.id && s.status !== 'signed' && s.active);
 
   const run = async (key: string, action: () => Promise<void>) => { setBusy(key); try { await action(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   const post = <T,>(path: string, json: unknown = {}) => api<T>(`/api/esign/requests/${request.id}${path}`, { json });
@@ -100,7 +102,8 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
     const index = signers.findIndex((s) => s.id === f.signer_id);
     return <g key={f.id} className={`ss-place-field ss-place-static ss-place-c${Math.max(0, index) % 6}`}><rect className="ss-place-box" x={f.x * page.width} y={f.y * page.height} width={f.w * page.width} height={f.h * page.height} rx={2} /></g>;
   });
-  const actions = (s: Signer): NonNullable<MenuProps['items']> => (!open || !manage || s.status === 'signed' || s.role === 'copy' ? [] : [
+  const actions = (s: Signer): NonNullable<MenuProps['items']> => (!open || !manage || s.status === 'signed' || s.status === 'skipped' || s.role === 'copy' ? [] : s.role === 'editor' ? [] : [
+    ...(s.not_before && s.status === 'waiting' && !s.active ? [{ key: 'now', label: 'Ask now', onClick: () => void run('now', async () => { await post(`/signers/${s.id}/ask-now`); done(`${s.name} was asked`); }) }] : []),
     ...(s.active && s.kind !== 'staff' && detail.paper_only.includes(s.id) ? [{ key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) }] : []),
     ...(s.active && s.kind !== 'staff' && !detail.paper_only.includes(s.id) ? [
       { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
@@ -132,7 +135,8 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>{request._labels?.member_id ?? 'Member'}</Link></> : null}</>}
         actions={<>
           <MoreActions items={menu} />
-          {mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { void navigate((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
+          {detail.my_edit ? <><Button onClick={onCorrectFields}>Edit fields</Button><Button type="primary" loading={busy === 'pass'} onClick={() => void run('pass', async () => { await post('/pass-on'); done('Sent to the signers'); })}>Finish and send on</Button></>
+            : mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { void navigate((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
               : open && manage && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
         </>} />
@@ -169,7 +173,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className="sg-name">
                     <b>{s.name}</b>
                     <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, formatPhone(s.phone)].filter(Boolean).join(' · ')}</small>
-                    {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}</small>}
+                    {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}{s.proof ? ` · ${s.proof}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
                     {!s.signed_at && !s.viewed_at && s.last_notified_at && <small>Sent {formatDateTime(s.last_notified_at)}</small>}
                     {(s.attached ?? []).map((a) => <small key={a.key}><Link to={`/documents?doc=${a.document_id}`}>{a.name}</Link></small>)}
@@ -254,7 +258,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         </Form>
       </Modal>
       {asking?.kind === 'paper' && <PaperSignature requestId={request.id} signerId={signer!.id} onClose={() => setAsking(null)} onSaved={onChanged} />}
-      {asking?.kind === 'correct' && <CorrectDrawer requestId={request.id} signer={signer!} onClose={() => setAsking(null)} onDone={(link) => { setAsking(null); if (link.url || link.refused) setLinks([link]); else message.success('Recipient corrected'); onChanged(); }} />}
+      {asking?.kind === 'correct' && <CorrectDrawer ways={detail.ways} requestId={request.id} signer={signer!} onClose={() => setAsking(null)} onDone={(link) => { setAsking(null); if (link.url || link.refused) setLinks([link]); else message.success('Recipient corrected'); onChanged(); }} />}
       <Modal open={Boolean(checks)} title="Check for changes" onCancel={() => setChecks(null)} destroyOnHidden footer={<Button onClick={() => setChecks(null)}>Close</Button>}>
         {checks && <Notice of={[checks.ok
           ? { tone: 'info', title: `Nothing has changed since it was ${request.status === 'completed' ? 'signed' : 'sent'}` }

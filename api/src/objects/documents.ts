@@ -55,7 +55,7 @@ definePicklist('signature_status', 'Signature status', [
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
-  c('none', 'Private link only'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
+  c('none', 'Private link only'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'), c('phone_code', 'A one-time code by phone call'), c('access_code', 'An access code from the sender'), c('sso', 'Sign-in with an outside account'), c('id_check', 'Government ID check'),
 ], true);
 definePicklist('send_route', 'Submission method', [
   c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Other'),
@@ -158,7 +158,7 @@ defineObject({
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), pick('kind', 'Kind', 'document_template_kind', { required: true, default: 'letter' }),
     pick('status', 'Status', 'document_template_status', { required: true, default: 'draft' }), pick('category', 'Default category', 'document_category'),
-    text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
+    text('folder', 'Folder', { maxLength: 80, searchable: true }), text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
     area('summary', 'Summary'), area('what_it_means', 'Meaning of signature'),
@@ -174,13 +174,13 @@ defineObject({
   ],
   rowFilter: (ctx, p) => roleOffersSql(ctx, p),
   sections: [
-    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'program_ids', 'role_ids', 'version', 'times_used', 'description'] },
+    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'folder', 'category', 'language', 'letter_use', 'program_ids', 'role_ids', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
     { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
     { key: 'form', label: 'PDF form', columns: 2, fields: ['blank_document_id', 'blank_sha256', 'mapping_version', 'flatten_on_finalize'] },
   ],
-  listColumns: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'updated_at'],
+  listColumns: ['name', 'folder', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {
       takeInternal(next);

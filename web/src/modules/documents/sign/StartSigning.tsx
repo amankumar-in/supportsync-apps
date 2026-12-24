@@ -25,6 +25,15 @@ const oneForMember = (next: string[], before: string[], options: Suggestion[]) =
   return added ? next.filter((k) => k === added || !forMember.has(k)) : next;
 };
 
+interface Choice { value?: string; label: string; title?: string; options?: Choice[] }
+/** Templates under their folders, as on the templates page. Without folders it is a plain list. */
+const inFolders = (list: Array<Record<string, unknown>>): Choice[] => {
+  const option = (t: Record<string, unknown>) => ({ value: t.id as string, label: String(t.name) });
+  const names = [...new Set(list.flatMap((t) => (t.folder ? [String(t.folder)] : [])))].sort((a, b) => a.localeCompare(b));
+  const loose = list.filter((t) => !t.folder);
+  return !names.length ? list.map(option) : [...names.map((f) => ({ label: f, title: f, options: list.filter((t) => t.folder === f).map(option) })), ...(loose.length ? [{ label: 'No folder', title: 'No folder', options: loose.map(option) }] : [])];
+};
+
 export function StartSigningButton({ documentId, memberId, object, recordId, type = 'default', size = 'middle', block, children, shown }: StartSigningProps) {
   const { can } = useMeta();
   const { message } = App.useApp();
@@ -75,9 +84,9 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
         <Form layout="vertical">
           {!documentId && (
             <Form.Item label="Template" required {...(tried && !template ? { validateStatus: 'error' as const, help: 'Template is required.' } : {})}>
-              <Select showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
+              <Select<string, Choice> showSearch={searchBox(signable.length)} loading={templates.isLoading} value={template} onChange={setTemplate} placeholder="Select template"
                 notFoundContent={templates.isLoading ? <Spin size="small" /> : 'No templates'}
-                options={signable.map((t) => ({ value: t.id, label: String(t.name) }))} />
+                options={inFolders(signable)} />
             </Form.Item>
           )}
           {documentId && (

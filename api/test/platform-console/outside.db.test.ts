@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name).replaceAll('\\', '/')] : []));
 describe('the doors to the outside', () => {
   // A new file that opens a connection fails here until it asks, or is listed with the reason why it does not have to.
-  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts', 'modules/visits/phone-line.ts'];
+  const ASKS = ['modules/exchange/sftp.ts', 'modules/edi/adapter.ts', 'modules/workflow/actions.ts', 'modules/immunizations/registry.ts', 'modules/messaging/sender.ts', 'modules/billing/claims.ts', 'modules/eligibility/service.ts', 'modules/documents/fax.ts', 'modules/edi/https-upload.ts', 'modules/billing/status-inquiry.ts', 'modules/visits/phone-line.ts', 'modules/documents/sign-identity.ts'];
   const REASON: Record<string, string> = {
     'modules/exchange/ftps.ts': 'only exchange/sftp.ts calls it, which asks',
     'modules/messaging/adapters.ts': 'only messaging/sender.ts calls it, which asks', 'modules/billing/transports.ts': 'only billing/claims.ts calls it, which asks', 'modules/eligibility/transports.ts': 'only eligibility/service.ts calls it, which asks',

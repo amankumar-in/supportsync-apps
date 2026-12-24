@@ -9,6 +9,10 @@ registerDdl(
   `alter table sig_signer add column if not exists basis jsonb`,
   // Set on a link given during a video visit: it ends with that visit.
   `alter table sig_signer add column if not exists visit_id uuid`,
+  // Who is asked only when an answer says so, who waits some days before they are asked, and the code the sender tells somebody.
+  `alter table sig_signer add column if not exists only_when jsonb, add column if not exists wait_days int, add column if not exists not_before timestamptz, add column if not exists access_hash text, add column if not exists proof jsonb`,
+  // What a signer drew in a drawing box, and the payment a payment box started.
+  `alter table sig_field add column if not exists image bytea, add column if not exists payment_id uuid, add column if not exists pay_url text`,
   `alter table sig_field add column if not exists name text, add column if not exists props jsonb`,
   // A question a signer asked inside the request, with the answer staff gave.
   `create table if not exists sig_question (

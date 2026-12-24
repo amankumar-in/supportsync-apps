@@ -8,6 +8,7 @@ import { providerReady, processor } from '../assistant/provider.js';
 import { assistantSettings } from '../assistant/settings.js';
 import { transportStatus } from '../billing/transports.js';
 import { clamavAnswers } from '../documents/clamav.js';
+import { providerFor } from '../documents/sign-identity.js';
 import { virusScanner } from '../documents/storage.js';
 import { faxAdapter } from '../documents/fax.js';
 import { partnerOf, readiness, type EdiTransaction } from '../edi/adapter.js';
@@ -63,6 +64,10 @@ const FIXED: Connector[] = [
     now: async (ctx) => { const keys = await query<{ name: string; last_used_at: Date | null }>(`select name, last_used_at from doc_intake_key where agency_id = $1 and revoked_at is null order by name`, [ctx.agency.id]); return keys.length ? { state: 'connected', note: `${n(keys.length, 'connection')}.`, facts: keys.slice(0, 20).map((k) => [k.name, k.last_used_at ? 'Used' : 'Never used']) } : { state: 'off', note: 'Staff upload scans and faxes by hand.' }; } },
   { key: 'virus_check', name: 'Virus check', group: 'communication', module: 'documents', by: 'supportsync', setup: { label: 'Virus check', to: '/admin/documents?tab=stopped', permission: 'setup.customize' }, does: 'Checks every file before it is saved.', shares: 'The file, with a scanner on SupportSync’s own server.',
     now: async () => { const s = virusScanner(); if (!s.connected) return { state: 'missing', note: 'Files are kept and marked as not checked.', needs: ['The virus scanner on the server'] }; return await clamavAnswers() ? { state: 'connected', provider: s.name, note: 'Every file is checked before it is saved.' } : { state: 'missing', provider: s.name, note: 'The scanner does not answer, so new files are refused.', needs: ['The virus scanner on the server'] }; } },
+  { key: 'signer_sso', name: 'Signer sign-in', group: 'communication', module: 'documents', by: 'supportsync', setup: null, does: 'Signers show who they are with an account they already have, such as a work or government account.', shares: 'A request number. The service returns the signer’s email address.',
+    now: () => { const p = providerFor('sso'); return p ? { state: 'connected', provider: p.name, note: 'Offered as an identity check on signature requests.' } : { state: 'missing', note: 'Signature requests offer the other identity checks.', needs: ['An account with a sign-in service'] }; } },
+  { key: 'signer_id', name: 'Government ID check for signers', group: 'communication', module: 'documents', by: 'supportsync', setup: null, does: 'Checks a signer’s government ID and compares the name and date of birth.', shares: 'A request number. The service returns the name and date of birth on the ID.',
+    now: () => { const p = providerFor('id_check'); return p ? { state: 'connected', provider: p.name, note: 'Offered as an identity check on signature requests.' } : { state: 'missing', note: 'Signature requests offer the other identity checks.', needs: ['An account with an ID check service'] }; } },
   { key: 'eligibility', name: 'Eligibility checks', group: 'payers', module: 'eligibility', by: 'agency', link: 'eligibility', switch: 'eligibility', goAhead: true, setup: { label: 'Eligibility', to: '/eligibility', permission: 'eligibility_check.view' }, does: 'Asks payers whether a member is covered (270/271).', shares: 'Name, date of birth, member ID and date of service.',
     now: async (ctx) => {
       const s = await eligibilitySettings(ctx); const payers = await query<Record<string, unknown>>(`select * from o_payer where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active'`, [ctx.agency.id]);
