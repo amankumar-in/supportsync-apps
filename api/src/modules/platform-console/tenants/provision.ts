@@ -1,7 +1,12 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+<<<<<<< HEAD
 import { saveWorkforceSettings } from '../../workforce/settings.js';
+=======
+import { handOverLink } from '../../../auth/held-link.js';
+import { reachesOutside } from '../outside.js';
+>>>>>>> origin/area/member-website
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
@@ -9,7 +14,7 @@ import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
-import { badRequest, fieldError } from '../../../lib/errors.js';
+import { badRequest, notFound, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
@@ -241,6 +246,16 @@ export async function resendInvitation(agencyId: string, userId: string, operato
   return { url, code: invitation.code };
 }
 
+/** A new password link for an administrator of an agency whose email is held, to hand over. */
+export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<string> {
+  const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+  if (!member) throw notFound('Person');
+  if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
+  const url = await handOverLink(userId);
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });
+  return url;
+}
+
 /** How many days before the end the owner asked to be told: seven unless the demo request says otherwise (SCRM-228). */
 async function warnDaysOf(agencyId: string): Promise<number> {
   const [r] = await query<{ days: number | null }>(`select (details->>'warnDays')::int as days from pc_request where tenant_id = $1 and kind = 'demo' order by requested_at desc limit 1`, [agencyId]);
@@ -290,5 +305,5 @@ export async function tenantDetail(agencyId: string) {
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
   const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
-  return { agency: rest, info, entitlements: settings.entitlements ?? null, admins, counts };
+  return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };
 }

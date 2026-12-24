@@ -58,8 +58,17 @@ describe.skipIf(!url)('a connected service', () => {
       expect((await send(await queue(agency.real, channel, 'message'))).simulated).not.toBe(true); expect(mine()).toBe(1);
     } finally { env.NODE_ENV = was; await (await import('../../src/modules/platform-console/tenant-info.js')).patchPlatformInfo(agency.real, { agreements: undefined as never }); }
   });
-  it('email: only its own staff’s way in really leaves a demo agency', async () => {
-    const m = await send(await queue(agency.demo, 'email', 'staff_invitation', { staff: true })); expect([m.status, Boolean(m.simulated)]).toEqual(['sent', false]);
+  it('email: while it is held, no way to sign in and no setup step leaves for an address that is not listed', async () => {
+    for (const k of ['demo', 'practice'] as const) for (const kind of ['staff_invitation', 'invitation', 'password_reset', 'onboarding']) expect((await send(await queue(agency[k], 'email', kind, { staff: true }))).simulated, `${k} ${kind}`).toBe(true);
+    expect(net).not.toHaveBeenCalled();
+  });
+  it('a held password link is handed over only for somebody who signs in nowhere that sends real email', async () => {
+    const { handOverLink } = await import('../../src/auth/held-link.js');
+    const person = async (name: string, at: string[]) => { const id = `zz-${slug}-${name}`; await db.query(`insert into "user" (id, name, email) values ($1, $2, $3)`, [id, `ZZTEST ${name}`, `${id}@example.test`]);
+      for (const k of at) await db.query(`insert into membership (id, agency_id, user_id, role_id, status, created_at) select gen_random_uuid(), $1, $2, id, 'active', now() from role where agency_id = $1 limit 1`, [agency[k as 'demo'], id]); return id; };
+    const made = await handOverLink(await person('held', ['demo'])); const token = new URL(made).searchParams.get('token')!;
+    expect((await db.query(`select 1 from verification where identifier = $1`, [`reset-password:${token}`])).length).toBe(1);
+    await expect(handOverLink(await person('both', ['demo', 'real']))).rejects.toThrow('cannot be shown');
   });
   it('fax, plan files, claims, eligibility, registry, calls: refused at the door', async () => {
     const { beforeLeaving } = await import('../../src/modules/platform-console/outside.js'); for (const door of ['call', 'fax', 'plan_files', 'claims', 'eligibility', 'registry', 'webhook', 'text', 'email'] as const) { for (const k of HELD) await expect(beforeLeaving(agency[k], door), `${k} ${door}`).rejects.toThrow('nothing was sent'); await expect(beforeLeaving(agency.real, door)).resolves.toBeUndefined(); }

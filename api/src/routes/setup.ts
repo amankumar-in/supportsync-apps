@@ -1,6 +1,11 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+<<<<<<< HEAD
 import { auditLogRoutes } from '../modules/security/audit-log.js';
+=======
+import { handOverLink } from '../auth/held-link.js';
+import { emailStaysIn } from '../modules/messaging/sender.js';
+>>>>>>> origin/area/member-website
 import { placesOf } from '../auth/places.js';
 import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
@@ -142,6 +147,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/setup/users/:id/reset-password', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
+<<<<<<< HEAD
     const body = z.object({ signOutEverywhere: z.boolean().default(true), identityCheck: z.enum(IDENTITY_CHECKS, { error: 'Record how you checked who this person is.' }) }).parse(request.body ?? {});
     const [target] = await query<{ user_id: string; email: string; name: string; role_id: string }>(`select m.user_id, m.role_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!target) throw notFound('Person'); const given = await recoveryCode(ctx, target, body.identityCheck);
@@ -149,6 +155,16 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
     return { ok: true, email: target.email, ...given };
+=======
+    const body = z.object({ signOutEverywhere: z.boolean().default(true) }).parse(request.body ?? {});
+    const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!target) throw notFound('Person');
+    const link = await emailStaysIn(ctx.agency.id, target.email) ? await handOverLink(target.user_id) : null;
+    if (!link) await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
+    if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `${link ? 'Made a password reset link for' : 'Sent a password reset link to'} ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
+    return { ok: true, email: target.email, ...(link ? { link } : {}) };
+>>>>>>> origin/area/member-website
   });
 
   app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {

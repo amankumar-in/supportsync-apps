@@ -30,6 +30,7 @@ import { zoneName } from '../../modules/calendar/time';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
+  emailHeld: boolean;
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
@@ -77,7 +78,11 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
   const [dialog, setDialog] = useState<Dialog>(null);
+<<<<<<< HEAD
   const [invite, setInvite] = useState<{ url: string; code: string | null } | null>(null);
+=======
+  const [invite, setInvite] = useState<string | null>(null); const [password, setPassword] = useState<string | null>(null);
+>>>>>>> origin/area/member-website
   const [form] = Form.useForm();
   // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
   const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const a = d.info.agreements; const now = Form.useWatch([], form) as Record<string, string | null | undefined> | undefined;
@@ -124,12 +129,21 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
+<<<<<<< HEAD
               ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
+=======
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status === 'active' && d.emailHeld ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/password-links/${a.user_id}`, 'POST', undefined, 'Password link made'); if (r) setPassword(r.url); }}>Password link</Button> : a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'New invitation link'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
+>>>>>>> origin/area/member-website
             ]} />
           </Section>
         </Col>
       </Row>
+<<<<<<< HEAD
       {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite.url} />{invite.code && <Alert type="info" showIcon className="ss-gap-top" title={<>Enrollment code: <strong className="ss-num">{invite.code}</strong></>} description="Read it to the administrator by phone. It works once, for 72 hours, and is not shown again." />}</Card>}
+=======
+      {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite} /></Card>}
+      {password && <Card size="small" className="ss-gap-top"><CopyLink label="Password link, works once for 30 minutes" url={password} /></Card>}
+>>>>>>> origin/area/member-website
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />

@@ -1,11 +1,12 @@
 // Every question a plan form asks: finish it, what was sent, what the plan said, and what a reviewer or supervisor decides. One dialog is open at a time; each says what happens.
 import { Part2Notice } from '../clinical/consents/Part2Notice';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Checkbox, Form, Input, Modal, Radio, Select } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, Modal, Radio, Select } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
-import { agencyDay, agencyToday, formatDate } from '../../lib/format';
+import { agencyDay, agencyToday, count, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { Facts } from '../../ui/Page';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { act } from '../cards/data';
@@ -18,9 +19,9 @@ const TIED: Record<string, string> = { SUD_PART2: 'substance use disorder treatm
 const FACT: Record<string, string> = { 'member.cin': 'Medi-Cal ID', 'member.dob': 'Date of birth' };
 const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const pick = (label: string) => [{ required: true, message: `${label} is required.` }];
 const notLater = (d: Dayjs) => d.isAfter(agencyDay(), 'day');
-interface Props { v: PlanFormView; ask: Ask; unanswered: number; onClose: () => void; onDone: (next: PlanFormView | null, words: string, go?: string) => void }
+interface Props { v: PlanFormView; ask: Ask; onPreview: () => void; unanswered: number; onClose: () => void; onDone: (next: PlanFormView | null, words: string, go?: string) => void }
 
-export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
+export function FormDialog({ v, ask, onPreview, unanswered, onClose, onDone }: Props) {
   const { picklist } = useMeta(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const statement = useQuery({ queryKey: ['plan-form-statement'], queryFn: getStatement, staleTime: Infinity, enabled: ask === 'finalize' });
   const signedHere = v.signing?.status === 'completed' && v.signing.current && v.signing.documentId ? v.signing : null; const upload = v.form.hasSignature || v.path === 'copy'; const plan = v.plan.name; const kind = typeof ask === 'string' ? ask : 'hold' in ask ? 'hold' : 'conflict';
   const TITLE: Record<string, [string, string]> = { finalize: ['Finalize form', 'Finalize'], send: ['Record submission', 'Record submission'], receipt: ['Record receipt', 'Record receipt'], answer: ['Record the plan’s answer', 'Record answer'], correct: ['Correct form', 'Start correction'], cancel: ['Cancel draft', 'Cancel draft'], review: ['Submit for review', 'Submit for review'], return: ['Return form', 'Return form'], other_way: ['Approve another way to send', 'Approve'], request: ['Record a request from the plan', 'Record request'], billing: ['Record billing readiness', 'Record billing readiness'], hold: ['Clear hold', 'Clear hold'], conflict: ['Decide which record is right', 'Save decision'] };
@@ -49,6 +50,14 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
       <Form form={form} layout="vertical" preserve={false} onFinish={(x) => void save(x as Record<string, unknown>)} initialValues={{ via: v.exception?.via ?? v.route?.via ?? 'portal', sentAt: dayjs().toISOString(), at: dayjs().toISOString(), on: agencyToday(), portalUser: users.length === 1 ? users[0] : undefined, signedOn: signedHere?.signedOn ?? undefined, signerName: signedHere?.signers ?? undefined, signedHow: 'Signed on paper; scanned copy attached' }}>
         {kind === 'finalize' && <>
           <p>A final form cannot be changed. A correction makes version {v.version + 1}.</p>
+          {/* What a person checks before the last step, in one place. */}
+          <Facts items={[
+            ['Missing items', v.todo.length ? count(v.todo.length, 'item') : 'None'],
+            ['Form edition', v.newer ? `A newer edition is on file (${v.newer.number})` : `Current, ${v.map.hash.slice(0, 8)}`],
+            ...(v.form.hasSignature ? [['Electronic signature', v.esign ? 'Accepted by the plan' : 'Not confirmed by the plan'] as [string, string]] : []),
+            ['How it is sent', v.route ? `${v.route.label}, ${v.route.reference ? `plan confirmation ${v.route.reference}` : 'not confirmed by the plan'}` : 'Not confirmed by the plan'],
+          ]} />
+          <Button type="link" className="ss-gap-bottom" onClick={onPreview}>Preview the form</Button>
           {upload && (signedHere ? <p>Signed electronically by {signedHere.signers}. That copy is used.</p> : <Form.Item name="signed" label={v.form.hasSignature ? 'Signed copy' : `${plan}’s form, completed`} rules={[{ required: true, message: `${v.form.hasSignature ? 'Signed copy' : 'Completed form'} is required.` }]}><FileField object="plan_form" record={v.id} /></Form.Item>)}
           {v.form.hasSignature && !signedHere && !v.form.consent && <><Form.Item name="signedHow" label="How it was signed" rules={pick('How it was signed')}><Select options={['Signed on paper; scanned copy attached', 'Signed electronically outside SupportSync; signed file attached'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="signerName" label="Signed by" rules={need('Signed by')}><Input maxLength={200} /></Form.Item><Form.Item name="signerCredential" label={v.form.kind === 'assessment' ? 'Credential' : 'Credential, if staff signed'} rules={v.form.kind === 'assessment' ? need('Credential') : []}><Input maxLength={80} /></Form.Item><Form.Item name="signedOn" label="Date signed" rules={pick('Date signed')}><DateInput disabledDate={notLater} /></Form.Item></>}
           {v.form.hasSignature && signedHere && v.form.kind === 'assessment' && <Form.Item name="signerCredential" label="Signer’s credential" rules={need('Credential')}><Input maxLength={80} /></Form.Item>}

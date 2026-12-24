@@ -212,7 +212,14 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     const contact = referral.source_contact_id ? await first<{ first_name: string | null; last_name: string | null; job_title: string | null; phone: string | null; email: string | null }>(
       `select first_name, last_name, job_title, phone, email from o_contact where id = $1 and agency_id = $2`, [referral.source_contact_id, A]) : null;
     r('referral.date', day(referral.referral_date) ?? agencyDay(ctx, referral.received_at), true);
+<<<<<<< HEAD
     r('referral.type', referral.urgency, true); r('referral.member_agrees', ['yes', 'no'].includes(String(referral.member_agrees)) ? referral.member_agrees : null, true); r('referral.member_agreed_on', day(referral.member_agreed_on));
+=======
+    // The record keeps who the referrer is to the member; the state's form has three boxes, and a relative or the member goes under its Other.
+    const kind = str(referral.referrer_kind) ?? ({ 'medical provider': 'medical', 'social services provider': 'social', 'member/family': 'family', other: 'other' } as Record<string, string>)[String(referral.referrer_relationship ?? '').trim().toLowerCase()] ?? null;
+    r('referrer.relationship', kind === 'family' ? 'other' : kind);
+    r('referral.type', referral.urgency, true);
+>>>>>>> origin/area/member-website
     r('referral.comments', [str(referral.reason), str(referral.needs)].filter(Boolean).join(' ') || null);
     r('referrer.org', org?.name, true);
     r('referrer.npi', org?.npi);

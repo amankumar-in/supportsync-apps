@@ -26,9 +26,3 @@ export async function beforeLeaving(agencyId: string, door: Door, vendor?: { ser
 export async function vendorProblem(agencyId: string, service: Service, provider: string): Promise<string | null> {
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); return agency ? processorProblem(agency, service, provider.trim().toLowerCase()) : 'The agency was not found.';
 }
-
-/** The only emails a demo or practice agency really sends: its own staff's way in. Never to a member or helper. */
-export async function isStaffSignIn(row: { kind: string | null; user_id: string | null; agency_id: string }): Promise<boolean> {
-  if (row.kind === 'staff_invitation' || row.kind === 'invitation') return true;
-  return row.kind === 'password_reset' && Boolean(row.user_id) && (await query(`select 1 from membership where user_id = $1 and agency_id = $2`, [row.user_id, row.agency_id])).length > 0;
-}
