@@ -68,7 +68,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post<P>('/api/console/agencies/:id/reset', async (request) => { await resetDemo(request.params.id!, z.object({ name: z.string() }).parse(request.body).name, await forAgency(request, 'tenants.manage')); return { ok: true }; });
-  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => ({ url: await resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')) }));
+  app.post<P>('/api/console/agencies/:id/invitations/:user', async (request) => resendInvitation(request.params.id!, request.params.user!, await forAgency(request, 'tenants.manage')));
   app.post<P>('/api/console/agencies/:id/package', async (request) => { const o = await forAgency(request, 'entitlements.edit'); await requireConfirmed(request, o); await assignPackage(request.params.id!, z.object({ packageKey: z.string(), from: day.nullish(), to: day.nullish(), orderRef: z.string().max(200).nullish(), reason: z.string().max(1000).nullish() }).parse(request.body), o); return { ok: true }; });
 
   // ---- packages ----

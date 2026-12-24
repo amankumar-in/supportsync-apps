@@ -15,7 +15,7 @@ import { PolicyTab, useSecurity } from './SecurityPolicy';
 import { DataTable } from '../../platform/DataTable';
 import '../../styles/security.css';
 
-interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; ip: string | null; user_agent: string | null }
+interface SignIn { id: string; at: string; email: string | null; user_id: string | null; user_name: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked' | 'signed_out'; method: string; ip: string | null; user_agent: string | null }
 
 const device = (ua: string | null) => {
   if (!ua) return '—';
@@ -86,7 +86,7 @@ function HistoryTab() {
   return (
     <div className="cl-stack">
       <Space wrap>
-        <Select allowClear placeholder="Outcome" value={outcome} onChange={setOutcome} options={[{ value: 'success', label: 'Success' }, { value: 'failed', label: 'Failed' }, { value: 'second_step', label: 'Pending code' }, { value: 'locked', label: 'Locked out' }, { value: 'unlocked', label: 'Unlocked' }]} aria-label="Outcome" className="tk-filter" />
+        <Select allowClear placeholder="Outcome" value={outcome} onChange={setOutcome} options={[{ value: 'success', label: 'Success' }, { value: 'failed', label: 'Failed' }, { value: 'second_step', label: 'Pending code' }, { value: 'locked', label: 'Locked out' }, { value: 'unlocked', label: 'Unlocked' }, { value: 'signed_out', label: 'Signed out' }]} aria-label="Outcome" className="tk-filter" />
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" value={userId} onChange={setUserId} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} aria-label="User" className="tk-filter" />
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => void refetch()} loading={isFetching} /></Tooltip>
       </Space>
@@ -95,7 +95,7 @@ function HistoryTab() {
           <DataTable opens={null} rowKey="id" loading={isPending} dataSource={data?.events ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} columns={phoneCells<SignIn>([
             { title: 'Date and time', key: 'w', render: (_, e) => when(e.at) },
             { title: 'User', key: 'u', render: (_, e) => e.user_name ?? e.email ?? '—' },
-            { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : <Tag color="gold">Pending code</Tag>) },
+            { title: 'Outcome', key: 'o', render: (_, e) => (e.outcome === 'success' ? <Tag color="green">Success</Tag> : e.outcome === 'failed' ? <Tag color="red">Failed</Tag> : e.outcome === 'locked' ? <Tag color="red">Locked out</Tag> : e.outcome === 'unlocked' ? <Tag>Unlocked</Tag> : e.outcome === 'signed_out' ? <Tag>Signed out</Tag> : <Tag color="gold">Pending code</Tag>) },
             { title: 'Method', key: 'm', render: (_, e) => ({ password: 'Password', authenticator: 'Authenticator code', backup_code: 'Backup code', passkey: 'Passkey', admin: 'Administrator' }[e.method] ?? e.method) },
             { title: 'IP address', dataIndex: 'ip' },
             { title: 'Device', key: 'd', render: (_, e) => device(e.user_agent) },

@@ -78,3 +78,13 @@ export const CHILDREN: Record<string, { parent: string; by: string }> = {
   portal_upload_part: { parent: 'portal_upload', by: 'upload_id' },
   sig_code: { parent: 'sig_signer', by: 'signer_id' },
 };
+
+/** Tables that the application only adds to: its account may not change or delete a row. The columns named may be written again, and a rule on the table says how
+ *  (platform/audit-chain.ts: words can be hidden, never replaced). */
+export const APPEND_ONLY: Record<string, string[]> = {
+  audit_log: ['changes', 'record_label'],
+  audit_link: [],
+  audit_check: [],
+  audit_reading: [],
+  pc_audit: [],
+};

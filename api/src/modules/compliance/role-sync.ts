@@ -65,3 +65,8 @@ export async function keepMemberMessageRoles(): Promise<void> {
   await query(`update role r set permissions = r.permissions || array['messaging.members'] from agency a where a.id = r.agency_id and not r.system and 'conversation.view' = any(r.permissions) and not 'messaging.members' = any(r.permissions) and not coalesce((a.settings->>'memberMessagesKept')::boolean, false)`);
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{memberMessagesKept}', 'true'::jsonb) where not coalesce((settings->>'memberMessagesKept')::boolean, false)`);
 }
+
+/** The audit log was once open to supervisors. It is for the privacy officer, and for the administrator and an auditor with a reason. A role an agency made itself keeps what the agency gave it. */
+export async function closeAuditToSupervisors(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'audit_supervisor', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'audit.view') from todo where r.agency_id = todo.agency_id and r.system and r.key = 'supervisor'`);
+}

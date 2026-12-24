@@ -715,6 +715,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
     return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
+  if (!options.system && root.key === 'audit_entry') await (await import('../security/audit-log.js')).assertAuditOpen(ctx);
   def = withChosenPeriod(await withAgingSteps(ctx.agency.id, def), objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
   const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);

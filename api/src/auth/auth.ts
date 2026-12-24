@@ -1,3 +1,4 @@
+import { logFailure } from '../lib/errors.js';
 import { sendResetEmail } from './reset-email.js';
 import { now } from '../lib/clock.js';
 import { betterAuth } from 'better-auth';
@@ -7,7 +8,9 @@ import { twoFactor } from 'better-auth/plugins';
 import { passkeyPlugin, passkeyBefore, passkeyAfter } from './passkeys.js';
 import { countryOf, recordSignIn } from './events.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { db, query } from '../db/client.js';
+import { createOTP } from '@better-auth/utils/otp';
+import { symmetricDecrypt } from 'better-auth/crypto';
+import { db, query, queryAs } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
 import { env } from '../env.js';
 
@@ -18,6 +21,12 @@ const recoveries = new Map<string, { userId: string; id: string; channel: string
 
 /** The code of a reset link, wherever it stands: Better Auth takes it from the address too, so a check that reads only the body is walked around. */
 export const resetToken = (ctx: { body?: unknown; query?: unknown }): string | null => { const from = (x: unknown) => { const t = (x as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t ? t : null; }; return from(ctx.body) ?? from(ctx.query); };
+
+/** Whether a code is the one the person's authenticator app shows now. */
+async function appCode(context: { secretConfig: Parameters<typeof symmetricDecrypt>[0]['key'] }, userId: string, code: string): Promise<boolean> {
+  const [own] = await queryAs<{ secret: string }>('sign-in', `select secret from two_factor where user_id = $1`, [userId]); if (!own) return false;
+  return createOTP(await symmetricDecrypt({ key: context.secretConfig, data: own.secret }), { period: 30, digits: 6 }).verify(code);
+}
 
 export const auth = betterAuth({
   appName: 'SupportSync',
@@ -61,6 +70,7 @@ export const auth = betterAuth({
     before: createAuthMiddleware(async (ctx) => {
       const body = (ctx.body ?? {}) as { email?: string; newPassword?: string };
       await passkeyBefore(ctx);
+      if (ctx.path === '/sign-out') { const s = await getSessionFromCtx(ctx).catch(() => null); if (s) await recordSignIn({ email: s.user.email, userId: s.user.id, ...visitor(ctx.request), outcome: 'signed_out', method: 'sign_out' }).catch(logFailure('A sign-out could not be recorded')); return; }
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
         if (!until) {
@@ -96,6 +106,10 @@ export const auth = betterAuth({
         if (userId && await recovery.needsProof(userId)) {
           const found = await recovery.checkCode(userId, (ctx.body as { code?: unknown } | undefined)?.code);
           if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask for a new code, or call your care team.' });
+          recoveries.set(link, { userId, ...found });
+        } else if (userId && (await recovery.isStaff(userId))) {
+          const found = await recovery.staffProof(userId, link, (ctx.body as { code?: unknown } | undefined)?.code, (code) => appCode(ctx.context, userId, code));
+          if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask your administrator for a new code.' });
           recoveries.set(link, { userId, ...found });
         }
       }

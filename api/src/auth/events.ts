@@ -17,6 +17,9 @@ export const countryOf = (header: string | null | undefined): string | null => (
 
 /** Told when a person signs in from a country they never signed in from before, while earlier ones are known. */
 let newCountry: ((userId: string, country: string, before: string[]) => Promise<void>) | null = null;
+/** Told when a sign-in is locked after too many wrong entries. */
+let lockedOut: ((userId: string) => Promise<void>) | null = null;
+export const onLockedOut = (listener: NonNullable<typeof lockedOut>) => { lockedOut = listener; };
 export const onNewCountry = (listener: NonNullable<typeof newCountry>) => { newCountry = listener; };
 
 /** Whether the country came with a sign-in of the agency's staff in the last 30 days. Null: nobody signed in. */
@@ -25,10 +28,11 @@ export async function countryKnown(agencyId: string): Promise<boolean | null> {
   return r?.known ?? null;
 }
 
-export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked'; method: string; country?: string | null }): Promise<void> {
+export async function recordSignIn(e: { email: string | null; userId: string | null; ip: string | null; userAgent: string | null; outcome: 'success' | 'failed' | 'second_step' | 'locked' | 'unlocked' | 'signed_out'; method: string; country?: string | null }): Promise<void> {
   let userId = e.userId;
   if (!userId && e.email) userId = (await query<{ id: string }>(`select id from "user" where lower(email) = lower($1)`, [e.email]))[0]?.id ?? null;
   const before = newCountry && e.outcome === 'success' && userId && e.country ? (await queryAs<{ country: string }>('sign-in', `select distinct country from auth_event where user_id = $1 and outcome = 'success' and country is not null`, [userId])).map((r) => r.country) : [];
   await queryAs('sign-in', `insert into auth_event (at, email, user_id, outcome, method, ip, user_agent, country) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [now(), e.email?.toLowerCase() ?? null, userId, e.outcome, e.method, e.ip, e.userAgent?.slice(0, 400) ?? null, e.country ?? null]);
+  if (e.outcome === 'locked' && userId && lockedOut) await lockedOut(userId).catch(logFailure('A signal for failed sign-ins could not be made'));
   if (before.length && !before.includes(e.country!)) await newCountry!(userId!, e.country!, before).catch(logFailure('A signal for a new country could not be made'));
 }

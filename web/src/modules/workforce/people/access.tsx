@@ -3,7 +3,7 @@
 // sign in. Shown only to people allowed to manage users.
 import { LeavingDialog } from '../../package/LeavingDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Descriptions, Input, Select, Skeleton, Space, Typography } from 'antd';
+import { App, Button, Descriptions, Form, Input, Modal, Radio, Select, Skeleton, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -35,6 +35,11 @@ export function InvitationLink({ token }: { token: string }) {
   return <Space.Compact block><Input readOnly value={link} aria-label="Invitation link" onFocus={(e) => e.target.select()} /><Button type="primary" onClick={() => void copy()}>Copy link</Button></Space.Compact>;
 }
 
+/** Shown once: the code never stands in an email, and no page shows it again. */
+export function CodeOnce({ code, label }: { code: string; label: string }) {
+  return <Notice of={[{ tone: 'info', title: <>{label}: <strong className="ss-num">{code}</strong></>, why: 'Give it in person or by phone. It works once, for 72 hours, and is not shown again.' }]} />;
+}
+
 const STATUS = { invited: { label: 'Invited', color: 'blue' }, active: { label: 'Active', color: 'green' }, deactivated: { label: 'Inactive', color: undefined } } as const;
 
 export function AccessTab({ userId }: { userId: string }) {
@@ -45,7 +50,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const access = useWorkforce<Access>(`staff/${userId}/access`);
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
@@ -55,12 +60,21 @@ export function AccessTab({ userId }: { userId: string }) {
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
-  const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => run('reset', () => api(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } }), 'Password reset link sent') });
+  const reset = async ({ identityCheck }: { identityCheck: string }) => { if (await run('reset', async () => setCode({ ...(await api<{ code: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true, identityCheck } })), label: 'Recovery code' }), 'Password reset link sent')) setResetting(false); };
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
-  const renew = () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { json: {} }), 'New invitation link created');
+  const renew = () => run('invite', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/invitation`, { json: {} })), label: 'Enrollment code' }), 'New invitation sent');
+  const recode = () => run('code', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/enrollment-code`, { json: {} })), label: 'Enrollment code' }), 'New code created');
 
   return (
     <div className="wf-stack">
+      {code && <CodeOnce {...code} />}
+      <Modal open={resetting} title={`Reset the password of ${a.name}?`} okText="Send link and create code" confirmLoading={busy === 'reset'} onCancel={() => setResetting(false)} onOk={() => form.submit()} destroyOnHidden>
+        <Form form={form} layout="vertical" onFinish={(v) => void reset(v)}>
+          <Form.Item name="identityCheck" label="How did you check who this person is?" extra={`${a.name} is signed out everywhere and gets a link at ${a.email}. The link works for 30 minutes and needs the code that you see next.`} rules={[{ required: true, message: 'Identity check is required.' }]}>
+            <Radio.Group options={[{ value: 'in_person', label: 'In person' }, { value: 'video_with_colleague', label: 'Video call with a colleague who knows them' }]} />
+          </Form.Item>
+        </Form>
+      </Modal>
       <Descriptions bordered size="small" column={1} className="wf-access" items={[
         { key: 'status', label: 'Access', children: (
           <Space wrap>
@@ -84,7 +98,7 @@ export function AccessTab({ userId }: { userId: string }) {
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
-          { key: 'password', label: 'Password', children: <Button size="small" loading={busy === 'reset'} onClick={reset}>Send password reset link</Button> },
+          { key: 'password', label: 'Password', children: a.self ? 'Change it in your settings' : <Button size="small" loading={busy === 'reset'} onClick={() => setResetting(true)}>Reset password</Button> },
           { key: 'two', label: 'Two-step verification', children: a.two_factor ? <Status tone="good">On</Status> : <Status tone="none">Off</Status> },
         ] : []),
         { key: 'last', label: 'Last active', children: a.last_active ? formatDateTime(a.last_active) : 'Never' },
@@ -97,7 +111,7 @@ export function AccessTab({ userId }: { userId: string }) {
             <div className="wf-stack">
               <InvitationLink token={a.invitation.token} />
               <Typography.Text type="secondary">Created {formatDateTime(a.invitation.created_at)}{a.invitation.invited_by ? ` by ${a.invitation.invited_by}` : ''} · Expires {formatDate(a.invitation.expires_at)}</Typography.Text>
-              <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>
+              <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button loading={busy === 'code'} onClick={() => void recode()}>Create new code</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>
             </div>
           ) : (
             <Space wrap><Status tone="warn">{a.invitation ? `Expired ${formatDate(a.invitation.expires_at)}` : 'No open invitation'}</Status><Button type="primary" loading={busy === 'invite'} onClick={() => void renew()}>Create invitation</Button></Space>

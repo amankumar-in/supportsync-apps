@@ -73,7 +73,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ url: string; code: string | null } | null>(null);
   const [form] = Form.useForm();
   // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
   const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const a = d.info.agreements; const now = Form.useWatch([], form) as Record<string, string | null | undefined> | undefined;
@@ -119,12 +119,12 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r.url); }}>Resend invitation</Button> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button> : null) }] : []),
             ]} />
           </Section>
         </Col>
       </Row>
-      {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite} /></Card>}
+      {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite.url} />{invite.code && <Alert type="info" showIcon className="ss-gap-top" title={<>Enrollment code: <strong className="ss-num">{invite.code}</strong></>} description="Read it to the administrator by phone. It works once, for 72 hours, and is not shown again." />}</Card>}
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />

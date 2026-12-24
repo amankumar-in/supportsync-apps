@@ -148,12 +148,15 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
+- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in. A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
   not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
-- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
+- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. A refusal, a search and a step that wrote no entry are added for every route by themselves (`platform/audit-requests.ts`).
+  Entries are only added: the database refuses a change or deletion (`APPEND_ONLY` in `db/shared-tables.ts`), words can only be hidden, and each night the chain is recomputed (`platform/audit-chain.ts`). Whatever reads the trail asks `assertAuditOpen` (`modules/security/audit-log.ts`): everybody but the privacy officer gives a reason first.
+  An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
   the signals for the privacy officer (`modules/security/signals.ts`) count both. A signal names no member and opens no incident; a person decides.
 
 ## Records from and to other organizations

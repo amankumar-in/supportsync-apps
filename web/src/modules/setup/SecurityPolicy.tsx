@@ -14,7 +14,7 @@ export interface Policy {
   passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null;
 }
 export interface Person { id: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: string | null; locked_until: string | null }
-interface Answer { policy: Policy; people: Person[]; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
+interface Answer { policy: Policy; people: Person[]; always: boolean; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
 export const useSecurity = () => useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<Answer>('/api/admin/security') });
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -37,8 +37,8 @@ export function PolicyTab() {
       <Card className="sec-policy" title="Sign-in and passwords">
         <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
           onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
-          <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
-            <Radio.Group optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
+          <Form.Item name="requireTwoStep" label="Require two-step verification" extra={`${data.always ? 'Always on at agencies with real records. ' : ''}${on} of ${data.people.length} active ${data.people.length === 1 ? 'user has' : 'users have'} it on. Users who haven't set it up can only open the setup screen.`}>
+            <Radio.Group disabled={data.always || !data.canEdit} optionType="button" buttonStyle="solid" options={[{ value: 'off', label: 'Optional' }, { value: 'admins', label: 'Administrators' }, { value: 'everyone', label: 'Everyone' }]} />
           </Form.Item>
           <Form.Item name="minPasswordLength" label="Minimum password length" extra="Passwords found in public data breaches are always refused."><InputNumber min={12} max={64} precision={0} className="sec-number" suffix="characters" /></Form.Item>
           <Form.Item name="passwordHistory" label="Previous passwords that cannot be reused"><InputNumber min={0} max={24} precision={0} className="sec-number" /></Form.Item>

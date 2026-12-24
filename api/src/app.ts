@@ -21,10 +21,11 @@ import { across, requestScope, runScope, type Scope, type Way } from './db/scope
 import { env } from './env.js';
 import { dropForeignCookie } from './lib/same-site.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
-import { forbidden, HttpError } from './lib/errors.js';
+import { forbidden, HttpError, logFailure } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
+import { noteRefusal, registerAuditOfRequests } from './platform/audit-requests.js';
 import { registerHandover } from './modules/documents/handover.js';
 
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
@@ -64,10 +65,11 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   // The live room of a video visit. Messages are small: they only help two devices find each other.
   await app.register(websocket, { options: { maxPayload: 512 * 1024 } });
 
-  watchTraffic(app);
+  watchTraffic(app); registerAuditOfRequests(app, (request) => scopes.get(request));
   app.setErrorHandler((error, request, reply) => {
     const errorIn = (headers: Record<string, unknown>, sentence: string) => withOwnWords(knownWords(request.ownAgency), sentenceIn(headers, sentence), true);
     if (error instanceof HttpError) {
+      void noteRefusal(request, error).catch(logFailure('A refusal could not be written to the audit trail'));
       const fields = (error as HttpError & { fields?: unknown }).fields;
       return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
     }

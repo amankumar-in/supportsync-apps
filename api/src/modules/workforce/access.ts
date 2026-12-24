@@ -16,6 +16,8 @@ import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import { queueOutbox } from '../scheduling/tables.js';
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
 
@@ -40,7 +42,28 @@ async function newInvitation(ctx: Ctx, email: string, name: string, roleId: stri
   const [row] = await query<{ id: string; token: string; expires_at: string }>(
     `insert into invitation (agency_id, email, name, role_id, token, invited_by, expires_at, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, token, expires_at`,
     [ctx.agency.id, email, name, roleId, randomBytes(32).toString('base64url'), ctx.user.id, new Date(at.getTime() + INVITATION_DAYS * 86400_000), at]);
-  return row!;
+  const [person] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  // The email names no role and no work of the agency, and says that the code comes another way.
+  await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: email, kind: 'staff_invitation', meta: { staff: true }, at, subject: 'Your SupportSync account',
+    body: [`Hello ${name},`, '', `${ctx.agency.name} made an account for you. Open this link to set it up:`, '', `${publicBaseUrl()}/invite/${row!.token}`, '', `You also need a code, which your administrator gives you in person or by phone. The link works for ${INVITATION_DAYS} days.`].join('\n') });
+  return { ...row!, code: person ? await joinCode(ctx, person.id) : null };
+}
+
+/** The one-time code beside an invitation: handed over in person or by phone, never written into the email with the link. */
+const joinCode = async (ctx: Ctx, userId: string): Promise<string> => (await import('../portal/recovery.js')).newCode(userId, ctx.agency.id, 'join', ctx.user.name, null);
+export const IDENTITY_CHECKS = ['in_person', 'video_with_colleague'] as const;
+/** A new code for somebody who has not joined yet; the link stays. */
+export async function newJoinCode(ctx: Ctx, userId: string): Promise<{ code: string; hours: number }> {
+  assertCan(ctx, 'setup.users'); const account = await accountOf(ctx, userId); if (account.status !== 'invited') throw badRequest('This person has joined already.'); await assertMayGrantRole(ctx, account.role_id);
+  const code = await joinCode(ctx, userId); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: userId, recordLabel: account.name, summary: `Created a new enrollment code for ${account.name}`, ip: ctx.ip });
+  return { code, hours: 72 };
+}
+/** For somebody who lost their password or authenticator: who they are is checked first, and never by themselves. */
+export async function recoveryCode(ctx: Ctx, target: { user_id: string; name: string; role_id: string }, check: (typeof IDENTITY_CHECKS)[number]): Promise<{ code: string; hours: number }> {
+  if (target.user_id === ctx.user.id) throw badRequest('Another administrator must do this for you.'); await assertMayGrantRole(ctx, target.role_id);
+  const code = await (await import('../portal/recovery.js')).newCode(target.user_id, ctx.agency.id, 'admin', ctx.user.name, check);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, recordLabel: target.name, summary: `Created a recovery code for ${target.name} after checking who they are ${check === 'in_person' ? 'in person' : 'on a video call with a colleague'}`, ip: ctx.ip });
+  return { code, hours: 72 };
 }
 
 export interface NewStaff {
@@ -157,12 +180,16 @@ export async function readInvitation(token: string) {
   return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: await hasPassword(row.email) };
 }
 
-export async function acceptInvitation(token: string, input: { name?: string; password?: string }) {
+export async function acceptInvitation(token: string, input: { name?: string; password?: string; code?: string }) {
   const [found] = await query<OpenInvitation>(`select * from invitation where token = $1`, [token]);
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
   const signsInAlready = await hasPassword(found.email);
   if (!signsInAlready && !input.password) throw badRequest('Password is required.');
   if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email }); if (why) throw fieldError('password', why); }
+  // The link alone activates nothing. Asked last, so that a refused password costs no try.
+  const [invited] = await query<{ id: string }>(`select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
+  if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');
+  if (!invited || !(await checkCode(invited.id, input.code, ['join']))) throw fieldError('code', 'That code did not work. Ask your administrator for a new one.');
   // Claimed first, in one statement: two clicks on the same link cannot both go through.
   const at = now();
   const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $2 where id = $1 and accepted_at is null and revoked_at is null returning *`, [found.id, at]);
@@ -179,6 +206,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
     await query(`update invitation set accepted_at = null where id = $1`, [inv.id]);
     throw error;
   }
+  await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
   // The role is the one on the person's account, which may have changed since the invitation was made.
   await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
   await ensureProfiles(inv.agency_id);

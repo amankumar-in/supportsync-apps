@@ -14,10 +14,12 @@ export const policySchema = z.object({
   passwordHistory: z.number().int().min(0).max(24), passwordExpiryDays: z.number().int().min(30).max(365).nullable(), passwordExpirySince: z.iso.datetime().nullable(), lockoutAttempts: z.number().int().min(3).max(10), lockoutMinutes: z.number().int().min(15).max(1440), accessHours: accessHoursSchema.nullable(),
 }).partial();
 
+export const twoStepAlways = (agency: { settings?: unknown }): boolean => ((agency.settings ?? {}) as { platform?: { kind?: string } }).platform?.kind === 'production';
 export function policyOf(agency: { settings?: Record<string, unknown> | null }): SecurityPolicy {
   const saved = ((agency.settings ?? {}) as { security?: Partial<SecurityPolicy> }).security ?? {};
   const parsed = policySchema.safeParse(saved);
-  return { ...DEFAULT_POLICY, ...(parsed.success ? parsed.data : {}) };
+  // At an agency with real records everybody signs in with two steps, and no setting turns that off (PLAT-080). Demos and practice agencies hold fictional records.
+  return { ...DEFAULT_POLICY, ...(parsed.success ? parsed.data : {}), ...(twoStepAlways(agency) ? { requireTwoStep: 'everyone' as const } : {}) };
 }
 
 const cache = new Map<string, { at: number; value: { idleMinutes: number; maxHours: number } }>();
