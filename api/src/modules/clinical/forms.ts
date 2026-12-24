@@ -312,7 +312,7 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
   const carried = response.carried as { from: string; values: Answers } | null;
   if (carried) shown.carried = { ...carried, values: maskAnswers(ctx, def, carried.values) };
   return {
-    response: shown, definition: def, evaluation, crisisProtocol: evaluation?.stop?.outcome === 'crisis' ? settingsOf(ctx).crisisProtocol.trim() || null : null,
+    response: shown, definition: def, evaluation, crisisProtocol: evaluation?.stop?.outcome === 'crisis' || evaluation?.alerts.some((a) => a.flag === 'suicide_risk' || a.severity === 'critical') ? settingsOf(ctx).crisisProtocol.trim() || null : null,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
   };
 }
@@ -422,7 +422,11 @@ export async function getResponse(ctx: Ctx, id: string) {
   // Whether staff may still correct it: its form's setting, asked here so that the screen offers only what will be accepted.
   const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
   const shown = { ...response, answers: await hideLookups(ctx, def, (response.answers ?? {}) as Answers) };
-  return { ...presentResponse(ctx, shown, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
+  // The follow-up that a flagged answer asked for: the page leads to it, so a warning is never without its next step.
+  const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
+  const keys = [...evaluation.alerts.filter((a) => a.task).map((a) => a.key), ...(evaluation.stop?.task ? [`stop_${evaluation.stop.key}`] : [])].map((k) => `form_response:${String(response.id)}:${k}`);
+  const followUps = keys.length && ctx.can('task.view') ? (await listRecords(ctx, 'task', { filters: [{ field: 'source_key', op: 'in', value: keys }], pageSize: 10 })).records.map((t) => ({ id: String(t.id), subject: String(t.subject ?? ''), status: String(t.status ?? ''), assignee_id: (t.assignee_id as string | null) ?? null })) : [];
+  return { ...presentResponse(ctx, shown, def, evaluation), correctable, followUps };
 }
 
 /** The answers of a form that this person may read, for the search in a chart: a sensitive answer they may not see is left out, not masked. */

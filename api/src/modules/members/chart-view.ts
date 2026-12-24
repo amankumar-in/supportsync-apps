@@ -1,5 +1,6 @@
 // Search inside one member's chart. Precedent: Epic Chart Search (one box over notes, forms and files, with the words around each hit).
 // It answers only with what the person asking may open. Nothing is counted that is not shown.
+import { timeOf } from '../../lib/agency-date.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -67,7 +68,7 @@ defineAction({
       const found = await listDocuments(ctx, { memberId: i.member_id, q: i.q, pageSize: 100, sort: 'created_at', dir: 'desc' });
       for (const d of found.documents) if (!toAi() || (d.sensitive as boolean | null) !== true) hits.push({ kind: 'document', id: d.id, title: String(d.name), on: dayOf(d.created_at), by: null, snippet: d.snippet });
     }
-    hits.sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? '')));
+    hits.sort((a, b) => timeOf(b.on) - timeOf(a.on));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'member', recordId: i.member_id, summary: 'Searched the chart', ip: ctx.ip, userAgent: ctx.userAgent });
     return { hits: hits.slice(0, 200), more: hits.length > 200 };
   },

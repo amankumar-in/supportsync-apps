@@ -1,7 +1,7 @@
 // Console › Controls › AI: the version that answers now, its test runs, and the approval that lets agencies with real members use it. Precedent: LaunchDarkly's approval of a change.
 import { Alert, Button, Drawer, Form, Input, Modal, Popconfirm } from 'antd';
 import { useState } from 'react';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { count, formatDate, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Lead, Status } from '../../ui/Page';
 import { useConsole, useOperator } from '../api';
@@ -20,7 +20,7 @@ export function AiVersions() {
   return (
     <QueryState query={query}>{(d) => {
       const mine = d.runs.filter((r) => r.model === d.current.model && r.config === d.current.config); const ready = !d.current.approved && mine.find((r) => r.status === 'passed'); const shown = d.runs.find((r) => r.id === open); const missed = asking ? asking.cases.filter((c) => c.result !== 'passed').length : 0;
-      const start = may && !running(d) && <Popconfirm title="Run the evaluation?" description={`${d.cases.length} questions go to the AI service. It takes a few minutes.`} okText="Run evaluation" onConfirm={() => void save('/api/console/ai/evaluations', 'POST', {}, 'Evaluation started')}><Button type={ready || d.current.approved ? 'default' : 'primary'} disabled={!d.current.connected} loading={busy}>Run evaluation</Button></Popconfirm>;
+      const start = may && !running(d) && <Popconfirm title="Run the evaluation?" description={`${count(d.cases.length, 'question')} will be sent to the AI service. It takes a few minutes.`} okText="Run evaluation" onConfirm={() => void save('/api/console/ai/evaluations', 'POST', {}, 'Evaluation started')}><Button type={ready || d.current.approved ? 'default' : 'primary'} disabled={!d.current.connected} loading={busy}>Run evaluation</Button></Popconfirm>;
       return (
         <>
           {!asking && <Problem error={problem} />}

@@ -60,3 +60,6 @@ export const todayAt = async (query: Q, agencyId: string): Promise<string> => da
  */
 export const AGENCY_DAY_SQL = `create or replace function agency_day(agency uuid, moment timestamptz) returns date language sql stable as $$
   select (moment at time zone coalesce((select nullif(a.timezone, '') from agency a where a.id = agency), '${DEFAULT_ZONE}'))::date $$`;
+
+/** A moment as a number, to put rows in order of time. Never compare `String(date)`: a time written out begins with its weekday. */
+export const timeOf = (v: unknown): number => (v ? new Date(v as string | Date).getTime() || 0 : 0);

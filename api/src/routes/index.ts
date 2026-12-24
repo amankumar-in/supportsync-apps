@@ -8,6 +8,7 @@ import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
 import '../modules/casework/conference.js';
 import '../modules/casework/caseload-actions.js';
+import '../modules/casework/overview.js';
 import '../modules/scheduling/safety.js';
 import '../modules/scheduling/visit-location.js';
 import '../modules/programs/index.js';

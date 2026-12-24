@@ -1,4 +1,5 @@
 // Questions about eligibility that the stored checks answer: was a member covered on a day, how many messages went to payers, and who follows up on a run.
+import { finishedSql, newestSql } from './latest.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -18,7 +19,7 @@ export async function coveredOn(ctx: Ctx, memberId: string, on: string): Promise
   await getRecord(ctx, 'member', memberId, { audit: false });
   const rows = await query<{ id: string; number: string; status: string; active: boolean; payer_id: string; payer: string; service_date: string | null; coverage_start: string | null; coverage_end: string | null; checked_on: string }>(
     `select c.id, c.number, c.status, c.active, c.payer_id, coalesce(p.short_name, p.name) as payer, c.service_date::text, c.coverage_start::text, c.coverage_end::text, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as checked_on from o_eligibility_check c join o_payer p on p.id = c.payer_id
-      where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.active is not null and c.test_check is not true order by c.run_at desc nulls last`, [ctx.agency.id, memberId]);
+      where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} and c.active is not null order by ${newestSql('c')}`, [ctx.agency.id, memberId]);
   const answers = new Map<string, CoveredAnswer>();
   for (const c of rows) if (!answers.has(c.payer_id) && answerCovers(c, on)) answers.set(c.payer_id, { payer: c.payer, check_id: c.id, number: c.number, status: c.status, covered: c.active && (!c.coverage_start || c.coverage_start <= on) && (!c.coverage_end || c.coverage_end >= on), checked_on: c.checked_on, from: c.coverage_start, to: c.coverage_end });
   return { on, answers: [...answers.values()] };
@@ -30,10 +31,10 @@ export async function coverageStandings(ctx: Ctx, memberId: string): Promise<Arr
     `select c.id, coalesce(to_char(c.last_verified_on, 'YYYY-MM-DD'), k.on_day) as on, coalesce(case when k.failed then k.id end, c.last_check_id, k.id) as check_id,
             case when k.failed then 'failed' when c.last_verified_on is null or c.last_verified_on < ${verifiedSinceSql('c.agency_id', '$3::date')} then 'unverified' when c.last_verified_result ilike 'Active%' then 'eligible' else 'not_eligible' end as state
        from o_coverage c left join lateral (
-         select x.id, to_char(agency_day(x.agency_id, coalesce(x.run_at, x.created_at)), 'YYYY-MM-DD') as on_day,
-                x.status not in ('active', 'inactive', 'not_found') and agency_day(x.agency_id, coalesce(x.run_at, x.created_at)) >= greatest(${verifiedSinceSql('c.agency_id', '$3::date')}, coalesce(c.last_verified_on, '-infinity'::date)) as failed
-           from o_eligibility_check x where x.agency_id = c.agency_id and x.member_id = c.member_id and x.payer_id = c.payer_id and x.deleted_at is null and x.test_check is not true and x.status <> 'pending'
-          order by coalesce(x.run_at, x.created_at) desc limit 1) k on true
+         select x.id, to_char(agency_day(x.agency_id, x.run_at), 'YYYY-MM-DD') as on_day,
+                x.status not in ('active', 'inactive', 'not_found') and agency_day(x.agency_id, x.run_at) >= greatest(${verifiedSinceSql('c.agency_id', '$3::date')}, coalesce(c.last_verified_on, '-infinity'::date)) as failed
+           from o_eligibility_check x where x.agency_id = c.agency_id and x.member_id = c.member_id and x.payer_id = c.payer_id and ${finishedSql('x')}
+          order by ${newestSql('x')} limit 1) k on true
       where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date) and (c.effective_date is null or c.effective_date <= $3::date)
       order by c.rank nulls last, c.effective_date desc nulls last`, [ctx.agency.id, memberId, todayOf(ctx)]);
 }

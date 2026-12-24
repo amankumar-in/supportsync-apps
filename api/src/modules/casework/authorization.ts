@@ -2,6 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
 import { publish } from '../developer/events.js';
@@ -47,7 +48,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const today = todayOf(ctx);
   const [referral] = episode.referral_id ? await query<{ origin: string | null }>(`select origin from o_referral where id = $1 and agency_id = $2`, [episode.referral_id, A]) : [];
   const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded', 'rejected')`, [A, episode.id, memberId]);
-  const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, memberId]);
+  const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [A, memberId]);
   const sentForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['sent', 'acknowledged'].includes(f.status));
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;

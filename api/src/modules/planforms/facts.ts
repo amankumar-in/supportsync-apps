@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { powerProblem } from '../documents/who-signs.js';
 import { contactProblem } from '../portal/access.js';
@@ -101,7 +102,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   // Identity is verified by an active eligibility answer from this payer, or by a person confirming it on the referral.
   const recheck = Number(payer?.eligibility_recheck_days) > 0 ? Number(payer!.eligibility_recheck_days) : 30;
   const check = member && payer ? await first<{ active: boolean | null; run_at: Date }>(
-    `select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, member.id, payer.id]) : null;
+    `select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and payer_id = $3 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [A, member.id, payer.id]) : null;
   const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/eligibility?member=${member.id}` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
   let identity: Subject['identity'];
   if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${agencyDay(ctx, check.run_at)}.`, basis: { type: 'payer', source: 'Eligibility check', by: null, on: agencyDay(ctx, check.run_at) } };

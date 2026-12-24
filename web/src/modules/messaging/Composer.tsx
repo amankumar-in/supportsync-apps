@@ -49,7 +49,7 @@ async function showPictures(r: SendResult): Promise<SendResult> {
   return { ...r, outside: { ...r.outside, html } };
 }
 
-export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot: Bootstrap; onSent: () => void; onTyping: (typing: boolean) => void; canSend: boolean }>(function Composer({ detail, boot, onSent, onTyping, canSend }, ref) {
+export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot: Bootstrap; onSent: () => void; onTyping: (typing: boolean) => void; canSend: boolean; /** Opens the dialog that logs a call, for a person nothing written can reach. */ onCall?: () => void }>(function Composer({ detail, boot, onSent, onTyping, canSend, onCall }, ref) {
   const { message, modal, notification } = App.useApp();
   const { meta, can } = useMeta();
   const threadId = detail.thread.id;
@@ -104,6 +104,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const lockedToTemplate = channel === 'sms' && !boot.settings.freeTextSms && purpose === 'operational';
   const fixed = fixedWords(channel, purpose); const neutral = fixed !== null;
   const unavailable = detail.channels.filter((o) => !o.available);
+  // Nothing written reaches this person: the reasons stand in the open, with what can be done instead.
+  const noWay = canSend && detail.channels.some((o) => o.channel !== 'note') && detail.channels.every((o) => o.channel === 'note' || !o.available);
   const templates = useMemo(() => boot.templates.filter((t) => !t.variant_of_id && (t.channel === 'any' || t.channel === channel || (channel === 'note' && t.channel === 'secure'))), [boot.templates, channel]);
   const count = smsCount(body);
 
@@ -172,9 +174,19 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
           options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
         {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
-        {unavailable.length > 0 && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
+        {unavailable.length > 0 && !noWay && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
       </div>
-      {showWhy && unavailable.length > 0 && (
+      {noWay && (
+        <div className="msg-no-way" role="note">
+          <strong>{detail.person?.name ?? 'This person'} can’t be written to right now.</strong>
+          <ul className="msg-channel-why">{unavailable.filter((o) => o.channel !== 'note').map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}</ul>
+          <div className="msg-no-way-act">
+            {onCall && <Button size="small" icon={<Icon name="phone" />} onClick={onCall}>Log a call</Button>}
+            {detail.person?.kind === 'member' && detail.person.memberId && can('member.edit') && <Link to={`/o/member/${detail.person.memberId}?tab=member-app`}><Button size="small">Invite to the member website</Button></Link>}
+          </div>
+        </div>
+      )}
+      {showWhy && !noWay && unavailable.length > 0 && (
         <ul className="msg-channel-why">
           {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
         </ul>

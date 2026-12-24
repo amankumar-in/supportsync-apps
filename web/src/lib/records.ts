@@ -6,6 +6,13 @@ export interface ListParams { q?: string; filters?: Filter[]; match?: 'and' | 'o
 
 export const listRecords = (object: string, params: ListParams) => api<ListResult>(`/api/o/${object}/query`, { json: params });
 
+/** A whole list that a screen works on at once (a person's tasks): every page, so that a count on the screen is the real one. Past `most` it stops, and `total` says how many there are. */
+export async function listEvery(object: string, params: ListParams, most = 5000): Promise<ListResult> {
+  const first = await listRecords(object, { ...params, page: 1, pageSize: 500 }); const records = [...first.records];
+  for (let page = 2; records.length < Math.min(first.total, most); page += 1) { const next = await listRecords(object, { ...params, page, pageSize: 500 }); if (!next.records.length) break; records.push(...next.records); }
+  return { ...first, records };
+}
+
 export function useRecords(object: string, params: ListParams, enabled = true) {
   return useQuery({ queryKey: ['records', object, params], queryFn: () => listRecords(object, params), placeholderData: keepPreviousData, enabled });
 }

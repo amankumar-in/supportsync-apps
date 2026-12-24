@@ -10,7 +10,7 @@ import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { listRecords } from '../../lib/records';
+import { listEvery } from '../../lib/records';
 import { BulkBar } from './BulkBar';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
@@ -25,7 +25,7 @@ export type MySort = 'manual' | 'due' | 'priority' | 'alpha' | 'created' | 'upda
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
-const OVERDUE = 'overdue';
+const OVERDUE = 'overdue'; const STEP = 100;
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, b: TaskRow) => number> = {
   due: compareTasks,
@@ -44,13 +44,17 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   const board = useQuery({ queryKey: ['tasks', 'my', show], queryFn: () => api<Board>(`/api/tasks/my?show=${show}`), refetchInterval: 60_000 });
   const tasks = useQuery({
     queryKey: ['records', 'task', 'my-tasks', show],
-    queryFn: () => listRecords('task', {
+    queryFn: () => listEvery('task', {
       filters: [{ field: 'assignee_id', op: 'eq', value: me }, ...(show === 'incomplete' ? [{ field: 'status', op: 'in' as const, value: ['open', 'in_progress', 'waiting'] }] : show === 'completed' ? [{ field: 'status', op: 'eq' as const, value: 'done' }] : [{ field: 'status', op: 'ne' as const, value: 'cancelled' }])],
-      sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500,
+      sort: [{ field: 'due_date', dir: 'asc' }],
     }),
     refetchInterval: 60_000,
   });
   const [collapsed, setCollapsed] = useState<string[]>([]);
+  // A long section shows its first rows; its count is always the whole of it.
+  const [shownOf, setShownOf] = useState<Record<string, number>>({});
+  const some = <T,>(key: string, list: T[]): T[] => list.slice(0, shownOf[key] ?? STEP);
+  const more = (key: string, list: unknown[]) => { const at = shownOf[key] ?? STEP; return list.length > at ? <Button type="link" className="tk-more" onClick={() => setShownOf({ ...shownOf, [key]: at + STEP })}>Show {Math.min(STEP, list.length - at)} more</Button> : null; };
   const [dragging, setDragging] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
@@ -200,7 +204,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
           return (
             <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
               <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
-              {list.map((t) => (
+              {some(s.id, list).map((t) => (
                 <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
                   <div className="tk-card-top"><button type="button" className="tk-card-title" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
@@ -210,6 +214,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
                   </div>
                 </div>
               ))}
+              {more(s.id, list)}
               {s.id !== OVERDUE && <QuickRow today={today} due={s.builtin === 'today' ? today : null} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
             </section>
           );
@@ -220,11 +225,12 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   }
 
   const total = [...bySection.values()].reduce((n, l) => n + l.length, 0);
+  const cut = tasks.data && tasks.data.total > tasks.data.records.length ? <Alert className="ss-gap-bottom" type="warning" showIcon title={`The first ${tasks.data.records.length.toLocaleString()} of ${tasks.data.total.toLocaleString()} tasks are shown, earliest due date first.`} /> : null;
   const all = [...bySection.values()].flat();
   const label = (list: string, value: string) => option(list, value)?.label ?? value;
   const grouped = group ? groupTasks([...all].sort(inOrder), group, then, today, label, fields) : null;
   // Rows in the order they are on screen, for Shift-click.
-  const shownRows = grouped ? grouped.flatMap((g) => (g.parts ? g.parts.flatMap((p) => p.rows) : g.rows)) : ordered.flatMap((s) => (collapsed.includes(s.id) ? [] : bySection.get(s.id) ?? []));
+  const shownRows = grouped ? grouped.flatMap((g) => (g.parts ? g.parts.flatMap((p) => some(`g:${g.key}/${p.key}`, p.rows)) : some(`g:${g.key}`, g.rows))) : ordered.flatMap((s) => (collapsed.includes(s.id) ? [] : some(s.id, bySection.get(s.id) ?? [])));
   const select = (id: string, how: 'one' | 'range') => {
     const from = shownRows.findIndex((t) => t.id === anchor); const to = shownRows.findIndex((t) => t.id === id);
     if (how === 'range' && from >= 0 && to >= 0) setSelected([...new Set([...selected, ...shownRows.slice(Math.min(from, to), Math.max(from, to) + 1).map((t) => t.id)])]);
@@ -250,14 +256,14 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
             <DownOutlined className={collapsed.includes(key) ? 'is-closed' : undefined} /> <span className="tk-section-name">{g.name}</span> <span className="tk-group-count">{g.rows.length}</span>
           </button>
         </div>
-        {!collapsed.includes(key) && (g.parts ? g.parts.map((p) => part(p, `${key}/${p.key}`, true)) : g.rows.map((t) => (
+        {!collapsed.includes(key) && (g.parts ? g.parts.map((p) => part(p, `${key}/${p.key}`, true)) : <>{some(key, g.rows).map((t) => (
           <div key={t.id}>{row(t, key)}{addBelow(t, key, { values: g.values })}</div>
-        )))}
+        ))}{more(key, g.rows)}</>)}
       </section>
     );
     return (
       <div className="tk-list tk-list-my">
-        {bar}
+        {bar}{cut}
         {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
@@ -266,7 +272,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
 
   return (
     <div className="tk-list tk-list-my">
-      {bar}
+      {bar}{cut}
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
       {ordered.map((s) => {
         const list = bySection.get(s.id) ?? [];
@@ -282,12 +288,13 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
             </div>
             {!closed && (
               <>
-                {list.map((t, i) => (
+                {some(s.id, list).map((t, i) => (
                   <div key={t.id} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)}>
                     {row(t, s.id, { drag: dragProps(t), trailing: moveMenu(t, s.id) })}
                     {addBelow(t, s.id, s.id === OVERDUE ? { values: { due_date: today } } : { sectionId: s.id, position: list[i + 1] ? (t._pos + list[i + 1]!._pos) / 2 : t._pos + 1, values: due ? { due_date: due } : undefined })}
                   </div>
                 ))}
+                {more(s.id, list)}
                 {show !== 'completed' && s.id !== OVERDUE && <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />}
               </>
             )}

@@ -124,7 +124,7 @@ export async function publicPage(agencySlug: string, pageSlug: string, linkToken
   const link = await loadLink(agency.id, raw, linkToken); const page = pageFor(raw, link); const types = all.filter((t) => page.appointment_type_ids?.includes(t.id));
   const staff = page.show_staff_names && page.staff_ids?.length ? await query<{ name: string }>(`select u.name from "user" u where u.id = any($1::text[]) order by u.name`, [page.staff_ids]) : [];
   return {
-    agency: { name: agency.name, branding: agency.branding ?? {} },
+    agency: { name: agency.name, branding: agency.branding ?? {}, phone: agency.phone ?? null },
     page: { title: page.name, description: page.description, mode: page.mode, time_zone: page.time_zone || agency.timezone, questions: page.questions ?? [], screening: (page.questions ?? []).some((q) => q.before) && !link, languages: bookingLanguages(page.languages),
       branding: page.branding ?? {}, translations: withSpanishNames(page.translations, types), window_days: page.window_days ?? 60, allow_reschedule: page.allow_reschedule !== false, allow_cancel: page.allow_cancel !== false, cancel_cutoff_hours: page.cancel_cutoff_hours ?? 24,
       location_type: page.location_type, staff: staff.map((s) => s.name), personal_link: Boolean(link),

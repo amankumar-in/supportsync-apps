@@ -77,6 +77,8 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   const ctx = await systemCtx(agencyId); const s = await settingsFor(agencyId); const today = agencyToday(ctx);
   let escalated = 0; let duties = 0; let reviews = 0;
   await passwordReminders(ctx.agency); await endApprovals(agencyId, today); await accessReviewDue(ctx, s.access_review_months);
+  // Open grievances follow the limits and the privacy officer as they stand now (grievances.ts).
+  await (await import('./grievances.js')).settleGrievances(ctx).catch((e: unknown) => console.error('Grievances could not catch up', e));
   for (const h of await query<{ id: string }>(`select id from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and counted_on is distinct from $2::date`, [agencyId, today])) await countHeld(agencyId, h.id, today);
   // An item past its due date goes to the supervisor of the person who has it, once.
   const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; about: string | null; missed: string }>(

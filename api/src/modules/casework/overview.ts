@@ -2,11 +2,14 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { z } from 'zod';
+import { defineAction } from '../../platform/actions.js';
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { clockSources } from './due-dates.js';
 import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, longDay } from '../../lib/words.js';
 import { authSettings } from './auth-use.js';
 import { query } from '../../db/client.js';
 import { caseDocuments } from './case-documents.js';
@@ -39,6 +42,31 @@ async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<Ne
 }
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
+/** The same next step as on the member's page, for a page of a list: a task whose day has passed, else what the records of the open case ask for, else the next open task. */
+export async function leadOf(ctx: Ctx, memberId: string): Promise<(NextStep & { due: string | null; /** The member's name when the title may repeat it, for a screen that hides names. */ name?: string | null }) | null> {
+  const today = agencyToday(ctx);
+  const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })).records, [] as RecordRow[]);
+  const late = await lateTask(ctx, tasks, today); const nameOn = (t?: RecordRow) => (t?._labels as Record<string, string | null> | undefined)?.member_id ?? null; const first = tasks.find((x) => x.due_date && String(day(x.due_date)) < today);
+  if (late) return { ...late, due: day(first?.due_date), name: nameOn(first) };
+  const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
+  const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? null;
+  const step = episode ? await nextStep(ctx, episode, today, { assessment: await assessmentWork(ctx, episode), plan: await planWork(ctx, episode), last: await lastContact(ctx, episode) }) : null;
+  if (step) return { ...step, link: step.link?.startsWith('#') || !step.link ? `/o/member/${memberId}` : step.link, due: step.detail?.match(/Due (\d{4}-\d{2}-\d{2})/)?.[1] ?? null };
+  const t = tasks.find((x) => x.due_date) ?? tasks[0]; if (!t) return null;
+  return { key: 'task', tone: day(t.due_date) === today ? 'warn' : 'here', title: String(t.subject), detail: null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: day(t.due_date), name: nameOn(t) };
+}
+defineAction({
+  name: 'list_next_steps', title: 'See the next step of several members', effect: 'read', permission: ['member.view'],
+  description: 'For each member, the one next step that the member’s page shows first: a late task, what the open case needs next, or the next open task.',
+  input: z.object({ member_ids: z.array(z.uuid()).min(1).max(200).describe('The members.') }),
+  run: async (ctx, input) => {
+    const steps: Record<string, { title: string; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
+    // A few at a time: each member asks several questions.
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
+    return { today: agencyToday(ctx), steps };
+  },
+});
+
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const today = agencyToday(ctx);
@@ -83,14 +111,16 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(
-    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by c.run_at desc limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
+    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
 
   // Last contacts: outreach attempts and signed notes together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
   const notes = await safe(async () => (await listRecords(ctx, 'note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
+  // One text form for both kinds of date, or a time written out in words sorts by its weekday.
+  const stamp = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? ''));
   const contacts = [
-    ...attempts.map((a) => ({ kind: 'attempt' as const, id: String(a.id), date: String(a.attempted_at ?? ''), method: (a.method as string) ?? null, outcome: (a.outcome as string) ?? null, by: (a.staff_id as string) ?? null })),
-    ...notes.map((n) => ({ kind: 'note' as const, id: String(n.id), date: String(n.service_date ?? ''), method: (n.contact_method as string) ?? null, outcome: (n.type as string) ?? null, by: (n.author_id as string) ?? null, number: n.number as string })),
+    ...attempts.map((a) => ({ kind: 'attempt' as const, id: String(a.id), date: stamp(a.attempted_at), method: (a.method as string) ?? null, outcome: (a.outcome as string) ?? null, by: (a.staff_id as string) ?? null })),
+    ...notes.map((n) => ({ kind: 'note' as const, id: String(n.id), date: stamp(n.service_date), method: (n.contact_method as string) ?? null, outcome: (n.type as string) ?? null, by: (n.author_id as string) ?? null, number: n.number as string })),
   ].sort((x, y) => y.date.localeCompare(x.date)).slice(0, 5);
 
   const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
@@ -100,8 +130,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   // A coverage hold names who settles it (ELIG-090): the person with the coverage task, or else whoever leads the case.
   const [settles] = episode ? await query<{ name: string }>(`select u.name from "user" u where u.id = coalesce((select t.assignee_id from o_task t where t.agency_id = $1 and t.source_key = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1), $3)`, [ctx.agency.id, `episode:${String(episode.id)}:coverage`, episode.care_manager_id ?? null]) : [];
   const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/eligibility?member=${memberId}`, owner: settles?.name ?? null });
-  if (coverage && coverage.active === false) covered(`The latest eligibility check (${coverage.run_at}) says coverage is not active.`);
-  else if (coverage && coverage.active === null) covered(`The latest eligibility check (${coverage.run_at}) gave no clear answer.`);
+  if (coverage && coverage.active === false) covered(`The latest eligibility check (${longDay(coverage.run_at)}) says coverage is not active.`);
+  else if (coverage && coverage.active === null) covered(`The latest eligibility check (${longDay(coverage.run_at)}) gave no clear answer.`);
   else if (coverage && episode && stage !== 'closed' && episode.payer_id && coverage.payer_id && coverage.payer_id !== episode.payer_id) covered('Plan not verified: the latest eligibility check was with another payer than the case’s health plan.');
   // What the plan is billed on must be known: who it is and how old the member is (PROG-050). Care goes on; the task names who settles it.
   if (episode && stage !== 'closed') for (const gap of await unknownFacts(query, ctx.agency.id, episode)) holds.push({ kind: gap.kind, reason: gap.reason, link: gap.key === 'plan' ? `/o/episode/${String(episode.id)}?edit=1` : `/o/member/${memberId}?edit=1` });

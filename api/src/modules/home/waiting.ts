@@ -12,7 +12,7 @@ import { mayFile, unfiledQueue } from '../documents/intake.js';
 import { inbox as signingInbox } from '../documents/esign.js';
 import { waitingForMe } from '../meds/doses.js';
 import { viewCounts } from '../messaging/service.js';
-import { missingNotes } from '../scheduling/queries.js';
+import { missingNotes, pendingRequests } from '../scheduling/queries.js';
 import { listRequests } from '../scheduling/requests.js';
 
 type Filter = { field: string; op: 'eq' | 'ne' | 'in' | 'lt' | 'is_empty'; value?: unknown };
@@ -39,6 +39,7 @@ const KINDS: Kind[] = [
   { key: 'sign', label: 'Documents to sign', to: '/documents/signing', when: (ctx) => ctx.can('signature_request.view'), count: async (ctx) => ({ count: (await signingInbox(ctx)).mine.length }) },
   { key: 'messages', label: 'Unread messages', to: '/inbox', when: (ctx) => ctx.can('conversation.view'), count: async (ctx) => ({ count: (await viewCounts(ctx)).unread }) },
   { key: 'booking', label: 'Appointment requests', to: '/approvals?tab=scheduling', when: (ctx) => ctx.can('calendar_event.edit') && ctx.can('appointment_request.view'), count: async (ctx) => ({ count: (await listRequests(ctx)).requests.filter((r) => !r.proposed).length }) },
+  { key: 'time_off', label: 'Time off requests', to: '/approvals?tab=scheduling&list=timeoff', when: (ctx) => ctx.can('calendar_event.edit'), count: async (ctx) => ({ count: ((await pendingRequests(ctx)).time_off as Array<{ can_edit?: boolean; staff_id?: string | null }>).filter((e) => e.can_edit && e.staff_id !== ctx.user.id).length }) },
   { key: 'filing', label: 'Documents to file', to: '/documents?view=unfiled', when: mayFile, count: async (ctx) => ({ count: (await unfiledQueue(ctx)).items.length }) },
 ];
 

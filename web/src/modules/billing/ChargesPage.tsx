@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, formatDate, formatMoney } from '../../lib/format';
+import { landing } from '../../lib/landing';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
@@ -62,7 +63,8 @@ export function ChargesPage() {
 function ChargeList() {
   const { can, picklist, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const step = useChargeStep();
   const [params, setParams] = useSearchParams(); const settings = useSettings(); const warnDays = settings.data?.settings.filingWarnDays ?? 30; const approval = Boolean(settings.data?.settings.chargeApproval);
-  const asked = params.get('tab') ?? params.get('show') ?? params.get('status'); const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : params.get('charge') || params.get('batch') || params.get('member') || params.get('authorization') ? 'all' : 'ready';
+  const asked = params.get('tab') ?? params.get('show') ?? params.get('status'); const queue = useQueue(); const c = queue.data?.charges; const [first, setFirst] = useState<typeof c>(); useEffect(() => { if (c && !first) setFirst(c); }, [c, first]);
+  const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : params.get('charge') || params.get('batch') || params.get('member') || params.get('authorization') ? 'all' : landing<Tab>(null, 'ready', ['approve', 'held', 'deadline'], first && { ready: first.ready, approve: approval ? first.to_approve : 0, held: first.held, deadline: first.deadline_risk });
   const p = { member: params.get('member'), payer: params.get('payer'), program: params.get('program'), staff: params.get('staff'), hold: params.get('hold'), authorization: params.get('authorization'), batch: params.get('batch'), from: params.get('from'), to: params.get('to'), state: params.get('state'), position: params.get('position') };
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<Charge[]>([]); const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<ChargeStep | null>(null); const [adding, setAdding] = useState(params.get('add') === '1'); const [built, setBuilt] = useState<BuildResult | null>(null); const [eligibility, setEligibility] = useState(false); const [importing, setImporting] = useState(false);
@@ -81,7 +83,7 @@ function ChargeList() {
     return [...stateFilters(tab, warnDays, approval), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('program_id', p.program), ...eq('rendering_user_id', p.staff), ...eq('authorization_id', p.authorization), ...eq('charge_batch_id', p.batch), ...(tab === 'all' ? [...eq('status', p.state), ...eq('position', p.position)] : []), ...(p.hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: p.hold }] : []), ...(p.from && p.to ? [{ field: 'service_date', op: 'between' as const, value: [p.from, p.to] }] : [])];
   }, [tab, warnDays, approval, p.member, payers, p.payer, p.program, p.staff, p.authorization, p.batch, p.state, p.position, p.hold, p.from, p.to]);
   const sort: Sort[] = tab === 'held' ? [{ field: 'held_at', dir: 'asc' }] : [{ field: tab === 'deadline' ? 'filing_deadline' : 'service_date', dir: tab === 'deadline' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
-  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own); const queue = useQueue(); const c = queue.data?.charges;
+  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own);
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Charge[]; const named = rows[0]; const filtered = Boolean(q || Object.values(p).some(Boolean));
 

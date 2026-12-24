@@ -1,6 +1,7 @@
 // Roll call for a group session: the facilitator confirms the topic and the real start, marks each person, and notes how the
 // agency knows they took part. A make-up session is linked to the missed one, which keeps its own outcome, so a person
 // never counts twice.
+import { timeOf } from '../../lib/agency-date.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -89,7 +90,7 @@ async function makeupSessions(ctx: Ctx, i: { event_id: string; member_id: string
   const rows = await loadRows(ctx.agency.id, at, to, { where: `t.kind = 'appointment' and t.is_group is true and t.status in ('scheduled', 'confirmed') and ($1::uuid is null or t.appointment_type_id = $1)`, params: [row.appointment_type_id] });
   const { instances } = await expandRows(ctx.agency.id, rows, at, to, ctx.agency.timezone, { perSeriesLimit: 12 });
   const shown = await presentAll(ctx, instances.filter((x) => x.start > at));
-  return { sessions: shown.filter((e) => e.access === 'details' && e.can_edit).sort((a, b) => String(a.start_at).localeCompare(String(b.start_at))).slice(0, 40).map((e) => {
+  return { sessions: shown.filter((e) => e.access === 'details' && e.can_edit).sort((a, b) => timeOf(a.start_at) - timeOf(b.start_at)).slice(0, 40).map((e) => {
     const roster = (e.roster ?? []) as RosterEntry[]; const enrolled = roster.filter((r) => r.status === 'enrolled').length;
     return { instance_id: e.instance_id, title: e.title, topic: e.class_topic ?? null, start_at: e.start_at, end_at: e.end_at, staff_id: e.staff_id, enrolled, capacity: e.capacity ?? null, full: Boolean(e.capacity) && enrolled >= Number(e.capacity), on_roster: roster.some((r) => r.member_id === i.member_id && r.status !== 'removed') };
   }) };

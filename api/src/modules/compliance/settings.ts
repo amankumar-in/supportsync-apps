@@ -22,6 +22,8 @@ export async function saveSettings(ctx: Ctx, patch: Partial<ComplianceSettings>)
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{compliance}', $2::jsonb) where id = $1`, [ctx.agency.id, JSON.stringify(next)]);
   const changes = Object.fromEntries((Object.keys(next) as Array<keyof ComplianceSettings>).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(before[k])).map((k) => [k, { from: before[k], to: next[k] }]));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: 'Compliance settings changed', changes, ip: ctx.ip, userAgent: ctx.userAgent });
+  // The limits and the privacy officer reach the grievances that are open now, not only the next one.
+  if (['ack_days', 'resolution_days', 'expedited_hours', 'privacy_officer_id', 'backup_officer_id'].some((k) => k in changes)) { const { systemCtx } = await import('../workflow/store.js'); await (await import('./grievances.js')).settleGrievances(await systemCtx(ctx.agency.id)).catch((e: unknown) => console.error('Grievances could not catch up', e)); }
   return next;
 }
 const active = async (agencyId: string, userId: string) => (await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId])).length > 0;

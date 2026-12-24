@@ -117,6 +117,9 @@ draftKind('reply', {
   make: async (reader, f) => {
     const { threadFor } = await import('../messaging/service.js'); const thread = await threadFor(reader, f.record_id, 'view'); if (thread.sensitive) return null; const { member, pronouns } = await memberFor(reader, f.member_id);
     const last = (await query<Row>(`select id::text, direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id = $2 and direction in ('in', 'out') order by created_at desc limit 8`, [reader.agency.id, f.record_id])).reverse(); const theirs = last.at(-1); if (!theirs?.body?.trim()) return null;
+    // A reply that no channel could carry is not prepared: the person would have nowhere to send it.
+    const { channelOptions, participantsOf } = await import('../messaging/service.js'); const people = await participantsOf(f.record_id); const ways = await channelOptions(reader.agency, thread, people.find((p) => p.kind !== 'staff' && p.is_primary) ?? people.find((p) => p.kind !== 'staff') ?? null);
+    if (!ways.options.some((o) => o.channel !== 'note' && o.available)) return null;
     // Where texts must use approved wording, nobody could send this one.
     if (theirs.channel === 'sms' && !messagingSettings(reader.agency).freeTextSms) return null;
     const next = await query<Row>(`select title, start_at from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null and start_at > $3 and coalesce(status, 'scheduled') in ('scheduled', 'confirmed') order by start_at limit 2`, [reader.agency.id, f.member_id, now()]);

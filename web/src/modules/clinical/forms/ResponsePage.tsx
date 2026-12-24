@@ -305,13 +305,17 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   ];
 
   const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
+  const openFollowUp = view.followUps?.find((t) => !['done', 'cancelled'].includes(t.status)) ?? null;
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
   const penSituation = usePenSituation(pen, meta.user.id);
   const notices: Array<Situation | null | false | undefined | ''> = [
     proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
     evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
-    ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
+    ...grave.map((a): Situation => (a.flag === 'suicide_risk'
+      ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'Your agency has not recorded one. 988 Suicide and Crisis Lifeline: call or text 988, at any hour. In immediate danger: call 911.'}</span></>,
+        action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
+      : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
     drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
     waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },

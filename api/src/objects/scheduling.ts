@@ -200,6 +200,8 @@ defineObject({
         const [off] = await ctx.query<{ name: string }>(`select name from o_appointment_type where agency_id = $1 and id::text = any($2::text[]) and coalesce(online_bookable, false) = false limit 1`, [ctx.agencyId, added]);
         if (off) throw badRequest(`“${off.name}” has Online booking turned off. Turn it on in the appointment type, or choose another type.`);
       }
+      // A page that is on offers at least one type: without one its public address says only that nothing can be booked.
+      if (('appointment_type_ids' in next || 'active' in next || !existing) && (next.active ?? existing?.active) !== false && !((next.appointment_type_ids ?? existing?.appointment_type_ids) as unknown[] | null | undefined)?.length) throw badRequest('Choose at least one appointment type, or turn the page off: a page without one offers nothing to book.');
       if (typeof next.slug === 'string') {
         next.slug = next.slug.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
         if (!next.slug || String(next.slug).length < 3) throw badRequest('The URL ending needs at least 3 letters or numbers.');

@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
 import { hasAgreed, notTakingPart } from '../casework/engagement.js';
@@ -431,7 +432,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // An NPI added or corrected on the staff record after the note was signed reaches the charge until it is on a claim.
   if (!line.claim_id && staffOnDate?.npi && validNpi(staffOnDate.npi) && staffOnDate.npi !== line.rendering_npi) { patch.rendering_npi = staffOnDate.npi; line = { ...line, rendering_npi: staffOnDate.npi }; }
   if (payer) {
-    const checks = await rows(ctx, 'eligibility_check', 't.member_id = $2 and t.payer_id = $3 and t.active is not null and t.test_check is not true', [line.member_id, payer.id], 'order by t.run_at desc nulls last, t.created_at desc limit 50');
+    const checks = await rows(ctx, 'eligibility_check', `t.member_id = $2 and t.payer_id = $3 and t.active is not null and ${finishedSql('t')}`, [line.member_id, payer.id], `order by ${newestSql('t')} limit 50`);
     const check = checks.find(covers);
     // The share of cost for the month of service comes from that month's eligibility answer when there is one.
     const monthCheck = checks.find((c) => String(isoDate(c.service_date) ?? '').slice(0, 7) === date.slice(0, 7));

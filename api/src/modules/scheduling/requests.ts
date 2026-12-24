@@ -1,6 +1,7 @@
 // The appointment requests queue: times asked for on a booking page (held on the calendar as "requested") and appointments
 // asked for in the member app. Staff accept, propose another time or decline. The requester is told in neutral words: the
 // outcome, the time and how to reach the agency. The reason for a decline stays with staff.
+import { timeOf } from '../../lib/agency-date.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -70,7 +71,7 @@ export async function listRequests(ctx: Ctx) {
     const event = shown.find((e) => e.id === a.event_id) ?? null;
     out.push({ id: a.id, source: 'member_app' as never, event: event as never, member_id: a.member_id, name: a.member_name, reason: a.reason, preferred: a.preferred, answer_note: a.answer_note, requested_at: a.created_at.toISOString(), proposed: a.status === 'proposed' });
   }
-  return { requests: out.sort((a, b) => Number(a.proposed) - Number(b.proposed) || String(a.requested_at).localeCompare(String(b.requested_at))) };
+  return { requests: out.sort((a, b) => Number(a.proposed) - Number(b.proposed) || timeOf(a.requested_at) - timeOf(b.requested_at)) };
 }
 async function visibleMembers(ctx: Ctx, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();

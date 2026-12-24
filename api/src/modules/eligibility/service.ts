@@ -1038,6 +1038,12 @@ export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?:
   return out;
 }
 
+/** Every agency's coverages catch up with the checks on file (latest.ts). */
+async function catchUpAll(): Promise<void> {
+  const { catchUpVerifications } = await import('./latest.js');
+  for (const agency of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'eligibility')}`)) await inAgency(agency.id, async () => { const ctx = await systemContext(agency.id); if (ctx) await catchUpVerifications(ctx); });
+}
+
 export function startEligibilityJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
   const tick = () => {
@@ -1048,6 +1054,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed'));
     runQueuedChecks().catch((error: Error) => log.error({ error: error.message }, 'Waiting eligibility checks failed'));
     runFileWork().catch((error: Error) => log.error({ error: error.message }, 'Eligibility batch files failed'));
+    catchUpAll().catch((error: Error) => log.error({ error: error.message }, 'Coverage verifications could not catch up'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));

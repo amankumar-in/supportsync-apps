@@ -7,6 +7,7 @@
 //   3. a member under a safety hold is refused to every helper;
 //   4. otherwise an active grant that has not ended must cover the item's scope.
 // A refusal never tells the helper why: the caller shows the same neutral "nothing to show right now" for every reason.
+import { timeOf } from '../../lib/agency-date.js';
 import { emancipatedOf } from '../documents/who-signs.js';
 
 export const SCOPES = ['appointments', 'todos', 'messages', 'documents', 'care_plan', 'health', 'billing', 'coverage', 'notes'] as const;
@@ -257,7 +258,7 @@ const describeTodo = (todo: TodoFacts): Item => ({ scope: 'todos', minorConsent:
 /** The to-dos a viewer may see, soonest due first; to-dos without a due date come last, oldest first. */
 export function visibleTodos<T extends TodoFacts>(viewer: Viewer, member: MemberFacts, todos: T[], today: string): T[] {
   return visibleItems(viewer, member, todos.filter((t) => t.member_id === member.id), describeTodo, today)
-    .sort((a, b) => (a.due_on ?? '9999-12-31').localeCompare(b.due_on ?? '9999-12-31') || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')));
+    .sort((a, b) => (a.due_on ?? '9999-12-31').localeCompare(b.due_on ?? '9999-12-31') || timeOf(a.created_at) - timeOf(b.created_at));
 }
 
 export function todoDecision(viewer: Viewer, member: MemberFacts, todo: TodoFacts, today: string): Decision {

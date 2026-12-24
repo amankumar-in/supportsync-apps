@@ -2,12 +2,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Button, Segmented, Tabs } from 'antd';
 import { useState } from 'react';
-import { Navigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { ObjectListPage } from '../../platform/ObjectListPage';
-import { Head, Page } from '../../ui/Page';
+import { Head, Notice, Page, Status } from '../../ui/Page';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { PrivacySignals } from '../security/PrivacySignals';
 import { RestrictedAccessTab } from '../security/RestrictedAccess';
@@ -29,7 +29,7 @@ function OpenItems({ items, loading, show, setShow, manages }: { items: Item[]; 
       <div className="cp-bar"><Segmented value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, ...(manages ? [{ value: 'mine' as const, label: 'Assigned to me' }] : []), { value: 'late', label: late.length ? `Overdue (${late.length})` : 'Overdue' }]} /></div>
       <DataTable<Item> rowKey={(i) => `${i.object}${i.id}`} loading={loading} dataSource={show === 'late' ? late : items} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Due date', 'Type', 'Status']} locale={{ emptyText: show === 'late' ? 'No overdue items' : 'No open items' }} columns={[
         { title: 'Item', render: (_, i) => <strong>{i.object === 'corrective_action' || i.object === 'corrective_plan' || i.object === 'chart_audit' ? i.title : i.number ?? i.title}</strong> }, { title: 'Type', render: (_, i) => (i.object === 'grievance' ? i.title : object(i.object)?.label ?? i.title) },
-        { title: 'Status', render: (_, i) => <StatusOf list={i.status_list} value={i.status} /> }, { title: 'Due date', render: (_, i) => <Due on={i.due_on} /> }, { title: 'Assigned to', dataIndex: 'assigned_name' },
+        { title: 'Status', render: (_, i) => <StatusOf list={i.status_list} value={i.status} /> }, { title: 'Due date', render: (_, i) => (i.due_on ? <Due on={i.due_on} /> : i.object === 'grievance' ? <Status tone="warn">No time limit</Status> : null) }, { title: 'Assigned to', render: (_, i) => i.assigned_name ?? <Status tone="warn">Nobody</Status> },
       ]} />
     </>
   );
@@ -41,6 +41,8 @@ export function CompliancePage() {
   const { slug } = useParams(); const [params, setParams] = useSearchParams(); const { can } = useMeta();
   const [show, setShow] = useState<Show>('all'); const mine = show === 'mine'; const [reporting, setReporting] = useState(false);
   const q = useQuery({ queryKey: ['compliance', 'items', mine], queryFn: () => api<{ items: Item[]; manages: boolean }>(`/api/compliance/items?mine=${mine}`) });
+  // A grievance without limits has no clock: whoever runs compliance is told until the agency's own limits are entered.
+  const limits = useQuery({ queryKey: ['compliance', 'settings', 'limits'], enabled: can('compliance.manage'), queryFn: () => api<{ settings: { ack_days: number | null; resolution_days: number | null; privacy_officer_id: string | null } }>('/api/compliance/settings') });
   if (['holds', 'retention', 'plans', 'audits'].includes(slug ?? '') || params.get('tab') === 'program') { const old: Record<string, string> = { policy: 'policies', corrective_action: 'actions', corrective_plan: 'plans', chart_audit: 'audits', access_review: 'access', legal_hold: 'holds', retention_rule: 'retention' }; return <Navigate to={`/compliance/program?tab=${slug ?? old[params.get('list') ?? ''] ?? 'duties'}`} replace />; }
   if (slug) return <Navigate to={`/compliance?tab=${slug}`} replace />;
   const manages = can('compliance.manage');
@@ -55,9 +57,11 @@ export function CompliancePage() {
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';
+  const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'the time limits for grievances' : null, !limits.data.settings.privacy_officer_id ? 'a privacy officer' : null].filter(Boolean);
   return (
     <Page>
       <Head title="Compliance" tab="Compliance" status={<TestData />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
+      <Notice of={[lacking?.length ? { tone: 'warn', title: `Not set: ${lacking.join(' and ')}`, why: 'A grievance of a member whose health plan gives no limits gets no due date, and new items have nobody to go to by name.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'open' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}
     </Page>

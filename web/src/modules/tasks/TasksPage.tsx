@@ -12,7 +12,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { agencyToday } from '../../lib/format';
-import { listRecords, useRecord } from '../../lib/records';
+import { listEvery, listRecords, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page } from '../../ui/Page';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
@@ -187,7 +187,7 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
   const today = agencyToday();
   const list = useQuery({
     queryKey: ['records', 'task', 'queue', filter],
-    queryFn: () => listRecords('task', { filters: [filter as never, { field: 'assignee_id', op: 'is_empty' }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }),
+    queryFn: () => listEvery('task', { filters: [filter as never, { field: 'assignee_id', op: 'is_empty' }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }] }),
     refetchInterval: 60_000,
   });
   const take = async (ids: string[]) => {
@@ -260,7 +260,7 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
   const today = agencyToday();
   const off = useOff();
   const people = meta.people.filter((p) => p.status === 'active');
-  const list = useQuery({ queryKey: ['records', 'task', 'person', personId, day], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }, ...(day ? [{ field: 'due_date', op: 'eq' as const, value: day }] : [])], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }) });
+  const list = useQuery({ queryKey: ['records', 'task', 'person', personId, day], queryFn: () => listEvery('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }, ...(day ? [{ field: 'due_date', op: 'eq' as const, value: day }] : [])], sort: [{ field: 'due_date', dir: 'asc' }] }) });
   if (list.error) return <Failed what="Tasks could not be loaded" retry={() => void list.refetch()} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
@@ -286,7 +286,7 @@ function MemberList({ memberId, openId, onOpen }: { memberId: string; openId: st
   const actions = useTaskActions(onOpen);
   const [below, setBelow] = useState<string | null>(null);
   const today = agencyToday();
-  const list = useQuery({ queryKey: ['records', 'task', 'member', memberId], queryFn: () => listRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }) });
+  const list = useQuery({ queryKey: ['records', 'task', 'member', memberId], queryFn: () => listEvery('task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }] }) });
   if (list.error) return <Failed what="Tasks could not be loaded" retry={() => void list.refetch()} />;
   if (list.isPending) return <Skeleton active paragraph={{ rows: 6 }} />;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);

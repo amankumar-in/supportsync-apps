@@ -11,6 +11,7 @@ import { useParams, useSearchParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { SlotPicker } from '../../../platform/SlotPicker';
 import { slotWords } from '../../../platform/slot-words';
+import { formatPhone } from '../../../lib/format';
 import { api as call, ApiError } from '../../../lib/api';
 import { BirthDate } from '../../../platform/BirthDate';
 import { useDark } from '../../../lib/appearance';
@@ -23,7 +24,7 @@ import { useSpanish } from '../../../lib/spanish';
 type Lang = 'en' | 'es';
 interface Question { key: string; label: string; type: string; required: boolean; options?: string[]; before?: boolean }
 interface PageInfo {
-  agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null };
+  agency: { name: string; phone?: string | null; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null };
   page: {
     title: string; description: string | null; mode: 'instant' | 'request'; time_zone: string; questions: Question[]; window_days: number; allow_reschedule: boolean; allow_cancel: boolean;
     cancel_cutoff_hours: number; location_type: string | null; staff: string[]; personal_link: boolean; languages?: string[] | null;
@@ -39,7 +40,7 @@ const W = {
   en: {
     codeTitle: 'Enter your code', codeSent: (to: string) => `We sent a 6-digit code to ${to}.`, codeAgain: 'Send a new code',
     notAvailable: 'This booking page is not available', notAvailableSub: 'It may have been turned off. Please contact the organization directly.', linkUsed: 'This personal link was already used or has expired.',
-    minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with a member of our team`, held: 'Your time is held until staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.',
+    minutes: 'minutes', video: 'Video visit', withUs: (n: number) => `${n} minutes with a member of our team`, held: 'Your time is held until staff confirm it.', what: 'What would you like to book?', nothing: 'Nothing can be booked online right now.', callUs: 'To make an appointment, call us at',
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
     book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'Staff will confirm your time soon.', confirmation: 'A confirmation is on its way.', fillBefore: 'Please fill in before your visit:', sentLater: 'we will send it to you',
@@ -48,7 +49,7 @@ const W = {
   es: {
     codeTitle: 'Escriba su código', codeSent: (to: string) => `Enviamos un código de 6 dígitos a ${to}.`, codeAgain: 'Enviar otro código',
     notAvailable: 'Esta página de citas no está disponible', notAvailableSub: 'Puede que se haya desactivado. Comuníquese directamente con la organización.', linkUsed: 'Este enlace personal ya se usó o venció.',
-    minutes: 'minutos', video: 'Visita por video', withUs: (n: number) => `${n} minutos con alguien de nuestro equipo`, held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.',
+    minutes: 'minutos', video: 'Visita por video', withUs: (n: number) => `${n} minutos con alguien de nuestro equipo`, held: 'Su horario queda reservado hasta que el personal lo confirme.', what: '¿Qué desea programar?', nothing: 'Por ahora no se pueden hacer citas en línea.', callUs: 'Para hacer una cita, llámenos al',
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Sus datos de contacto se usan solo para esta cita.',
     book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.', fillBefore: 'Complete antes de su cita:', sentLater: 'se lo enviaremos',
@@ -242,7 +243,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
             {x.description && <span className="calp-type-desc">{tr?.type_descriptions?.[x.id] || x.description}</span>}
           </button>
         ))}
-        {types.length === 0 && <Typography.Text type="secondary">{t.nothing}</Typography.Text>}
+        {types.length === 0 && <Typography.Text type="secondary">{t.nothing}{data.agency.phone ? <> {t.callUs} <a href={`tel:${data.agency.phone}`}>{formatPhone(data.agency.phone)}</a>.</> : null}</Typography.Text>}
       </div>
     );
   } else if (!slot || step === 'time') {

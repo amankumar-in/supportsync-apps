@@ -2,7 +2,7 @@
 // answers that are picked by name; what is stored is the flag, or form.question=answer, as the server reads it. Precedent: Epic's rule builder (pick the
 // question and the answer, never its code).
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Modal, Select, Tabs, type FormInstance } from 'antd';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Tabs, type FormInstance } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -62,7 +62,8 @@ function Screening({ form, settings, setup, onSave }: { form: FormInstance<Clini
   const roles = setup.roles.map((r) => ({ value: r.key, label: r.name }));
   return (
     <Form form={form} className="rs-setup" layout="vertical" disabled={!can('setup.customize')} initialValues={settings} onFinish={(v: ClinicalSettings) => onSave({ crisisProtocol: v.crisisProtocol ?? '', flagTaskRoles: Object.fromEntries(Object.entries(v.flagTaskRoles ?? {}).filter(([, role]) => role)), under21AssessmentReminderDays: v.under21AssessmentReminderDays ?? null, assessmentFormDeciderId: v.assessmentFormDeciderId || null })}>
-      <Form.Item name="crisisProtocol" label="Crisis protocol" extra="Shown when a screening stops for an emergency."><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
+      {!settings.crisisProtocol?.trim() && <Alert className="ss-gap-bottom" type="warning" showIcon title="No crisis protocol is recorded" description="When a member reports thoughts of self-harm, staff are shown only the 988 and 911 numbers. Write the steps your agency follows and who to call." />}
+      <Form.Item name="crisisProtocol" label="Crisis protocol" extra="Shown when a screening stops for an emergency or a member reports thoughts of self-harm."><Input.TextArea maxLength={4000} autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
       <Form.Item name="under21AssessmentReminderDays" label="Reminder for a member under 21 (days after the authorization decision)" extra="A reminder, not a deadline."><InputNumber min={1} max={365} precision={0} /></Form.Item>
       <Form.Item name="assessmentFormDeciderId" label="Who decides the form when a member turns 21"><Select allowClear showSearch={searchBox(meta.people.length)} placeholder="Supervisor" options={meta.people.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
       <h2>Role for a flagged answer</h2>

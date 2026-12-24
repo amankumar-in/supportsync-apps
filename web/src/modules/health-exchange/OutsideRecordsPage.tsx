@@ -3,10 +3,11 @@ import { Head, Page } from '../../ui/Page';
 import { UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Segmented, Space, Tabs } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { landing } from '../../lib/landing';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
@@ -29,12 +30,13 @@ export function RecordsTable({ rows, loading, tab, member, page, total, onPage }
 
 export function OutsideRecordsPage() {
   const [params, setParams] = useSearchParams(); const [mine, setMine] = useState(false); const [find, setFind] = useState(''); const [page, setPage] = useState(1); const [adding, setAdding] = useState(false);
-  const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'review';
+  const [seen, setSeen] = useState<Record<string, number>>(); const asked = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : null; const tab = landing(asked, 'review', ['unmatched'], seen);
   const q = useQuery({ queryKey: ['outside-records', tab, mine, find, page], queryFn: () => api<Data>(`/api/health-exchange/records?${new URLSearchParams({ tab, mine: String(mine), page: String(page), ...(find ? { search: find } : {}) })}`), placeholderData: (old) => old }); const counts = q.data?.counts as Record<string, number> | undefined;
+  useEffect(() => { if (counts && !seen) setSeen(counts); }, [counts, seen]);
   return (
     <Page>
       <Head title="Outside records" tab="Outside records" actions={q.data?.can_upload && <Button type="primary" icon={<UploadOutlined />} onClick={() => setAdding(true)}>Upload record</Button>} />
-      <Tabs activeKey={tab} onChange={(k) => { setPage(1); setParams(k === 'review' ? {} : { tab: k }, { replace: true }); }} items={TABS.map(([key, label]) => ({ key, label: counts?.[key] ? `${label} (${counts[key]})` : label }))} />
+      <Tabs activeKey={tab} onChange={(k) => { setPage(1); setParams({ tab: k }, { replace: true }); }} items={TABS.map(([key, label]) => ({ key, label: counts?.[key] ? `${label} (${counts[key]})` : label }))} />
       <div className="cp-bar"><Space wrap><Segmented value={mine ? 'mine' : 'all'} onChange={(v) => { setPage(1); setMine(v === 'mine'); }} options={[{ value: 'all', label: 'All records' }, { value: 'mine', label: 'My records' }]} /><Input.Search allowClear className="cp-filter" placeholder="Search outside records" aria-label="Search outside records" onSearch={(v) => { setPage(1); setFind(v.trim()); }} /></Space></div>
       <RecordsTable rows={q.data?.rows ?? []} loading={q.isLoading} tab={tab} page={page} total={q.data?.total} onPage={setPage} />
       {adding && <UploadRecord onClose={() => setAdding(false)} />}

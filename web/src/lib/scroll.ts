@@ -8,7 +8,9 @@ const load = () => { if (!places) try { places = JSON.parse(sessionStorage.getIt
 const keep = (key: string, y: number) => { const all = load(); delete all[key]; all[key] = y; const old = Object.keys(all); for (const k of old.slice(0, Math.max(0, old.length - MOST))) delete all[k]; try { sessionStorage.setItem(KEY, JSON.stringify(all)); } catch { /* Kept until the page is reloaded. */ } };
 
 export function useScrollPlace(): void {
-  const { key, pathname, hash } = useLocation(); const how = useNavigationType(); const shown = useRef(pathname);
+  const { key: entry, pathname, search, hash } = useLocation();
+  // A page that was just loaded (a reload, a typed address, a link from outside) has no entry of its own in the history: its place is kept by its address, so that only a reload of the same page returns to it.
+  const key = entry === 'default' ? `default:${pathname}${search}` : entry; const how = useNavigationType(); const shown = useRef(pathname);
   useEffect(() => { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; }, []);
   // Noted while the page stands, because at the moment of leaving the next page is drawn already.
   useEffect(() => { let t = 0; const on = () => { window.clearTimeout(t); t = window.setTimeout(() => keep(key, window.scrollY), 80); }; window.addEventListener('scroll', on, { passive: true }); return () => { window.clearTimeout(t); window.removeEventListener('scroll', on); }; }, [key]);

@@ -14,13 +14,16 @@ import '../../styles/time.css';
 
 type Running = Extract<ClockState, { on: true }>;
 export function ClockButton({ narrow }: { narrow?: boolean }) {
-  const { message } = App.useApp(); const client = useQueryClient(); const [tick, setTick] = useState(() => Date.now()); const [busy, setBusy] = useState(false); const [ending, setEnding] = useState(false);
+  const { message, modal } = App.useApp(); const client = useQueryClient(); const [tick, setTick] = useState(() => Date.now()); const [busy, setBusy] = useState(false); const [ending, setEnding] = useState(false);
   const q = useQuery({ queryKey: ['time', 'clock'], queryFn: () => api<ClockState>('/api/time/clock'), refetchInterval: 5 * 60_000, refetchOnWindowFocus: true });
   useEffect(() => { const t = setInterval(() => setTick(Date.now()), 15_000); return () => clearInterval(t); }, []);
   if (!q.data?.on) return null;
   const c: Running = q.data; const working = c.state !== 'out'; const minutes = Math.max(0, (c.worked_ms + (working && c.since ? Math.max(tick, q.dataUpdatedAt) - Date.parse(c.since) : 0)) / 60_000);
   const punch = async () => {
-    if (c.stale) { setEnding(true); return; } setBusy(true);
+    if (c.stale) { setEnding(true); return; }
+    // Ending the shift goes to the time card and to pay: it is asked once. Clocking in again continues the same day.
+    if (working && !(await new Promise<boolean>((yes) => { modal.confirm({ title: 'Clock out?', content: `${hm(minutes)} worked today${c.since ? `, working since ${formatClock(c.since)}` : ''}.`, okText: 'Clock out', cancelText: 'Keep working', onOk: () => yes(true), onCancel: () => yes(false) }); }))) return;
+    setBusy(true);
     try { await api('/api/time/clock', { json: { action: working ? 'out' : 'in' } }); void message.success(working ? `Clocked out, ${hm(minutes)} today` : 'Clocked in'); await client.invalidateQueries({ queryKey: ['time'] }); } catch (e) { void message.error(errorText(e)); void q.refetch(); } finally { setBusy(false); }
   };
   return (

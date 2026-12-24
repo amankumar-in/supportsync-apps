@@ -373,6 +373,11 @@ export async function exchangeRoutes(app: FastifyInstance) {
 
   // ---------- connections ----------
   /** Writes or replaces the password or key. It is stored encrypted and never comes back in an answer. */
+  app.delete<{ Params: { id: string } }>('/api/exchange/connections/:id/secret', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'exchange_connection.edit');
+    return removeSecret(ctx, request.params.id);
+  });
   app.put<{ Params: { id: string } }>('/api/exchange/connections/:id/secret', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_connection.edit');

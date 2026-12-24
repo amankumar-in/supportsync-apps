@@ -35,7 +35,11 @@ export function RunBar() {
   const { run, id, next, stop } = useRun(); const { pathname } = useLocation(); const [params] = useSearchParams(); const { message } = App.useApp(); const client = useQueryClient();
   const task = useQuery({ queryKey: ['record', 'task', id], queryFn: () => api<TaskRow>(`/api/o/task/${id}`), enabled: Boolean(id), retry: false });
   if (!run || !id || (pathname === '/tasks' && params.get('task') === id)) return null;
-  const finish = async () => { try { await api(`/api/o/task/${id}`, { method: 'PATCH', json: { status: 'done' } }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void client.invalidateQueries({ queryKey: ['activity'] }); next(true); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
+  const finish = async () => { try { await api(`/api/o/task/${id}`, { method: 'PATCH', json: { status: 'done' } }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void client.invalidateQueries({ queryKey: ['activity'] }); const before = read(); const was = task.data?.status ?? 'open'; const subject = task.data?.subject ?? 'Task'; next(true);
+    // One press finishes a task and moves on, so a wrong press can be taken back for a few seconds.
+    const key = `run-done-${id}`; const undo = async () => { message.destroy(key); try { await api(`/api/o/task/${id}`, { method: 'PATCH', json: { status: was } }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void client.invalidateQueries({ queryKey: ['record', 'task', id] }); if (before) put(before); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not reopen the task.'); } };
+    void message.open({ key, type: 'success', duration: 8, content: <span>Completed: {subject} <Button type="link" size="small" onClick={() => void undo()}>Undo</Button></span> });
+    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   return (
     <section className="tk-run" aria-label="Task queue">
       <span className="tk-run-at">{run.at + 1} of {run.ids.length}</span>

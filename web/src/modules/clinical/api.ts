@@ -62,7 +62,7 @@ export interface ResponseRow extends RecordRow {
   override: Record<string, unknown> | null; unanswered?: unknown;
 }
 export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
-export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; crisisProtocol?: string | null }
+export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; crisisProtocol?: string | null; /** The tasks a flagged answer made. */ followUps?: Array<{ id: string; subject: string; status: string; assignee_id: string | null }> }
 export interface ScorePoint { id?: string; administered_on: string; total_score: number | null; score_band: string | null; outcome: string | null }
 export type ResponsePrint = PrintPayload;
 

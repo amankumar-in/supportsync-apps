@@ -284,6 +284,25 @@ export async function onGrievance(ctx: Ctx, r: RecordRow, isNew: boolean): Promi
   await sysUpdate(ctx, O, r.id, patch);
   if (isNew) { const to = (patch.assigned_to ?? r.assigned_to) as string; await nextTask(ctx, { ...r, ...patch }, to); await tell(ctx, to, O, r.id); }
 }
+/**
+ * Open grievances catch up with what is on file now: one whose way was never worked out (an import, a script) gets it, its clocks follow the limits as they
+ * stand today, and one without a reviewer gets the privacy officer with the task. Called after the compliance settings change and once an hour.
+ */
+export async function settleGrievances(ctx: Ctx): Promise<number> {
+  const open = await query<RecordRow>(`select * from o_grievance where agency_id = $1 and deleted_at is null and coalesce(status, 'received') <> 'closed' order by received_on limit 500`, [ctx.agency.id]); let moved = 0;
+  for (const r of open) {
+    const before = JSON.stringify([r.handled_by, r.assigned_to, day(r.ack_due), day(r.resolution_due), day(r.send_by)]);
+    if (!r.handled_by) await onGrievance(ctx, r, true);
+    else {
+      await onGrievance(ctx, r, false);
+      if (!r.assigned_to) { const to = await officerFor(ctx.agency.id, [r.subject_user_id as string]); if (to) { await sysUpdate(ctx, O, r.id, { assigned_to: to, owner_id: to }); await tell(ctx, to, O, r.id); } }
+    }
+    const [now_] = await query<RecordRow>(`select * from o_grievance where id = $1 and agency_id = $2`, [r.id, ctx.agency.id]);
+    if (now_ && JSON.stringify([now_.handled_by, now_.assigned_to, day(now_.ack_due), day(now_.resolution_due), day(now_.send_by)]) !== before) { moved += 1; if (now_.assigned_to) { await endAllTasks(ctx, O, r.id); await nextTask(ctx, now_, now_.assigned_to as string); } }
+  }
+  return moved;
+}
+
 /** The changes of a grievance that move its dates. */
 export const MOVES_DATES = ['received_on', 'priority', 'notice_on', 'effective_on', 'decision_type', 'kind'];
 

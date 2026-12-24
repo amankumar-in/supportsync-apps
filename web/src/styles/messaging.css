@@ -477,3 +477,5 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-role-access .ant-form-item-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
 .msg-role-access .ant-form-item-label { text-align: start; white-space: normal; }
 .msg-role-access .ant-form-item > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
+.msg-no-way { display: grid; gap: 6px; margin-top: 8px; font-size: var(--ss-text-small); }
+.msg-no-way-act { display: flex; flex-wrap: wrap; gap: 8px; }

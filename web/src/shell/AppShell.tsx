@@ -40,9 +40,9 @@ import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
-import { useAskAdmin } from '../platform/denied';
+import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -122,7 +122,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const admin = isAdmin(can);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
-  const askAdmin = useAskAdmin();
+  const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
   useSnippets(can('note.view') || can('conversation.view'));
   const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
@@ -242,7 +242,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>{askAdmin}</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title={turnedOff?.title ?? 'Your role does not include this page'} action={turnedOff?.to ? <Link to={turnedOff.to.path}><Button type="primary">{turnedOff.to.label}</Button></Link> : <Link to="/"><Button>Go to Home</Button></Link>}>{turnedOff?.why ?? askAdmin}</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
               {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
               <Route path="search" element={<SearchPage />} />

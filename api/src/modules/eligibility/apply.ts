@@ -1,5 +1,6 @@
 // What an answer may do to the record. It stamps the verification and fills details that are empty. Anything that differs from
 // what is on file, or puts the coverage in doubt, becomes an open coverage change for a person (reviews.ts).
+import { finishedSql, newestSql } from './latest.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -64,7 +65,7 @@ async function disagreement(ctx: Ctx, memberId: string, payer: Row, a: Answer): 
   const other = str(payer.type) === 'medi_cal_ffs' ? 'medi_cal_mcp' : 'medi_cal_ffs';
   const [r] = await query<{ status: string; plan: string | null; payer: string; service_date: string }>(
     `select c.status, c.managed_care_plan as plan, coalesce(p.short_name, p.name) as payer, to_char(c.service_date, 'YYYY-MM-DD') as service_date from o_eligibility_check c join o_payer p on p.id = c.payer_id
-      where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and p.type = $3 and c.status in ('active', 'inactive', 'not_found') and c.test_check is not true and date_trunc('month', c.service_date) = date_trunc('month', $4::date) order by c.run_at desc limit 1`, [ctx.agency.id, memberId, other, a.serviceDate]);
+      where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} and p.type = $3 and c.status in ('active', 'inactive', 'not_found') and date_trunc('month', c.service_date) = date_trunc('month', $4::date) order by ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, other, a.serviceDate]);
   if (!r) return null; const name = str(payer.short_name) || str(payer.name); const [state, plan] = other === 'medi_cal_ffs' ? [{ status: r.status, plan: r.plan, name: r.payer }, { status: a.status, name }] : [{ status: a.status, plan: a.summary?.managedCarePlan ?? null, name }, { status: r.status, name: r.payer }];
   if (state.status === 'active' && plan.status === 'active' && state.plan && !plain(state.plan).includes(plain(plan.name)) && !plain(plan.name).includes(plain(state.plan))) return `The state shows the plan ${state.plan}, and ${plan.name} says the member is enrolled there.`;
   if (state.status !== 'active' && plan.status === 'active') return `${plan.name} says the member is active, and the state says Medi-Cal is not.`;

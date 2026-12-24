@@ -2,6 +2,7 @@
 // screen or route tries it (a stage bar click, a form, an import, the case engine). Each gate names what is missing
 // in plain words, so the person knows what to do next. The research's decision points: eligible? (p2 b_eligdec),
 // agreed and consent recorded? (p4 c_eng, d_sign or d_nosign), then enrolled (p4 d_enroll). The authorization (p5) follows enrollment.
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { hasAgreed } from './engagement.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { badRequest } from '../../lib/errors.js';
@@ -51,7 +52,7 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
   // answer must be from the 30 days before. Days are the agency's own, so a check at 5 PM Pacific is today's check.
   if (await asksCoverage(query, agencyId, rules, episode.payer_id)) {
     const checks = await query<{ active: boolean | null; run_at: string }>(
-      `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by run_at desc limit 1`,
+      `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and ${finishedSql('c')} and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by ${newestSql('c')} limit 1`,
       [agencyId, memberId, on]);
     const latest = checks[0];
     if (!latest) gap('coverage', 'coverage has not been checked');

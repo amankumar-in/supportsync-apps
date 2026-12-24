@@ -169,6 +169,9 @@ const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),
 ];
 
+/** The permission a page of the menu names, for the words of a closed page. */
+export const permissionOfPage = (pathname: string): PageDef['permission'] => [...AREAS, ...SALES_AREAS, ...ADMIN].flatMap((a) => a.pages).find((p) => p.path?.split('?')[0] === pathname)?.permission;
+
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false, off: string[] = []): NavArea[] {
   return (company ? SALES_AREAS : AREAS).map((area) => {
     const pages = area.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);

@@ -335,3 +335,4 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-summary { padding-inline-start: var(--ss-24); }
 .tk-summary li { margin-bottom: var(--ss-8); }
 .tk-summary li > span, .tk-summary-note { color: var(--ant-color-text-secondary); }
+.tk-more.ant-btn { margin: 2px 8px 6px; padding-inline: 8px; }

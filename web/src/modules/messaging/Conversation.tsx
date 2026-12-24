@@ -300,7 +300,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         )}
       </div>
       <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} />
-      <Composer key={id} ref={composer} detail={detail} boot={boot} onSent={() => void changed()} onTyping={setTyping} canSend={canEdit} />
+      <Composer key={id} ref={composer} detail={detail} boot={boot} onSent={() => void changed()} onTyping={setTyping} canSend={canEdit} onCall={() => setDialog('log')} />
 
       <SnoozeDialog open={dialog === 'time'} title="Send at" ok="Save" onClose={() => setDialog(null)} onPick={(iso) => (moving ? move(moving, iso) : undefined)} />
       <ForwardPanel detail={detail} m={passOn} onClose={() => setPassOn(null)} onDone={() => void changed()} />
