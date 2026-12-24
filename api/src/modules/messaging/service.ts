@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { addressLine, contactOf } from '../setup/brand.js';
 import { memberContentSql } from './member-content.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
@@ -622,17 +623,18 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
   const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
+  const mailing = contactOf(agency).mailing; const postal = channel === 'email' && (input.recipients ?? 1) > 1 ? addressLine(mailing?.street ? mailing : (agency as { address?: Record<string, string> | null }).address) || null : null;
   const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
-    agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl,
+    agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl, postal,
   }) : null;
   if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
-    outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice));
+    outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice, postal));
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
   const topic = use?.topic ?? input.topic ?? topicOf(purpose); const agreed = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper') ? await agreementFacts(agency.id, person, channel, address) : null; const onNumber = agreed !== null && restsOnNumber(agreed, topic);
   const agreement = agreed ? agreementProblem(agreed, topic, settings.givenTopics, outside!.body, onNumber ? await mayCost(agency.id, address!) : null) : null;
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, subject: channel === 'email' ? outside?.subject : null, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
-    urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
+    urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason }, postal,
     agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,

@@ -24,6 +24,7 @@ import { DayInput } from '../DayInput';
 import { Nothing, Page, Section, Status as Tag } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { toneOf } from '../../ui/tone';
+import { zoneName } from '../../modules/calendar/time';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
@@ -97,7 +98,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
           <Section title="Details">
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
               { key: 'k', label: 'Type', children: kindName }, { key: 's', label: 'Web address name', children: d.agency.slug }, { key: 'l', label: 'Legal name', children: d.agency.legal_name || 'Not recorded' }, { key: 'n', label: 'NPI', children: d.agency.npi || 'Not recorded' },
-              { key: 'z', label: 'Time zone', children: d.agency.timezone.replace('_', ' ') }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' },
+              { key: 'z', label: 'Time zone', children: zoneName(d.agency.timezone) }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' },
               ...(d.info.trialEndsOn ? [{ key: 'e', label: 'End date', children: formatDate(d.info.trialEndsOn) }] : []),
             ]} />
           </Section>

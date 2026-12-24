@@ -36,6 +36,7 @@ function DaySheet() {
   const [group, setGroup] = useState<'time' | 'staff'>('time');
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
   const [q, setQ] = useState('');
+  const site = params.get('site');
   const phone = usePhone();
   const now = useNow();
   const host = useCalHost();
@@ -96,6 +97,7 @@ function DaySheet() {
     if (filter === 'in_session' && e.status !== 'in_session') return false;
     if (filter === 'done' && !['completed', 'no_show'].includes(e.status)) return false;
     if (filter === 'cancelled' && !(isCancelled(e) || e.status === 'rescheduled')) return false;
+    if (site && e.site_id !== site) return false;
     if (q.trim()) { const t = q.trim().toLowerCase(); return [e.title, e._labels?.member_id, e._labels?.staff_id, e._labels?.appointment_type_id].some((x) => x?.toLowerCase().includes(t)); }
     return true;
   });
@@ -128,6 +130,7 @@ function DaySheet() {
           <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
         </Space.Compact>
         <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
+        {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
           options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
@@ -136,7 +139,7 @@ function DaySheet() {
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
-        {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv`}>Download</Button>}
+        {can('data.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
       </>}
     >
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}

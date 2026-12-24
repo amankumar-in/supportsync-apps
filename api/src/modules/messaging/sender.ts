@@ -213,6 +213,15 @@ async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' |
   const rows = await query<OutboxRow>(`select id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by from outbox_message where provider_id = $1 limit 1`, [providerId]);
   const row = rows[0];
   if (!row) return false;
+  // A dead address, or a person who marked the email as unwanted, gets no more email (SCRM-154).
+  const stop = row.channel === 'email' && status === 'failed' ? /unwanted/i.test(error ?? '') ? 'complaint' : /bounced/i.test(error ?? '') ? 'bounce' : null : null;
+  if (stop && row.to_address) {
+    const address = row.to_address.toLowerCase();
+    await inAgency(row.agency_id, async () => {
+      await query(`insert into msg_optout (agency_id, channel, address, opted_out_at, keyword, source) values ($1,'email',$2,$3,$4,$4) on conflict do nothing`, [row.agency_id, address, now(), stop]);
+      await query(`update o_contact set email_opt_out = true, updated_at = $3 where agency_id = $1 and lower(email) = $2 and deleted_at is null`, [row.agency_id, address, now()]);
+    });
+  }
   if (row.status === 'delivered' || (row.status === status && status !== 'failed')) return true;
   await inAgency(row.agency_id, () => finish({ ...row, meta: row.meta ?? {} }, status, { error }));
   return true;

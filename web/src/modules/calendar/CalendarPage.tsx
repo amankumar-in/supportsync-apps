@@ -101,6 +101,8 @@ function Calendar() {
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
   const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
   const title = phone ? phoneTitle(shown, range, date) : rangeTitle(shown, range, date, false);
+  /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
+  const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
   const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
 
   const [railOpen, setRailOpen] = useState<boolean>(filters.rail_open !== false);
@@ -281,7 +283,7 @@ function Calendar() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable || target.closest('.ant-modal, .ant-drawer, .ant-popover, .ant-select-dropdown, .ant-picker-dropdown')) return;
       const k = e.key;
       const views: Record<string, ViewKey> = { '1': 'day', d: 'day', '2': 'week', w: 'week', '3': 'month', m: 'month', '4': 'custom', x: 'custom', '5': 'schedule', a: 'schedule', '6': 'year', y: 'year' };
-      if (views[k]) { e.preventDefault(); go(views[k]!, date); return; }
+      if (views[k]) { e.preventDefault(); pickView(views[k]!); return; }
       switch (k) {
         case 'c': e.preventDefault(); createAt('appointment'); break;
         case 't': e.preventDefault(); go(view, today); break;
@@ -367,6 +369,7 @@ function Calendar() {
           <div className="cal-empty-hint" role="note">
             <Typography.Text type="secondary">No entries{mode === 'days' ? ` on ${shortDate(date)}` : ''}</Typography.Text>
             {hours.data?.working_hours?.[boot!.me.id] === null && <Typography.Text type="secondary"> · <a onClick={() => navigate('/calendar/availability')}>Set working hours</a></Typography.Text>}
+            {canCreate && <Typography.Text type="secondary"> · <a onClick={() => host.newEntry({ kind: 'appointment', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), staff_id: boot!.me.id })}>Add appointment</a></Typography.Text>}
           </div>
         ) : null}
       />
@@ -448,7 +451,7 @@ function Calendar() {
             </Space.Compact>
           )
         ) : null}
-        <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => go(key as ViewKey, date) }}>
+        <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => pickView(key as ViewKey) }}>
           <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown

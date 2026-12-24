@@ -227,12 +227,12 @@ export const itemWords = (link: string, lang: Lang, count = 1) => {
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
-export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null): string => {
+export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null, postal?: string | null): string => {
   const stop = lang === 'es' ? unsubscribeUrl ? `Para no recibir más correos, abra ${unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : unsubscribeUrl ? `To stop getting email from us, open ${unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
-  return `${name}\n${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
+  return `${name}\n${postal ? `${postal}\n` : ''}${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
 };
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
-export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
+export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; postal?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
   const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
@@ -244,7 +244,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
     return { subject: null, body: text };
   }
-  const footer = `\n\n--\n${emailFoot(name, lang, options.unsubscribeUrl, options.notice)}`;
+  const footer = `\n\n--\n${emailFoot(name, lang, options.unsubscribeUrl, options.notice, options.postal)}`;
   if (purpose === 'sensitive' || purpose === 'secure_prompt') {
     const neutral = neutralEmail(name, options.link, lang);
     return { subject: neutral.subject, body: neutral.body + footer };
@@ -326,6 +326,8 @@ export interface SendInput {
   sentLastDay: number;
   sentLastWeek: number;
   recipients?: number;
+  /** The agency's postal address, which every email to many people carries. */
+  postal?: string | null;
 }
 
 /** What to tell the person: a message that may not go at all does not also “wait until 9 a.m.” */
@@ -425,6 +427,8 @@ export function evaluateSend(input: SendInput): SendDecision {
         else if (!text.toLowerCase().includes(agency.name.trim().toLowerCase())) fail('agency_name', 'The text does not say which agency it is from.');
         else if (!/\bSTOP\b/.test(text)) fail('agency_name', 'The text does not tell the person how to opt out.');
       } else if (!/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
+      // SCRM-155: an email that goes to many names who sends it, where they are and how to stop it.
+      else if ((input.recipients ?? 1) > 1 && !input.postal) fail('agency_name', 'Add your agency’s mailing address in Setup. Every bulk email must carry it.');
       // 11. Length.
       if (!text.trim() && !nothing) fail('length', 'The message is empty.');
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
