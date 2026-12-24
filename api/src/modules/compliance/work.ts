@@ -14,6 +14,7 @@ import { MOVES_DATES, onGrievance } from './grievances.js';
 import { onIncident } from './incidents.js';
 import { syncNotices } from './notices.js';
 import { onPrivacyIncident } from './privacy.js';
+import { planTask, startRepeatingAudits } from './chart-audits.js';
 import { accessReviewDue, actionTask, askPolicies, countHeld } from './program.js';
 import { onRecordsRequest } from './requests.js';
 import { endApprovals } from '../security/sensitive-records.js';
@@ -33,6 +34,7 @@ export function installCompliance(): void {
     else if (object === 'privacy_incident' && (changes.discovered_on || changes.vendor_id || changes.phi_involved)) await syncNotices(ctx, record.id);
     else if (object === 'records_request' && (isNew || changes.received_on || changes.kind)) await onRecordsRequest(ctx, record, isNew);
     else if (object === 'corrective_action' && isNew) await actionTask(ctx, record);
+    else if (object === 'corrective_plan' && (isNew || (record.status === 'open' && (changes.assignee_id || changes.due_on)))) await planTask(ctx, record);
   });
 }
 
@@ -48,6 +50,8 @@ export async function openItems(ctx: Ctx, mine: boolean): Promise<OpenItem[]> {
       union all select 'privacy_incident', t.id, t.number, 'Privacy incident', t.stage, 'privacy_stage', (case when t.stage = 'reported' then agency_day($1, t.triage_due) when t.notice_due is not null and coalesce(t.decision, 'breach') = 'breach' and t.stage <> 'review' then t.notice_due else t.review_due end)::text, t.assigned_to from o_privacy_incident t where ${see('assigned_to')} and t.stage <> 'closed' and t.practice is not true
       union all select 'records_request', t.id, t.number, 'Records request', t.status, 'records_status', t.due_on::text, t.assigned_to from o_records_request t where ${see('assigned_to', ' or t.second_reviewer = $2')} and t.status not in ('completed','denied','withdrawn')
       union all select 'corrective_action', t.id, t.number, t.action, t.status, 'corrective_status', t.due_on::text, t.assignee_id from o_corrective_action t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','done') and (${all ? 'true' : 't.assignee_id = $2'})
+      union all select 'corrective_plan', t.id, t.number, t.name, t.status, 'corrective_plan_status', t.due_on::text, t.assignee_id from o_corrective_plan t where t.agency_id = $1 and t.deleted_at is null and t.status = 'open' and (${all ? 'true' : 't.assignee_id = $2'})
+      union all select 'chart_audit', t.id, t.number, t.name, t.status, 'chart_audit_status', t.due_on::text, t.assignee_id from o_chart_audit t where t.agency_id = $1 and t.deleted_at is null and t.status = 'open' and (${all ? 'true' : 't.assignee_id = $2'})
       union all select 'compliance_duty', t.id, null, t.name, 'open', 'corrective_status', t.next_due::text, t.assignee_id from o_compliance_duty t where t.agency_id = $1 and t.deleted_at is null and t.active is not false and t.next_due <= $3::date and (${all ? 'true' : 't.assignee_id = $2'})
     ) x left join "user" u on u.id = x.assigned_to where ($4 is not true or x.assigned_to = $2) order by x.due_on nulls last, x.number`, [ctx.agency.id, ctx.user.id, addDays(today, 60), mine]);
   return rows.map((r) => ({ ...r, days_left: r.due_on ? Math.round((Date.parse(r.due_on) - Date.parse(today)) / 86_400_000) : null, path: pathOf(r.object, r.id) }));
@@ -94,6 +98,13 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
     await createTask(ctx, { subject: `Complete compliance duty: ${d.name}`, assignee_id: d.assignee_id, due_date: d.next_due, source: 'Compliance', source_key: key }); duties += 1;
   }
+  // A duty past its day goes to the Privacy Officer as well, once for each date.
+  for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due < $2::date`, [agencyId, today])) {
+    const boss = (await officerFor(agencyId)) === d.assignee_id ? await officerFor(agencyId, [d.assignee_id]) : await officerFor(agencyId); const key = `compliance_duty:${d.id}:${d.next_due}:late`;
+    if (!boss || boss === d.assignee_id || (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
+    await createTask(ctx, { subject: `Follow up on overdue compliance duty: ${d.name}`, assignee_id: boss, due_date: d.next_due, source: 'Compliance', source_key: key, priority: 'high' }); await notify(ctx, boss, 'A compliance duty is overdue', 'Open the compliance program to see which one.', '/compliance/program?tab=calendar'); escalated += 1;
+  }
+  await startRepeatingAudits(ctx, today);
   // A safety hold is reviewed on a schedule and is never lifted by the system.
   const holds = await query<{ id: string; number: string; care_manager: string | null; since: Date }>(
     `select m.id, m.number, (select e.care_manager_id from o_episode e where e.agency_id = $1 and e.member_id = m.id and e.deleted_at is null and e.care_manager_id is not null order by e.created_at desc limit 1) as care_manager,

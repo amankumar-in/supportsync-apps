@@ -10,7 +10,7 @@ export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review', 'funding.manage', 'grants.budget', 'contracts.manage', 'reports.approve',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign', 'rx.prepare', 'rx.prescribe', 'rx.manage', 'dv.roster', 'notes.approve_funds',
-  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'resources.manage', 'partners.manage', 'reports.approve',
+  'plan_files.send', 'plan_files.manage', 'intake.mailbox', 'reports.run_as', 'data.merge_members', 'task.extend', 'document.purge', 'forms.build', 'forms.publish', 'forms.assign', 'plan_form.attest', 'plan_form.finalize', 'episode.export_rows', 'portal.content', 'messaging.members', 'automation.build', 'automation.activate', 'resources.manage', 'partners.manage', 'reports.approve',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */
@@ -55,6 +55,12 @@ export async function keepReportApprovers(): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{reportApproversKept}', 'true'::jsonb) where not coalesce((settings->>'reportApproversKept')::boolean, false)`);
 }
 
+/** Editing a task once meant assigning, completing and canceling it too. A role an agency made keeps that; from then on the agency decides. */
+export async function keepTaskRoles(): Promise<void> {
+  await query(`update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || array['task.assign', 'task.complete', 'task.cancel']) p) from agency a where a.id = r.agency_id and not r.system and 'task.edit' = any(r.permissions) and not coalesce((a.settings->>'taskRolesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{taskRolesKept}', 'true'::jsonb) where not coalesce((settings->>'taskRolesKept')::boolean, false)`);
+}
+
 /** Community Relations works with partners, not with the people they refer: a referral names a member and their needs. Taken off the standard role once per agency. */
 export async function removeReferralsFromPartnerRole(): Promise<void> {
   await query(`update role r set permissions = coalesce((select array_agg(p) from unnest(r.permissions) p where p not like 'referral.%'), '{}') from agency a where a.id = r.agency_id and r.system and r.key = 'outreach_marketing' and not coalesce((a.settings->>'partnerRoleCleaned')::boolean, false)`);
@@ -71,6 +77,12 @@ export async function keepIntakeMailboxRoles(): Promise<void> {
 export async function keepPortalContentRoles(): Promise<void> {
   await query(`update role r set permissions = r.permissions || array['portal.content'] from agency a where a.id = r.agency_id and not r.system and 'conversation.view' = any(r.permissions) and not 'portal.content' = any(r.permissions) and not coalesce((a.settings->>'portalContentKept')::boolean, false)`);
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portalContentKept}', 'true'::jsonb) where not coalesce((settings->>'portalContentKept')::boolean, false)`);
+}
+
+/** Customizing once included automation rules. A role an agency made keeps both; from then on the agency decides who builds rules and who turns them on. */
+export async function keepAutomationRoles(): Promise<void> {
+  await query(`update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || array['automation.build', 'automation.activate']) p) from agency a where a.id = r.agency_id and not r.system and 'setup.customize' = any(r.permissions) and not coalesce((a.settings->>'automationRolesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{automationRolesKept}', 'true'::jsonb) where not coalesce((settings->>'automationRolesKept')::boolean, false)`);
 }
 
 /** Opening conversations once meant reading those about members. A role an agency made keeps that; from then on the agency decides. */

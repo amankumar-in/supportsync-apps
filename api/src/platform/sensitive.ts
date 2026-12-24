@@ -1,3 +1,4 @@
+import { isTrainee } from './staff-roles.js';
 // Sensitive tags: which there are, who may open them, and what is open for a request. One tagging system for three rule sets: substance use treatment
 // records (42 CFR Part 2), California sensitive services (Civil Code 56.05, 56.101), and what a minor consented to alone (Health and Safety Code 123115).
 // The database itself keeps a tagged record back and seals its words (db/tags.ts). Everything about access is decided here, so that the contents can
@@ -15,7 +16,7 @@ import { assistantScope } from '../modules/assistant/scope.js';
 import { audit } from './audit.js';
 import { registerDdl, tableOf } from './ddl.js';
 import { definePicklist, getObject } from './registry.js';
-import { grantedTags, isTraineeRole, TRAINEE_SQL } from './trainee-grants.js';
+import { grantedTags, TRAINEE_SQL } from './trainee-grants.js';
 
 export const SENSITIVE_TAGS = { sensitive_service: 'Sensitive service', abortion: 'Abortion', part2: 'Substance use treatment (Part 2)', minor_consent: 'Minor consent', hiv: 'HIV', mental_health: 'Mental health' } as const;
 export type SensitiveTag = keyof typeof SENSITIVE_TAGS;
@@ -44,7 +45,7 @@ registerDdl(
  *  the daily check then ends it and tells the person (security/sensitive-records.ts). */
 export async function approvedTags(ctx: Ctx, /** Whom it is about: a trainee is let in to one member at a time, by their supervisor. */ memberId?: string | null): Promise<SensitiveTag[]> {
   if (assistantScope()) return []; if (ctx.support) return ctx.support.tags;
-  if (isTraineeRole(ctx.role)) { const has = memberId ? await grantedTags(ctx.agency.id, ctx.user.id, memberId, agencyToday(ctx)) : []; return TAG_KEYS.filter((t) => has.includes(t)); }
+  if (isTrainee(ctx)) { const has = memberId ? await grantedTags(ctx.agency.id, ctx.user.id, memberId, agencyToday(ctx)) : []; return TAG_KEYS.filter((t) => has.includes(t)); }
   const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = any($3::uuid[]))`, [ctx.agency.id, ctx.user.id, heldIds(ctx), agencyToday(ctx)]);
   return TAG_KEYS.filter((t) => { const own = rows.find((r) => r.tag === t && r.user_id); return own ? own.approved === true : rows.some((r) => r.tag === t && r.approved === true); });
 }
@@ -98,7 +99,7 @@ export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<voi
   const id = request.headers['x-restricted-open'] ?? (request.method === 'GET' ? (request.query as Record<string, unknown> | undefined)?.restricted_open : undefined); if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || assistantScope() || NEVER.test(request.url)) return;
   const [o] = await query<TagOpening>(`select * from tag_opening where id = $1 and agency_id = $2 and user_id = $3 and ended_at is null`, [id, ctx.agency.id, ctx.user.id]); const at = now();
   if (!o || endsAt(o) <= at) return;
-  const [about] = o.member_id || !o.record_id || !isTraineeRole(ctx.role) ? [] : await openTags('opening', () => query<{ member_id: string | null }>(`select to_jsonb(t) ->> 'member_id' as member_id from ${tableOf(getObject(o.object!)!)} t where t.id = $1 and t.agency_id = $2`, [o.record_id, ctx.agency.id]));
+  const [about] = o.member_id || !o.record_id || !isTrainee(ctx) ? [] : await openTags('opening', () => query<{ member_id: string | null }>(`select to_jsonb(t) ->> 'member_id' as member_id from ${tableOf(getObject(o.object!)!)} t where t.id = $1 and t.agency_id = $2`, [o.record_id, ctx.agency.id]));
   const may = await approvedTags(ctx, o.member_id ?? about?.member_id); const mine = o.tags.filter((t) => may.includes(t)); const tags = openFrom(mine, placeOf(request));
   if (tags.length < mine.length && (await query(`update tag_opening set outside_at = $2 where id = $1 and outside_at is null returning 1`, [o.id, at])).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_refused', object: o.object ?? 'member', recordId: o.record_id ?? o.member_id!, summary: 'Refused: restricted records kept closed outside California', ip: ctx.ip, userAgent: ctx.userAgent });
   if (!tags.length) return;

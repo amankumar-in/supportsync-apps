@@ -41,6 +41,8 @@ export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow;
 }
 
 const key = (memberId: string) => ['sticky-notes', memberId];
+/** The alerts on a chart, for every screen about the member. */
+export const useAlerts = (memberId?: string) => (useQuery({ queryKey: key(memberId ?? ''), enabled: Boolean(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) }).data?.notes ?? []).filter((n) => n.is_alert);
 export function StickyNotes({ memberId }: { memberId: string }) {
   const { can, picklist } = useMeta(); const canEdit = can('member.edit'); const { message } = App.useApp(); const client = useQueryClient();
   const { data } = useQuery({ queryKey: key(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) });

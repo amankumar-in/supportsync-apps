@@ -1,7 +1,7 @@
 // Mileage and expenses. A person enters them, with the appointment they drove to when there is one, and sends them for approval; an
 // approver decides and exports the approved ones. An expense paid by a grant can be posted to that grant's budget when approved.
 // Precedent: BambooHR and Expensify expense entry. The mileage rate is the agency's own; none is assumed.
-import { isTraineeRole } from '../../platform/trainee-grants.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
@@ -34,7 +34,7 @@ export async function expenses(ctx: Ctx) {
     team.length ? query<Row>(`${SELECT} and e.user_id = any($2::text[]) and e.status <> 'draft' and (e.status = 'submitted' or e.date >= $3::date) order by e.date desc limit 2000`, [ctx.agency.id, team, addDays(today, -400)]) : [], sources(ctx), programs(ctx),
     ctx.can('grant_budget_line.view') ? query<Record<string, unknown>>(`select id, grant_id, code, name from o_grant_budget_line where agency_id = $1 and deleted_at is null order by position nulls last, name`, [ctx.agency.id]) : [],
   ]);
-  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, cost_codes: await costCodes(ctx.agency.id), cost_defaults: await costDefaults(ctx.agency.id), rates: s.mileage, budget_lines: isTraineeRole(ctx.role) ? [] : lines };
+  return { on: s.expenses, today, mine, team: others, is_approver: team.length > 0, can_export: ctx.can('time.manage'), sources: funding, programs: programList, cost_codes: await costCodes(ctx.agency.id), cost_defaults: await costDefaults(ctx.agency.id), rates: s.mileage, budget_lines: isTrainee(ctx) ? [] : lines };
 }
 /** The person's own past in-person appointments, to fill a mileage entry from. An approver reads the entry, so it says "Member's home", never the address or the name. */
 export async function trips(ctx: Ctx) {

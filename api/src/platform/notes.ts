@@ -15,7 +15,12 @@ registerDdl(
 );
 registerNotificationEvent({ key: 'record.mention', group: 'Records', label: 'Someone mentions me in a note', defaults: { push: true, email: 'daily' } });
 
-const KEPT = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li', 'a', 'p', 'div', 'br']);
+const KEPT = new Set(['b', 'strong', 'i', 'em', 'u', 's', 'ul', 'ol', 'li', 'a', 'p', 'div', 'br', 'h3', 'h4', 'pre', 'code', 'table', 'tbody', 'thead', 'tr', 'td', 'th', 'img', 'span']);
+/** Marks that start a line of their own in the plain words. */
+const LINES = ['p', 'div', 'li', 'ul', 'ol', 'h3', 'h4', 'pre', 'table', 'tr'];
+const attr = (rest: string, name: string): string => { const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i').exec(rest); return plain(m?.[1] ?? m?.[2] ?? '').trim(); };
+/** A mention of a person or a record is kept as its ID. A record's name is never stored: each reader is shown only what they may see (TASK-009). */
+const REF = /^(member|task|episode|referral|user):[0-9A-Za-z_-]{6,64}$/;
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 const plain = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, d?: string, x?: string, n?: string) => {
   if (n) return NAMED[n.toLowerCase()] ?? all;
@@ -25,23 +30,35 @@ const safe = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').repla
 
 /** Formatted text built again from its words and the few allowed marks, so nothing else that was sent is kept, and the same as plain text. */
 export function readNote(html: string): { text: string; html: string | null } {
-  let text = ''; let out = ''; let marked = false; const open: string[] = []; const lists: Array<number | null> = [];
+  let text = ''; let out = ''; let marked = false; const open: string[] = []; const lists: Array<number | null> = []; let hidden = false;
   const line = () => { if (text && !text.endsWith('\n')) text += '\n'; };
   for (const [part] of html.replace(/<(script|style|iframe|object|svg|template)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<!--[\s\S]*?-->/g, '').matchAll(/<\/?[a-z][^>]*>|[^<]+|</gi)) {
     const tag = /^<(\/?)([a-z][a-z0-9]*)\b([^>]*)>$/i.exec(part);
-    if (!tag) { const words = plain(part); text += words; out += safe(words); continue; }
+    if (!tag) { if (hidden) continue; const words = plain(part); text += words; out += safe(words); continue; }
     const name = tag[2]!.toLowerCase(); if (!KEPT.has(name)) continue;
     if (name === 'br') { text += '\n'; out += '<br>'; continue; }
+    if (name === 'img') {
+      // A picture is one of the files on record, fetched with the reader's own access; an address from outside is never kept.
+      const file = attr(tag[3]!, 'data-doc'); if (tag[1] || !/^[0-9a-f-]{36}$/i.test(file)) continue;
+      text += '[Image]'; marked = true; out += `<img data-doc="${file}" alt="Image">`; continue;
+    }
     if (tag[1]) {
       const at = open.lastIndexOf(name); if (at < 0) continue;
-      while (open.length > at) { const was = open.pop()!; out += `</${was}>`; if (was === 'ul' || was === 'ol') lists.pop(); if (['p', 'div', 'li', 'ul', 'ol'].includes(was)) line(); }
+      while (open.length > at) { const was = open.pop()!; out += `</${was}>`; if (was === 'ul' || was === 'ol') lists.pop(); if (LINES.includes(was)) line(); if (was === 'td' || was === 'th') text += ' '; if (was === 'a') hidden = false; }
       continue;
     }
-    let mark = `<${name}>`;
-    if (name === 'a') { const href = plain(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag[3]!)?.slice(1).find(Boolean) ?? '').trim(); if (!/^(https?:|mailto:|tel:)/i.test(href)) continue; mark = `<a href="${safe(href)}">`; }
-    if (['p', 'div', 'ul', 'ol', 'li'].includes(name)) line(); else marked = true;
+    let mark = `<${name}>`; const ref = name === 'a' || name === 'span' ? attr(tag[3]!, 'data-ref') : '';
+    if (name === 'span' && !REF.test(ref)) continue;
+    if (name === 'a') {
+      if (REF.test(ref) && !ref.startsWith('user:')) { const word = `@${ref.split(':')[0]}`; out += `<a data-ref="${ref}">${word}`; text += word; marked = true; hidden = true; open.push('a'); continue; }
+      const href = attr(tag[3]!, 'href'); if (!/^(https?:|mailto:|tel:)/i.test(href)) continue; mark = `<a href="${safe(href)}">`;
+    }
+    if (name === 'span') mark = `<span data-ref="${ref}">`;
+    if (name === 'ul' && attr(tag[3]!, 'data-check')) mark = '<ul data-check="list">';
+    const ticked = name === 'li' && attr(tag[3]!, 'data-done') === 'yes'; if (ticked) mark = '<li data-done="yes">';
+    if (LINES.includes(name)) line(); if (!['p', 'div', 'ul', 'ol', 'li'].includes(name)) marked = true;
     if (name === 'ul') lists.push(null); if (name === 'ol') lists.push(0);
-    if (name === 'li') { marked = true; const n = lists.at(-1); if (typeof n === 'number') { lists[lists.length - 1] = n + 1; text += `${n + 1}. `; } else text += '- '; }
+    if (name === 'li') { marked = true; const n = lists.at(-1); if (typeof n === 'number') { lists[lists.length - 1] = n + 1; text += `${n + 1}. `; } else text += ticked ? '- (done) ' : '- '; }
     open.push(name); out += mark;
   }
   while (open.length) out += `</${open.pop()!}>`;

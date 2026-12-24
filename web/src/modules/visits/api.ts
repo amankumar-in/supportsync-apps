@@ -8,8 +8,8 @@ export interface TwoLang { en: string; es: string }
 export interface Features { chat: boolean; screenShare: boolean; guests: boolean; reactions: boolean; whiteboard: boolean; breakouts: boolean; recording: boolean; captions: boolean; files: boolean; snapshots: boolean }
 export interface PublicInfo {
   state: 'early' | 'open' | 'expired' | 'ended' | 'used' | 'personal'; agency: string; phone: string | null; logoUrl?: string | null; logoNamed?: boolean; withName?: string | null; opensAt?: string; start?: string; timeZone?: string;
-  needsPasscode?: boolean; locked?: boolean; guestRole?: string | null; consent?: { text: TwoLang; kind: 'video' | 'audio' } | null; waitingMessage?: TwoLang; closingMessage?: TwoLang;
-  /** A picture or a video to look at while waiting. */ waitingMedia?: { url: string; kind: 'image' | 'video'; alt: TwoLang | string | null } | null; visitName?: TwoLang | null; saveChat?: boolean;
+  needsPasscode?: boolean; dialIn?: { number: string; pin: string } | null; locked?: boolean; guestRole?: string | null; consent?: { text: TwoLang; kind: 'video' | 'audio' } | null; waitingMessage?: TwoLang; closingMessage?: TwoLang;
+  /** A picture or a video to look at while waiting. */ backgrounds?: Array<{ url: string; name: string }>; waitingMedia?: { url: string; kind: 'image' | 'video'; alt: TwoLang | string | null } | null; visitName?: TwoLang | null; saveChat?: boolean;
   features?: Features; iceServers?: IceServer[]; /** A staff member's own link: the visits that are open now. */ open?: Array<{ room: string; start: string }>;
 }
 export interface LogEntry { id: number | string; at: string; kind: string; label: string | null; role: string | null; user_id: string | null; how: string | null; device: string | null; detail: Record<string, unknown> | null; correction_of: number | string | null }
@@ -22,6 +22,7 @@ export interface GroupMember { id: string; name: string; /** The name they joine
 export interface VisitView {
   /** The members of a group visit, each with their own checks. */ group: { members: GroupMember[]; hidden: number; unknown: Array<{ id: string; name: string; inside: boolean }>; eventRef: string; topic: string; rollCallAt: string | null; session: { id: string; number: string; status: string } | null } | null;
   id: string; place: 'video' | 'phone' | 'in_person'; people: Person[]; byHand: { start: string; minutes: number; phone: string; people: Person[]; byName: string; at: string } | null; here: Here | null;
+  /** Phone visits: the agency's line and the calls placed through it. */ line: { mode: 'live' | 'simulated' | 'off'; number: string | null; myPhone: string; calls: Array<{ status: string; at: string; by: string; seconds: number | null }> } | null;
   status: 'not_started' | 'open' | 'ended'; modality: 'video' | 'audio_only'; locked: boolean; hasPasscode: boolean; startedAt: string | null; endedAt: string | null;
   appointment: { id: string; occurrence: string | null; title: string; start: string; end: string; timeZone: string; status: string; staffId: string | null; staffName: string | null; noteId: string | null };
   member: { id: string; number: string; name: string; language: string | null; interpreterNeeded: boolean; safetyHold: boolean; call: { phone: string | null; notes: string[]; why: string | null }; lastKnownPlace: string | null; emergencyContacts: Array<{ name: string; relationship: string | null; phone: string | null }> } | null;
@@ -37,7 +38,7 @@ export interface VisitView {
   log: LogEntry[]; times: Array<{ seat: string; name: string; role: string | null; how: string | null; device: string | null; seconds: number; inside: boolean }>;
   observers: Array<{ user_id: string; name: string; purpose: string; agreed: unknown }>; private: boolean;
   media: { provider: string; label: string; topology: string; maxParticipants: number; relay: boolean; checkServers: IceServer[] };
-  settings: { quickReplies: string[]; features: Features; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number; saveChat: boolean; interpreter: { name: string; phone?: string | null; email?: string | null; instructions?: string | null } | null };
+  settings: { quickReplies: string[]; features: Features; endWarningMinutes: number; lateAfterMinutes: number; identifiersRequired: number; saveChat: boolean; interpreter: { name: string; phone?: string | null; email?: string | null; instructions?: string | null } | null; backgrounds: Array<{ url: string; name: string }> };
   can: { host: boolean; cosign: boolean };
 }
 export interface VisitNote { id: string; number: string; status: string; signedAt: string | null; author: string | null }
@@ -113,6 +114,7 @@ export interface NoteDraft {
   id: string; kind: 'note' | 'summary'; status: 'making' | 'ready' | 'failed' | 'approved' | 'rejected' | 'expired'; stage: 'listening' | 'writing' | 'checking' | null; problem: string | null; started_at: string; made_at: string | null; expires_at: string | null;
   member_id: string | null; template: { id: string; name: string } | null; look: Look; banner: string | null; content: DraftContent | null; check: Array<{ section: string; label: string; text: string; why: string | null; from: string[] }>;
   notice: string | null; safety: string | null; edit_class: string | null; decided_by: string | null; decided_at: string | null; rating: 'good' | 'bad' | null; note_id: string | null; sent_at: string | null;
+  /** What the billing rules would bill this session as; null when nothing is billed or the session has no member of its own. */ billing: { code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null;
 }
 export interface Wishes { instructions: string; learn: boolean; habits?: string | null; length: Look['length'] | null; style: Look['style'] | null; person: Look['person'] | null; template: string | null }
 export interface DraftView {

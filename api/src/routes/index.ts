@@ -20,6 +20,7 @@ import '../modules/records/record-page.js';
 import '../modules/records/search.js';
 import '../platform/bulk.js';
 import '../modules/records/list-work.js';
+import '../modules/crm/activity-list.js';
 import { installCampaigns } from '../modules/crm/campaigns.js';
 import '../modules/crm/message-timeline.js';
 import { installHiddenDuplicates } from '../modules/crm/convert.js';

@@ -11,7 +11,7 @@ import { aiSettings } from './settings.js';
 import { closedToAi, generate, readerOf, type Material } from './generate.js';
 
 type Row = Record<string, any>;
-export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'billing' | 'month';
+export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter' | 'template' | 'task' | 'billing' | 'month';
 export { ownWords };
 
 export async function memberFor(ctx: Ctx, id: unknown): Promise<{ member: Row | null; pronouns: boolean }> { if (!id) return { member: null, pronouns: true }; const m = await getRecord(ctx, 'member', String(id)); return { member: { first_name: m.preferred_name || m.first_name, last_name: m.last_name, pronouns: m.pronouns ?? null, language: (m._labels as Row)?.language ?? m.language ?? null }, pronouns: Boolean(m.pronouns) }; }
@@ -50,6 +50,11 @@ interface Input { goals?: TickedGoal[] | null; place: Place; record_id?: string 
 /** What each place gives the AI, and what it asks for. Read with the person's own access. */
 async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string }> {
   const need = (p: string) => { if (!ctx.can(p)) throw forbidden(); };
+  // Reusable wording is about no member: only the person's own words go, and the merge fields come back as they were.
+  if (i.place === 'template') {
+    need('conversation.edit'); if (!i.words) throw fieldError('words', 'Write or say a few words first.');
+    return { m: { pronouns: true, data: { agency: ctx.agency.name, words_of_the_staff_member: i.words, kind_of_message: i.around } }, ask: 'Write reusable message wording in plain language from the staff member’s words, in the language of those words, warm and direct, at most five short sentences. Keep every {{field}} exactly as written and add none. No health details, no advertising, promise nothing that the words do not say.' };
+  }
   if (i.place === 'note') {
     need('note.edit'); const n = await getRecord(ctx, 'note', i.record_id!); if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const { member, pronouns } = await memberFor(ctx, n.member_id); const plan = await planOf(ctx, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[]));
     return { m: { pronouns, data: { member, note: { type: (n._labels as Row)?.type ?? n.type, service_date: n.service_date, contact_method: (n._labels as Row)?.contact_method ?? n.contact_method, participants: n.participants, duration_minutes: n.duration_minutes }, care_plan: plan, other_sections_of_this_note: i.around, words_of_the_staff_member: i.words } }, ask: `Write the section "${i.label}" of a service note. Use care_plan to name goals, objectives and open actions correctly and to say what comes next. Goals ticked on this note come first. Never say that something in the plan was done or discussed unless the staff member’s words or another section say so. ${i.words ? 'Turn the staff member’s own words into clear sentences and keep every fact in them.' : 'They wrote no words for it. Draw it only from the other sections of this note.'} Write only what belongs in this section, from the staff member's side. Name the member by first name. What happened is in the past tense and in simple sentences. ${/plan|next/i.test(i.label) ? 'This section says what will be done next: who does what, and by when if a date is given. ' : ''} If the note says nothing for this section, return an empty text.` };
@@ -75,6 +80,10 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
     const last = i.record_id ? await query(`select direction, channel, body, created_at from msg_message where agency_id = $1 and thread_id = $2 and direction in ('in', 'out') order by created_at desc limit 8`, [ctx.agency.id, i.record_id]) : []; if (!i.words && !last.length) throw fieldError('words', 'Write or say a few words first.');
     return { m: { pronouns, data: { member, agency: ctx.agency.name, staff_first_name: ctx.user.name.split(' ')[0], conversation_oldest_first: last.reverse(), words_of_the_staff_member: i.words } }, ask: 'Write a short message to the member in plain language, at most five short sentences, warm and direct, in the language of the staff member’s words, or else of the member’s last message. No health details beyond what the member wrote. Promise nothing that the words do not say. When the answer needs a fact that is not here, leave a gap in square brackets for the staff member.' };
   }
+  if (i.place === 'task') {
+    need('task.edit'); if (!i.words) throw fieldError('words', 'Write or say a few words first.'); const t = i.record_id ? await getRecord(ctx, 'task', i.record_id) : null; const { member, pronouns } = await memberFor(ctx, t ? t.member_id : i.member_id);
+    return { m: { pronouns, data: { member: member ? { first_name: member.first_name, pronouns: member.pronouns } : null, task: t ? { subject: t.subject, due: t.due_date } : null, words_of_the_staff_member: i.words } }, ask: 'Write the description of a task for the colleague who does it, from the staff member\u2019s own words: what is to be done and what they need to know, in a few short sentences or lines. Add nothing that the words do not say.' };
+  }
   if (i.place === 'compliance') { if (!i.words) throw fieldError('words', 'Write or say a few words first.'); return { m: { pronouns: true, data: { words_of_the_staff_member: i.words, item: i.around } }, ask: `Write "${i.label}" for a compliance record: neutral, factual and in the past tense, from the staff member's own words. No blame, no opinion, no legal conclusion.` }; }
   if (!i.words) throw fieldError('words', 'Write or say a few words first.'); const { member, pronouns } = await memberFor(ctx, i.member_id); return { m: { pronouns, data: { member, agency: ctx.agency.name, words_of_the_staff_member: i.words, letter: i.around } }, ask: `Write "${i.label}" of a letter in plain language that an eighth grader can read, from the staff member's own words.` };
 }
@@ -86,7 +95,7 @@ const LONG = 8000;
 defineAction({
   name: 'write_with_ai', title: 'Write with AI', effect: 'read', permission: [], description: 'Writes one long text field from the person’s own words and what the record holds. Nothing is saved.',
   input: z.object({
-    place: z.enum(['note', 'form', 'referral', 'message', 'compliance', 'letter', 'billing', 'month']).describe('Where the field is.'), record_id: z.uuid().nullish().describe('The record that is open.'), member_id: z.uuid().nullish().describe('The member it is about.'),
+    place: z.enum(['note', 'form', 'referral', 'message', 'compliance', 'letter', 'template', 'task', 'billing', 'month']).describe('Where the field is.'), record_id: z.uuid().nullish().describe('The record that is open.'), member_id: z.uuid().nullish().describe('The member it is about.'),
     field: z.string().max(120).describe('Key of the field.'), label: z.string().max(200).describe('Name of the field on the screen.'), words: z.string().max(LONG, 'This is too long to rewrite. Use at most 8,000 characters.').describe('What the person typed or said.'), goals: z.array(z.object({ goal_id: z.uuid(), progress_note: z.string().max(4000).nullish(), status: z.string().max(60).nullish(), progress_pct: z.number().nullish() })).max(30).nullish().describe('Care plan goals ticked on the note, as they stand on the screen.'), around: z.record(z.string().max(120), z.string().max(LONG)).nullish().describe('Other fields on the screen as they stand.'),
     how: z.enum(['write', 'shorter', 'again']).describe('Write it, write it shorter, or write it another way.'), before: z.string().max(LONG).nullish().describe('The text it wrote before.'),
   }),

@@ -111,3 +111,5 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Outgoing referrals `/referrals-out` with its tabs, `/referrals-out/:id`, New referral, secure link | 2026-12-24 | web, phone, tablet; dark | |
 | Agreements, routes and partner users on an organization; `/admin/referrals` | 2026-12-24 | web, phone, tablet; dark | |
 | Partner pages: secure link, partner sign-in, their list, a referral, New referral | 2026-12-24 | walked from the code to the answer on web and phone; dark | Outsiders see these |
+| Approvals `/approvals` (For me, Asked by me, Finished, Scheduling, Reports), the request panel, reassigning, the notice on a record; Approval processes `/setup/approvals` | 2026-12-24 | Every list, panel and dialog on web and phone in light, lists and panels in dark and on tablet | |
+| Pregnancy and transition pages `/clinical/pregnancies/:id`, `/clinical/hospital-follow-ups/:id` (supports, notice to plan, decision on the case); services of a program; Accept referral | 2026-12-24 | Pages and dialogs on web and phone in light, main ones in dark and on tablet; words read twice by a second reader | |

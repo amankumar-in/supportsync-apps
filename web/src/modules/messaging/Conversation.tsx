@@ -204,7 +204,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
-    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, ...(can('take.away') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" /> }] : []), { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
+    { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, ...(can('feature.print') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" /> }] : []), { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
@@ -303,7 +303,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       <MergeDialog open={dialog === 'merge'} onClose={() => setDialog(null)} target={t} onDone={() => void changed()} />
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
       <TaskDialog open={dialog === 'task' || dialog === 'calltask'} call={dialog === 'calltask'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
-      <MemberTodoDialog open={dialog === 'todo'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
+      <MemberTodoDialog open={dialog === 'todo'} onClose={() => setDialog(null)} threadId={id} member={t.member_id ? { id: t.member_id, name: t.member_name ?? t.person_name ?? 'Member' } : null} onDone={() => void changed()} />
       <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
       <Modal title="Mark as spam" width={480} open={dialog === 'spam'} onCancel={() => setDialog(null)} okText="Mark as spam" onOk={() => { setDialog(null); void patch({ spam: true, blockSender: blockToo }, 'Moved to spam'); }} destroyOnHidden>
         <Checkbox checked={blockToo} onChange={(e) => setBlockToo(e.target.checked)}>Block {sender?.phone ? formatPhone(sender.phone) : sender?.email ?? 'the sender'}. Later messages go to spam.</Checkbox>

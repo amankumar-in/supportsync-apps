@@ -156,6 +156,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const email = `zz.away.${Date.now()}@example.test`;
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Away', date_of_birth: '1982-01-01', status: 'active', email, ok_email: true });
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    await db.query(`insert into msg_agreement (agency_id, person_object, person_id, member_id, channel, address, basis, how, agreed_on, created_at) values ($1,'member',$2,$2,'email',$3,'number_given','told',current_date,now()) on conflict do nothing`, [agencyId, member.id, email]); await db.query(`update msg_agreement set how = 'told' where person_id = $1 and channel = 'email'`, [member.id]);
     const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST away' });
     const para = (text: string) => ({ type: 'doc' as const, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
     await settings.saveUserSetting(agencyId, people.agency_admin!, { signature_doc: para('Main sign'), signature: 'Main sign', reply_signature_doc: para('Short sign') });
@@ -259,5 +260,40 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const rows = await db.query<{ body: string; outside_body: string | null; staff: string | null }>(`select m.body, m.outside_body, (select o.meta->>'staff_body' from outbox_message o where o.meta->>'message_id' = m.id::text limit 1) as staff from msg_message m where m.meta ? 'secure' and m.agency_id = $1`, [(await ctxOf('agency_admin')).agency.id]);
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect({ body: r.body.includes('/secure/'), outside: (r.outside_body ?? '').includes('/secure/'), staff: (r.staff ?? '').includes('/secure/') }).toEqual({ body: false, outside: false, staff: false });
+  });
+
+  it('runs a rule when staff add a label, and sets the reply target it names', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const admin = await ctxOf('agency_admin');
+    await db.query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_at) values ($1,'ZZTEST tagged',1,true,'{"trigger":"tagged","tags":["ride"]}','{"tags":["seen by rule"],"replyMinutes":30}', now())`, [agencyId]);
+    await svc.updateThread(admin, threadId, { addTags: ['ride'] });
+    const [t] = await db.query<{ tags: string[]; target: string }>(`select tags, custom->>'target_minutes' as target from o_conversation where id = $1`, [threadId]);
+    expect(t!.tags).toContain('seen by rule'); expect(t!.target).toBe('30');
+  });
+
+  it('matches a time of day that runs over midnight, and the kind of contact', async () => {
+    const { matchAssignRule } = await import('../../src/modules/messaging/rules.js');
+    const rule = { id: 'r', name: 'n', active: true, position: 1, when: { fromTime: '17:00', toTime: '08:00', kinds: ['member'] }, then: {} };
+    const facts = { channel: 'sms', body: '', hasMember: true, kind: 'member' };
+    expect(matchAssignRule([rule], { ...facts, time: '23:30' })).toBeTruthy();
+    expect(matchAssignRule([rule], { ...facts, time: '12:00' })).toBeNull();
+    expect(matchAssignRule([rule], { ...facts, time: '23:30', kind: 'lead' })).toBeNull();
+  });
+
+  it('puts several people in the To line and an organization on the email', async () => {
+    const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const org = await engine.createRecord(admin, 'organization', { name: 'ZZTEST Clinic', email: 'front@zztest-clinic.example.test' }, {});
+    const { findCopies } = await import('../../src/modules/messaging/email.js');
+    const r = await findCopies(admin, [{ object: 'organization', id: org.id, to: true }, { userId: people.intake_coordinator! }]);
+    expect(r.problems).toEqual([]); expect(r.copies.map((c) => Boolean(c.to))).toEqual([true, false]);
+  });
+
+  it('sends words a person typed by text only after the member agreed to unencrypted texts', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Typed', date_of_birth: '1980-01-01', status: 'active', phone: '(805) 555-0181', ok_to_text: true }, {});
+    const t = await svc.createThread(admin, { memberId: m.id, person: { object: 'member', id: m.id }, subject: 'ZZTEST ride' });
+    const ask = () => svc.sendMessage(admin, t.id, { channel: 'sms', body: 'We can help with the ride.', dryRun: true });
+    expect((await ask()).reasons.join(' ')).toContain('not encrypted');
+    await db.query(`insert into msg_text_detail (agency_id, member_id, how, language, words, shown_at, shown_by) values ($1,$2,'told','english','ZZTEST warning', now(), $3)`, [agencyId, m.id, people.agency_admin]);
+    expect((await ask()).reasons.join(' ')).not.toContain('not encrypted');
   });
 });

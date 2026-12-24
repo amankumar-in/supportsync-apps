@@ -11,7 +11,7 @@ export const KIND_LABELS: Record<Kind, string> = {
 };
 /** The record type an accepted entry becomes. The others are kept with the original and shown for reading only. */
 export const OBJECT_OF: Partial<Record<Kind, string>> = {
-  problem: 'diagnosis', medication: 'medication', allergy: 'allergy', immunization: 'immunization', result: 'lab_result', vital: 'vital_sign', team: 'care_team_member', stay: 'transition_event', procedure: 'health_history', family: 'health_history', social: 'health_history',
+  problem: 'diagnosis', medication: 'medication', allergy: 'allergy', immunization: 'immunization', result: 'lab_result', vital: 'vital_sign', team: 'care_team_member', stay: 'transition_event', procedure: 'health_history', family: 'health_history', social: 'health_history', goal: 'care_plan_goal',
 };
 
 export interface Entry {

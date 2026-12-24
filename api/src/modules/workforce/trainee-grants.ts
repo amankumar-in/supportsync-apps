@@ -1,3 +1,4 @@
+import { isTrainee } from '../../platform/staff-roles.js';
 // Supervisors and the restricted work of their trainees: a grant to one member's restricted records or safety hold (WORK-156), and sending what a trainee prepared
 // (WORK-139). Precedent: MedTrainer and CredentialStream, where a preceptor opens one case to a student for a set time; Epic, where a student's order waits for release.
 import { z } from 'zod';
@@ -11,7 +12,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import { approvedTags, SENSITIVE_TAGS, TAG_KEYS, type SensitiveTag } from '../../platform/sensitive.js';
-import { HOLD, isTraineeRole, TRAINEE_SQL } from '../../platform/trainee-grants.js';
+import { HOLD, TRAINEE_SQL } from '../../platform/trainee-grants.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { systemCtxFor } from '../workflow/store.js';
@@ -85,7 +86,7 @@ const SENDS: Record<string, { subject: (name: string) => string }> = { referral_
 export const sendKey = (object: string, id: string) => `trainee_send:${id}:${object}`;
 /** Stops a trainee at the step that leaves the agency, and gives the step to their supervisor. */
 export async function assertMaySend(ctx: Ctx, object: keyof typeof SENDS & string, id: string): Promise<void> {
-  if (!isTraineeRole(ctx.role)) return; const record = await getRecord(ctx, object, id); const [supervisor] = (await placementOf(ctx.agency.id, ctx.user.id, agencyToday(ctx))).supervisors;
+  if (!isTrainee(ctx)) return; const record = await getRecord(ctx, object, id); const [supervisor] = (await placementOf(ctx.agency.id, ctx.user.id, agencyToday(ctx))).supervisors;
   if (!supervisor) throw forbidden('A trainee’s work is sent by their supervisor, and you have no supervisor of record.');
   await createTask(await systemCtxFor(ctx.agency), { subject: SENDS[object]!.subject(String(record.number ?? '')), assignee_id: supervisor, due_date: agencyToday(ctx), member_id: object === 'member' ? id : (record.member_id as string | null), episode_id: (record.episode_id as string | null) ?? null, source: 'Supervision', source_key: sendKey(object, id) });
   throw conflict('Your supervisor sends this. It is on their task list now.');

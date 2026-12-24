@@ -22,6 +22,8 @@ export class ApiError extends Error {
     public readonly fields: Array<{ path: string; message: string }> = [],
     /** The number of a failure of the server, which support can look up. */
     public readonly reference?: string,
+    /** What the server adds to a refusal, such as who to call. */
+    public readonly details: Record<string, unknown> = {},
   ) {
     super(message);
     this.name = 'ApiError'; // A refusal by the server is an answer, not a broken screen (lib/crash.ts).
@@ -32,6 +34,8 @@ function headers(json: boolean, extra?: HeadersInit): HeadersInit {
   const agencyId = activeAgency.get();
   return { ...(json ? { 'Content-Type': 'application/json' } : {}), ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...activityHeader(), ...restrictedHeader(), ...extra };
 }
+
+const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
 
 type Init = RequestInit & { json?: unknown };
 export function api<T>(path: string, init: Init = {}): Promise<T> {
@@ -58,7 +62,8 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     noteClosed(response.status, body);
-    if (response.status === 401 && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
+    // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
+    if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
       location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
@@ -73,7 +78,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
-    throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.reference);
+    throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.reference, body?.details ?? {});
   }
   return body as T;
 }
@@ -94,24 +99,31 @@ export async function apiStream<T>(path: string, json: unknown, onEvent: (event:
   }
 }
 
+/** A file from the server, with its name. */
+async function fetchFile(path: string, json?: unknown): Promise<Response> {
+  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fetchFile(path, json); }
+    // A file that names people is handed out after the person confirmed who they are, like a signature.
+    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
+    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
+  }
+  return response;
+}
+/** The bytes of a file, to show it on the page. */
+export const fileBytes = async (path: string, json?: unknown): Promise<ArrayBuffer> => (await fetchFile(path, json)).arrayBuffer();
+
+async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name: string }> {
+  const response = await fetchFile(path, json);
+  return { blob: await response.blob(), name: /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download' };
+}
 /** Downloads a file produced by the server (exports) and saves it under the name the server gives. */
+export async function download(path: string, json?: unknown): Promise<void> {
+  const { blob, name } = await fileOf(path, json); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
+}
 /** Opens a PDF of the server in the browser's own print window, without leaving the page. */
 export async function printFile(path: string, json: unknown): Promise<void> {
   const url = URL.createObjectURL(await fileOf(path, json).then((f) => f.blob)); const frame = document.createElement('iframe'); frame.className = 'ss-print-frame'; frame.title = 'Print'; frame.src = url;
   frame.onload = () => { frame.contentWindow?.focus(); frame.contentWindow?.print(); window.setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 120_000); }; document.body.append(frame);
-}
-export async function download(path: string, json?: unknown): Promise<void> {
-  const { blob, name } = await fileOf(path, json); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url);
-}
-async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name: string }> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return fileOf(path, json); }
-    // A file that names people is handed out after the person confirmed who they are, like a signature.
-    if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fileOf(path, json); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
-    throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
-  }
-  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
-  return { blob: await response.blob(), name };
 }

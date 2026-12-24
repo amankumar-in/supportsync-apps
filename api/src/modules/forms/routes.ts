@@ -1,5 +1,6 @@
 // Routes and actions of forms beyond the builder and a single response: packets, assignments, time points, responses, the library, PDFs, and
 // filling in through a private link or the member website.
+import { refusePaper } from '../clinical/trainees.js';
 import { env } from '../../env.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { fileFor, staffFile } from './embedded.js';
@@ -166,7 +167,7 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/:id/questions-file', async (r, reply) => send(reply, await exportDictionary(await requireMember(r), idParam(r), z.object({ format: z.enum(['csv', 'xlsx']).default('csv') }).parse(r.query).format)));
   app.post('/api/forms/questions-file', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return oneFile(r, async (name, received) => readDictionary(await (await import('node:fs/promises')).readFile(received.tmpPath), name)); });
   app.get('/api/forms/:id/blank-pdf', async (r, reply) => send(reply, await blankPdf(await requireMember(r), idParam(r), z.object({ lang: z.enum(['en', 'es']).default('en') }).parse(r.query).lang)));
-  app.get('/api/forms/responses/:id/pdf', async (r, reply) => send(reply, await responsePdf(await requireMember(r), idParam(r))));
+  app.get('/api/forms/responses/:id/pdf', async (r, reply) => { const ctx = await requireMember(r); refusePaper(ctx); return send(reply, await responsePdf(ctx, idParam(r))); });
   app.get('/api/forms/responses/:id/comments', async (r) => comments(await requireMember(r), idParam(r)));
   app.get('/api/forms/blocks', async (r) => listBlocks(await requireMember(r), z.object({ kind: z.enum(['field', 'section', 'form']).optional() }).parse(r.query).kind));
   app.get('/api/forms/pdf-questions/:id', async (r) => proposeFromPdf(await requireMember(r), idParam(r)));

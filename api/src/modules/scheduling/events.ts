@@ -4,6 +4,7 @@ import { reachOf } from '../../platform/staff-roles.js';
 import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
+import { count } from '../../lib/words.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -443,8 +444,8 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   for (const id of memberIds) if (open.has(id)) names[id] = open.get(id)!;
 
   const typeId = first.appointment_type_id ?? null;
-  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null }>(
-    `select name, buffer_before, buffer_after, min_notice_minutes, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials, service_code from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
+  const [type] = typeId ? await query<{ name: string; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; requires_authorization: boolean | null; allowed_staff: string[] | null; allowed_programs: string[] | null; allowed_sites: string[] | null; allowed_rooms: string[] | null; required_credentials: string[] | null; service_code: string | null; max_advance_days: number | null }>(
+    `select name, buffer_before, buffer_after, min_notice_minutes, max_advance_days, requires_authorization, allowed_staff, allowed_programs, allowed_sites, allowed_rooms, required_credentials, service_code from o_appointment_type where agency_id = $1 and id = $2`, [agencyId, typeId]) : [];
   const [auth] = first.authorization_id ? await query<{ status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null; max_per_day: number | null; max_per_week: number | null; max_per_month: number | null }>(
     `select status, start_date, end_date, units_authorized, units_used, service_code, max_per_day::float as max_per_day, max_per_week::float as max_per_week, max_per_month::float as max_per_month from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, first.authorization_id]) : [];
   // Units count what is already used and what is already booked against the authorization, so it
@@ -525,6 +526,9 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     for (const w of relevant) out.push({ ...w, ...(c.occurrence ? { occurrence: c.occurrence } : {}), ...(w.code === 'room_double_booked' && rules.room_double_booking === 'block' ? { blocking: true } : {}) });
   }
   // A new visit with less notice than its type asks for. Recording one that has already begun is not late booking.
+  // A new visit booked further ahead than its type takes bookings for.
+  if (first.kind === 'appointment' && !first.id && Number(type?.max_advance_days) > 0 && daysBetween(parseDate(localDate(now(), tz)), parseDate(localDate(first.start, tz))) > Number(type!.max_advance_days))
+    out.push({ code: 'notice', message: `“${type!.name}” is booked no more than ${count(Number(type!.max_advance_days), 'day')} ahead.` });
   if (first.kind === 'appointment' && !first.id && Number(type?.min_notice_minutes) > 0) {
     const ahead = (first.start.getTime() - now().getTime()) / 60000;
     if (ahead > 0 && ahead < Number(type!.min_notice_minutes)) out.push({ code: 'notice', message: `“${type!.name}” needs ${noticeText(Number(type!.min_notice_minutes))} notice.` });

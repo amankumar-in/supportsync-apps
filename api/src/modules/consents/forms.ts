@@ -15,7 +15,7 @@ import { ascmiForms, type AscmiType } from '../clinical/rules.js';
 import { signableMissing } from '../documents/signable.js';
 import { fieldsUsed, parseTemplate } from '../documents/template.js';
 import { mustBeFictional } from '../platform-console/tenant-info.js';
-import { checkQuestions, CONTACT_KEY, isStateForm, OURS, STARTER_FORMS, stateEntries, stateFormNumber, STATE_FORMS, type Entry, type SignerQuestion, type Texts } from './standard.js';
+import { checkQuestions, CONTACT_KEY, FIRST_EDITIONS, isStateForm, OURS, STARTER_FORMS, stateEntries, stateFormNumber, STATE_FORMS, type Entry, type SignerQuestion, type Texts } from './standard.js';
 
 /** Languages a form can be written in. A new one needs its own frame text (standard.ts) and letters the PDF can draw. */
 export const FORM_LANGUAGES = ['english', 'spanish'] as const;
@@ -57,11 +57,11 @@ function stateQuestions(type: AscmiType): SignerQuestion[] {
 /** The entry that holds one answer's words. State forms share one Yes and one No across their questions. */
 export const answerKey = (form: Pick<ConsentForm, 'state'>, question: string, index: number) => (!form.state ? `answer_${question}_${index}` : question === CONTACT_KEY ? `contact_${index}` : index === 0 ? 'answer_yes' : 'answer_no');
 
-function wordingFor(entries: Entry[], state: boolean, language: FormLanguage, row: TextRow | undefined, source: string | null): Wording {
+function wordingFor(entries: Entry[], state: boolean, language: FormLanguage, row: TextRow | undefined, source: string | null, /** The state published this edition after the agency started with the form. */ newEdition = false): Wording {
   const english = textsOf(entries);
   const texts = language === 'english' ? english : Object.fromEntries(entries.map((e) => [e.key, row?.texts?.[e.key] ?? '']));
   const facts = { language, texts, translator_name: row?.translator_name ?? null, translator_qualification: row?.translator_qualification ?? null, publication: language === 'english' ? source : row?.publication ?? null, approved_by: row?.approved_by_name ?? null, approved_on: row?.approved_on ?? null };
-  if (language === 'english' && state) return { ...facts, status: 'approved', source: 'state' };
+  if (language === 'english' && state) return { ...facts, status: !newEdition || row?.approved_hash === approvalHash(english, null) ? 'approved' : 'changed', source: 'state' };
   const started = language === 'english' || Object.values(texts).some((t) => t.trim());
   const status: WordingStatus = !started ? 'missing' : !row?.approved_hash ? 'draft' : row.approved_hash === approvalHash(english, language === 'english' ? null : texts) ? 'approved' : 'changed';
   return { ...facts, status, source: row?.source ?? null };
@@ -73,7 +73,7 @@ const TEMPLATE_COLUMNS = `id, name, status, body, summary, what_it_means, check_
 
 function build(entries: Entry[], base: Omit<ConsentForm, 'entries' | 'wording'>, rows: TextRow[]): ConsentForm {
   const mine = rows.filter((r) => r.form_key === base.key);
-  return { ...base, entries, wording: Object.fromEntries(FORM_LANGUAGES.map((l) => [l, wordingFor(entries, base.state, l, mine.find((r) => r.language === l), base.wording_source)])) as Record<FormLanguage, Wording> };
+  return { ...base, entries, wording: Object.fromEntries(FORM_LANGUAGES.map((l) => [l, wordingFor(entries, base.state, l, mine.find((r) => r.language === l), base.wording_source, isStateForm(base.key) && base.edition !== FIRST_EDITIONS[base.key])])) as Record<FormLanguage, Wording> };
 }
 const stateForm = (key: (typeof STATE_FORMS)[number], rows: TextRow[]): ConsentForm => {
   const { number, edition } = stateFormNumber(key);
@@ -105,9 +105,13 @@ export function wordingProblem(form: ConsentForm, language: FormLanguage, draftO
   if (w.status === 'missing' || needed(form.entries).some((e) => !w.texts[e.key]?.trim())) return language === 'english' ? `${form.name} has no text.` : `${form.name} has no Spanish translation.`;
   const blanks = blanksIn(w.texts);
   if (blanks.length) return `${form.name} still has blanks to fill: ${blanks.join(', ')}.`;
+  if (form.state && language === 'english' && w.status === 'changed') return `The state published a new edition of ${form.name} (${form.edition}). An administrator approves it before anyone signs it.`;
   if (w.status !== 'approved' && !draftOk) return language === 'english' ? `The wording of ${form.name} is not approved.` : `The Spanish translation of ${form.name} is not approved.`;
   return null;
 }
+
+/** A signature on paper counts only on an edition the agency took into use. */
+export async function editionProblem(agencyId: string, key: AscmiType): Promise<string | null> { const form = await getForm(agencyId, key); return form.wording.english.status === 'changed' ? wordingProblem(form, 'english', false) : null; }
 
 /** The words of a form in one language, with the questions and answers in place. */
 export function formTexts(form: ConsentForm, language: FormLanguage): { texts: Texts; questions: SignerQuestion[]; options: string[]; answer: string | null } {
@@ -190,7 +194,7 @@ export interface ApproveInput { form_key: string; language: FormLanguage; approv
 /** Records that a named person approved these exact words. The date and name come from the agency's own paperwork. */
 export async function approveWording(ctx: Ctx, input: ApproveInput) {
   const form = await getForm(ctx.agency.id, input.form_key); const w = form.wording[input.language];
-  if (form.state && input.language === 'english') throw badRequest('The state’s English text needs no approval.');
+  if (form.state && input.language === 'english' && w.status === 'approved') throw badRequest('This edition of the state’s form is already in use.');
   if (input.approved_on > todayOf(ctx)) throw fieldError('approved_on', 'The approval date cannot be in the future.');
   const missing = needed(form.entries).filter((e) => !w.texts[e.key]?.trim());
   if (missing.length) throw fieldError(`texts.${missing[0]!.key}`, `${missing[0]!.label} is required.`);

@@ -30,6 +30,8 @@ export interface MessagingSettings {
   inboundEmail: string | null;
   /** Stands under every email from staff, for example a confidentiality notice. The agency's own words. */
   emailNotice: string | null;
+  /** Says that help in other languages is free and how to get it. Under every email and on the member website’s messages (COMM-131). Empty: off. */
+  languageNotice: string | null;
   /** Out of use: cleared at the start (clearAutoClose), and no screen sets it. */
   autoCloseDays: number | null;
   /** When the office is open, for reply targets and the after-hours reply. A team inbox may have its own. None: always open. */
@@ -46,8 +48,8 @@ export interface MessagingSettings {
 }
 
 export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
-  quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: false, requireVerified: true, maxSmsLength: 320,
-  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false, urgentEvents: {},
+  quietStart: '19:00', quietEnd: '09:00', capPerDay: 1, capPerWeek: 3, capsConfirmed: false, givenTopics: ['appointments', 'care_notices', 'conversation'], freeTextSms: true, requireVerified: true, maxSmsLength: 320,
+  responseTargetMinutes: null, helpPhone: null, discreetName: null, secureLink: null, inboundEmail: null, emailNotice: null, languageNotice: null, autoCloseDays: null, officeHours: null, defaultLanguage: 'english', broadcastTo: [], textDetails: 'agreed', startRestores: false, urgentEvents: {},
 };
 
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
@@ -68,6 +70,11 @@ export async function clearAutoClose(): Promise<void> {
     await write(a.id, { autoCloseDays: null });
     await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close by themselves. They used to close after ${count(Number(a.days), 'day')} without an answer.` });
   }
+}
+/** Once: staff may write their own texts unless an administrator turns that off (COMM-110). An agency that never chose gets the setting's new start. */
+export async function freeTextOn(): Promise<void> {
+  await query(`update agency a set settings = settings #- '{messaging,freeTextSms}', updated_at = $1 where settings->'messaging'->>'freeTextSms' = 'false'
+    and not exists (select 1 from setup_change c where c.agency_id = a.id and c.kind = 'messaging' and c.after::jsonb ? 'freeTextSms')`, [now()]);
 }
 async function write(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(patch), now()]);

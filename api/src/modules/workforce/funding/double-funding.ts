@@ -1,7 +1,7 @@
 // A service that a health plan is billed for and a grant counts or pays too (BILL-261, 262). The check raises a flag, also when the plan pays after a report
 // went to the funder. One person proposes one of four outcomes and a second person decides. The product changes no claim and moves no money by itself: a claim to
 // void is voided by billing on its page, and an overpayment is the case that billing already works with.
-import { isTraineeRole } from '../../../platform/trainee-grants.js';
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
@@ -170,7 +170,7 @@ export async function closedServices(ctx: Ctx, ids: string[]): Promise<Set<strin
 export const veil = <T extends Row>(row: T): T => ({ ...row, closed: true, service_number: null, service_code: null, service_line_id: null, claim_id: null, claim_number: null, note: null });
 
 export async function listFlags(ctx: Ctx, filter: { status?: string; grantId?: string; flagId?: string; serviceId?: string; claimId?: string }) {
-  if (isTraineeRole(ctx.role)) throw forbidden('Trainees can’t access funding.'); if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
+  if (isTrainee(ctx)) throw forbidden('Trainees can’t access funding.'); if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
   const where = ['f.agency_id = $1', 'f.deleted_at is null']; const params: unknown[] = [ctx.agency.id];
   for (const [column, id] of [['grant_id', filter.grantId], ['id', filter.flagId], ['service_line_id', filter.serviceId], ['claim_id', filter.claimId]] as const) if (id) { params.push(id); where.push(`f.${column} = $${params.length}`); }
   const [counts] = await query<Record<string, number>>(`select count(*) filter (where f.status = 'open')::int as open, count(*) filter (where f.status = 'proposed')::int as proposed, count(*) filter (where f.status = 'approved')::int as approved from o_funding_flag f where ${where.join(' and ')}`, params);

@@ -1,5 +1,5 @@
 // HTTP routes shared by every record type.
-import { isTraineeRole } from './trainee-grants.js';
+import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
 import { withOwnWords } from '../lib/nouns.js';
@@ -91,10 +91,10 @@ export async function platformRoutes(app: FastifyInstance) {
       words: await agencyWords(ctx.agency.id),
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
-      role: { ...ctx.role, trainee: isTraineeRole(ctx.role) },
-      notCleared: ctx.notCleared ?? null,
+      role: { ...ctx.role, trainee: isTrainee(ctx) },
       ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
-      permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      notCleared: ctx.notCleared ?? null,
+      permissions: [...ctx.permissions, ...(isTrainee(ctx) ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,

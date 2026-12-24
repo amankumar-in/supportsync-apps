@@ -2,6 +2,9 @@
 // their history; reminders before a review; what a new authorization asks of the plan; the member's own summary; flexible funds; and the line from each
 // need to the notes and charges. Precedents: Salesforce Health Cloud (care plan tasks), the "golden thread" view of behavioral health records.
 import { assertMaySend, sendKey } from '../workforce/trainee-grants.js';
+import { taskSeenSql } from '../tasks/sensitive.js';
+import { loadPerson } from '../messaging/people.js';
+import { langOf } from '../messaging/rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -22,8 +25,9 @@ const actionKey = (id: unknown) => `care_plan_action:${String(id)}`;
 /** The tasks, referrals and money that belong to the goals of a plan, as far as this person may see them. */
 export async function workOf(ctx: Ctx, plan: Row, goals: Row[]): Promise<{ tasks: Row[]; referrals: Row[]; funds: Row[] }> {
   const lineages = goals.map((g) => String(g.lineage_id ?? g.id));
+  const taskArgs: unknown[] = [ctx.agency.id, plan.id]; const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   const [tasks, referrals, funds] = await Promise.all([
-    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null order by t.due_date nulls last`, [ctx.agency.id, plan.id]) : [],
+    ctx.can('task.view') ? query<Row>(`select t.id, t.subject, t.status, t.due_date::text as due_date, i.goal_id from o_task t join o_care_plan_intervention i on i.task_id = t.id and i.agency_id = t.agency_id where t.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and t.deleted_at is null and ${taskSeen} order by t.due_date nulls last`, taskArgs) : [],
     ctx.can('referral_out.view') && lineages.length ? query<Row>(`select r.id, r.number, r.service, r.status, r.loop_status, r.sent_on::text as sent_on, r.follow_up_date::text as follow_up_date, coalesce(r.organization_name, o.name) as organization, coalesce(g.lineage_id::text, g.id::text) as lineage from o_referral_out r join o_care_plan_goal g on g.id = r.goal_id left join o_organization o on o.id = r.organization_id
       where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and coalesce(g.lineage_id::text, g.id::text) = any($3::text[]) order by r.created_at desc`, [ctx.agency.id, plan.member_id, lineages]) : [],
     ctx.can('flex_fund.view') ? query<Row>(`select f.id, f.number, f.category, f.amount::float as amount, f.vendor, f.purpose, f.status, f.requested_on::text as requested_on, f.requested_by, f.approver_name, f.approved_at, f.decision_note, f.paid_on::text as paid_on, f.receipt_id, f.goal_id from o_flex_fund f join o_care_plan p on p.id = f.care_plan_id where f.agency_id = $1 and f.deleted_at is null and p.episode_id = $2 order by f.created_at desc`, [ctx.agency.id, plan.episode_id]) : [],
@@ -40,10 +44,11 @@ export async function afterApproval(ctx: Ctx, plan: RecordRow): Promise<void> {
   await query(`update o_task set status = 'done', completed_at = $3 where agency_id = $1 and episode_id = $2 and source_key like 'care_plan_reauth:%' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, plan.episode_id, now()]);
   const actions = await query<Row>(`select i.id, coalesce(i.lineage_id::text, i.id::text) as lineage, i.description, i.frequency, i.due_date, i.responsible_type from o_care_plan_intervention i join o_care_plan_goal g on g.id = i.goal_id
     where i.agency_id = $1 and i.care_plan_id = $2 and i.deleted_at is null and i.responsible_type in ('member', 'family') and i.status in ('planned', 'in_progress') and coalesce(g.withheld, false) = false`, [ctx.agency.id, plan.id]);
+  const spanish = langOf((await loadPerson(ctx.agency.id, 'member', String(plan.member_id)))?.language) === 'es';
   for (const a of actions) {
     // One to-do for one action, whichever version of the plan it stands in.
     if ((await query(`select 1 from portal_todo where agency_id = $1 and source_key = $2 and status <> 'cancelled'`, [ctx.agency.id, actionKey(a.lineage)])).length) continue;
-    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), source_key: actionKey(a.lineage) });
+    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: spanish ? 'De su plan de atención' : 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), source_key: actionKey(a.lineage) });
   }
 }
 /** The action as it stands in the plan in effect, or in the draft when there is none. */
@@ -67,7 +72,12 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     // A new authorization period asks for the plan again. A person starts the version; nothing is copied by itself.
     if (object === 'authorization' && record.type === 'reauthorization' && record.episode_id && record.status === 'approved' && (changes.status || type === 'created')) {
       const [plan] = await query<Row>(`select id, number, author_id from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'active' limit 1`, [ctx.agency.id, record.episode_id]);
-      if (plan) await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: `Go over care plan ${String(plan.number)} with the member and start a new version.`, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      if (plan) {
+        // The date and its source as the plan published them; without a published time the task has no date, and says so.
+        const { clockSources, renewedPlanDue } = await import('../casework/due-dates.js'); const episode = await getRecord(ctx, 'episode', String(record.episode_id), { system: true });
+        const due = await renewedPlanDue(ctx, episode, toDay(record.decision_on)); const source = (await clockSources(ctx.agency.id, episode)).care_plan_due;
+        await createTask(ctx, { subject: 'Update the care plan for the new authorization period', description: [`Go over care plan ${String(plan.number)} with the member and start a new version.`, source?.text && `${source.label === 'PLAN' ? `Health plan document${source.checked ? '' : ', not confirmed for this agency'}` : 'Source'}: ${source.text}`, !due && 'No due date: the health plan published none, or the decision date is missing.'].filter(Boolean).join('\n'), due_date: due, assignee_id: (await careManagerOf(ctx, String(record.episode_id))) ?? (plan.author_id as string | null), member_id: String(record.member_id), episode_id: String(record.episode_id), type: 'review', source: 'Care plan', source_key: `care_plan_reauth:${record.id}` });
+      }
     }
   }
 });

@@ -146,7 +146,7 @@ export function PlanFormPage() {
             <Fold title="History" summary={v.history[0] ? `${v.history[0].summary}, ${formatDateTime(v.history[0].at)}` : 'None'}><Timeline items={v.history.slice(0, 40).map((h) => ({ key: h.id, color: 'gray', content: <>{h.summary ?? h.action}<div><small>{[h.user_name ?? 'System', formatDateTime(h.at), h.reason].filter(Boolean).join(' · ')}</small></div></> }))} /></Fold>
           </Folds>
         </Columns>
-        {ask && <FormDialog v={v} ask={ask} unanswered={questions - answered} onClose={() => setAsk(null)} onDone={(next, words, to) => { setAsk(null); void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
+        {ask && <FormDialog v={v} ask={ask} onPreview={() => void file('pdf', false)} unanswered={questions - answered} onClose={() => setAsk(null)} onDone={(next, words, to) => { setAsk(null); void message.success(words); if (next) set(next); else void q.refetch(); if (to) navigate(to === 'back' ? back.to : to); }} />}
       </Page>
     </DocumentPage>
   );

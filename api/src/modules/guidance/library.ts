@@ -4,7 +4,7 @@
 // Precedent: the UpToDate and Epic Galaxy way of citing a source with its edition beside every statement.
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { agencyToday, dayIn, DEFAULT_ZONE } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -13,6 +13,8 @@ import { registerDdl } from '../../platform/ddl.js';
 
 registerDdl(
   `create table if not exists guidance_source (id uuid primary key default gen_random_uuid(), key text not null, title text not null, issuer text not null, label text not null, number text, edition text not null, language text not null default 'English', plan text, programs text[] not null default '{}', url text, checked_on date, check_due date, restricted boolean not null default false, status text not null default 'staged', sha256 text not null, pages int not null, notes text, created_by text not null, created_at timestamptz not null, approved_by text, approved_at timestamptz, retired_at timestamptz)`,
+  `alter table guidance_source add column if not exists starts_on date`,
+  `alter table guidance_source add column if not exists roles text[] not null default '{}'`,
   `create unique index if not exists guidance_source_one_active on guidance_source (key) where status = 'active'`,
   `create unique index if not exists guidance_source_file on guidance_source (key, sha256) where status <> 'retired'`,
   `create table if not exists guidance_passage (id bigserial primary key, source_id uuid not null references guidance_source(id) on delete cascade, page int not null, seq int not null, content text not null, tsv tsvector not null)`,
@@ -23,8 +25,8 @@ registerDdl(
 /** What kind of rule a source is. The label is shown with every citation. */
 export const LABELS = { law: 'Law', state: 'State policy', plan: 'Health plan', reference: 'Reference' } as const;
 export type Label = keyof typeof LABELS;
-export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null }
-const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at`;
+export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; /** Who it is meant for; empty means all staff (TELE-142). */ roles: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null; starts_on: string | null }
+const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.roles, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at, s.starts_on::text`;
 
 /** Splits a page into passages of a few paragraphs, so that a hit points at the right part of it. */
 export function passagesOf(page: string, size = 1500): string[] {
@@ -50,34 +52,55 @@ export async function stageSource(input: NewSource, file: { sha256: string; page
     return { id: s!.id, passages: passages.length };
   });
 }
-/** Puts an edition in use. The one before it stays on file and is no longer searched (TELE-144). */
-export async function activateSource(id: string, by: string): Promise<Source> {
+/** Puts an edition in use, now or from a stated day forward, never backward (CONS-238). The one before it stays on file and is
+ *  no longer searched (TELE-144). */
+export async function activateSource(id: string, by: string, from?: string | null): Promise<Source> {
+  const today = dayIn(DEFAULT_ZONE); if (from && from < today) throw badRequest('An edition starts today or later, never in the past.');
   return transaction(async (q) => {
     const [s] = await q<Source>(`select ${SHOWN} from guidance_source s where s.id = $1 for update`, [id]); if (!s) throw notFound('Source'); if (s.status === 'active') throw conflict('This edition is already in use.');
-    await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); const [done] = await q<Source>(`update guidance_source s set status = 'active', approved_by = $2, approved_at = $3, retired_at = null where s.id = $1 returning ${SHOWN}`, [id, by, now()]); return done!;
+    // A change to what is in use takes two people: whoever added the new edition cannot be the one who puts it in place of the old (CONS-236).
+    const [old] = await q<{ added: string }>(`select n.created_by as added from guidance_source n where n.id = $1 and exists (select 1 from guidance_source a where a.key = n.key and a.status = 'active')`, [id]);
+    if (old && old.added === by) throw conflict('You added this edition. Another Operator puts it in place of the one in use.');
+    if (from && from > today) {
+      const [later] = await q<Source>(`update guidance_source s set approved_by = $2, approved_at = $3, starts_on = $4, status = 'staged', retired_at = null where s.id = $1 returning ${SHOWN}`, [id, by, now(), from]); return later!;
+    }
+    await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); const [done] = await q<Source>(`update guidance_source s set status = 'active', approved_by = $2, approved_at = $3, retired_at = null, starts_on = null where s.id = $1 returning ${SHOWN}`, [id, by, now()]); return done!;
   });
+}
+/** An approval that has not taken effect can be taken back. */
+export async function cancelStart(id: string): Promise<void> { const r = await query(`update guidance_source set approved_by = null, approved_at = null, starts_on = null where id = $1 and status = 'staged' and starts_on is not null returning id`, [id]); if (!r.length) throw conflict('This edition has no start date to take back.'); }
+/** Editions whose start day has come take over. Asked before the library is read, so no job can be late. */
+async function startDue(): Promise<void> {
+  const due = await query<{ id: string; key: string }>(`select id, key from guidance_source where status = 'staged' and starts_on <= $1 order by starts_on`, [dayIn(DEFAULT_ZONE)]); if (!due.length) return;
+  await transaction(async (q) => { for (const s of due) { await q(`update guidance_source set status = 'retired', retired_at = $2 where key = $1 and status = 'active'`, [s.key, now()]); await q(`update guidance_source set status = 'active', starts_on = null where id = $1 and status = 'staged'`, [s.id]); } });
 }
 export async function retireSource(id: string): Promise<void> { const r = await query(`update guidance_source set status = 'retired', retired_at = $2 where id = $1 and status <> 'retired' returning id`, [id, now()]); if (!r.length) throw notFound('Source'); }
 export async function markChecked(id: string, on: string, due: string | null): Promise<void> { const r = await query(`update guidance_source set checked_on = $2, check_due = $3 where id = $1 and status <> 'retired' returning id`, [id, on, due]); if (!r.length) throw notFound('Source'); }
-export const allSources = (): Promise<Source[]> => query<Source>(`select ${SHOWN} from guidance_source s order by (s.status = 'staged') desc, s.status, s.issuer, s.title`);
+export const allSources = async (): Promise<Source[]> => (await startDue(), query<Source>(`select ${SHOWN} from guidance_source s order by (s.status = 'staged') desc, s.status, s.issuer, s.title`));
 
 // ---------- Search ----------
+
+/** A Social Security number, a client index number or a date of birth written out. */
+const PERSONAL = /\b\d{3}-\d{2}-\d{4}\b|\b9\d{7}[A-Z]\b|\b(?:DOB|date of birth)\s*:?\s*\d/i;
 
 /** Words the state or a plan renamed: a question in either word finds both (TELE-155). */
 const SAME: Array<[RegExp, string]> = [
   [/presumptive authorization/i, 'streamlined authorization'], [/streamlined authorization/i, 'presumptive authorization'], [/\becm\b/i, 'enhanced care management'], [/enhanced care management/i, 'ecm'], [/\bchw\b/i, 'community health worker'], [/community health worker/i, 'chw'], [/\bpofs?\b/i, 'population of focus'], [/populations? of focus/i, 'pof'],
   [/community supports?/i, 'in lieu of services'], [/lead care manager/i, 'lcm'], [/\bji\b|justice.involved/i, 'justice involved reentry'], [/\bphm\b/i, 'population health management'], [/\bmcp\b/i, 'managed care plan'], [/care plan/i, 'care management plan'],
 ];
+/** Said with the answer when the question uses a name that was changed, or means a term by another one (TELE-155). */
+const RENAMED: Array<[RegExp, string]> = [[/presumptive authorization|streamlined authorization/i, 'The September 2026 ECM Policy Guide renamed “presumptive authorization” to “streamlined authorization”. Say so in the answer.']];
 export function searchWords(question: string): string { const extra = SAME.filter(([re]) => re.test(question)).map(([, more]) => more); const words = [...new Set(`${question} ${extra.join(' ')}`.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].filter((w) => w.length > 1).slice(0, 40); return words.join(' or '); }
 export interface Hit { source_id: string; title: string; issuer: string; label: string; edition: string; page: number | null; text: string; url: string | null; checked_on: string | null; caution: string | null; link: string }
-const caution = (s: { check_due: string | null; newer: boolean }, today: string): string | null => (s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null);
+const caution = (s: { label?: Label; check_due: string | null; newer: boolean }, today: string): string | null =>
+  [s.label === 'law' ? 'Counsel has not reviewed this.' : null, s.newer ? 'A newer edition is under review.' : s.check_due && s.check_due < today ? 'The check of this source is overdue.' : null].filter(Boolean).join(' ') || null;
 
-export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[] }> {
-  const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] };
+export async function searchGuidance(ctx: Ctx, input: { question: string; plan?: string | null; program?: string | null; limit?: number }): Promise<{ hits: Hit[]; plans: string[]; ask_plan?: string; renamed?: string; not_researched?: string }> {
+  const words = searchWords(input.question); const limit = input.limit ?? 8; if (!words) return { hits: [], plans: [] }; await startDue();
   const rows = await query<Source & { page: number; content: string; rank: number; newer: boolean }>(
     `select ${SHOWN}, p.page, p.content, ts_rank_cd(p.tsv, w, 33) * (case s.label when 'reference' then 0.8 else 1 end) as rank, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer
        from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w
-      where s.status = 'active' and p.tsv @@ w and (s.plan is null or $2::text is null or s.plan = $2) and ($3::text is null or s.programs = '{}' or $3 = any(s.programs)) order by rank desc limit $4`, [words, input.plan ?? null, input.program ?? null, limit * 3]);
+      where s.status = 'active' and p.tsv @@ w and (s.plan is null or s.plan = $2) and ($3::text is null or s.programs = '{}' or $3 = any(s.programs)) order by rank desc limit $4`, [words, input.plan ?? null, input.program ?? null, limit * 3]);
   // At most three passages of one document, so that one long guide does not push out the plan's own rule.
   const seen = new Map<string, number>(); const shared = rows.filter((r) => { const n = (seen.get(r.id) ?? 0) + 1; seen.set(r.id, n); return n <= 3; }).slice(0, limit)
     .map((r): Hit => ({ source_id: r.id, title: r.title, issuer: r.issuer, label: LABELS[r.label], edition: r.edition, page: r.page, text: r.restricted ? `${r.content.slice(0, 200)}…` : r.content, url: r.url, checked_on: r.checked_on, caution: caution(r, agencyToday(ctx)), link: `/documents/guidance/${r.id}?page=${r.page}` }));
@@ -85,7 +108,18 @@ export async function searchGuidance(ctx: Ctx, input: { question: string; plan?:
     `select o.id, o.name, o.version, o.effective_on::text, o.summary, ts_headline('english', left(coalesce(t.content, o.summary, ''), 200000), w, 'MaxFragments=3, MinWords=30, MaxWords=90, StartSel="", StopSel="", FragmentDelimiter=" … "') as text
        from o_policy o left join doc_text t on t.document_id = o.document_id, websearch_to_tsquery('english', $2) w
       where o.agency_id = $1 and o.deleted_at is null and o.status = 'active' and to_tsvector('english', left(o.name || ' ' || coalesce(o.summary, '') || ' ' || coalesce(t.content, ''), 300000)) @@ w order by ts_rank_cd(to_tsvector('english', left(o.name || ' ' || coalesce(o.summary, '') || ' ' || coalesce(t.content, ''), 300000)), w, 33) desc limit 3`, [ctx.agency.id, words]) : [];
-  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))] };
+  // With no plan named, only statewide sources answer, and the person is asked which plan is meant (TELE-159). Two plans are never put into one answer.
+  const others = input.plan ? [] : (await query<{ plan: string }>(`select distinct s.plan from guidance_passage p join guidance_source s on s.id = p.source_id, websearch_to_tsquery('english', $1) w where s.status = 'active' and s.plan is not null and p.tsv @@ w order by s.plan`, [words])).map((r) => r.plan);
+  const ask = others.length ? { ask_plan: `These health plans have their own documents on this: ${others.join(', ')}. Ask the person which plan they mean, then search again with it.` } : {};
+  // A plan with none of its own documents in the library is said to be not yet researched, whatever statewide pages were found (TELE-156, 165).
+  const [held] = input.plan ? await query<{ n: number }>(`select count(*)::int as n from guidance_source where status = 'active' and plan = $1`, [input.plan]) : [];
+  const gap = held && !held.n ? { not_researched: `The library holds no documents of ${input.plan}. Say “Not yet researched” for this plan, that its work is done by hand, and how. Say nothing about this plan from memory.` } : {};
+  const renamed = RENAMED.find(([re]) => re.test(input.question))?.[1];
+  // Which edition the ECM rules follow, and that the plan's own page still shows the older one (TELE-154).
+  const edition = /cencal/i.test(input.plan ?? '') && (input.program === 'ecm' || /\bECM\b|enhanced care/i.test(input.question)) ? { edition_note: 'ECM rules here follow the September 2026 DHCS ECM Policy Guide. CenCal Health’s own page still links the August 2024 edition.' } : {};
+  // An agency policy passage that holds a person's identifier is not used (TELE-157).
+  const clean = own.filter((o) => !PERSONAL.test(o.text ?? ''));
+  return { hits: [...shared, ...clean.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask, ...gap, ...edition, ...(renamed ? { renamed } : {}) };
 }
 export async function sourcePages(id: string, page: number, count: number, today: string): Promise<{ source: Source & { caution: string | null }; pages: Array<{ page: number; text: string }> }> {
   const [s] = await query<Source & { newer: boolean }>(`select ${SHOWN}, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer from guidance_source s where s.id = $1 and s.status <> 'staged'`, [id]); if (!s) throw notFound('Source');

@@ -14,6 +14,8 @@
 .pt-tab { color: var(--ant-color-text-secondary); font-size: var(--ss-text-body); font-weight: 500; text-decoration: none; white-space: nowrap; }
 .pt-tab:hover, .pt-tab.is-on { color: var(--ss-ink); }
 .pt-tab.is-on { font-weight: 600; }
+.pt-lines { white-space: pre-line; }
+.pt-count { display: inline-block; min-width: 1.6em; margin-inline-start: 4px; padding: 0 5px; border-radius: 999px; background: var(--ant-color-error); color: var(--ant-color-bg-container); font-size: 0.75em; font-weight: 600; line-height: 1.6em; text-align: center; }
 .pt-tab:focus-visible { outline: 2px solid var(--ss-focus); outline-offset: -2px; }
 .pt-tabs .pt-tab { display: flex; align-items: center; min-height: var(--ss-48); padding: 0; border-bottom: 2px solid transparent; }
 .pt-tabs .pt-tab.is-on { border-bottom-color: var(--ss-coral); }
@@ -58,9 +60,8 @@
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }
-.pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 36px; }
+.pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 44px; }
 .pt-main .ant-btn-lg { min-height: 42px; }
-@media (max-width: 767px) { .pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 44px; } }
 .pt-ask { display: grid; gap: 8px; width: 100%; }
 .pt-list, .pt-steps, .pt-switches, .pt-thread { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 12px; }
 .pt-list li, .pt-switches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ss-line); }

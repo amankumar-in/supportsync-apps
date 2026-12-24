@@ -9,7 +9,7 @@ page.on('pageerror', (e) => errors.push('PAGEERROR ' + String(e).slice(0, 300)))
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('element.ref')) errors.push(m.text().slice(0, 200)); });
 const step = async (name, fn) => { try { await fn(); console.log('ok  ', name); } catch (e) { console.log('FAIL', name, String(e).split('\n')[0].slice(0, 200)); await page.screenshot({ path: `shots/fail_${name.replace(/\W+/g, '_')}.png` }); } };
 await page.goto(base + '/sign-in');
-await page.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL);
+await page.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL);
 await page.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
 await page.getByRole('button', { name: 'Sign in' }).click();
 await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'));

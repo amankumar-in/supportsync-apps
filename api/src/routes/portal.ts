@@ -44,30 +44,41 @@ import { sendToPerson } from '../modules/messaging/send.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
 import { safeContactProblem } from '../modules/programs/groups.js';
+import { HttpError } from '../lib/errors.js';
 import { agencyToday } from '../lib/agency-date.js';
 
 let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
 const id = z.object({ id: uuid });
 const token = z.object({ token: z.string().min(12).max(80) });
+/** A refusal to prove is an answer here, not an error: what needs proof is left out. */
+const ifProof = (error: unknown): boolean => { if (error instanceof HttpError && error.code === 'prove_again') return false; throw error; };
 const note = z.object({ note: z.string().max(1000).nullable().optional() });
 
 /** Everything the member app's first screen shows, in one answer. Each part is empty rather than an error when the
  *  person may not see it or the agency does not use it. */
 async function home(view: portal.View) {
   const quiet = async <T>(work: () => Promise<T>, empty: T): Promise<T> => work().catch(ifMissing(empty));
-  const [todos, toSign, forms, appointments, unread, fresh, balance] = await Promise.all([
+  const [todos, toSign, forms, appointments, messages, results, balance, offerTexts, documents] = await Promise.all([
     quiet(() => portal.listTodos(view), { open: [], waiting: [], sent: [], reading: [] } as Awaited<ReturnType<typeof portal.listTodos>>),
     quiet(() => wired.listToSign(view), [] as Awaited<ReturnType<typeof wired.listToSign>>),
     quiet(() => wired.listForms(view), [] as Awaited<ReturnType<typeof wired.listForms>>),
     quiet(() => wired.listAppointments(view), { available: false, upcoming: [], past: [] } as Awaited<ReturnType<typeof wired.listAppointments>>),
-    quiet(() => portal.unreadMessages(view), 0),
-    quiet(() => newResults(view), 0),
+    quiet(() => portal.newMessageLines(view), [] as Awaited<ReturnType<typeof portal.newMessageLines>>),
+    quiet(() => newResults(view), { n: 0, at: null as Date | null }),
     // What the member owes, for someone who may see bills (PORT-076). The sum itself comes from memberAccount.
     view.scopes.includes('billing') ? quiet(async () => { const b = await portalBilling(view); return b.available ? b.balance : 0; }, 0) : 0,
+    quiet(() => wired.offerTextAgreement(view), false),
+    quiet(() => wired.listDocuments(view), { available: false, documents: [] } as Awaited<ReturnType<typeof wired.listDocuments>>),
   ]);
   const visitsToAnswer = appointments.upcoming.filter((a) => a.can_confirm && a.response === 'no_reply').length;
-  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, unread, newResults: fresh, balance };
+  // What arrived and was not opened yet, newest first (COMM-240).
+  const news = [
+    ...messages.map((m) => ({ kind: 'message' as const, id: m.id, at: m.at.toISOString(), n: m.n, name: m.name })),
+    ...(documents.documents as Array<{ id: string; name: string; date: string; is_new: boolean }>).filter((d) => d.is_new).map((d) => ({ kind: 'document' as const, id: d.id, at: String(d.date), n: 1, name: d.name })),
+    ...(results.at ? [{ kind: 'result' as const, id: 'results', at: results.at.toISOString(), n: results.n, name: '' }] : []),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  return { todos: todos.open, waiting: todos.waiting, sent: todos.sent, toSign, forms, nextAppointment: appointments.upcoming[0] ?? null, appointmentsAvailable: appointments.available, visitsToAnswer, offerTexts, news, unread: messages.reduce((n, m) => n + m.n, 0), newResults: results.n, balance };
 }
 
 /** Staff who may see the member may see their app status; changing it needs the right to change the member. */
@@ -163,7 +174,11 @@ export async function portalRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
 
-  app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
+  /** Whether this sign-in showed recently enough who is there; signing in counts. */
+  const provenNow = async (request: FastifyRequest, view: portal.View) => requireProof(request, view).then(() => true, ifProof);
+  app.get('/api/portal/messages', async (request) => { const view = await portal.requireView(request); return portal.listMessages(view, await provenNow(request, view)); });
+  /** Asks who is there, so that a sensitive conversation can be read. */
+  app.post('/api/portal/messages/unlock', async (request) => { await requireProof(request, await portal.requireView(request)); return { ok: true }; });
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({
     body: z.string().max(4000), thread_id: uuid.nullable().optional(), topic: z.enum(portal.MESSAGE_TOPICS).nullable().optional(), uploads: z.array(uuid).max(5).optional(), key: z.string().max(60).nullable().optional(),
   }).parse(request.body)));
@@ -174,10 +189,10 @@ export async function portalRoutes(app: FastifyInstance) {
     return startUpload(await portal.requireView(request), null, file, true);
   });
   app.get<{ Params: { id: string } }>('/api/portal/messages/files/:id', async (request, reply) => {
-    const file = await portal.messageFile(await portal.requireView(request), uuid.parse(request.params.id));
+    const view = await portal.requireView(request); const file = await portal.messageFile(view, uuid.parse(request.params.id), await provenNow(request, view));
     return sendUpload(reply, file);
   });
-  app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
+  app.post('/api/portal/messages/read', async (request) => { const view = await portal.requireView(request); await portal.markMessagesRead(view, await provenNow(request, view)); return { ok: true }; });
 
   // Bills and payments (only where the agency has member billing on).
   app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));
@@ -321,7 +336,7 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\n${ctx.agency.name} has made an online account ready for you. To set it up, open this link and choose a password:\n\n${url}\n\nThe link works once and stops working on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
+        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}.\n\n${ctx.agency.name}`,
       });
       emailed = true;
     }
@@ -352,7 +367,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return staffQueue(ctx, z.object({ member: uuid.optional() }).parse(request.query).member ?? null);
   });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
-    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
+    const body = z.object({ task_id: uuid.nullable().optional(), kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
     reply.code(201);
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
   });
@@ -373,7 +388,7 @@ export async function portalRoutes(app: FastifyInstance) {
     return portal.staffTodoAction(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo), body.action, body.reason ?? null);
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/answer', async (request) => portal.staffAnswerTodo(await staff(request, member(request), 'edit'), await ofMember(request, 'portal_todo', request.params.todo),
-    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
+    z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional(), method: z.enum(['in_person', 'phone']).nullable().optional(), present: z.string().max(200).nullable().optional(), document_id: uuid.nullable().optional() }).parse(request.body)));
 
   const thread = z.object({ thread: z.string().min(1).max(80).default('member') });
   app.get<{ Params: { id: string } }>('/api/members/:id/portal/messages', async (request) => portal.staffMessages(await staff(request, member(request), 'view'), member(request), thread.parse(request.query).thread));

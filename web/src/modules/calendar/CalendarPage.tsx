@@ -9,7 +9,8 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
-import { useCalActions } from './actions';
+import { isLocked, useCalActions } from './actions';
+import { ServiceTypeDialog } from './ServiceTypeDialog';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
 import { act } from '../cards/data';
 import { SetSwitcher } from './ScheduleSets';
@@ -101,6 +102,8 @@ function Calendar() {
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
   const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
   const title = phone ? phoneTitle(shown, range, date) : rangeTitle(shown, range, date, false);
+  /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
+  const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
   const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
 
   const [railOpen, setRailOpen] = useState<boolean>(filters.rail_open !== false);
@@ -232,6 +235,7 @@ function Calendar() {
   const [focused, setFocused] = useState<CalEvent | null>(null);
   // Right-click on an entry: the same actions as its details, each only for a person allowed to take it.
   const reschedule = useReschedule();
+  const [serviceType, setServiceType] = useState<CalEvent | null>(null);
   const entryActions = useEventActions({ onReschedule: reschedule.open });
   const [menuFor, setMenuFor] = useState<CalEvent | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -282,7 +286,7 @@ function Calendar() {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable || target.closest('.ant-modal, .ant-drawer, .ant-popover, .ant-select-dropdown, .ant-picker-dropdown')) return;
       const k = e.key;
       const views: Record<string, ViewKey> = { '1': 'day', d: 'day', '2': 'week', w: 'week', '3': 'month', m: 'month', '4': 'custom', x: 'custom', '5': 'schedule', a: 'schedule', '6': 'year', y: 'year' };
-      if (views[k]) { e.preventDefault(); go(views[k]!, date); return; }
+      if (views[k]) { e.preventDefault(); pickView(views[k]!); return; }
       switch (k) {
         case 'c': e.preventDefault(); createAt('appointment'); break;
         case 't': e.preventDefault(); go(view, today); break;
@@ -368,6 +372,7 @@ function Calendar() {
           <div className="cal-empty-hint" role="note">
             <Typography.Text type="secondary">No entries{mode === 'days' ? ` on ${shortDate(date)}` : ''}</Typography.Text>
             {hours.data?.working_hours?.[boot!.me.id] === null && <Typography.Text type="secondary"> · <a onClick={() => navigate('/calendar/availability')}>Set working hours</a></Typography.Text>}
+            {canCreate && <Typography.Text type="secondary"> · <a onClick={() => host.newEntry({ kind: 'appointment', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), staff_id: boot!.me.id })}>Add appointment</a></Typography.Text>}
           </div>
         ) : null}
       />
@@ -395,8 +400,10 @@ function Calendar() {
     return [
       { key: 'title', type: 'group' as const, label: menuFor.access === 'busy' ? menuFor.title || 'Busy' : menuFor.title || '(No title)' },
       ...(status.length ? [{ key: 'status', label: 'Change status', children: status.map(item) }] : []),
-      ...rest.filter((a) => a.key !== 'edit').map(item),
+      ...rest.filter((a) => a.key !== 'edit' && a.key !== 'delete').map(item),
       ...(rest.some((a) => a.key === 'edit') ? [{ key: 'move', label: 'Move to another staff member or room', onClick: () => host.editEvent(menuFor.instance_id) }, item(rest.find((a) => a.key === 'edit')!)] : []),
+      ...(menuFor.kind === 'appointment' && menuFor.member_id && menuFor.can_edit && rest.some((a) => a.key === 'edit') && can('eligibility.run') ? [{ key: 'service-type', label: 'Change eligibility service type', onClick: () => setServiceType(menuFor) }] : []),
+      ...(menuFor.can_edit && menuFor.access !== 'busy' && !menuFor.external_source && (boot!.permissions.calendar_event.delete || menuFor.organizer_id === boot!.me.id) ? [{ key: 'delete', label: 'Delete', danger: true, disabled: isLocked(menuFor), onClick: () => void actions.deleteEvent(menuFor) }] : []),
     ];
   })();
 
@@ -449,7 +456,7 @@ function Calendar() {
             </Space.Compact>
           )
         ) : null}
-        <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => go(key as ViewKey, date) }}>
+        <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => pickView(key as ViewKey) }}>
           <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
@@ -458,7 +465,7 @@ function Calendar() {
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
             { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
-            ...(can('take.away') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
+            ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
@@ -526,6 +533,7 @@ function Calendar() {
         {holiday && <Typography.Paragraph>{holiday.start_date === holiday.end_date ? longDate(holiday.start_date) : `${shortDate(holiday.start_date)} – ${shortDate(holiday.end_date, true)}`} · {holiday.closed ? 'Agency closed · Online booking is off' : 'Agency open'}</Typography.Paragraph>}
       </Modal>
       {reschedule.dialog}
+      {serviceType && <ServiceTypeDialog event={serviceType} onClose={() => setServiceType(null)} />}
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} enabled={settings.keyboard_shortcuts} onToggle={(on) => void saveSettings({ keyboard_shortcuts: on })} />
       {finding && <FindOpenTime onClose={() => setFinding(false)} />}
       {trashOpen && <TrashDialog onClose={() => setTrashOpen(false)} look={look} />}

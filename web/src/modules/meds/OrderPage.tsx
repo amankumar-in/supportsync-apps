@@ -115,7 +115,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
       {todo.above}
       <Columns side={<>
         {todo.beside}
-        {paper && can('take.away') && <Side title="Printed forms"><div className="md-stack"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
+        {paper && can('feature.print') && <Side title="Printed forms"><div className="md-stack"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
         {(d.received.length > 0 || d.standing || d.next_orders.length > 0) && <Side title="Linked records"><ul className="md-links">
           {d.received.map((x) => <li key={x.id}><Link to={`/clinical/outside-records/${x.id}`}>Received file {x.number}</Link><span>{[x.sender, formatDateTime(x.received_at)].filter(Boolean).join(' · ')}</span></li>)}
           {d.standing && <li><Link to={`/orders/${d.standing.id}`}>Standing order {d.standing.number}</Link></li>}

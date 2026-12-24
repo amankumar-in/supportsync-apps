@@ -106,7 +106,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
           { key: 'xlsx', label: 'Excel with labels', onClick: () => get('xlsx', 'labels') }, { key: 'xlsxc', label: 'Excel with codes', onClick: () => get('xlsx', 'codes') },
           { key: 'pdf', label: 'PDF', onClick: () => get('pdf', 'labels') },
         ]} />}
-        {tab === 'summary' && can('take.away') && <Button onClick={() => window.print()}>Print summary</Button>}
+        {tab === 'summary' && can('feature.print') && <Button onClick={() => window.print()}>Print summary</Button>}
       </>} />
       <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'table', label: `Responses (${table.data?.total ?? 0})` }, { key: 'summary', label: 'Summary' }]} />
       <div className="clb-filters cl-no-print">

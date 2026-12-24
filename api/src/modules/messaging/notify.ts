@@ -40,6 +40,7 @@ registerNotificationEvent({ key: 'template.waiting', group: 'Message templates',
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
+registerNotificationEvent({ key: 'chat.reply', group: 'Staff chat', label: 'Someone replies in a chat thread I am part of', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
 registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
 
@@ -84,12 +85,12 @@ export async function notify(agencyId: string, userId: string | null | undefined
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
-        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null]);
+        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id, severity) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null, input.urgent ? 'urgent' : 'normal']);
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, `Something needs your attention in SupportSync.\n\nOpen it: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: something needs your attention`, `Something needs your attention in SupportSync.\n\nSign in to review: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;

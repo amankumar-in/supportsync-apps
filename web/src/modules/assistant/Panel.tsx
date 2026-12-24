@@ -4,19 +4,21 @@
 import { Icon } from '../../ui/Icon';
 import { ArrowUpOutlined, AudioOutlined, CheckOutlined, ClockCircleOutlined, CloseOutlined, EllipsisOutlined, LoadingOutlined, PaperClipOutlined, PlusOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Input, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
+import { App, Button, Checkbox, Dropdown, Input, Select, Skeleton, Tag, Tooltip, type InputRef } from 'antd';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 import '../../styles/assistant.css';
 import { api, ApiError } from '../../lib/api';
+import { act } from '../cards/data';
 import { formatDate, fromNow } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { startSpeechCapture, type SpeechCapture } from '../visits/speechCapture';
 import { DateInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { complete, type Answer, type Ask as CardAsk, type Shown } from './browser';
-import type { CardHere, CardStep, Chat, Item, Question, StepItem } from './useChat';
+import { ABOUT_KEY, aboutRules, type CardHere, type CardStep, type Chat, type Item, type Question, type StepItem } from './useChat';
 import { Words } from './Words';
+import { AnswerReport } from './AnswerReport';
 
 export interface Overview { problem: string | null; dictation: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
@@ -161,6 +163,13 @@ function History({ list, onOpen, onChanged }: { list: Overview['conversations'];
   );
 }
 
+const PANEL_WIDTH = 'supportsync.assistant.width';
+/** Between a narrow column and half the screen, and remembered on this device. */
+const widen = (panel: HTMLElement | null, width: number) => {
+  const w = Math.round(Math.max(340, Math.min(width, window.innerWidth / 2)));
+  panel?.style.setProperty('--as-width', `${w}px`); localStorage.setItem(PANEL_WIDTH, String(w));
+};
+
 /** What people ask most on the kind of page that is open. */
 function ideasFor(path: string): string[] {
   if (/^\/o\/member\//.test(path)) return ['Summarize this member’s last three notes', 'What is due for this member?', 'Start a care plan from the notes'];
@@ -168,6 +177,21 @@ function ideasFor(path: string): string[] {
   if (path.startsWith('/calendar')) return ['What is on my calendar tomorrow?', 'Find a free hour this week', 'Who did not show up this week?'];
   if (/^\/(plan-forms|forms)\/[0-9a-f-]{36}/.test(path)) return ['Fill in this form from the record', 'What is missing on this form?'];
   return ['What is due today?', 'Which of my members have no contact this month?', 'Start a note for a member'];
+}
+
+const PROGRAM_CHOICES = [{ value: 'ecm', label: 'Enhanced Care Management' }, { value: 'cs', label: 'Community Supports' }, { value: 'behavioral_health', label: 'Behavioral health' }, { value: 'foster', label: 'Foster care' }, { value: 'billing', label: 'Billing' }, { value: 'privacy', label: 'Privacy' }];
+/** Which health plan and program a question about rules is about (TELE-183). */
+function AboutRules() {
+  const [about, setAbout] = useState(aboutRules);
+  const q = useQuery({ queryKey: ['assistant', 'guidance-plans'], queryFn: () => act<{ sources: Array<{ plan: string | null }> }>('list_guidance_sources', {}), staleTime: 600_000 });
+  const plans = [...new Set((q.data?.sources ?? []).map((s) => s.plan).filter((p): p is string => Boolean(p)))].sort();
+  const save = (next: ReturnType<typeof aboutRules>) => { setAbout(next); try { localStorage.setItem(ABOUT_KEY, JSON.stringify(next)); } catch { /* kept for this visit only */ } };
+  return (
+    <div className="as-about">
+      <Select size="small" variant="borderless" allowClear popupMatchSelectWidth={false} aria-label="Health plan for rule questions" placeholder="Any health plan" value={about.plan ?? undefined} onChange={(v?: string) => save({ ...about, plan: v ?? null })} options={plans.map((p) => ({ value: p, label: p }))} />
+      <Select size="small" variant="borderless" allowClear popupMatchSelectWidth={false} aria-label="Program for rule questions" placeholder="Any program" value={about.program ?? undefined} onChange={(v?: string) => save({ ...about, program: v ?? null })} options={PROGRAM_CHOICES} />
+    </div>
+  );
 }
 
 function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation: boolean; asking: boolean; dropped: { files: FileList } | null }) {
@@ -211,6 +235,7 @@ function Composer({ chat, dictation, asking, dropped }: { chat: Chat; dictation:
         </div>
       </div>
       <p className="as-care">AI can be wrong. Check its work.</p>
+      <AboutRules />
     </div>
   );
 }
@@ -222,8 +247,14 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
   useEffect(() => { if (follow.current) end.current?.scrollIntoView({ block: 'end' }); }, [chat.items, chat.live, chat.working, chat.busy, chat.steps]);
   const refreshList = () => void client.invalidateQueries({ queryKey: ['assistant'] });
   const [dropped, setDropped] = useState<{ files: FileList } | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => { const saved = Number(localStorage.getItem(PANEL_WIDTH)); if (saved) widen(panel.current, saved); }, []);
   return (
-    <aside className="as-panel" aria-label="Assistant" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDropped({ files: e.dataTransfer.files }); } }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
+    <aside ref={panel} className="as-panel" aria-label="Assistant" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDropped({ files: e.dataTransfer.files }); } }} onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) onClose(); }}>
+      <div className="as-resize" role="separator" aria-orientation="vertical" aria-label="Width of the assistant" tabIndex={0}
+        onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId) && panel.current) widen(panel.current, panel.current.getBoundingClientRect().right - e.clientX); }}
+        onKeyDown={(e) => { const step = e.key === 'ArrowLeft' ? 40 : e.key === 'ArrowRight' ? -40 : 0; if (step && panel.current) { e.preventDefault(); widen(panel.current, panel.current.getBoundingClientRect().width + step); } }} />
       <header className="as-head">
         <span className="as-spark"><Spark /></span><h2>Assistant</h2><span className="ss-toolbar-spacer" />
         <Tooltip title="New conversation"><Button type="text" icon={<PlusOutlined />} aria-label="New conversation" onClick={() => { chat.open(null); setPast(false); follow.current = true; }} /></Tooltip>
@@ -241,7 +272,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
                   if ('steps' in b) { const next = blocks[i + 1]; const after = blocks[i + 2]; const card = [next, after].some((x) => x && 'item' in x && x.item.kind === 'confirm'); return <Steps key={b.key} items={b.steps} working={i === blocks.length - 1 && !chat.live ? chat.working : null} card={card} />; }
                   const x = b.item;
                   if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
-                  if (x.kind === 'text') return <Words key={b.key} text={x.text} />;
+                  if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
                   if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
                   if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;

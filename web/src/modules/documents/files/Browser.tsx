@@ -168,7 +168,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(can('document.purge') ? [{ type: 'divider' as const }, { key: 'purge', label: 'Delete permanently', danger: true, onClick: () => purge([doc.id]) }] : []),
   ] : [
     { key: 'open', label: 'Open', onClick: () => setPreview(docs.findIndex((d) => d.id === doc.id)) },
-    ...(can('take.away') ? [{ key: 'download', label: 'Download', onClick: () => void download([doc.id]) }] : []),
+    ...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download([doc.id]) }] : []),
     ...(canEdit ? [{ key: 'share', label: 'Share', onClick: () => setSharing({ type: 'file', id: doc.id, name: doc.name }) }] : []),
     { key: 'details', label: 'Details', onClick: () => setDetails({ id: doc.id }) },
     { key: 'comments', label: 'Comments', onClick: () => setDetails({ id: doc.id, tab: 'comments' }) },
@@ -247,7 +247,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   ) : (
     <div className="dx-name-cell">
       <button type="button" className="dx-name" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
-        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}
+        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
       </button>
       {((!compact && signing(row)) || phone) && <span className="dx-line">{!compact && signing(row) && <Status tone={signing(row)!.tone}>{signing(row)!.label}</Status>}{phone && <small>{[row.member_name, row.category && (option('document_category', row.category)?.label ?? row.category), formatDate(trash ? row.deleted_at : row.updated_at)].filter(Boolean).join(' · ')}</small>}</span>}
       {snippet(row)}
@@ -344,7 +344,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
             </>
           ) : (
             <>
-              {can('take.away') && <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>}
+              {can('feature.print') && <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>}
               {!scope.record && canEdit && <Button size="small" onClick={() => setMoving({ ids: selected, as: 'move' })}>Move</Button>}
               {canEdit && selected.length === 1 && picked[0] && <Button size="small" onClick={() => setSharing({ type: 'file', id: picked[0]!.id, name: picked[0]!.name })}>Share</Button>}
               {canEdit && <Button size="small" onClick={() => { form.setFieldsValue({ tag: '' }); setTagging(selected); }}>Add tag</Button>}

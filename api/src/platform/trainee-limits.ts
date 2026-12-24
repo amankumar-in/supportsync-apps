@@ -1,8 +1,8 @@
 // Somebody in training prints, downloads and exports nothing about members (WORK-133), whatever an additional role or a copied role would allow. Reading on the
 // screen stays, with their name across the page (web/src/shell/AppShell.tsx). One check for every route and named action, so that a new file route is covered
-// by its address; the web hides the buttons with `can('take.away')`.
+// by its address; the web hides the buttons with `can('feature.print')`.
 import { HttpError } from '../lib/errors.js';
-import { isTraineeRole } from './trainee-grants.js';
+import { isTrainee } from './staff-roles.js';
 
 /** Addresses that answer with paper or a file. */
 const FILES = /\/(?:print|pdf|zip|csv|packet|copy|copy-sheet|cover-sheet|requisition|labels|sheet|worksheet|proof-pack|export|download|original|transcript|report|[\w-]+\.(?:csv|xlsx|ics|pdf))(?:\/|$)/;
@@ -23,9 +23,9 @@ export function takesAway(url: string, userId: string): boolean {
   return FILES.test(path);
 }
 export function assertTraineeStays(role: { key: string; based_on?: string | null }, url: string, userId: string): void {
-  if (isTraineeRole(role) && takesAway(url, userId)) throw new HttpError(403, 'trainee_files', TRAINEE_FILES);
+  if (isTrainee({ role }) && takesAway(url, userId)) throw new HttpError(403, 'trainee_files', TRAINEE_FILES);
 }
 /** The same for an action that runs without its address, such as one from the assistant. */
 export function assertTraineeAction(ctx: { role: { key: string; based_on?: string | null } }, name: string): void {
-  if (isTraineeRole(ctx.role) && ACTIONS.test(name)) throw new HttpError(403, 'trainee_files', TRAINEE_FILES);
+  if (isTrainee(ctx) && ACTIONS.test(name)) throw new HttpError(403, 'trainee_files', TRAINEE_FILES);
 }

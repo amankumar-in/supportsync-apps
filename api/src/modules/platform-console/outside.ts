@@ -10,10 +10,21 @@ export type Door = 'text' | 'email' | 'call' | 'fax' | 'plan_files' | 'claims' |
 
 /** Read from the database each time: a caller may hold a row from before the agency changed. A question that fails is passed on, and nothing leaves. */
 export async function reachesOutside(agencyId: string, door: Door): Promise<boolean> {
+  // A development or staging server reaches nobody, whatever its agencies are marked (CONS-253). Set ENVIRONMENT on such a server.
+  // This only ever holds back: the list of approved test addresses (MAIL_TEST_RECIPIENTS) is decided in messaging/sender.ts, after this.
+  // One exception, only where the server says SALES_EMAIL=on: the email of SupportSync's own workspace to people who asked about the product.
+  const held = Boolean(process.env.ENVIRONMENT && process.env.ENVIRONMENT !== 'production');
+  if (held && !(door === 'email' && process.env.SALES_EMAIL === 'on')) return false;
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); if (!agency) return false;
+  if (held) return ownWorkspace(agency);
   if (!isFictionalOnly(agency)) return true;
   // SupportSync's own workspace holds no members. It writes to the people who ask about the product.
-  return ['text', 'email'].includes(door) && platformInfo(agency).kind === 'production' && platformInfo(agency).company;
+  return ['text', 'email'].includes(door) && ownWorkspace(agency);
+}
+const ownWorkspace = (agency: { settings: Record<string, unknown> }): boolean => platformInfo(agency).kind === 'production' && platformInfo(agency).company;
+/** SupportSync's own sales workspace. It holds no members, so no agreement about members' information stands between it and the email service. */
+export async function isSalesWorkspace(agencyId: string): Promise<boolean> {
+  const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); return Boolean(agency) && ownWorkspace(agency!);
 }
 /** `vendor`: the outside company that carries it, by service and key. It must be approved in the register (processors.ts); a payer or plan that is asked directly is none. */
 export async function beforeLeaving(agencyId: string, door: Door, vendor?: { service: Service; provider: string }): Promise<void> {
@@ -22,10 +33,4 @@ export async function beforeLeaving(agencyId: string, door: Door, vendor?: { ser
 }
 export async function vendorProblem(agencyId: string, service: Service, provider: string): Promise<string | null> {
   const [agency] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [agencyId]); return agency ? processorProblem(agency, service, provider.trim().toLowerCase()) : 'The agency was not found.';
-}
-
-/** The only emails a demo or practice agency really sends: its own staff's way in. Never to a member or helper. */
-export async function isStaffSignIn(row: { kind: string | null; user_id: string | null; agency_id: string }): Promise<boolean> {
-  if (row.kind === 'staff_invitation' || row.kind === 'invitation') return true;
-  return row.kind === 'password_reset' && Boolean(row.user_id) && (await query(`select 1 from membership where user_id = $1 and agency_id = $2`, [row.user_id, row.agency_id])).length > 0;
 }

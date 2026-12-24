@@ -1,6 +1,7 @@
 // What hangs off one staff member elsewhere in the product: the cases they lead, their open tasks, coming
 // appointments, recent video visits and notes. Shown on the staff profile, so a profile is the way in to a person's
 // work and each of these records links back to the person.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -22,6 +23,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
   if (userId !== ctx.user.id && person.supervisor_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You can view your own work and the work of staff you supervise.');
   const agency = ctx.agency.id;
   const at = now();
+  const taskArgs: unknown[] = [agency, userId]; const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   const has = (object: string, permission: string) => Boolean(getObject(object)) && ctx.can(permission);
   const [cases, tasks, appointments, visits, notes, noteCounts] = await Promise.all([
     has('episode', 'episode.view') ? query<Record<string, unknown>>(
@@ -30,7 +32,7 @@ export async function staffWork(ctx: Ctx, userId: string) {
         where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
     has('task', 'task.view') ? query<Record<string, unknown>>(
       `select t.id, t.subject, t.status, t.priority, t.due_date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_task t left join o_member m on m.id = t.member_id
-        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') order by t.due_date asc nulls last limit 50`, [agency, userId]) : [],
+        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') and ${taskSeen} order by t.due_date asc nulls last limit 50`, taskArgs) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select e.id, e.title, e.start_at, e.end_at, e.status, e.location_type, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_calendar_event e left join o_member m on m.id = e.member_id
         where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 100`, [agency, userId, at]) : [],

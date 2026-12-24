@@ -1,5 +1,6 @@
 // Starting a note: member, episode, type, template, date, place and authorization, filled from where it was started and from
 // what the person chose last time. "quick" is the short path for a phone. Precedent: Epic's Haiku quick note.
+import { BookAppointment } from '../../calendar/MemberAppointments';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -12,6 +13,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Head, MoreActions, Nothing, Notice, Page } from '../../../ui/Page';
 import { cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useToday, type FormRow } from '../api';
 import { memberPath } from '../shared';
+import { TraineeWords } from '../supervision/TraineeAccess';
 import type { NoteRow } from './data';
 import '../../../styles/notes.css';
 
@@ -19,7 +21,7 @@ interface Last { type?: string; contact_method?: string; place_of_service?: stri
 const lastOf = (key: string): Last => { try { return JSON.parse(localStorage.getItem(key) ?? '{}') as Last; } catch { return {}; } };
 
 interface Values {
-  member_id?: string; episode_id?: string | null; type?: string; service_date?: string; template_form_id?: string; contact_method?: string | null; place_of_service?: string | null;
+  member_id?: string; episode_id?: string | null; type?: string; service_date?: string; template_form_id?: string; contact_method?: string | null; place_of_service?: string | null; site_id?: string | null;
   authorization_id?: string | null; encounter_status?: string; narrative?: string; start_time?: string | null; end_time?: string | null; duration_minutes?: number | null;
 }
 
@@ -37,8 +39,9 @@ export function NewNote() {
   const programId = String(episodes.data?.find((e) => e.id === episodeId)?.program_id ?? '');
   const templates = useClinical<{ forms: FormRow[]; default_template_id: string | null }>(['note-templates', type ?? '', programId], !quick && type ? `/note-templates?noteType=${encodeURIComponent(type)}${programId ? `&programId=${programId}` : ''}` : null);
   const authorizations = useRecords('authorization', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }, { field: 'status', op: 'in', value: ['approved', 'partial'] }], pageSize: 20 }, Boolean(episodeId) && !quick && can('authorization.view'));
-  const settings = useClinicalSettings();
+  const settings = useClinicalSettings(); const sites = useRecords('site', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 100 }, !quick && can('site.view')).data?.records ?? [];
   const [busy, setBusy] = useState<'new' | 'copy' | null>(null); const [problem, setProblem] = useState<string | null>(null); const started = useRef(false);
+  const [mustBook, setMustBook] = useState<string | null>(null);
 
   useEffect(() => { if (task.data) form.setFieldsValue({ member_id: (task.data.member_id as string) ?? form.getFieldValue('member_id'), episode_id: (task.data.episode_id as string) ?? undefined }); }, [task.data, form]);
   // The member's open episode is filled in when there is one.
@@ -53,7 +56,7 @@ export function NewNote() {
   }, [templates.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (values: Values) => {
-    setBusy('new'); setProblem(null);
+    setBusy('new'); setProblem(null); setMustBook(null);
     try {
       const { template_form_id, narrative, ...rest } = values;
       const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''));
@@ -68,6 +71,7 @@ export function NewNote() {
       navigate(`/notes/${result.note.id}`, { replace: true });
     } catch (e) {
       const field = e instanceof ApiError ? e.fields[0]?.path : undefined;
+      if (e instanceof ApiError && e.code === 'needs_appointment' && can('calendar_event.create')) setMustBook(values.member_id ?? null);
       if (field && field in values) form.setFields([{ name: field as keyof Values, errors: [errorText(e)] }]); else setProblem(errorText(e, 'Could not create the note.'));
     } finally { setBusy(null); }
   };
@@ -105,7 +109,10 @@ export function NewNote() {
         </>
       )} />
       <Form<Values> form={form} layout="vertical" className="nt-form" initialValues={initial} onFinish={(v) => void create(v)} scrollToFirstError>
+        <TraineeWords />
+        <p className="nt-provider">Provider: <b>{meta.user.name}</b>{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</p>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        {mustBook && <div className="ss-gap-bottom"><BookAppointment memberId={mustBook} /></div>}
         <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]} extra={member.data?.date_of_birth ? `Born ${formatDate(member.data.date_of_birth)}` : undefined}>
           <LookupInput key={member.data?._name ?? ''} object="member" initialLabel={member.data?._name ?? undefined} onPick={() => form.setFieldsValue({ episode_id: undefined })} />
         </Form.Item>
@@ -119,6 +126,8 @@ export function NewNote() {
           <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
           <Form.Item name="contact_method" label="Contact method" rules={[{ required: Boolean(quick), message: 'Contact method is required.' }]}><PicklistInput picklist="outreach_method" /></Form.Item>
           {!quick && <Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>}
+          {!quick && <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>}
+          {!quick && sites.length > 0 && <Form.Item name="site_id" label="Site"><Select allowClear showSearch={searchBox(sites.length)} options={sites.map((x) => ({ value: x.id, label: String(x._name ?? '') }))} /></Form.Item>}
         </div>
         {quick ? (
           <>
@@ -139,9 +148,9 @@ export function NewNote() {
                 <Select showSearch={searchBox(offered.length + 1)} loading={templates.isLoading} options={[{ value: '', label: 'No template' }, ...offered.map((f) => ({ value: f.id, label: f.name }))]} />
               </Form.Item>
             )}
-            {Boolean(authorizations.data?.records.length) && (
+            {Boolean(episodeId) && can('authorization.view') && authorizations.data && (
               <Form.Item name="authorization_id" label="Authorization">
-                <Select allowClear placeholder="Chosen by date of service" options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
+                <Select allowClear disabled={!authorizations.data.records.length} placeholder={authorizations.data.records.length ? 'Chosen by date of service' : 'No approved authorization'} options={(authorizations.data?.records ?? []).map((a) => ({ value: a.id, label: [a._name, a.service_code].filter(Boolean).join(' · ') }))} />
               </Form.Item>
             )}
           </>

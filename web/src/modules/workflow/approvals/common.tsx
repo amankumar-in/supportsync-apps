@@ -1,96 +1,84 @@
-// Pieces shared by the approvals inbox, the banner on a record and approval setup.
-import { CheckCircleOutlined, ClockCircleOutlined, CloseCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
-import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Input, Modal, Tag, Timeline, Typography } from 'antd';
-import { useState } from 'react';
+// What the approvals list, the notice on a record and the setup of approvals share: the state of a request, its steps, and the dialogs to decide, hand on or take back.
+import { App, Button, Dropdown, Form, Input, Select, type MenuProps } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useInvalidateRecords } from '../../../lib/records';
+import { UserInput } from '../../../platform/FieldInput';
+import { Icon } from '../../../ui/Icon';
+import { Status } from '../../../ui/Page';
+import { act } from '../../cards/data';
+import { Ask } from '../../programs/Ask';
 import type { ApprovalRequest } from '../types';
 
-export const REQUEST_STATUS: Record<ApprovalRequest['status'], { label: string; color: string }> = {
-  pending: { label: 'Pending', color: 'gold' }, approved: { label: 'Approved', color: 'green' }, rejected: { label: 'Rejected', color: 'red' }, recalled: { label: 'Recalled', color: 'default' },
-};
-export function RequestStatusTag({ status }: { status: ApprovalRequest['status'] }) {
-  const s = REQUEST_STATUS[status] ?? { label: status, color: 'default' };
-  return <Tag color={s.color === 'default' ? undefined : s.color} variant="filled">{s.label}</Tag>;
-}
-
-export const SIGNATURE_NOTE = 'An approval is not a signature on a plan form.';
-
-export function useApprovalsRefresh() {
-  const client = useQueryClient();
-  const invalidate = useInvalidateRecords();
-  return () => {
-    void client.invalidateQueries({ queryKey: ['approvals'] });
-    void client.invalidateQueries({ queryKey: ['workflow'] });
-    void client.invalidateQueries({ queryKey: ['notifications'] });
-    invalidate();
-  };
-}
+export const REQUEST_STATUS = {
+  pending: { label: 'Waiting', tone: 'info' }, approved: { label: 'Approved', tone: 'good' }, rejected: { label: 'Rejected', tone: 'bad' }, recalled: { label: 'Taken back', tone: 'none' },
+} as const;
+export const RequestStatus = ({ status }: { status: ApprovalRequest['status'] }) => { const s = REQUEST_STATUS[status]; return s ? <Status tone={s.tone}>{s.label}</Status> : null; };
 
 export const currentStep = (request: ApprovalRequest) => request.steps[request.current_step];
-export const iCanDecide = (request: ApprovalRequest, userId: string) => request.status === 'pending' && Boolean(currentStep(request)?.approverIds.includes(userId));
+/** The people who still have to answer the open step. */
+export const waitingOn = (request: ApprovalRequest) => { const step = currentStep(request); return request.status === 'pending' && step ? step.approverIds.filter((id) => !step.decisions.some((d) => d.by === id)) : []; };
+export const iCanDecide = (request: ApprovalRequest, userId: string) => waitingOn(request).includes(userId);
 
-/** Approve or reject, with a comment. A comment is required to reject. */
-export function DecisionModal({ request, decision, onClose }: { request: ApprovalRequest | null; decision: 'approve' | 'reject'; onClose: () => void }) {
-  const { message } = App.useApp();
-  const refresh = useApprovalsRefresh();
-  const [comment, setComment] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!request) return;
-    setBusy(true);
-    try {
-      await api(`/api/approvals/requests/${request.id}/${decision}`, { json: { comment: comment.trim() || null } });
-      message.success(decision === 'approve' ? 'Approved' : 'Rejected');
-      setComment('');
-      refresh();
-      onClose();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not save decision.'); } finally { setBusy(false); }
+type Kind = 'approve' | 'reject' | 'reassign' | 'recall';
+const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+function Question({ kind, request, onClose }: { kind: Kind; request: ApprovalRequest; onClose: () => void }) {
+  const { meta, personName } = useMeta(); const waiting = waitingOn(request); const mine = waiting.includes(meta.user.id);
+  const about = <p className="wfb-say"><b>{request.process_name}</b><br />{request.record_label}{request.comment && (kind === 'approve' || kind === 'reject') && <><br />{request.submitted_by_name}: {request.comment}</>}</p>;
+  if (kind === 'approve' || kind === 'reject') {
+    const no = kind === 'reject';
+    return <Ask title={no ? 'Reject request' : 'Approve request'} ok={no ? 'Reject' : 'Approve'} done={no ? 'Request rejected' : 'Request approved'} danger={no} onClose={onClose} run={(v) => api(`/api/approvals/requests/${request.id}/${kind}`, { json: { comment: text(v.comment) } })}>
+      {about}<Form.Item name="comment" label={no ? 'Reason' : 'Comment'} rules={no ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : undefined}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>
+    </Ask>;
+  }
+  if (kind === 'recall') return <Ask title="Take back request" ok="Take back" done="Request taken back" onClose={onClose} run={() => api(`/api/approvals/requests/${request.id}/recall`, { json: {} })}>{about}<p className="wfb-say">Nobody is asked any more, and the record can be changed again.</p></Ask>;
+  return <Ask title="Reassign request" ok="Reassign" done="Request reassigned" onClose={onClose} initial={{ from: mine ? meta.user.id : waiting.length === 1 ? waiting[0] : undefined }} run={(v) => act('reassign_approval', { request_id: request.id, to: v.to, from: v.from ?? waiting[0], reason: text(v.reason) })}>
+    {about}
+    {waiting.length > 1 && meta.permissions.includes('setup.customize') && <Form.Item name="from" label="In place of" rules={[{ required: true, message: 'In place of is required.' }]}><Select placeholder="Person" options={waiting.map((id) => ({ value: id, label: personName(id) }))} /></Form.Item>}
+    <Form.Item name="to" label="New approver" rules={[{ required: true, message: 'New approver is required.' }]}><UserInput /></Form.Item>
+    <Form.Item noStyle dependencies={['from']}>{({ getFieldValue }) => <Form.Item name="reason" label="Reason" rules={(getFieldValue('from') ?? waiting[0]) !== meta.user.id ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : undefined}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>}</Form.Item>
+  </Ask>;
+}
+
+export interface ApprovalActions { ask: (kind: Kind, request: ApprovalRequest) => void; element: ReactNode; menu: (request: ApprovalRequest) => NonNullable<MenuProps['items']> }
+/** One set of dialogs for a whole screen: render `element` once. `before` closes what the dialog must not stand on. */
+export function useApprovalActions(before?: () => void): ApprovalActions {
+  const { meta, can } = useMeta(); const [asked, setAsked] = useState<{ kind: Kind; request: ApprovalRequest } | null>(null);
+  const ask = (kind: Kind, request: ApprovalRequest) => { before?.(); setAsked({ kind, request }); };
+  return {
+    ask, element: asked && <Question key={asked.request.id + asked.kind} {...asked} onClose={() => setAsked(null)} />,
+    menu: (r) => (r.status !== 'pending' ? [] : [
+      ...(iCanDecide(r, meta.user.id) || can('setup.customize') ? [{ key: 'reassign', label: 'Reassign', onClick: () => ask('reassign', r) }] : []),
+      ...(r.submitted_by === meta.user.id || can('setup.customize') ? [{ key: 'recall', label: 'Take back', onClick: () => ask('recall', r) }] : []),
+    ]),
   };
-  return (
-    <Modal
-      open={Boolean(request)} destroyOnHidden onCancel={onClose} onOk={() => void submit()} confirmLoading={busy}
-      title={request ? `${decision === 'approve' ? 'Approve' : 'Reject'}: ${request.process_name ?? 'request'} for ${request.record_label ?? 'this record'}` : ''}
-      okText={decision === 'approve' ? 'Approve' : 'Reject'} okButtonProps={{ danger: decision === 'reject', disabled: decision === 'reject' && comment.trim().length < 2 }}
-    >
-      {request?.comment && <Alert type="info" className="ss-gap-bottom" title={`Comments from ${request.submitted_by_name}`} description={request.comment} />}
-      <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={decision === 'approve' ? 'Comments' : 'Comments (required)'} aria-label="Comment" autoFocus />
-      <Typography.Paragraph type="secondary" className="wf-approval-note">{SIGNATURE_NOTE}</Typography.Paragraph>
-    </Modal>
-  );
+}
+/** The quiet buttons of one request in a list or a notice. */
+export function DecideButtons({ request, actions }: { request: ApprovalRequest; actions: ApprovalActions }) {
+  const { meta } = useMeta(); const items = actions.menu(request);
+  return <span className="wf-do">
+    {iCanDecide(request, meta.user.id) && <><Button onClick={() => actions.ask('approve', request)}>Approve</Button><Button onClick={() => actions.ask('reject', request)}>Reject</Button></>}
+    {items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${request.process_name ?? 'request'}, ${request.record_label ?? ''}`} /></Dropdown>}
+  </span>;
 }
 
-/** The chain of approval steps with who was asked and what each person decided. */
-export function ApprovalChain({ request }: { request: ApprovalRequest }) {
-  const { personName } = useMeta();
+/** Who was asked, step by step, and what each person said. */
+export function RequestSteps({ request }: { request: ApprovalRequest }) {
+  const { personName } = useMeta(); const waiting = waitingOn(request).map((id) => personName(id)).join(', ');
   return (
-    <Timeline
-      className="wf-chain"
-      items={[
-        { key: 'sent', icon: <CheckCircleOutlined />, content: <div><Typography.Text strong>Submitted</Typography.Text><div className="wf-event-meta">{request.submitted_by_name} · {formatDateTime(request.submitted_at)}</div>{request.comment && <div className="ss-longtext">{request.comment}</div>}</div> },
-        ...request.steps.map((step) => {
-          const status = step.status;
-          const icon = status === 'approved' ? <CheckCircleOutlined className="wf-ok" /> : status === 'rejected' ? <CloseCircleOutlined className="wf-bad" /> : status === 'pending' && request.status === 'pending' ? <ClockCircleOutlined className="wf-wait" /> : <MinusCircleOutlined />;
-          const waiting = step.approverIds.filter((id) => !step.decisions.some((d) => d.by === id));
-          return {
-            key: `s${step.index}`, icon,
-            content: (
-              <div>
-                <Typography.Text strong>{step.label}</Typography.Text>{' '}
-                <Typography.Text type="secondary">{status === 'approved' ? 'Approved' : status === 'rejected' ? 'Rejected' : status === 'pending' && request.status === 'pending' ? (step.require === 'all' ? 'Pending: all approvers' : 'Pending: any one approver') : request.status === 'recalled' ? 'Recalled' : 'Not started'}</Typography.Text>
-                {step.decisions.map((d, index) => (
-                  <div key={index} className="wf-decision"><Tag color={d.decision === 'approve' || d.decision === 'approved' ? 'green' : 'red'} variant="filled">{d.decision === 'approve' || d.decision === 'approved' ? 'Approved' : 'Rejected'}</Tag>{d.byName} · {formatDateTime(d.at)}{d.comment && <div className="ss-longtext">{d.comment}</div>}</div>
-                ))}
-                {status === 'pending' && request.status === 'pending' && waiting.length > 0 && <div className="wf-event-meta">Approvers: {waiting.map((id) => personName(id)).join(', ')}</div>}
-              </div>
-            ),
-          };
-        }),
-        ...(request.status === 'recalled' ? [{ key: 'recalled', icon: <MinusCircleOutlined />, content: <div><Typography.Text strong>Recalled by {request.submitted_by_name}</Typography.Text>{request.completed_at && <div className="wf-event-meta">{formatDateTime(request.completed_at)}</div>}</div> }] : []),
-      ]}
-    />
+    <ul className="wf-events">
+      <li><b>Asked</b>{request.comment && <div>{request.comment}</div>}<small>{request.submitted_by_name}, {formatDateTime(request.submitted_at)}</small></li>
+      {request.steps.map((step) => {
+        const open = request.status === 'pending' && step.status === 'pending';
+        return <li key={step.index}><b>{step.label}</b>{' '}{open ? <Status tone="info">Waiting</Status> : step.status === 'approved' ? <Status tone="good">Approved</Status> : step.status === 'rejected' ? <Status tone="bad">Rejected</Status> : <span className="wfb-quiet">Not asked{request.status === 'pending' ? ' yet' : ''}</span>}
+          {step.decisions.map((d, i) => <div key={i}>{d.comment && <div>{d.comment}</div>}<small>{step.approverIds.length > 1 || step.decisions.length > 1 ? `${d.decision.startsWith('approve') ? 'Approved' : 'Rejected'} by ` : ''}{d.byName}, {formatDateTime(d.at)}</small></div>)}
+          {open && waiting && <small>{step.require === 'all' && step.approverIds.length > 1 ? 'Everybody has to approve: ' : ''}{waiting}</small>}
+        </li>;
+      })}
+      {request.status === 'recalled' && <li><b>Taken back</b>{request.completed_at && <small>{formatDateTime(request.completed_at)}</small>}</li>}
+    </ul>
   );
 }
+export const useFailed = () => { const { message } = App.useApp(); return (e: unknown) => void message.error(e instanceof Error ? e.message : 'This could not be saved. Try again.'); };

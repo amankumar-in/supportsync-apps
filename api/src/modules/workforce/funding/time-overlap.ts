@@ -1,6 +1,6 @@
 // Staff time charged to a grant on days when the same person's services were also billed to a health plan (BILL-264). The time cards are read as they are;
 // nothing here changes them. Overlap is what cannot fit: grant time and billed time together are more than all the time the person entered for that day.
-import { isTraineeRole } from '../../../platform/trainee-grants.js';
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../../db/client.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
@@ -16,7 +16,7 @@ defineAction({
   description: 'Days on which time charged to a grant and time billed to a health plan are more than the time the person entered. For review only; nothing is changed.',
   input: z.object({ from: day.describe('First day.'), to: day.describe('Last day.'), grant_id: z.uuid().nullish().describe('Only this grant.') }),
   run: async (ctx, i) => {
-    if (isTraineeRole(ctx.role)) throw forbidden('Trainees can’t access funding.'); if (i.to < i.from) throw badRequest('The end date cannot be before the start date.');
+    if (isTrainee(ctx)) throw forbidden('Trainees can’t access funding.'); if (i.to < i.from) throw badRequest('The end date cannot be before the start date.');
     if ((Date.parse(i.to) - Date.parse(i.from)) / 86_400_000 > 366) throw badRequest('Choose a range of one year or less.');
     const params: unknown[] = [ctx.agency.id, i.from, i.to, i.grant_id ?? null]; const own = openSql(ctx, 'staff_time', 't.id', (v) => `$${params.push(v)}`);
     // A service without minutes but with both clock times counts from those.

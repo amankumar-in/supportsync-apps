@@ -24,6 +24,10 @@ const remembered = (): string | null => { try { return sessionStorage.getItem(KE
 const remember = (id: string | null) => { try { if (id) sessionStorage.setItem(KEY, id); else sessionStorage.removeItem(KEY); } catch { /* private window: the conversation is still in the list */ } };
 const words = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
+/** The health plan and program chosen on the panel, kept on this device. */
+export const ABOUT_KEY = 'supportsync.assistant.about';
+export const aboutRules = (): { plan?: string | null; program?: string | null } => { try { return JSON.parse(localStorage.getItem(ABOUT_KEY) ?? '{}') as { plan?: string; program?: string }; } catch { return {}; } };
+
 export function useChat() {
   const navigate = useNavigate();
   const [id, setId] = useState<string | null>(remembered); const [items, setItems] = useState<Item[]>([]); const [steps, setSteps] = useState<Record<string, CardStep>>({});
@@ -75,7 +79,7 @@ export function useChat() {
     // New words call off a card that still waited, as the server does.
     setSteps((all) => Object.fromEntries(Object.entries(all).map(([k, s]) => [k, s.status === 'waiting' ? { ...s, status: 'cancelled' as const } : s.status === 'running' && s.card ? { ...s, status: 'unknown' as const } : s])));
     setItems((all) => [...all, { kind: 'user', text, ...(files.length ? { files: files.map((f) => f.name) } : {}) }]);
-    await run('/api/assistant/say', { conversation_id: current.current, text, page: { path: `${window.location.pathname}${window.location.search}`, title: document.title }, documents: files.map((f) => f.id) }, current.current);
+    await run('/api/assistant/say', { conversation_id: current.current, text, about: aboutRules(), page: { path: `${window.location.pathname}${window.location.search}`, title: document.title }, documents: files.map((f) => f.id) }, current.current);
   }, [run]);
   const decide = useCallback(async (step: string, confirm: boolean) => {
     setSteps((all) => (all[step] ? { ...all, [step]: { ...all[step]!, status: confirm ? 'running' : 'cancelled' } } : all));

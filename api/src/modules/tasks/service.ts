@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
 import { daysOff, offOn } from './away.js';
 import { query } from '../../db/client.js';
@@ -15,6 +16,7 @@ import { groupMentions, noteMarks, readNote } from '../../platform/notes.js';
 import { parentOf, react, REACTIONS, tellReplied } from '../../platform/comments.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
 import { agencySetup, isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
@@ -22,7 +24,7 @@ import { nextDue, parseRule } from './recurrence.js';
 const CONTACT_TYPES = ['call', 'follow_up', 'outreach_attempt'];
 
 registerNotificationEvent({ key: 'task.assigned', group: 'Tasks', label: 'A task is assigned to me', defaults: { push: true } });
-registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me in a task comment', defaults: { push: true, email: 'daily' } });
+registerNotificationEvent({ key: 'task.mention', group: 'Tasks', label: 'Someone mentions me on a task', defaults: { push: true, email: 'daily' } });
 registerNotificationEvent({ key: 'task.comment', group: 'Tasks', label: 'Someone comments on a task I own or follow' });
 registerNotificationEvent({ key: 'task.reminder', group: 'Tasks', label: 'A task reminder I set comes due', defaults: { push: true } });
 registerNotificationEvent({ key: 'task.digest', group: 'Tasks', label: 'Morning summary of tasks due today and overdue' });
@@ -46,6 +48,16 @@ const people = (value: unknown): string[] => (Array.isArray(value) ? value.filte
 export const dayIn = (at: Date, tz: string): string => dayInZone(tz, at);
 
 let installed = false;
+// A signature asked for from a task comes back to it: what was signed or declined is written there, with the signed copy among its files (TASK-205).
+const onTheTask = async (ctx: Ctx, request: Record<string, unknown>, words: string, file: unknown): Promise<void> => {
+  if (request.object !== 'task' || !request.record_id) return;
+  const at = now();
+  await query(`insert into activity (agency_id, object, record_id, type, subject, occurred_at, created_at, updated_at) values ($1,'task',$2,'note',$3,$4,$4,$4)`, [ctx.agency.id, request.record_id, words.slice(0, 300), at]);
+  if (file) await query(`insert into doc_link (agency_id, document_id, object, record_id, created_at) values ($1,$2,'task',$3,$4) on conflict do nothing`, [ctx.agency.id, file, request.record_id, at]);
+};
+onRequestCompleted((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Signed: “${String((request as unknown as Record<string, unknown>).title)}”`, (request as unknown as Record<string, unknown>).signed_document_id));
+onRequestDeclined((ctx, request) => onTheTask(ctx, request as unknown as Record<string, unknown>, `Declined to sign: “${String((request as unknown as Record<string, unknown>).title)}”`, null));
+
 export function installTaskEvents(): void {
   if (installed) return;
   installed = true;
@@ -78,6 +90,14 @@ export function installTaskEvents(): void {
       if (backup && backup !== assignee && backup !== actor.id && (await offOn(event.ctx.agency.id, zone, dayInZone(zone, now()), [assignee])).length && (await mayHear(event.ctx.agency.id, backup, t))) {
         await notify(event.ctx.agency.id, backup, { event: 'task.assigned', kind: 'task', title: 'A task went to someone who is out of office', body: noticeWords(t), link: link(String(t.id)) });
       }
+    }
+    // Named in the description: told once, when the name is added, and only if the task is open to them.
+    const named = (html: unknown) => new Set([...String(html ?? '').matchAll(/data-ref="user:([0-9A-Za-z_-]{6,64})"/g)].map((m) => m[1]!));
+    const before = event.type === 'created' ? new Set<string>() : event.changes.description_rich ? named(event.changes.description_rich.from) : null;
+    if (before) for (const id of named(t.description_rich)) {
+      if (before.has(id) || id === actor.id || !(await mayHear(event.ctx.agency.id, id, t))) continue;
+      const [member] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [event.ctx.agency.id, id]);
+      if (member) await notify(event.ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${actor.name} mentioned you on a task`, body: aboutSomeone(t) ? noticeWords(t) : subject, link: link(String(t.id)) });
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
@@ -246,11 +266,10 @@ export async function restoreTask(ctx: Ctx, id: string): Promise<RecordRow> {
 
 /** Tasks I deleted in the last 30 days (all deleted tasks for people who may restore records). */
 export async function deletedTasks(ctx: Ctx) {
-  const all = ctx.can('data.restore');
+  const params: unknown[] = [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)];
+  const mine = ctx.can('data.restore') ? '' : `and t.updated_by = $${params.push(ctx.user.id)}`;
   return query<{ id: string; subject: string; deleted_at: Date; deleted_by: string | null }>(
-    `select id, subject, deleted_at, updated_by as deleted_by from o_task where agency_id = $1 and deleted_at > $2 ${all ? '' : 'and updated_by = $3'} order by deleted_at desc limit 200`,
-    all ? [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)] : [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000), ctx.user.id],
-  );
+    `select t.id, t.subject, t.deleted_at, t.updated_by as deleted_by from o_task t where t.agency_id = $1 and t.deleted_at > $2 ${mine} and ${taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`)} order by t.deleted_at desc limit 200`, params);
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */

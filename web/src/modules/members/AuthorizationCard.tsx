@@ -27,7 +27,7 @@ interface Auth {
 }
 interface Panel {
   sent_form?: { id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null } | null;
-  episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null; route?: string | null } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
+  episode: { id: string; number: string; stage: string } | null; payer: { id: string; name: string; portal: string | null; route?: string | null; portal_people?: string[] } | null; required: boolean | null; kind?: 'initial' | 'reauthorization';
   streamlined?: { id: string; number: string; end_date: string | null } | null;
   current: Auth | null; history: Auth[]; checklist: { items: Item[]; ready: boolean } | null;
   presumptive: { engaged_on: string; ends_on: string; request_by: string; late: boolean; source: string } | null; rules?: { routine: string; urgent: string; renewal: string; expected: string; public_guide: string }; canEdit: boolean; today?: string; renewal?: Renewal | null;
@@ -41,7 +41,7 @@ const plainDates = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (d) 
 
 export function AuthorizationCard({ memberId, onChanged }: { memberId: string; onChanged?: () => void }) {
   const { message } = App.useApp();
-  const { option, picklist } = useMeta();
+  const { option, picklist, meta } = useMeta(); const me = meta.user.name;
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['member-authorization', memberId], queryFn: () => api<Panel>(`/api/members/${memberId}/authorization`) });
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -60,7 +60,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
   if (q.isLoading) return <section className="cs-auth"><Skeleton active paragraph={{ rows: 3 }} title={false} /></section>;
   if (q.error || !q.data) return <Nothing title="The authorization could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
-  if (!d.episode) return null;
+  if (!d.episode) return null; const people = d.payer?.portal_people ?? [];
   const a = d.current;
   const said = (status: string) => <Status tone={toneOf(status)}>{option('auth_status', status)?.label ?? status}</Status>;
   const waiting = a && ['submitted', 'pended'].includes(a.status);
@@ -136,11 +136,14 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
       </Section>
 
       <Modal open={dialog === 'send'} title="Record submission" okText="Record" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; requestedTime?: Dayjs | null; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, requestedOn: iso(v.requestedOn), requestedTime: v.requestedTime?.format('HH:mm') ?? null, expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
+        onOk={() => void sendForm.validateFields().then((v: { route: string; requestedOn: Dayjs; requestedTime?: Dayjs | null; portalUser?: string; expedited?: boolean; unitsRequested?: number; reference?: string; proof?: ProofFile; overrideReason?: string }) => run(() => api(`/api/members/${memberId}/authorization/request`, { json: { planFormId: d.sent_form?.id ?? null, route: v.route, portalUser: v.route === 'portal' ? v.portalUser?.trim() || null : null, requestedOn: iso(v.requestedOn), requestedTime: v.requestedTime?.format('HH:mm') ?? null, expedited: v.expedited === true, unitsRequested: v.unitsRequested ?? null, reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null, overrideReason: v.overrideReason?.trim() || null } }), 'Submission recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {d.sent_form && <p>From <Link to={`/plan-forms/${d.sent_form.id}`}>{d.sent_form.title} {d.sent_form.number}</Link></p>}
-        <Form form={sendForm} layout="vertical" initialValues={{ route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
+        <Form form={sendForm} layout="vertical" initialValues={{ portalUser: people.length && !people.includes(me) ? undefined : me, route: d.sent_form?.via ?? d.payer?.route ?? 'portal', requestedOn: d.sent_form?.on ? dayjs(d.sent_form.on) : agencyDay(), reference: d.sent_form?.reference ?? undefined, expedited: false }}>
           <Form.Item name="route" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES.filter((r) => r.value !== 'x12_278')} /></Form.Item>
+          <Form.Item noStyle shouldUpdate={(a: { route?: string }, b: { route?: string }) => a.route !== b.route}>{({ getFieldValue }) => getFieldValue('route') === 'portal' && (
+            <Form.Item name="portalUser" label="Submitted by" rules={[{ required: true, whitespace: true, message: 'Submitted by is required.' }]}>{people.length ? <Select options={people.map((n) => ({ value: n, label: n }))} /> : <Input maxLength={120} />}</Form.Item>
+          )}</Form.Item>
           <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
           <Form.Item name="requestedTime" label="Time submitted"><TimePicker format="h:mm A" use12Hours minuteStep={1} needConfirm={false} className="cs-wide" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="Expedited requests are decided in 72 hours; routine in up to 5 business days."><Checkbox>Expedited</Checkbox></Form.Item>

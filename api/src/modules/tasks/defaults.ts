@@ -21,9 +21,11 @@ export function dueDaysOf(todo: unknown): DueDays {
 export async function targetDate(q: Query, agencyId: string, priority: unknown): Promise<{ due_date: string; due_date_basis: string }> {
   const [agency] = await q<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [agencyId]);
   const days = dueDaysOf(agency?.settings?.todo)[(['urgent', 'high', 'normal', 'low'].includes(String(priority)) ? priority : 'normal') as keyof DueDays];
-  const [{ agencySetup }, { addBusinessDays }] = await Promise.all([import('../workflow/store.js'), import('../workflow/calendar.js')]);
+  const [{ agencySetup }, { addBusinessDays, WEEKENDS_ONLY }] = await Promise.all([import('../workflow/store.js'), import('../workflow/calendar.js')]);
   const today = await todayAt(q, agencyId);
-  return { due_date: days === 0 ? today : addBusinessDays(today, days, (await agencySetup(agencyId)).calendar), due_date_basis: `Agency target: ${count(days, 'business day')}` };
+  if (days === 0) return { due_date: today, due_date_basis: `Agency target: ${count(days, 'business day')}` };
+  const { calendar } = await agencySetup(agencyId);
+  return { due_date: addBusinessDays(today, days, calendar), due_date_basis: `Agency target: ${count(days, 'business day')}${calendar.holidays.size ? '' : `. ${WEEKENDS_ONLY}`}` };
 }
 
 /** Who a task with nobody on it goes to: the case's care manager or supervisor, the member's care manager, the referral's owner, then the intake coordinator (referrals) or supervisor with the fewest open tasks. */

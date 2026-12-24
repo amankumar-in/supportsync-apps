@@ -8,7 +8,7 @@ export type Benefit = 'chw' | 'doula' | 'asthma';
 export interface Service { id: string; number: string; on: string; code: string; units: number; minutes: number | null; amount: number; staff_id: string | null; supervisor_id: string | null; pregnancy_id: string | null; group_size: number | null; address: string | null }
 export type EvidenceKind = 'recommendation' | 'chw_plan' | 'doula_additional' | 'asthma_exception';
 /** What a person may accept with a reason. The rest needs the missing proof, or is never billed. */
-export const REVIEWED = ['doula_ecm_same_time', 'chw_ecm_overlap', 'chw_day', 'chw_group', 'chw_two_ways', 'doula_two_visits', 'doula_first_minutes', 'asthma_day', 'asthma_occasions', 'asthma_assessments', 'remediation_anniversary'];
+export const REVIEWED = ['doula_ecm_same_time', 'chw_ecm_overlap', 'chw_day', 'chw_group', 'chw_two_ways', 'doula_birth_review', 'doula_two_visits', 'doula_first_minutes', 'asthma_day', 'asthma_occasions', 'asthma_assessments', 'remediation_anniversary'];
 export interface Evidence { kind: EvidenceKind; from: string; to: string | null; pregnancy_id: string | null }
 export interface Facts {
   service: Service; /** The member's other services of the same benefit, whoever gave them, that were not voided. */ others: Service[]; evidence: Evidence[];
@@ -30,7 +30,7 @@ export function limitsFor(b: Benefit, f: Facts): Limit[] {
   const s = f.service; const out: Limit[] = []; const hold = (code: string, message: string) => out.push({ code, level: 'hold', message }); const all = [...f.others, s]; const day = all.filter((x) => x.on === s.on);
   if (!f.evidence.some((e) => e.kind === 'recommendation' && inForce(e, s.on) && (!e.pregnancy_id || !s.pregnancy_id || e.pregnancy_id === s.pregnancy_id))) hold('recommendation', 'No recommendation from a licensed provider is on file for this day. It can be written for the member or be the statewide standing recommendation.');
   if (b === 'chw') {
-    if (f.ecm) hold('chw_ecm_overlap', `The member has ECM (episode ${f.ecm}) on this day. ECM covers what a community health worker does, so it is not billed beside it. Bill it only if the plan says this service is separate.`);
+    if (f.ecm) hold('chw_ecm_overlap', `The member has ECM (case ${f.ecm}) on this day. ECM already includes community health worker services. Bill both only if the plan says this service is separate.`);
     if (EDUCATION.includes(s.code)) {
       if (s.code === '98960' && (s.minutes ?? 0) < CHW.minutes) hold('chw_minutes', s.minutes === null ? 'The minutes of this session are not recorded. An individual session is billed from 16 minutes.' : `The session took ${count(s.minutes, 'minute')}. An individual session is billed from 16 minutes.`);
       if (s.group_size !== null && s.group_size > CHW.group) hold('chw_group', `${s.group_size} people attended. The codes cover a group of up to ${CHW.group}.`);
@@ -39,12 +39,12 @@ export function limitsFor(b: Benefit, f: Facts): Limit[] {
       const plan = f.evidence.some((e) => e.kind === 'chw_plan' && inForce(e, s.on));
       if (used >= CHW.planFrom && !plan) hold('chw_plan', `This brings the year that began ${year.from} to ${count(used, 'unit')}. From unit ${CHW.planFrom}, a licensed provider’s written plan of care must be on file.`);
       else if (used >= (f.chwWarnAt ?? CHW.warnAt) && !plan) out.push({ code: 'chw_near', level: 'warning', message: `${count(used, 'unit')} in the year that began ${year.from}. Ask a licensed provider for a written plan of care before unit ${CHW.planFrom}.` });
-      const monthly = all.find((x) => MONTHLY.includes(x.code) && x.on.slice(0, 7) === s.on.slice(0, 7) && x.supervisor_id !== null && x.supervisor_id === s.supervisor_id); if (monthly) hold('chw_two_ways', `${monthly.code} (${monthly.number}) is billed for this month under the same supervisor. A service is billed one way only.`);
+      const monthly = all.find((x) => MONTHLY.includes(x.code) && x.on.slice(0, 7) === s.on.slice(0, 7) && x.supervisor_id !== null && x.supervisor_id === s.supervisor_id); if (monthly) hold('chw_two_ways', `${monthly.code} (${monthly.number}) is billed for this month under the same supervisor. Bill this service only one way.`);
     }
   }
   if (b === 'doula') {
     const mine = s.pregnancy_id ? all.filter((x) => x.pregnancy_id === s.pregnancy_id) : [s]; if (!s.pregnancy_id) hold('doula_pregnancy', 'This visit is not linked to a pregnancy. The limits count for one pregnancy.');
-    if (s.code === 'Z1032') { if (mine.filter((x) => x.code === 'Z1032').length > 1) hold('doula_first', 'An initial visit is already recorded for this pregnancy. There is one per pregnancy, whoever gave it.'); if ((s.minutes ?? 0) < DOULA.first) hold('doula_first_minutes', `The initial visit took ${s.minutes === null ? 'an unrecorded time' : count(s.minutes, 'minute')}. It needs ${DOULA.first} actual minutes.`); }
+    if (s.code === 'Z1032') { if (mine.filter((x) => x.code === 'Z1032').length > 1) hold('doula_first', 'An initial visit is already recorded for this pregnancy. Only one is billed per pregnancy, for any provider.'); if ((s.minutes ?? 0) < DOULA.first) hold('doula_first_minutes', `${s.minutes === null ? 'The initial visit has no minutes recorded' : `The initial visit took ${count(s.minutes, 'minute')}`}. It needs ${DOULA.first} actual minutes.`); }
     if (DOULA_REGULAR.includes(s.code)) {
       const same = day.filter((x) => DOULA_REGULAR.includes(x.code) && x.pregnancy_id === s.pregnancy_id); if (same.length > 1) hold('doula_two_visits', `Two regular visits are recorded on this day (${same.filter((x) => x.id !== s.id).map((x) => x.number).join(', ')}).`);
       const before = mine.filter((x) => DOULA_REGULAR.includes(x.code) && (x.on < s.on || x.id === s.id || (x.on === s.on && x.number < s.number))).length + f.prior.doula_visits; const more = f.evidence.some((e) => e.kind === 'doula_additional' && inForce(e, s.on) && (!e.pregnancy_id || e.pregnancy_id === s.pregnancy_id));
@@ -53,6 +53,7 @@ export function limitsFor(b: Benefit, f: Facts): Limit[] {
       else if (before > DOULA.visits + DOULA.more) hold('doula_visits', `This is regular visit ${before}. Even with a recommendation the limit is ${DOULA.visits + DOULA.more}.`);
     }
     if (s.code === 'T1032') { if ((s.minutes ?? 0) < DOULA.long) hold('doula_long_minutes', `An extended postpartum visit needs at least ${DOULA.long} minutes.`); if (s.units > DOULA.longUnits) hold('doula_long_units', `An extended postpartum visit has at most ${DOULA.longUnits} units.`); if (new Set(mine.filter((x) => x.code === 'T1032').map((x) => x.on)).size > DOULA.longDates) hold('doula_long_dates', `Extended postpartum visits are billed on ${DOULA.longDates} days per pregnancy.`); }
+    if ([...BIRTH, 'T1033', '59840'].includes(s.code)) hold('doula_birth_review', 'Check in the signed note that this support was provided. An appointment alone is not enough.');
     for (const [codes, what] of [[BIRTH, 'Support at the birth'], [['T1033'], 'Support after a miscarriage'], [['59840'], 'Support at an abortion']] as const) if ((codes as readonly string[]).includes(s.code) && mine.filter((x) => (codes as readonly string[]).includes(x.code)).length > 1) hold('doula_once', `${what} is billed once per pregnancy.`);
   }
   if (b === 'asthma') {
@@ -61,7 +62,7 @@ export function limitsFor(b: Benefit, f: Facts): Limit[] {
     if (s.code === 'T1028') { const n = new Set(year.filter((x) => x.code === 'T1028').map((x) => x.on)).size; if (n > ASTHMA.assessments) hold('asthma_assessments', `This is home assessment ${n} in a year. More than ${ASTHMA.assessments} need a review. A move does not start the count again.`); }
     if (s.code === 'S5165') {
       const last = all.filter((x) => x.code === 'T1028' && x.on <= s.on && x.address !== null && x.address === s.address).map((x) => x.on).sort().at(-1); const until = last ? yearAfter(last) : null;
-      if (!last || s.on > until!) hold('remediation_assessment', 'No home assessment at this address in the 12 months before. Remediation needs one.'); else if (s.on === until) hold('remediation_anniversary', `The home assessment was on ${last}, exactly 12 months ago. A person decides whether it still counts.`);
+      if (!last || s.on > until!) hold('remediation_assessment', 'No home assessment at this address in the 12 months before. Remediation needs one.'); else if (s.on === until) hold('remediation_anniversary', `The home assessment was on ${last}, exactly 12 months ago. Review before billing.`);
       const spent = Math.round((sum(all.filter((x) => x.code === 'S5165'), (x) => x.amount) + f.prior.remediation + (f.reserved ?? 0)) * 100) / 100; if (spent > ASTHMA.lifetime && !f.evidence.some((e) => e.kind === 'asthma_exception' && inForce(e, s.on))) hold('remediation_lifetime', `This brings asthma remediation to $${spent.toFixed(2)}. The limit for a lifetime is $${ASTHMA.lifetime.toLocaleString('en-US')}, unless the plan agrees that the member’s condition changed.`);
     }
   }

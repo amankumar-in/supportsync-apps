@@ -9,7 +9,7 @@ const errors = [];
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
 page.on('pageerror', (e) => errors.push('PAGEERROR ' + String(e).slice(0, 300)));
 await page.goto(base + '/sign-in');
-await page.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL);
+await page.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL);
 await page.getByLabel('Password').fill(process.env.SEED_ADMIN_PASSWORD);
 await page.getByRole('button', { name: 'Sign in' }).click();
 await page.waitForURL((u) => !u.pathname.startsWith('/sign-in'));

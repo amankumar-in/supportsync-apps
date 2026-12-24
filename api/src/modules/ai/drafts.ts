@@ -38,6 +38,9 @@ const PER_RUN = 6; const PER_DAY = 150; const TRIES = 3;
 /** One round for one agency. Returns how many drafts are new. */
 export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Promise<number> {
   const on = aiSettings(agency).drafts; let made = 0; let left = PER_RUN;
+  // A draft nobody approved is deleted after the set days, 14 unless the agency chose otherwise (TELE-221). Its row stays, without the text, so that it is not written again.
+  const { visitSettings } = await import('../visits/settings.js');
+  await query(`update ai_draft set status = 'expired', content = null, title = null where agency_id = $1 and status = 'ready' and made_at < $2::timestamptz - make_interval(days => $3)`, [agency.id, now(), visitSettings(agency).capture.draftDays]);
   const [today] = await query<{ n: number }>(`select count(*)::int as n from ai_draft where agency_id = $1 and created_at > $2::timestamptz - interval '1 day'`, [agency.id, now()]); if ((today?.n ?? 0) >= PER_DAY) return 0;
   for (const [key, kind] of kinds) {
     if (!on[key] || (only && !only.includes(key))) continue;
@@ -60,7 +63,7 @@ export async function prepareDraftsEverywhere(): Promise<void> { for (const a of
 /** A draft this person may decide: their own, still waiting, and about a record they can open. */
 export async function draftFor(ctx: Ctx, id: string, kind?: DraftKind): Promise<Draft> {
   const [d] = await query<Draft>(`select * from ai_draft where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!d || (kind && d.kind !== kind)) throw notFound('Draft'); if (d.member_id) await getRecord(ctx, 'member', d.member_id); if (d.owner_id !== ctx.user.id && !ctx.can('notes.cosign')) throw notFound('Draft');
-  if (d.status !== 'ready') throw conflict(d.status === 'replaced' ? 'A newer draft took its place.' : 'This draft was already decided.'); return d;
+  if (d.status !== 'ready') throw conflict(d.status === 'replaced' ? 'A newer draft took its place.' : d.status === 'expired' ? 'This draft was not decided in time and was deleted.' : 'This draft was already decided.'); return d;
 }
 export async function settle(ctx: Ctx, d: Draft, status: 'accepted' | 'dismissed', result: Record<string, unknown> | null = null): Promise<void> {
   const ok = await query(`update ai_draft set status = $2, decided_at = $3, decided_by = $4, decided_by_name = $5, result = $6 where id = $1 and status = 'ready' returning id`, [d.id, status, now(), ctx.user.id, ctx.user.name, result ? JSON.stringify(result) : null]); if (!ok.length) throw conflict('This draft was already decided.');
@@ -84,7 +87,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'dismiss_ai_draft', title: 'Dismiss an AI draft', effect: 'change', permission: [], description: 'Takes an AI draft off the list. Nothing in the record changes.', input: z.object({ id: z.uuid().describe('The draft.') }),
-  run: async (ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'dismissed'); return { ok: true }; },
+  name: 'dismiss_ai_draft', title: 'Dismiss an AI draft', effect: 'change', permission: [], description: 'Takes an AI draft off the list. Nothing in the record changes.', input: z.object({ reason: z.string().trim().max(300).optional().describe('Why the draft was rejected, when the person says.'), id: z.uuid().describe('The draft.') }),
+  run: async (ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'dismissed', i.reason ? { reason: i.reason } : null); return { ok: true }; },
 });
 export { DRAFT_KINDS };

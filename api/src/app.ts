@@ -79,7 +79,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     if (error instanceof HttpError) {
       void noteRefusal(request, error).catch(logFailure('A refusal could not be written to the audit trail'));
       const fields = (error as HttpError & { fields?: unknown }).fields;
-      return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
+      const details = (error as HttpError & { details?: unknown }).details;
+      return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}), ...(details ? { details } : {}) });
     }
     if (error instanceof ZodError) {
       return reply.code(400).send({

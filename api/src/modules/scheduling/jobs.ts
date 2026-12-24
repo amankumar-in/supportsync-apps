@@ -89,7 +89,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           if (!person) { run.skipped++; continue; }
           // Email leaves the agency's systems, so it names the kind of entry and the time, never the member.
           const label = titleInEmail(row);
-          await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: `${label}\n${when.text}\n\nOpen it: ${publicBaseUrl()}${eventLink({ id: row.id, start_at: instance.start }, agency.timezone)}`, eventId: row.id, userId, kind: 'staff_reminder', at });
+          await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: `${label}\n${when.text}\n\nView it in SupportSync: ${publicBaseUrl()}${eventLink({ id: row.id, start_at: instance.start }, agency.timezone)}`, eventId: row.id, userId, kind: 'staff_reminder', at });
           run.queued++;
         }
       }

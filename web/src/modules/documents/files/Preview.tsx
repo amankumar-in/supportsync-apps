@@ -102,13 +102,14 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           <FileIcon doc={doc} size="large" />
           <h2>No preview for this file type</h2>
           <p>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</p>
-          {can('take.away') && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
+          {can('feature.print') && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
         </div>
       );
     }
     if (kind === 'office') return html === null ? <div className="dx-preview-loading"><Spin size="large" /></div> : <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: html }} />;
     if (!file) return <div className="dx-preview-loading"><Spin size="large" /></div>;
-    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
+    // A scan holds no words of its own: a search looks through what was read from it.
+    if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} recognized={() => api<{ text: string }>(`/api/documents/${doc.id}/text${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`).then((r) => r.text)} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
     if (kind === 'image') return <div className="dx-preview-image"><img src={file.url} alt={doc.name} className={`dx-zoom-${Math.round(zoom * 100)} dx-rotate-${rotate}`} /></div>;
     if (kind === 'text') return <pre className="dx-preview-text">{file.text}</pre>;
     if (kind === 'audio') return <div className="dx-preview-media"><audio controls src={file.url} aria-label={doc.name} /></div>;
@@ -134,14 +135,14 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           {zoomable && (
             <>
               <Button type="text" className="dx-preview-btn" aria-label="Zoom out" disabled={zoomIndex <= 0} onClick={() => setZoom(ZOOMS[zoomIndex - 1]!)}>−</Button>
-              <span className="dx-preview-zoom">{Math.round(zoom * 100)}%</span>
+              <Button type="text" className="dx-preview-btn dx-preview-zoom" aria-label={`Zoom ${Math.round(zoom * 100)}%. Fit width`} title="Fit width" onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</Button>
               {tool('Zoom in', 'plus', () => setZoom(ZOOMS[zoomIndex + 1]!), zoomIndex >= ZOOMS.length - 1)}
               {tool('Rotate', 'refresh', () => setRotate((rotate + 90) % 360))}
             </>
           )}
           <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
-          {can('take.away') && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
-          {can('take.away') && tool('Download', 'download', () => void download())}
+          {can('feature.print') && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
+          {can('feature.print') && tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}
         </span>
       </header>

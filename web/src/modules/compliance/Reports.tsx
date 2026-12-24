@@ -1,14 +1,15 @@
 // Compliance reports for a period, and the yearly breach log the federal form asks for.
-import { DownloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Select, Space, Typography } from 'antd';
+import { Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { saveCsv } from '../../lib/csv';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { MoreActions, Section } from '../../ui/Page';
 import { GrievanceReport } from './GrievanceReport';
+import { IncidentReport } from './IncidentReport';
 import { DateInput } from '../../platform/FieldInput';
 
 type Row = Record<string, string | number | null>;
@@ -23,17 +24,16 @@ export function Reports() {
   const block = (title: string, rows: Row[] | undefined, columns: Column[], loading: boolean, extra?: React.ReactNode) => {
     const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]);
     return (
-      <section className="cp-part">
-        <div className="cp-report-head"><Typography.Title level={5}>{title}</Typography.Title><Space>{extra}<Button size="small" icon={<DownloadOutlined />} disabled={!rows?.length} onClick={() => saveCsv(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c))))}>Export</Button></Space></div>
-        <DataTable<Row> size="small" rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c) => ({ title: c[0], render: (_: unknown, r: Row) => read(r, c) }))} />
-      </section>
+      <Section title={title} extra={<>{extra}<MoreActions items={[{ key: 'export', label: 'Export this table', disabled: !rows?.length, onClick: () => saveCsv(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c)))) }]} /></>}>
+        <DataTable<Row> rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c, i) => ({ title: c[0], render: (_: unknown, r: Row) => (i === 0 ? <strong>{read(r, c)}</strong> : read(r, c)) }))} />
+      </Section>
     );
   };
   return (
     <>
-      <div className="cp-bar"><Space wrap><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></Space></div>
+      <div className="cp-bar cp-range"><label className="cp-inline">From date <DateInput value={from} onChange={(v) => v && setFrom(String(v))} /></label><label className="cp-inline">To date <DateInput value={to} onChange={(v) => v && setTo(String(v))} /></label></div>
       <GrievanceReport from={from} to={to} />
-      {block('Incident reports', q.data?.incidents, [['Type', 'type', 'incident_type'], ['Severity', 'severity', 'incident_severity'], ['Submitted', 'total'], ['Closed', 'closed'], ['Reported outside', 'reported_outside']], q.isLoading)}
+      <IncidentReport from={from} to={to} />
       {block('Privacy incidents', q.data?.privacy, [['Category', 'category', 'privacy_category'], ['Reported', 'total'], ['Breaches', 'breaches'], ['Members affected', 'members'], ['Closed', 'closed']], q.isLoading)}
       {block('Records requests', q.data?.requests, [['Type', 'kind', 'records_kind'], ['Received', 'total'], ['Completed', 'completed'], ['On time', 'on_time'], ['Late', 'late'], ['With records withheld', 'withheld'], ['Average days', 'average_days']], q.isLoading)}
       {block('Breaches under 500 members', log.data?.rows, [['Number', 'number'], ['Incident date', 'occurred_on'], ['Discovery date', 'discovered_on'], ['Category', 'category', 'privacy_category'], ['Members affected', 'affected_count'], ['First notice', 'first_notice'], ['Last notice', 'last_notice'], ['Containment', 'containment'], ['Lessons learned', 'lessons']], log.isLoading,

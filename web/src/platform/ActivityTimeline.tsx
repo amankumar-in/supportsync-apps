@@ -124,7 +124,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
         ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
         : <button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button>)}
       {canAdd && writing && !crm && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
-      {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={crm && object !== 'lead' ? 'Leave out member details' : undefined} problem={problem} onSave={saveNote} onCancel={cancel} />}
+      {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={!crm ? undefined : object === 'lead' ? 'Leave out health details' : 'Leave out member details'} problem={problem} onSave={saveNote} onCancel={cancel} />}
       {canAdd && writing && type !== 'note' && (
         <Form form={form} layout="vertical" className="ss-activity-composer" onFinish={() => save()}>
           <Notice of={[problem && { tone: 'bad', title: problem.text, action: problem.hold && <Button size="small" onClick={() => save(true)}>Ask privacy officer</Button> }]} />
@@ -137,7 +137,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
           {!contactLog && (
             <>
               <Form.Item name="body" className="ss-tight">
-                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} aria-label="Details" placeholder="Details" maxLength={50000} />
+                <Input.TextArea autoSize={{ minRows: 2, maxRows: 10 }} aria-label="Details" placeholder={object === 'lead' ? 'Details. Leave out health details' : 'Details'} maxLength={50000} />
               </Form.Item>
               <div className="ss-activity-composer-foot">
                 <Form.Item name="occurredAt" className="ss-tight ss-activity-when"><DateInput showTime /></Form.Item>

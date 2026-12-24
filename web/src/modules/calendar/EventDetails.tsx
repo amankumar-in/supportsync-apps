@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { OpenHere } from '../security/RestrictedRecords';
@@ -76,7 +77,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   // Runs an eligibility check for this member and shows the new answer here.
   const checkCoverage = async () => {
     setChecking(true);
-    try { await cal('/api/eligibility/checks', { json: { memberId: event.member_id, force: true } }); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); void message.success('Coverage checked'); }
+    try { await cal('/api/eligibility/checks', { json: { memberId: event.member_id, force: true, ...(event.eligibility_service_type ? { serviceTypes: [event.eligibility_service_type] } : {}) } }); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); void message.success('Coverage checked'); }
     catch (e) { void message.error(errorText(e)); }
     finally { setChecking(false); }
   };
@@ -101,6 +102,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const color = eventColor(event, { typeById, calendarById, calendarColors: boot?.settings.saved_filters.calendar_colors ?? {} });
   const calendar = calendarById.get(event.calendar_id);
   const type = event.appointment_type_id ? typeById.get(event.appointment_type_id) : undefined;
+  const elsewhere = event.time_zone && event.time_zone !== tz && !event.all_day ? event.time_zone : null;
   const isAppointment = event.kind === 'appointment';
   const amGuest = event.attendees?.find((a) => a.type === 'staff' && a.user_id === me);
   const isOrganizer = event.organizer_id === me || event.staff_id === me || (!event.organizer_id && event.can_edit);
@@ -150,8 +152,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(isAppointment && event.member_id && memberBilling && can('billing.post') ? [{ key: 'take-payment', icon: <DollarOutlined />, label: 'Take payment' }] : []),
     ...(isAppointment && !notYet && event.staff_id === me && ['site', 'member_home', 'community', 'address'].includes(event.location_type ?? '') && !event.status?.startsWith('cancelled') && can('feature.expenses') ? [{ key: 'mileage', icon: <CarOutlined />, label: 'Add mileage' }] : []),
     ...(guestEmails.length ? [{ key: 'email', icon: <MailOutlined />, label: 'Email guests' }] : []),
-    ...(can('take.away') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
-    ...(can('take.away') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
+    ...(can('feature.print') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
+    ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
     ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
@@ -190,13 +192,13 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     if (event.location_type === 'telehealth') {
       // Only a real link is offered. Without one, say so plainly instead of sending people to a page that does not exist.
       const join = event.telehealth_url ?? null;
-      const tooEarly = new Date(event.start_at).getTime() - nowMs > 10 * 60_000;
+      const joinMinutes = boot?.join_minutes ?? 10; const tooEarly = new Date(event.start_at).getTime() - nowMs > joinMinutes * 60_000;
       bits.push(
         <Row key="tele" icon={<VideoCameraOutlined />}>
           <Space wrap>
             {join
               ? <Button type="primary" icon={<VideoCameraOutlined />} href={join} target="_blank" rel="noopener noreferrer">Join video visit</Button>
-              : tooEarly ? <Typography.Text type="secondary">Video visit · Opens 10 minutes before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
+              : tooEarly ? <Typography.Text type="secondary">Video visit · Opens {count(joinMinutes, 'minute')} before the start</Typography.Text> : <Button type="primary" icon={<VideoCameraOutlined />} loading={openingVisit} onClick={() => void openVisit()}>Open video visit</Button>}
             {event.telehealth_url && <Tooltip title="Copy link"><Button icon={<LinkOutlined />} aria-label="Copy video link" onClick={() => { void navigator.clipboard.writeText(event.telehealth_url!); void message.success('Link copied'); }} /></Tooltip>}
           </Space>
         </Row>,
@@ -230,7 +232,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
             {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
           </Typography.Title>
-          <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>
+          {/* A visit set in another time zone reads in its own zone first, with the viewer's time beside it. */}
+          {elsewhere
+            ? <><Typography.Text className="cal-details-when">{whenText(event, elsewhere, format)} {zoneLabel(elsewhere, event.start_at)}</Typography.Text><Typography.Text type="secondary" className="cal-details-repeat">Your time: {whenText(event, tz, format)}</Typography.Text></>
+            : <Typography.Text className="cal-details-when">{whenText(event, tz, format)}</Typography.Text>}
           {series && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> {series.description}</Typography.Text>}
           {!series && isRepeating(event) && <Typography.Text type="secondary" className="cal-details-repeat"><RetweetOutlined /> Repeats</Typography.Text>}
           {event.is_exception && <Typography.Text type="secondary" className="cal-details-repeat">Changed from the series</Typography.Text>}
@@ -246,9 +251,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
                 ))}
               </ul>
             ) }]} />
-          )}
-          {event.time_zone && event.time_zone !== tz && !event.all_day && (
-            <Typography.Text type="secondary" className="cal-details-repeat">In {zoneLabel(event.time_zone, event.start_at)}: {timeRange(event.start_at, event.end_at, event.time_zone, format)}</Typography.Text>
           )}
           <Space size={4} wrap className="cal-details-tags">
             {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}

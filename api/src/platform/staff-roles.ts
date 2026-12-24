@@ -61,7 +61,7 @@ export function together(main: RolePart, more: RolePart[], timezone: string): { 
 export const reachOf = (ctx: { role: { record_access: Reach; reach?: (object: string) => Reach } }, object: string): Reach => ctx.role.reach?.(object) ?? ctx.role.record_access;
 
 /** The IDs of every role a person holds today. */
-export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> } }): string[] => ctx.role.held?.map((r) => r.id) ?? [ctx.role.id];
+export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> } }): string[] => (ctx.role.held?.map((r) => r.id) ?? [ctx.role.id]).filter(Boolean); // The system's own work holds no role.
 
 // ---------- What a role cannot be given ----------
 /** Decisions that must stay with a standard role, because the person who makes them must not be the one who asks. */
@@ -75,6 +75,8 @@ const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'episode
 const kindOf = (role: { key: string; based_on?: string | null }) => role.based_on ?? role.key;
 /** A role that limits the person who holds it, so that it cannot stand beside another. */
 export const limitsOf = (role: { key: string; based_on?: string | null }): boolean => ['trainee', 'auditor'].includes(kindOf(role));
+/** Somebody in training, also with a role that the agency made from the Trainee role. */
+export const isTrainee = (ctx: { role: { key: string; held?: Array<{ key: string; based_on?: string | null }> } }): boolean => (ctx.role.held ?? [ctx.role]).some((r) => kindOf(r) === 'trainee');
 /** Why this role can never hold this permission, or null. */
 export function lockOf(role: { key: string; based_on?: string | null }, permission: string): string | null {
   const kind = kindOf(role); const [object, action] = [permission.slice(0, permission.lastIndexOf('.')), permission.slice(permission.lastIndexOf('.') + 1)];

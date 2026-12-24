@@ -43,6 +43,15 @@ export function NewAgencyPage() {
   return <Page><PageHead title={request?.kind === 'demo' ? 'New demo agency' : 'New agency'} back={{ to: '/console/agencies', label: 'Agencies' }} subtitle={request ? `${request.opportunity_number ?? ''} ${request.opportunity_name ?? ''}`.trim() : undefined} /><QueryState query={options}>{(o) => <AgencyForm options={o} request={request} onMade={setMade} />}</QueryState></Page>;
 }
 
+/** The health plans and programs the won opportunity names, filled in for the Operator to check (CONS-018). */
+const PROGRAM_KEYS: Record<string, string> = { ecm: 'ECM', community_supports: 'CS', chw: 'CHW', doula: 'DOULA', behavioral_health: 'MH_SCREENING', ccm: 'CCM', transitional_care: 'TCS', field_medicine: 'FIELD_MEDICINE' };
+function orderedCells(custom: Record<string, unknown> | null | undefined, options: ConsoleOptions): Array<{ planId: string; program: string }> {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  const plans = list(custom?.c_health_plans).map((id) => options.plans.find((o) => o.value === id.toUpperCase())?.value).filter((v): v is string => Boolean(v));
+  const programs = list(custom?.c_programs).map((k) => PROGRAM_KEYS[k]).filter((k): k is string => Boolean(k) && options.programs.some((o) => o.value === k));
+  return plans.flatMap((planId) => programs.map((program) => ({ planId, program })));
+}
+
 function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; request: TenantRequest | null; onMade: (made: Made) => void }) {
   const [form] = Form.useForm();
   const [slugTouched, setSlugTouched] = useState(false);
@@ -55,7 +64,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
   const demo = request?.kind === 'demo';
   const initial = {
     kind: request ? (demo ? 'demo' : 'production') : 'production', name: demo && name ? `${name} demo` : name, slug: slugOf(demo && name ? `${name} demo` : name), timezone: 'America/Los_Angeles', packageKey: options.packages.find((p) => p.active)?.key,
-    adminName: request?.contact_name ?? '', adminEmail: request?.contact_email ?? '', endsOn: demo ? plusDays(request?.details.days ?? 14) : undefined, demoRecords: true, onboarding: true, cells: [],
+    adminName: request?.contact_name ?? '', adminEmail: request?.contact_email ?? '', endsOn: demo ? plusDays(request?.details.days ?? 14) : undefined, demoRecords: true, onboarding: true, cells: orderedCells(request?.custom, options),
   };
   const submit = async (v: Record<string, unknown>) => {
     const { adminName, adminEmail, ...rest } = v as { adminName?: string; adminEmail?: string };

@@ -395,3 +395,4 @@ td .bl-needs { min-width: 16rem; }
 /* Naming a second person, inside a notice. */
 .bl-second { display: grid; gap: var(--ant-margin-xs); }
 .bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }
+.bl-why { max-width: 340px; } .bl-why p { margin: 0 0 var(--ss-8); }

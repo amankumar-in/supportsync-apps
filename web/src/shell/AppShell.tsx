@@ -1,3 +1,5 @@
+import { choosePlace, usePlaces } from '../lib/sign-in';
+import { useUnsavedNotice } from '../lib/unsaved';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
@@ -12,8 +14,9 @@ import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
 import { initials } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
+import { LockedPage } from './Locked';
 import '../modules';
-import { moduleRoutes } from '../modules/registry';
+import { moduleRoutes, areaOf } from '../modules/registry';
 import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
@@ -38,6 +41,7 @@ import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
 import '../styles/nav.css';
+import '../styles/supervision.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
@@ -53,7 +57,9 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
-  const { meta, can } = useMeta();
+  useUnsavedNotice();
+  const { meta, can } = useMeta(); const paper = can('feature.print');
+  useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -63,6 +69,16 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // Ctrl or Cmd with the full stop opens the assistant and puts the cursor in its question box, from any screen (TELE-183).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '.' || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault(); showAssistant(true);
+      let tries = 0; const find = () => { const box = document.querySelector<HTMLTextAreaElement>('[aria-label="Message to the assistant"]'); if (box) box.focus(); else if (++tries < 40) setTimeout(find, 100); }; find();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   // Q opens a new task from any screen (Asana's quick add). A record on screen is linked to it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -132,6 +148,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const mine = usePlaces();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
@@ -142,6 +159,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
@@ -191,9 +209,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <TraineeMark name={meta.role.trainee ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
-              {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
+              {moduleRoutes().map((route) => { const area = areaOf(`/${route.path.replace(/^\//, '').replace(/\/\*$/, '')}`); return <Route key={route.path} path={route.path} element={area && !can(area) ? <LockedPage module={area.slice('module.'.length)} /> : <route.element />} />; })}
               <Route path="search" element={<SearchPage />} />
               {can('data.bulk_edit') && <Route path="bulk-changes" element={<BulkChangesPage />} />}
               <Route path="o/:object" element={<ObjectRoute />} />

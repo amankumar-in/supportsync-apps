@@ -54,7 +54,7 @@ export async function healthExchangeRoutes(app: FastifyInstance) {
 
   // ----- Sending -----
   app.post('/api/health-exchange/members/:id/preview', async (request) => previewSummary(await requireMember(request), id(request), chosen.parse(request.body) as Parameters<typeof previewSummary>[2]));
-  app.post('/api/health-exchange/members/:id/send', async (request) => { const ctx = await requireMember(request); await assertMaySend(ctx, 'member', id(request)); return sendSummary(ctx, id(request), chosen.extend({ left_out: z.array(z.string()).max(20_000).optional(), format, route: z.string().max(60).nullish() }).parse(request.body) as Parameters<typeof sendSummary>[2], fhirBase(ctx.agency.slug)); });
+  app.post('/api/health-exchange/members/:id/send', async (request) => { const ctx = await requireMember(request); await assertMaySend(ctx, 'member', id(request)); return sendSummary(ctx, id(request), chosen.extend({ left_out: z.array(z.string()).max(20_000).optional(), format, route: z.string().max(60).nullish(), route_id: z.uuid().nullish() }).parse(request.body) as Parameters<typeof sendSummary>[2], fhirBase(ctx.agency.slug)); });
 
   // ----- Connected apps -----
   const publicApp = (a: smart.AppRow) => ({ id: a.id, name: a.name, kind: a.kind, client_id: a.client_id, has_secret: Boolean(a.secret_hash), keys: a.keys?.keys.length ?? 0, redirect_uris: a.redirect_uris, resources: smart.resourcesIn(a.scopes), launch_url: a.launch_url, organization_id: a.organization_id, purpose: a.purpose, contact: a.contact, may_send: a.may_send, may_bulk: a.may_bulk, status: a.status, created_at: a.created_at, last_used_at: a.last_used_at });

@@ -4,7 +4,7 @@ import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { agencyToday, formatDate, formatPhone } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { recordPath } from '../../../platform/FieldValue';
@@ -80,7 +80,7 @@ function View({ r }: { r: RecordRow }) {
         {tracked && !draft && guide && <PlanSteps duties={guide.planDuties} lines={guide.planLines} confirmed={guide.planCalendar.confirmed} notice={guide.closureNotice} onAsk={edit ? (x) => setAsk({ plan: x }) : undefined} />}
         {tracked && has('episode_id') && can('plan_form.view') && <PlanFormsCard subject={{ episodeId: String(r.episode_id) }} kinds={['referral', 'authorization']} title="Plan’s referral form" />}
         <Section title="Referral">
-          <Facts items={[has('service_detail') && ['Service details', String(r.service_detail)], ['Reason', <span key="r" className="cl-pre">{String(r.reason ?? '') || 'Not recorded'}</span>], has('screening_summary') && ['Screening result', String(r.screening_summary)], ['Priority', label('priority', r.priority)],
+          <Facts items={[has('handover') && r.handover !== 'referral' && ['Kind', label('referral_handover', r.handover)], has('taken_over_by') && ['Taken over by', `${String(r.taken_over_by)}${r.taken_over_at ? `, ${formatDateTime(String(r.taken_over_at))}` : ''}`], has('case_management_team') && ['Case management team', String(r.case_management_team)], has('service_detail') && ['Service details', String(r.service_detail)], ['Reason', <span key="r" className="cl-pre">{String(r.reason ?? '') || 'Not recorded'}</span>], has('screening_summary') && ['Screening result', String(r.screening_summary)], ['Priority', label('priority', r.priority)],
             !draft && ['Date sent', [formatDate(day(r.sent_on)), r.sent_by && personName(String(r.sent_by))].filter(Boolean).join(', ')], (has('route') || has('external_network')) && ['Submission method', r.external_network ? `${label('referral_network', r.external_network)}, reference ${String(r.external_reference ?? '')}` : r.route === 'secure_link' ? label('share_route', r.route) : [label('share_route', r.route), r._labels?.route_id].filter(Boolean).join(', ')],
             [draft ? 'Information to share' : 'Information shared', ((r.shared_kinds ?? []) as string[]).map((k) => label('disclosure_category', k)).join(', ') || 'None'], ((r.shared_kinds ?? []) as string[]).length > 0 && !draft && ['Sharing basis', label('sharing_basis', r.consent_basis)], has('disclosure_id') && ['Disclosure log', link('disclosure_id', 'disclosure')], has('what_was_sent') && ['Documents and details sent', <span key="w" className="cl-pre">{String(r.what_was_sent)}</span>],
             tracked && has('referral_type') && ['Referral type', label('referral_type', r.referral_type)], tracked && has('referrer_kind') && ['Referring individual relationship', label('referrer_kind', r.referrer_kind)], has('outcome_notes') && ['Follow-up comments', <span key="o" className="cl-pre">{String(r.outcome_notes)}</span>]]} />

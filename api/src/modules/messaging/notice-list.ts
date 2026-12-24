@@ -3,9 +3,9 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 
-export const NOTICE_FILTERS = ['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed'] as const;
+export const NOTICE_FILTERS = ['all', 'priority', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed'] as const;
 export type NoticeFilter = (typeof NOTICE_FILTERS)[number];
-export interface NoticeRow { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: Date | null; snoozed_until: Date | null; archived_at: Date | null; bookmarked_at: Date | null; actor_id: string | null; created_at: Date; /** Older ones about the same record. */ more: Array<{ id: string; title: string; created_at: Date; read_at: Date | null }> }
+export interface NoticeRow { id: string; kind: string; event: string | null; title: string; body: string | null; link: string | null; read_at: Date | null; snoozed_until: Date | null; archived_at: Date | null; bookmarked_at: Date | null; actor_id: string | null; created_at: Date; severity: string | null; /** Older ones about the same record. */ more: Array<{ id: string; title: string; created_at: Date; read_at: Date | null }> }
 
 // The record a notice is about is the one its link opens. A reminder and an arrival stand alone: each also shows by itself on the screen.
 const ABOUT = `case when kind in ('reminder', 'arrival') then id::text else coalesce(substring(link from '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'), id::text) end`;
@@ -28,10 +28,10 @@ function whereOf(filter: NoticeFilter, kind?: string, from?: string, p: unknown[
 
 export async function noticeList(ctx: Ctx, q: { filter?: NoticeFilter; kind?: string; from?: string; page?: number; size?: number }): Promise<{ items: NoticeRow[]; total: number; unread: number }> {
   const p: unknown[] = [ctx.agency.id, ctx.user.id, now()]; const where = whereOf(q.filter ?? 'all', q.kind, q.from, p); const size = q.size ?? 50;
-  const found = `with n as (select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at, ${ABOUT} as about from notification where ${where})`;
+  const found = `with n as (select id, kind, event, severity, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at, ${ABOUT} as about from notification where ${where})`;
   const [items, [c]] = await Promise.all([
     query<NoticeRow>(`${found}, r as (select n.*, row_number() over (partition by about order by created_at desc, id) as nr from n)
-      select a.id, a.kind, a.event, a.title, a.body, a.link, a.read_at, a.snoozed_until, a.archived_at, a.bookmarked_at, a.actor_id, a.created_at,
+      select a.id, a.kind, a.event, a.severity, a.title, a.body, a.link, a.read_at, a.snoozed_until, a.archived_at, a.bookmarked_at, a.actor_id, a.created_at,
              coalesce((select jsonb_agg(jsonb_build_object('id', b.id, 'title', b.title, 'created_at', b.created_at, 'read_at', b.read_at) order by b.nr) from r b where b.about = a.about and b.nr between 2 and 100), '[]'::jsonb) as more
         from r a where a.nr = 1 order by a.created_at desc limit ${size} offset ${((q.page ?? 1) - 1) * size}`, p),
     query<{ total: number; unread: number }>(`${found} select count(distinct about)::int as total, count(distinct about) filter (where read_at is null)::int as unread from n`, p),

@@ -60,6 +60,14 @@ list('records_status', 'Request status', [c('received', 'Received', 'blue'), c('
 list('records_format', 'Format', [c('electronic', 'Electronic'), c('paper', 'Paper')], true);
 list('records_delivery', 'Delivery method', [c('member_app', 'Member website'), c('pickup', 'Picked up in person'), c('mail', 'Mail'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('inspected', 'Inspected in person'), c('other', 'Other')], true);
 list('records_section', 'Records', [c('member', 'Demographics and contacts'), c('episode', 'Episodes and authorizations'), c('appointment', 'Appointments'), c('assessment', 'Assessments'), c('care_plan', 'Care plans'), c('note', 'Notes'), c('health', 'Health information'), c('referral', 'Referrals'), c('placement', 'Placement'), c('consent', 'Consents'), c('document', 'Documents'), c('message', 'Messages'), c('billing', 'Billing records')], true);
+list('mandated_answer', 'Reporter’s answer', [c('made', 'I made the report'), c('not_yet', 'Not yet', 'gold'), c('not_required', 'I do not think a report is required')], true);
+list('chart_audit_status', 'Chart audit status', [c('open', 'In progress', 'blue'), c('completed', 'Completed', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
+list('chart_audit_draw', 'Charts chosen', [c('random', 'At random'), c('targeted', 'By hand')], true);
+list('chart_audit_per', 'Charts for', [c('total', 'The whole audit'), c('staff', 'Each lead care manager'), c('program', 'Each program')], true);
+list('chart_audit_cases', 'Episodes to draw from', [c('open', 'Open in the period'), c('enrolled', 'Enrolled in the period'), c('closed', 'Closed in the period')], true);
+list('chart_audit_answer', 'Audit answer', [c('met', 'Met', 'green'), c('partly', 'Partly met', 'gold'), c('not_met', 'Not met', 'red'), c('na', 'Not applicable')], true);
+list('corrective_plan_status', 'Corrective action plan status', [c('open', 'Open', 'blue'), c('closed', 'Closed', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
+list('corrective_source', 'Started from', [c('chart_audit', 'Chart audit'), c('incident', 'Incident report'), c('grievance', 'Grievance'), c('privacy', 'Privacy incident'), c('outside_audit', 'Audit by a health plan, county or state'), c('own_review', 'The agency’s own review')], true);
 list('corrective_status', 'Corrective action status', [c('open', 'Open', 'blue'), c('done', 'Done, not verified', 'gold'), c('verified', 'Verified', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('duty_frequency', 'Frequency', [c('once', 'Once'), c('monthly', 'Monthly'), c('quarterly', 'Quarterly'), c('semiannual', 'Every 6 months'), c('yearly', 'Yearly'), c('two_years', 'Every 2 years'), c('three_years', 'Every 3 years')], true);
 list('duty_area', 'Area', ['Privacy', 'Security', 'Quality', 'Health plan reporting', 'Licensing', 'Billing compliance', 'Staff', 'Safety', 'Other']);
@@ -178,7 +186,8 @@ defineObject({
     bool('emergency_services', 'Emergency services called'), area('people_notified', 'People notified'),
     pick('status', 'Status', 'incident_status', { required: true, default: 'draft', readOnly: true }), datetime('submitted_at', 'Submitted', { readOnly: true }), user('supervisor_id', 'Supervisor', { readOnly: true }), area('supervisor_note', 'Supervisor review', { readOnly: true }), datetime('supervisor_at', 'Supervisor review date', { readOnly: true }),
     user('assigned_to', 'Compliance reviewer', { readOnly: true }), area('compliance_note', 'Compliance review', { readOnly: true }), area('return_reason', 'Return reason', { readOnly: true }),
-    pick('outside_report', 'Outside report required', 'compliance_yes_no', { default: 'undecided', readOnly: true }), text('outside_agency', 'Reported to', { readOnly: true }), datetime('outside_due', 'Outside report due', { readOnly: true }), text('outside_due_basis', 'Deadline source', { readOnly: true }), datetime('outside_reported_at', 'Outside report date', { readOnly: true }), text('outside_reference', 'Outside report reference', { readOnly: true }),
+    pick('outside_report', 'Outside report required', 'compliance_yes_no', { default: 'undecided', readOnly: true }), text('outside_agency', 'Reported to', { readOnly: true }), datetime('outside_due', 'Outside report due', { readOnly: true }), text('outside_due_basis', 'Deadline source', { readOnly: true }), datetime('outside_reported_at', 'Outside report date', { readOnly: true }), text('outside_reference', 'Outside report reference', { readOnly: true }), json('outside_reports', 'Outside reports', { readOnly: true }), text('outside_no_reason', 'Why no outside report', { readOnly: true }),
+    pick('mandated_answer', 'Reporter’s answer on a mandated report', 'mandated_answer', { readOnly: true }), json('mandated_checked', 'Checked by the reporter', { readOnly: true }),
     pick('mandated_report', 'Mandated report', 'compliance_yes_no', { default: 'undecided', readOnly: true }), json('addenda', 'Addenda', { readOnly: true }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
   sections: [
@@ -259,10 +268,57 @@ defineObject({
     text('action', 'Corrective action', { required: true, searchable: true }), area('cause', 'Cause addressed'), user('assignee_id', 'Assigned to', { required: true }), date('due_on', 'Due date', { required: true }), pick('status', 'Status', 'corrective_status', { required: true, default: 'open', readOnly: true }),
     area('evidence', 'Evidence of completion', { readOnly: true }), date('done_on', 'Completed date', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), date('verified_on', 'Verified date', { readOnly: true }), area('verify_note', 'Verification note', { readOnly: true }),
     ref('grievance_id', 'Grievance', 'grievance'), ref('incident_report_id', 'Incident report', 'incident_report'), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident'),
+    ref('plan_id', 'Corrective action plan', 'corrective_plan'), ref('chart_audit_id', 'Chart audit', 'chart_audit'), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Corrective action', columns: 2, fields: ['action', 'assignee_id', 'due_on', 'cause', 'grievance_id', 'incident_report_id', 'privacy_incident_id'] }, { key: 'result', label: 'Result', columns: 2, fields: ['status', 'done_on', 'evidence', 'verified_by', 'verified_on', 'verify_note'] }],
+  sections: [{ key: 'main', label: 'Corrective action', columns: 2, fields: ['action', 'assignee_id', 'due_on', 'cause', 'plan_id', 'chart_audit_id', 'grievance_id', 'incident_report_id', 'privacy_incident_id'] }, { key: 'result', label: 'Result', columns: 2, fields: ['status', 'done_on', 'evidence', 'verified_by', 'verified_on', 'verify_note'] }],
   listColumns: ['action', 'assignee_id', 'due_on', 'status', 'number'], defaultSort: { field: 'due_on', dir: 'asc' },
   ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage', hooks: viaSteps('corrective action', (r) => ['verified', 'cancelled'].includes(String(r.status))),
+});
+
+/** The people who run compliance, the person in charge of the plan, and everybody who has one of its actions. */
+const planReaders = (ctx: Ctx, p: (v: unknown) => string): string | null => { if (ctx.can('compliance.manage')) return null; const me = p(ctx.user.id); return `t.assignee_id = ${me} or exists (select 1 from o_corrective_action pa where pa.agency_id = t.agency_id and pa.plan_id = t.id and pa.assignee_id = ${me} and pa.deleted_at is null)`; };
+defineObject({
+  key: 'corrective_plan', label: 'Corrective action plan', plural: 'Corrective action plans', group: 'compliance', icon: 'tool', numberPrefix: 'CAP', noClone: true, hidden: true, route: '/compliance/plans', dateField: 'due_on',
+  description: 'Corrective action plans', nameField: 'name',
+  fields: [
+    text('name', 'Plan', { required: true, searchable: true }), pick('source', 'Started from', 'corrective_source', { required: true }), text('source_detail', 'Who audited, and what', { visibleWhen: { field: 'source', in: ['outside_audit', 'own_review'] } }), area('finding', 'Finding', { required: true, help: 'No names, birth dates or ID numbers.' }), area('cause', 'Cause'),
+    user('assignee_id', 'Person in charge', { required: true, default: '$me' }), date('due_on', 'Due date', { required: true }), text('requirement', 'Requirement not met', { placeholder: 'Contract section, law or policy' }), pick('status', 'Status', 'corrective_plan_status', { required: true, default: 'open', readOnly: true }),
+    ref('chart_audit_id', 'Chart audit', 'chart_audit', { visibleWhen: { field: 'source', in: ['chart_audit'] } }), ref('incident_report_id', 'Incident report', 'incident_report', { visibleWhen: { field: 'source', in: ['incident'] } }), ref('grievance_id', 'Grievance', 'grievance', { visibleWhen: { field: 'source', in: ['grievance'] } }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { visibleWhen: { field: 'source', in: ['privacy'] } }),
+    date('closed_on', 'Closed date', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), area('close_note', 'Result', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Finding', columns: 2, fields: ['name', 'source', 'source_detail', 'chart_audit_id', 'incident_report_id', 'grievance_id', 'privacy_incident_id', 'finding', 'cause', 'requirement', 'assignee_id', 'due_on'] }],
+  listColumns: ['name', 'source', 'assignee_id', 'due_on', 'status', 'number'], defaultSort: { field: 'due_on', dir: 'asc' },
+  ownAccessRule: true, rowFilter: planReaders, writePermission: 'compliance.manage', hooks: viaSteps('corrective action plan', (r) => r.status !== 'open', ['finding', 'cause']),
+});
+
+// ----- Chart audits -----
+/** One question on each line, so that a checklist is written and read like a list. */
+export const linesOf = (value: unknown): string[] => [...new Set(String(value ?? '').split('\n').map((x) => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean))];
+defineObject({
+  key: 'chart_checklist', label: 'Chart audit checklist', plural: 'Chart audit checklists', group: 'compliance', icon: 'audit', hidden: true, noClone: false,
+  description: 'What a chart audit asks about each chart', nameField: 'name',
+  fields: [
+    text('name', 'Checklist', { required: true, searchable: true }), ref('program_id', 'Program', 'program', { help: 'Leave empty for every program.' }), area('questions', 'Questions', { required: true, help: 'One on each line. Each is answered Met, Partly met, Not met or Not applicable.' }), text('source', 'Source', { placeholder: 'Contract, law or policy' }), bool('active', 'Active', { default: true }),
+    pick('frequency', 'Repeat', 'duty_frequency', { help: 'Leave empty to start each audit by hand.' }), date('next_on', 'Next audit', { visibleWhen: { field: 'frequency', in: ['once', 'monthly', 'quarterly', 'semiannual', 'yearly', 'two_years', 'three_years'] } }), pick('per', 'Charts for', 'chart_audit_per', { default: 'staff' }), num('sample', 'Charts', { min: 1, max: 100, default: 5 }), pick('cases', 'Episodes to draw from', 'chart_audit_cases', { default: 'open' }), user('reviewer_id', 'Reviewer'),
+  ],
+  sections: [{ key: 'main', label: 'Checklist', columns: 2, fields: ['name', 'program_id', 'questions', 'source', 'active'] }, { key: 'repeat', label: 'Repeating audit', columns: 2, fields: ['frequency', 'next_on', 'per', 'sample', 'cases', 'reviewer_id'] }],
+  listColumns: ['name', 'program_id', 'frequency', 'next_on', 'reviewer_id', 'active'], defaultSort: { field: 'name', dir: 'asc' }, writePermission: 'compliance.manage',
+  hooks: { beforeSave: (_ctx, next, existing) => {
+    const now_ = { ...existing, ...next } as RecordRow; const n = linesOf(now_.questions).length; if (!n) throw fieldError('questions', 'Questions is required.'); if (n > 60) throw fieldError('questions', 'Enter 60 questions or fewer.');
+    if (now_.frequency) for (const [key, label] of [['next_on', 'Next audit'], ['reviewer_id', 'Reviewer'], ['sample', 'Charts']] as const) if (!now_[key]) throw fieldError(key, `${label} is required for a repeating audit.`);
+  } },
+});
+defineObject({
+  key: 'chart_audit', label: 'Chart audit', plural: 'Chart audits', group: 'compliance', icon: 'audit', numberPrefix: 'AU', hidden: true, noClone: true, route: '/compliance/audits', dateField: 'started_on',
+  description: 'Samples of charts scored against a checklist', nameField: 'name',
+  fields: [
+    text('name', 'Audit', { required: true, searchable: true, readOnly: true }), ref('checklist_id', 'Checklist', 'chart_checklist', { required: true, readOnly: true }), pick('draw', 'Charts chosen', 'chart_audit_draw', { required: true, readOnly: true }), pick('per', 'Charts for', 'chart_audit_per', { readOnly: true }), pick('cases', 'Episodes drawn from', 'chart_audit_cases', { readOnly: true }),
+    date('period_from', 'From date', { readOnly: true }), date('period_to', 'To date', { readOnly: true }), ref('program_id', 'Program', 'program', { readOnly: true }), user('staff_id', 'Lead care manager', { readOnly: true }), user('assignee_id', 'Reviewer', { required: true, readOnly: true }), date('due_on', 'Due date', { readOnly: true }), date('started_on', 'Started', { readOnly: true }),
+    pick('status', 'Status', 'chart_audit_status', { required: true, default: 'open', readOnly: true }), num('charts', 'Charts', { readOnly: true }), num('reviewed', 'Reviewed', { readOnly: true }), num('score', 'Score (percent met)', { readOnly: true }), json('questions', 'Questions', { readOnly: true }), date('completed_on', 'Completed date', { readOnly: true }), area('summary', 'Summary', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Chart audit', columns: 2, fields: ['name', 'checklist_id', 'period_from', 'period_to', 'program_id', 'assignee_id', 'due_on', 'status'] }],
+  listColumns: ['name', 'assignee_id', 'due_on', 'status', 'reviewed', 'charts', 'score', 'number'], defaultSort: { field: 'started_on', dir: 'desc' },
+  ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage', hooks: viaSteps('chart audit', (r) => r.status !== 'open'),
 });
 
 // ----- The compliance program -----
@@ -271,9 +327,9 @@ defineObject({
   description: 'Recurring compliance duties', nameField: 'name',
   fields: [
     text('name', 'Duty', { required: true, searchable: true }), pick('area', 'Area', 'duty_area', { required: true }), pick('frequency', 'Frequency', 'duty_frequency', { required: true, default: 'yearly' }), date('next_due', 'Next due', { required: true }), user('assignee_id', 'Assigned to', { required: true }), num('remind_days', 'Reminder (days before)', { min: 0, max: 180, default: 14 }),
-    area('instructions', 'Instructions'), text('requirement_source', 'Requirement source', { placeholder: 'Contract, law or policy' }), bool('active', 'Active', { default: true }), date('last_done_on', 'Last completed', { readOnly: true }), json('completions', 'Completions', { readOnly: true }),
+    area('instructions', 'Instructions'), text('requirement_source', 'Requirement source', { placeholder: 'Contract, law or policy' }), text('evidence', 'Evidence required', { placeholder: 'Signed report, test result', help: 'What must be on file to mark it done.' }), text('standard_key', 'Standard duty', { readOnly: true }), bool('active', 'Active', { default: true }), date('last_done_on', 'Last completed', { readOnly: true }), json('completions', 'Completions', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Compliance duty', columns: 2, fields: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'remind_days', 'requirement_source', 'active', 'instructions', 'last_done_on'] }],
+  sections: [{ key: 'main', label: 'Compliance duty', columns: 2, fields: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'remind_days', 'requirement_source', 'evidence', 'active', 'instructions', 'last_done_on'] }],
   listColumns: ['name', 'area', 'frequency', 'next_due', 'assignee_id', 'last_done_on', 'active'], defaultSort: { field: 'next_due', dir: 'asc' }, ownAccessRule: true, rowFilter: managersOnly, writePermission: 'compliance.manage',
 });
 defineObject({
@@ -334,10 +390,10 @@ defineObject({
   key: 'access_review', label: 'Access review', plural: 'Access reviews', group: 'compliance', icon: 'audit', numberPrefix: 'AR', hidden: true, noClone: true, dateField: 'started_on',
   description: 'Reviews of staff access', nameTemplate: '{number}',
   fields: [
-    date('started_on', 'Started date', { required: true, default: '$today', readOnly: true }), user('reviewer_id', 'Reviewer', { default: '$me', readOnly: true }), json('people', 'People', { readOnly: true }), num('people_count', 'People', { readOnly: true }), num('change_count', 'Changes requested', { readOnly: true }),
+    date('started_on', 'Started date', { required: true, default: '$today', readOnly: true }), user('reviewer_id', 'Reviewer', { default: '$me', readOnly: true }), json('people', 'People', { readOnly: true }), num('people_count', 'People', { readOnly: true }), num('change_count', 'Changes requested', { readOnly: true }), num('remove_count', 'Access to remove', { readOnly: true }), text('fingerprint', 'Fingerprint (SHA-256)', { readOnly: true }),
     datetime('signed_at', 'Signed', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Access review', columns: 2, fields: ['started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at', 'signer_name'] }],
+  sections: [{ key: 'main', label: 'Access review', columns: 2, fields: ['started_on', 'reviewer_id', 'people_count', 'change_count', 'remove_count', 'signed_at', 'signer_name', 'fingerprint'] }],
   listColumns: ['number', 'started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at'], defaultSort: { field: 'started_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('privacy.access_review') ? null : 'false'), writePermission: 'privacy.access_review', hooks: viaSteps('access review', (r) => Boolean(r.signed_at)),
 });

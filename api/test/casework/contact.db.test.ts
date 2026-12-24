@@ -35,7 +35,7 @@ describe.skipIf(!url)('one contact log', () => {
     viewer = { ...admin, can: (p: string) => p.endsWith('.view') };
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
-    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
+    const payer = await engine.createRecord(admin, 'payer', { name: 'CenCal Health', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
     const member = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Contacto', date_of_birth: '1980-02-02', phone: '8055550111', ok_text: true, best_time: 'Mornings', spoken_language: 'spanish' }, { system: true });
     memberId = member.id;
     await engine.createRecord(admin, 'member_contact', { member_id: memberId, first_name: 'Hilda', last_name: 'Contacto', relationship: 'sibling', phone: '8055550112', may_discuss: false }, { system: true });
@@ -70,6 +70,16 @@ describe.skipIf(!url)('one contact log', () => {
     expect(after.nextAttemptOn).toBe('2027-03-03');
     const wrong = await contact.logContact(admin, memberId, { method: 'phone', outcome: 'wrong_number' });
     expect(wrong.next.map((n) => n.label)).toEqual(['Correct the member’s phone number']);
+  });
+
+  it('counts an outcome the agency added as the built-in one it was added as, and keeps its own name', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); await import('../../src/modules/setup/picklist-actions.js');
+    await (runAction(admin, 'add_picklist_values', { key: 'outreach_outcome', labels: ['Phone turned off'], counts_as: 'no_answer' }));
+    const who = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Propio', date_of_birth: '1982-04-04', phone: '8055550133' }, { system: true })).id);
+    const { attempt } = await contact.logContact(admin, who, { method: 'phone', outcome: 'phone_turned_off' });
+    expect(attempt).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
+    const direct = await engine.createRecord(admin, 'outreach_attempt', { member_id: who, method: 'phone', outcome: 'phone_turned_off' });
+    expect(direct).toMatchObject({ outcome: 'no_answer', outcome_own: 'phone_turned_off' });
   });
 
   it('records a contact made without consent only with its reason, and never counts it as an attempt', async () => {

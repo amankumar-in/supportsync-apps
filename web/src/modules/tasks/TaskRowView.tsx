@@ -1,6 +1,7 @@
 // One task row, as in Asana's list: a round checkbox that completes with Undo, the title, what it is about, the
 // category color, priority and due date (red when overdue). Shared by My tasks and the queues
 // (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
+import { Icon, type IconName } from '../../ui/Icon';
 import { CheckOutlined, RetweetOutlined, UndoOutlined, EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Tag, Tooltip, Dropdown, Input } from 'antd';
@@ -56,13 +57,17 @@ function useSubtasks(): Record<string, [number, number]> {
   return useQuery({ queryKey: ['tasks', 'subtask-counts'], queryFn: () => api<{ counts: Record<string, [number, number]> }>('/api/tasks/subtask-counts'), staleTime: 30_000 }).data?.counts ?? {};
 }
 
+const done_ = (task: TaskRow) => task.status === 'done';
+
 export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
-  const { option, personName, picklist } = useMeta();
+  const { option, personName, picklist, can } = useMeta();
+  // A role that may not complete tasks has no circle to tick; a workflow step is finished on its own screen (TASK-241).
+  const mayTick = canComplete && (done_(task) || task.source === 'workflow' || can('task.complete'));
   // The name, the priority and the due date are changed where they stand (TASK-040).
   const [naming, setNaming] = useState<string | null>(null);
   const rename = () => { const next = naming?.trim(); setNaming(null); if (!next || next === task.subject) return; const before = task.subject; void actions.patch(task, { subject: next }).then(() => actions.undoable('Renamed', () => void actions.patch(task, { subject: before }, 'Name restored'))); };
@@ -77,7 +82,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   return (
     <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}`} {...draggableProps}>
       {leading}
-      {canComplete ? (
+      {mayTick ? (
         <Tooltip title={task.source === 'workflow' && !done ? 'Complete workflow step' : done ? 'Reopen' : 'Mark complete'}>
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
@@ -90,7 +95,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
-          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
+          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}

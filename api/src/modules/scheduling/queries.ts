@@ -1,6 +1,7 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
 import { HEALTH_TYPES } from '../workforce/objects-people.js';
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
 import { getRecord, resolveObject } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
@@ -43,9 +44,10 @@ export interface EventQuery {
 /** Tasks with a due date in the range, for the people shown (or the viewer). Read from the task record type. */
 async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds?: string[]): Promise<Array<Record<string, unknown>>> {
   const assignees = ctx.can('task.view') ? (staffIds?.length ? staffIds : [ctx.user.id]) : [ctx.user.id];
+  const args: unknown[] = [ctx.agency.id, fromDate, toDate, assignees];
   const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
-    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) order by due_date, due_time nulls first limit 2000`,
-    [ctx.agency.id, fromDate, toDate, assignees]);
+    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
+    args);
   const tz = ctx.agency.timezone;
   return rows.map((t) => {
     const time = t.due_time ? parseTime(t.due_time) : null;

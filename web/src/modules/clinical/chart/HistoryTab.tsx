@@ -9,14 +9,14 @@ import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
 import { Section, Status } from '../../../ui/Page';
-import { errorText } from '../api';
+import { errorText, type ChartView } from '../api';
+import { EmptyPart } from './HealthEntry';
 
 type Kind = 'procedure' | 'family' | 'social';
 const TITLE: Record<Kind, string> = { procedure: 'Surgeries and procedures', family: 'Family history', social: 'Social history' };
 const ADD: Record<Kind, string> = { procedure: 'Add procedure', family: 'Add family history', social: 'Add social history' };
-const NONE: Record<Kind, string> = { procedure: 'No surgeries or procedures', family: 'No family history', social: 'No social history' };
 
-export function HistoryTab({ kind, rows, memberId, onChanged }: { kind: Kind; rows: RecordRow[]; memberId: string; onChanged: () => void }) {
+export function HistoryTab({ kind, none, rows, memberId, onChanged }: { kind: Kind; none: ChartView['none']; rows: RecordRow[]; memberId: string; onChanged: () => void }) {
   const { can, option } = useMeta();
   const [editing, setEditing] = useState<{ kind: Kind; record?: RecordRow } | null>(null);
   const word = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : '');
@@ -29,7 +29,7 @@ export function HistoryTab({ kind, rows, memberId, onChanged }: { kind: Kind; ro
   };
   return (
     <Section title={TITLE[kind]} extra={can('health_history.create') && <Button icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
-      {!rows.length ? <p className="hr-none">{NONE[kind]}</p> : <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />}
+      {!rows.length ? <EmptyPart part={kind} none={none} memberId={memberId} may={can('health_history.create')} onChanged={onChanged} /> : <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />}
       {editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
     </Section>
   );

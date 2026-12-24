@@ -1,6 +1,6 @@
 // The attendance report, the comparison of clocked hours with staff time, and the files for payroll and expenses. The product runs
 // no payroll: the payroll file lists approved hours under the agency's own payroll codes (WORK-174).
-import { isTraineeRole } from '../../platform/trainee-grants.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -45,7 +45,7 @@ export async function attendanceCsv(ctx: Ctx, f: ReportFilter): Promise<string> 
 /** Staff time by person, activity, funding source and program, with the clocked hours beside each person's total (WORK-175). */
 export async function staffTimeReport(ctx: Ctx, f: ReportFilter) {
   const period = range(f.from, f.to); const staff = await staffRows(ctx.agency.id); const team = new Set([ctx.user.id, ...(await teamOf(ctx)).map((t) => t.user_id)]); const people = staff.filter((p) => team.has(p.user_id) && (!f.user_id || p.user_id === f.user_id) && (!f.site_id || p.site_id === f.site_id));
-  const ids = people.map((p) => p.user_id); const hide = isTraineeRole(ctx.role);
+  const ids = people.map((p) => p.user_id); const hide = isTrainee(ctx);
   const [rows, cards, setup] = await Promise.all([
     query<{ user_id: string; activity: string; funding_source: string; funding_type: string; program: string | null; cost_code: string | null; minutes: number }>(
       `select t.user_id, t.activity, f.name as funding_source, f.type as funding_type, p.name as program, t.cost_code, sum(t.minutes)::int as minutes from o_staff_time t join o_funding_source f on f.id = t.funding_source_id left join o_program p on p.id = t.program_id where t.agency_id = $1 and t.user_id = any($2::text[]) and t.date between $3::date and $4::date and t.deleted_at is null group by 1, 2, 3, 4, 5, 6 order by minutes desc`, [ctx.agency.id, ids, f.from, f.to]),
