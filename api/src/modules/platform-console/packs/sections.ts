@@ -1,6 +1,7 @@
 // One handler per kind of configuration a pack can carry. Each handler knows how to read that configuration out of
 // an agency (through an allow-list of keys), check an item against a target agency, apply it and put back what was there.
 // Wherever the owning module has functions for a change, those are used instead of writing to its tables.
+import { lockOf } from '../../../platform/staff-roles.js';
 import { randomUUID } from 'node:crypto';
 import { checkProcess, forgetProcesses, saveProcess, type Gate } from '../../workflow/approvals.js';
 import { count } from '../../../lib/words.js';
@@ -15,6 +16,7 @@ import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
 import { installLibrary, UNTOUCHED } from '../../reports/library.js';
 import { createReport, deleteReport, updateReport } from '../../reports/store.js';
+import { ruleEntry, ruleProblem } from '../../programs/rule-catalog.js';
 import { saveView } from '../../reports/views.js';
 import { checkRule, forgetRules, saveRule } from '../../workflow/automation.js';
 import { checkBody, createDefinition, getVersion, publishDraft, saveDraft, updateDefinition } from '../../workflow/definitions.js';
@@ -253,8 +255,8 @@ const savedViews: Handler = {
 const roles: Handler = {
   key: 'roles', about: 'Roles with their permissions and record access. The people who hold each role are never copied.',
   async read(env) {
-    const rows = await query<Row>(`select key, name, description, permissions, record_access from role where agency_id = $1 order by key`, [env.agencyId]);
-    return sift('roles', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), permissions: [...((r.permissions ?? []) as string[])].sort(), recordAccess: r.record_access } })));
+    const rows = await query<Row>(`select key, name, description, permissions, record_access, based_on from role where agency_id = $1 and retired_at is null order by key`, [env.agencyId]);
+    return sift('roles', rows.map((r) => ({ key: String(r.key), label: String(r.name), data: { name: r.name, ...(r.description ? { description: r.description } : {}), permissions: [...((r.permissions ?? []) as string[])].sort(), recordAccess: r.record_access, ...(r.based_on ? { basedOn: r.based_on } : {}) } })));
   },
   check(item, existing) {
     const out = ok(); const d = item.data;
@@ -273,16 +275,16 @@ const roles: Handler = {
   async apply(env, item) {
     const d = item.data;
     await query(
-      `insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7)
-       on conflict (agency_id, key) do update set name = excluded.name, description = excluded.description, permissions = excluded.permissions, record_access = excluded.record_access, updated_at = excluded.updated_at`,
-      [env.agencyId, item.key, d.name, d.description ?? null, d.permissions ?? [], d.recordAccess ?? 'own', now()],
+      `insert into role (agency_id, key, name, description, permissions, record_access, system, based_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$8,$7,$7)
+       on conflict (agency_id, key) do update set name = excluded.name, description = excluded.description, permissions = excluded.permissions, record_access = excluded.record_access, retired_at = null, updated_at = excluded.updated_at`,
+      [env.agencyId, item.key, d.name, d.description ?? null, ((d.permissions ?? []) as string[]).filter((p) => !lockOf({ key: item.key, based_on: (d.basedOn as string | undefined) ?? null }, p)), d.recordAccess ?? 'own', now(), d.basedOn ?? null],
     );
   },
   async restore(env, key, before) {
     if (before) return roles.apply(env, before);
-    const [used] = await query<{ n: number }>(`select count(*)::int as n from membership m join role r on r.id = m.role_id where r.agency_id = $1 and r.key = $2`, [env.agencyId, key]);
+    const [used] = await query<{ n: number }>(`select count(*)::int as n from (select role_id from membership where agency_id = $1 union all select role_id from staff_role where agency_id = $1) m join role r on r.id = m.role_id where r.key = $2`, [env.agencyId, key]);
     if (used && used.n > 0) throw badRequest(`${used.n} ${used.n === 1 ? 'person holds' : 'people hold'} this role now. Move them to another role first.`);
-    await query(`delete from role where agency_id = $1 and key = $2 and system = false`, [env.agencyId, key]);
+    await query(`update role set retired_at = $3 where agency_id = $1 and key = $2 and system = false and assigned_at is not null`, [env.agencyId, key, now()]); await query(`delete from role where agency_id = $1 and key = $2 and system = false and assigned_at is null`, [env.agencyId, key]);
   },
 };
 
@@ -556,11 +558,11 @@ const messageTemplates = recordSection({
 });
 
 const SYSTEM_WRITE = Symbol.for('supportsync.system_write');
-const programs = recordSection({ key: 'programs', object: 'program', about: 'Programs with their type and size. Their managers are not copied.', fields: ['name', 'code', 'type', 'status', 'capacity', 'caseload_target', 'description'], keyOf: (r) => `${r.type ?? 'other'}:${slug(String(r.code || r.name))}` });
+const programs = recordSection({ key: 'programs', object: 'program', about: 'Programs with their type, size, words and closing checklist. Their managers and staff are not copied.', fields: ['name', 'code', 'type', 'status', 'capacity', 'caseload_target', 'description', 'aliases', 'delivery_type', 'services_offered', 'eligibility_criteria', 'eligibility_notes', 'closing_steps', 'word_member', 'word_episode', 'word_visit', 'research'], keyOf: (r) => `${r.type ?? 'other'}:${slug(String(r.code || r.name))}` });
 const appointmentTypes = recordSection({ key: 'appointment_types', object: 'appointment_type', about: 'Appointment types with their length, codes, reminders and booking rules.', before: async () => { const { ensureStarterAppointmentTypes } = await import('../../scheduling/starter.js'); await ensureStarterAppointmentTypes(); },
   fields: ['name', 'color', 'description', 'default_duration', 'modalities', 'default_location_type', 'place_of_service', 'service_code', 'note_type', 'buffer_before', 'buffer_after', 'interpreter_task', 'ride_task', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'default_reminders', 'follow_up_on_no_show', 'status', 'position'], keyOf: (r) => slug(String(r.name)),
   dropped: { required_credentials: 'required credentials', note_template_id: 'note template', allowed_staff: 'staff', allowed_programs: 'programs', allowed_sites: 'sites', allowed_rooms: 'rooms', intake_form: 'intake form', required_forms: 'required forms', required_consents: 'required consents', consent_documents: 'consent documents', member_messages: 'messages to the member' } });
-const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
+const taskTemplates = recordSection({ key: 'task_templates', object: 'task_template', about: 'Task templates with their checklist and due days.', fields: ['name', 'subject', 'type', 'priority', 'due_in_days', 'description', 'subtask_list', 'checklist', 'active'], keyOf: (r) => slug(String(r.name)), dropped: { queue_id: 'team queue' } });
 const holidays = recordSection({ key: 'holidays', object: 'agency_holiday', about: 'Days the agency is closed.', fields: ['name', 'date', 'repeats_yearly', 'closed', 'notes'], keyOf: (r) => `${r.date instanceof Date ? r.date.toISOString().slice(0, 10) : String(r.date).slice(0, 10)}:${slug(String(r.name))}`, dropped: { site_id: 'site' } });
 const careGoals = recordSection({ key: 'care_goals', object: 'care_plan_template', about: 'Goals, interventions and actions the agency wrote or changed.', before: async (env) => { const { ensurePlanLibrary } = await import('../../clinical/plan-start.js'); await ensurePlanLibrary(env.agencyId); }, standard: 'library_key is not null and updated_at = created_at',
   fields: ['kind', 'title', 'domain', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'objectives', 'interventions', 'core_services', 'status', 'source', 'library_key'], keyOf: (r) => (r.library_key ? String(r.library_key) : `${r.kind ?? 'goal'}:${slug(String(r.title))}`), dropped: { program_id: 'program' } });
@@ -585,8 +587,41 @@ const approvals: Handler = {
   async restore(env, key, before) { if (before) return approvals.apply(env, before); await query(`delete from approval_process where agency_id = $1 and key = $2 and not exists (select 1 from approval_request r where r.process_id = approval_process.id)`, [env.agencyId, key]); forgetProcesses(env.agencyId); },
 };
 
+// ---------- Program rules ----------
+
+const RULE_FIELDS = ['rule_key', 'value', 'source_document', 'source_edition', 'source_page'] as const;
+interface RuleRow extends Row { id: string; program_id: string; payer_id: string | null; rule_key: string }
+/** The value of each rule in effect. An agency's rules travel as a starting draft: a program and health plan of the other agency take them only when they are the same program and the same plan (PROG-254). */
+const programRules: Handler = {
+  key: 'program_rules', about: 'The rules of a program, for every plan and for each health plan, with their source. They arrive as not confirmed. Another plan never gets them.',
+  async read(env) {
+    const list = await query<RuleRow>(`select distinct on (r.program_id, r.payer_id, r.rule_key) r.* from o_program_rule r where r.agency_id = $1 and r.deleted_at is null and (r.effective_to is null or r.effective_to >= agency_day(r.agency_id, $2)) and (r.effective_from is null or r.effective_from <= agency_day(r.agency_id, $2)) order by r.program_id, r.payer_id, r.rule_key, r.effective_from desc nulls last`, [env.agencyId, now()]);
+    return sift('program_rules', list.flatMap((r) => {
+      const refs = refsOf(env, r.program_id, r.payer_id); if (!refs?.program || (r.payer_id && !refs.payer)) return []; const entry = ruleEntry(r.rule_key); if (!entry) return [];
+      return [{ key: ruleItemKey(refs, r.rule_key), label: `${refs.program.name}${refs.payer ? `, ${refs.payer.name}` : ''}: ${entry.label}`, data: pick(r, RULE_FIELDS), refs }];
+    }));
+  },
+  check(item, _existing, env, pack) {
+    const out = ok(); const entry = ruleEntry(text(item.data.rule_key)); if (!entry) { out.problems.push('This version of SupportSync does not have this rule.'); return out; }
+    const problem = item.data.value ? ruleProblem(entry, text(item.data.value)) : null; if (problem) out.problems.push(problem);
+    checkRefs(item, env, out, pack); out.warnings.push('It arrives as not confirmed. The agency compares it with its own contract.'); return out;
+  },
+  async apply(env, item) {
+    const programId = refId(item, 'program', env); const payerId = refId(item, 'payer', env); if (!programId || (item.refs?.payer && !payerId)) throw badRequest('The program or the health plan of this rule is not at this agency.');
+    const values = { ...Object.fromEntries(RULE_FIELDS.map((k) => [k, item.data[k] ?? null])), status: 'not_confirmed' }; const old = await ruleAt(env, programId, payerId, text(item.data.rule_key));
+    if (old) await updateRecord(env.ctx, 'program_rule', old.id, values, { system: true, reason: 'Copied from another agency' }); else await createRecord(env.ctx, 'program_rule', { ...values, program_id: programId, payer_id: payerId }, { system: true });
+  },
+  async restore(env, key, before) {
+    if (before) return programRules.apply(env, before);
+    const item = (await programRules.read(env)).items.find((i) => i.key === key); if (!item) return; const programId = refId(item, 'program', env); const old = programId ? await ruleAt(env, programId, refId(item, 'payer', env), text(item.data.rule_key)) : null;
+    if (old) await deleteRecord(env.ctx, 'program_rule', old.id, { system: true });
+  },
+};
+const ruleItemKey = (refs: Record<string, PackRef>, rule: string) => [refs.program!.type ?? 'other', slug(String(refs.program!.code || refs.program!.name)), refs.payer ? slug(refs.payer.name) : 'every_plan', rule].join(':');
+const ruleAt = async (env: Env, programId: string, payerId: string | null, rule: string) => (await query<RuleRow>(`select * from o_program_rule where agency_id = $1 and program_id = $2 and payer_id is not distinct from $3::uuid and rule_key = $4 and deleted_at is null and (effective_to is null or effective_to >= agency_day(agency_id, $5)) order by effective_from desc nulls last limit 1`, [env.agencyId, programId, payerId, rule, now()]))[0];
+
 export const HANDLERS: Record<SectionKey, Handler> = {
-  programs, approvals, care_goals: careGoals, care_plans: carePlans, appointment_types: appointmentTypes, task_templates: taskTemplates, holidays,
+  programs, program_rules: programRules, approvals, care_goals: careGoals, care_plans: carePlans, appointment_types: appointmentTypes, task_templates: taskTemplates, holidays,
   picklists, custom_fields: customFields, record_types: recordTypes, saved_views: savedViews, roles, workflows, automation_rules: automationRules, forms, reports,
   document_templates: documentTemplates, message_templates: messageTemplates,
 };

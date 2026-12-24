@@ -1,5 +1,6 @@
 // A new order is compared with everything on the chart, also with what the person who orders may not open. They get neutral words, give a reason,
 // and nobody else is told. Every person and medication is fictional.
+import { dayIn } from '../../src/lib/agency-date.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { OrderInput } from '../../src/modules/meds/med-orders.js';
@@ -9,7 +10,7 @@ const url = process.env.TEST_DATABASE_URL; const NEUTRAL = 'Restricted informati
 describe.skipIf(!url)('a new order that meets restricted information', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let med: typeof import('../../src/modules/meds/med-orders.js'); let rx: typeof import('../../src/modules/rx/service.js'); let views: typeof import('../../src/modules/rx/views.js');
   let admin: Ctx; let nurse: Ctx; let doctor: Ctx; let open: Ctx; let worker: Ctx; let officer: Ctx; let agencyId: string; let member: string; let other: string; let program: string;
-  const order = (over: Partial<OrderInput> = {}): OrderInput => ({ member_id: member, program_id: program, name: 'Zztestorphine', strength: '10 mg', route: 'by_mouth', dose_amount: 1, dose_unit: 'tablet', indication: 'Pain', schedule: 'scheduled', times: ['08:00'], repeat: 'daily', start_at: new Date().toISOString(), method: 'staff', origin: 'staff', prescriber_id: doctor.user.id, ordered_on: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }), ...over } as OrderInput);
+  const order = (over: Partial<OrderInput> = {}): OrderInput => ({ member_id: member, program_id: program, name: 'Zztestorphine', strength: '10 mg', route: 'by_mouth', dose_amount: 1, dose_unit: 'tablet', indication: 'Pain', schedule: 'scheduled', times: ['08:00'], repeat: 'daily', start_at: new Date().toISOString(), method: 'staff', origin: 'staff', prescriber_id: doctor.user.id, ordered_on: dayIn('America/Los_Angeles', new Date()), ...over } as OrderInput);
   const script = (over: Partial<RxInput> = {}): RxInput => ({ member_id: member, prescriber_id: doctor.user.id, name: 'Zztestorphine', strength: '10 mg', dose_amount: 1, dose_unit: 'tablet', route: 'by_mouth', frequency: 'daily', quantity: 30, quantity_unit: 'tablet', days_supply: 30, refills: 0, ...over });
   const approve = (id: string, over: Record<string, string> = {}) => rx.approveRx(doctor, id, { route: 'chart', ...over }, { fresh: true, verifyCode: async () => true });
   const log = (user: Ctx) => db.query<{ object: string; record_id: string; summary: string; reason: string | null }>(`select object, record_id, summary, reason from audit_log where agency_id = $1 and user_id = $2 and action = 'restricted_match' order by id`, [agencyId, user.user.id]);

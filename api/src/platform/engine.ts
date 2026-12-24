@@ -1,11 +1,12 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { reachOf, isTrainee } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
-import { careTeamClause, emergencyClause, programOfReferralSql } from './care-access.js';
+import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
 import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
@@ -24,6 +25,7 @@ import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
+import { isRequired } from '../lib/words.js';
 
 // ---------- An agency's version of each record type ----------
 
@@ -86,6 +88,8 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   for (const list of allPicklists()) picklists.set(list.key, words ? list.options.map((o) => ({ ...o, label: own(o.label) })) : list.options);
   // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
   for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => { const b = base.find((x) => x.value === v.value); return { ...b, ...v, ...(b && v.label === getPicklist(o.key)?.options.find((x) => x.value === v.value)?.label ? { label: b.label } : {}) }; }) : o.options); }
+  // A program added in the console after the agency made the list its own joins the end of its list.
+  for (const o of picklistOverrides) { const more = (getPicklist(o.key)?.options ?? []).filter((b) => b.added && !o.options.some((v) => v.value === b.value)); if (more.length) picklists.set(o.key, [...picklists.get(o.key)!, ...more]); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -423,23 +427,31 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   return parts.length ? parts.join(' and ') : null;
 }
 
-function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (ctx.role.record_access === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+/** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
+ *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
+export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>, alias = 't', asIf?: 'own' | 'team'): string | null {
+  const sees = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access);
+  if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
+  // Somebody in training stays away from a member with a safety hold also where the agency lets them open every member.
+  if (sees === 'all') return isTrainee(ctx) && def && careTeamClause(def, alias, '$0', 'select null') !== null ? traineeHoldClause(def, alias, sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
+  if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `${alias}.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
-  const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
+  const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
   // database refuse the whole query (record types with no member link, for a person with own or team access).
-  const linked = def ? careTeamClause(def, 't', '$0', 'select null') !== null : false;
+  const linked = def ? careTeamClause(def, alias, '$0', 'select null') !== null : false;
   const agency = team || linked ? sql.p(ctx.agency.id) : '';
   // Whose caseload counts as mine: me, or everyone on my team.
   const users = team ? `select user_id from membership where agency_id = ${agency} and team_id = ${team}` : `select ${me}::text`;
-  const care = def && linked ? careTeamClause(def, 't', agency, users) : null;
+  const care = def && linked ? careTeamClause(def, alias, agency, users) : null;
+  // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
   const own = team
-    ? `t.owner_id is null or t.owner_id = ${me} or t.created_by = ${me} or t.owner_id in (${users})`
-    : `t.owner_id = ${me} or t.created_by = ${me}`;
-  const emergency = def && linked ? emergencyClause(def, 't', agency, me) : null;
+    ? `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id = ${me} or ${alias}.created_by = ${me} or ${alias}.owner_id in (${users})`
+    : `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`;
+  const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   const reach = `(${own}${care ? ` or ${care}` : ''}${emergency ? ` or ${emergency}` : ''})`;
-  return def?.key === 'referral' ? `(${reach} and ${programOfReferralSql('t', me)})` : reach;
+  const held = isTrainee(ctx) && def && linked ? traineeHoldClause(def, alias, agency, me) : null;
+  const limits = [held, def?.key === 'referral' && !asIf ? programOfReferralSql(alias, me) : null].filter(Boolean); return limits.length ? `(${[reach, ...limits].join(' and ')})` : reach;
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
@@ -796,7 +808,8 @@ const patterns = {
   zip: /^\d{5}(-?\d{4})?$/,
   // A CIN of the wrong length is kept and warned about (lib/cin.ts), not refused.
   cin: /^[A-Z0-9]{1,20}$/,
-  mbi: /^[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y]{2}\d{2}$/,
+  // Eleven characters, warned about when not in Medicare's pattern (web lib/cin.ts). An old number built on a Social Security number (nine digits first) is refused.
+  mbi: /^(?!\d{9})[A-Z0-9]{11}$/,
   icd10: /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/,
   hcpcs: /^[A-Z0-9]\d{3}[A-Z0-9]$/,
 };
@@ -843,7 +856,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
         case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
         case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
-        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter a valid 11-character Medicare Beneficiary Identifier.'); break;
+        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
         case 'state': value = value.toUpperCase(); if (!patterns.state.test(value)) return fail('enter a 2-letter state code.'); break;
         case 'icd10': value = value.toUpperCase(); if (!patterns.icd10.test(value)) return fail('enter a valid ICD-10 code, for example F33.1.'); break;
@@ -979,7 +992,7 @@ const GIVES_ACCESS = new Set(['care_team_member', 'episode']);
 /** A member can be put on a record only by someone who may open that member, may choose one from outside the caseload for this kind of record, or was given work with them:
  *  an appointment they staff, or an open task somebody else gave them. Otherwise a guessed or old ID would give access. */
 export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q: typeof query = query): Promise<string[]> {
-  const member = getObject('member'); if (ctx.role.record_access === 'all' || !member || !ids.length) return [];
+  const member = getObject('member'); if (reachOf(ctx, 'member') === 'all' || !member || !ids.length) return [];
   const sql = new Sql(); const open = accessSql(ctx, sql, member); if (!open) return [];
   const agency = sql.p(ctx.agency.id); const list = sql.p([...new Set(ids)]); const me = GIVES_ACCESS.has(object) ? null : sql.p(ctx.user.id);
   const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
@@ -1102,18 +1115,14 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     let customChanged = false;
     const changes: Record<string, { from: unknown; to: unknown }> = {};
 
-    // A field shown only for some answers is asked for only then.
-    const shownNow = (field: (typeof object.fields)[number]): boolean => {
-      const when = field.visibleWhen; const by = when && object.fields.find((f) => f.key === when.field);
-      return !when || !by || when.in.includes(next[by.key] !== undefined ? next[by.key] : currentValue(by) ?? null);
-    };
-
+    // An agency's field that shows only for some answers, or some programs, is not asked for elsewhere.
+    const asked = (f: FieldDef) => { const w = f.custom ? f.visibleWhen : undefined; if (!w) return true; const on = object.fieldMap.get(w.field); const v = next[w.field] !== undefined ? next[w.field] : on ? currentValue(on) : null; return w.in.includes(v ?? null) || w.in.includes(String(v)); };
     for (const field of object.fields) {
       if (field.type === 'autonumber') { if (field.custom && !existing) custom[field.key] = await nextOf(q, ctx.agency.id, `${def.key}.${field.key}`, field.numbering?.prefix ?? '', field.numbering?.digits ?? 4); continue; }
       if (field.sql) continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required && shownNow(field) && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete && asked(field)) issues.push({ path: field.key, message: isRequired(field.label) });
         continue;
       }
       if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
@@ -1124,7 +1133,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required && shownNow(field) && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

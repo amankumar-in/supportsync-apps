@@ -12,6 +12,7 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, useConsole, useOperator, useOptions } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { ServiceList } from './ServicesPage';
 import { AuditTable } from './AuditPage';
 import { CopyLink } from './NewAgencyPage';
 import { CellTable } from './ReadinessPage';
@@ -29,6 +30,7 @@ import { zoneName } from '../../modules/calendar/time';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
+  emailHeld: boolean;
   info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
@@ -72,10 +74,11 @@ export function AgencyPage() {
 type Dialog = 'edit' | 'agreements' | 'status' | 'reset' | null;
 const signed = (reference: string | null, on: string | null) => (reference ? `${reference}${on ? `, signed ${formatDate(on)}` : ', date not recorded'}` : 'Not on file');
 function Overview({ d, manage }: { d: Detail; manage: boolean }) {
+  const keys = useOperator().data?.keys ?? [];
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [invite, setInvite] = useState<{ url: string; code: string | null } | null>(null); const [password, setPassword] = useState<{ url: string; code: string } | null>(null);
   const [form] = Form.useForm();
   // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
   const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const a = d.info.agreements; const now = Form.useWatch([], form) as Record<string, string | null | undefined> | undefined;
@@ -115,18 +118,20 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
             ]} />
           </Section>
         </Col>
+        {d.info.kind === 'production' && <Col span={24}><ServiceList id={d.agency.id} manage={keys.includes('operations.manage')} /></Col>}
         <Col span={24}>
           <Section title="Administrators" >
             <DataTable<Detail['admins'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={d.admins} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No administrators' }} columns={[
               { title: 'Name', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Email', dataIndex: 'email' },
               { title: 'Status', render: (_, a) => <Tag tone={a.status === 'active' ? 'good' : 'info'}>{a.status === 'active' ? 'Active' : 'Invited'}</Tag> },
               { title: 'Two-step verification', render: (_, a) => (a.two_factor ? 'On' : 'Off') }, { title: 'Invitation expires', render: (_, a) => (a.invitation_expires ? formatDateTime(a.invitation_expires) : '') },
-              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r.url); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
+              ...(manage ? [{ key: 'do', render: (_: unknown, a: Detail['admins'][number]) => (a.status === 'active' && d.emailHeld ? <Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string }>(`${path}/password-links/${a.user_id}`, 'POST', undefined, 'Password link made'); if (r) setPassword(r); }}>Password link</Button> : a.status !== 'active' ? <Space><Button size="small" loading={busy} onClick={async () => { const r = await save<{ url: string; code: string | null }>(`${path}/invitations/${a.user_id}`, 'POST', undefined, 'Invitation sent'); if (r) setInvite(r); }}>Resend invitation</Button>{a.invitation_expires ? <Popconfirm title={`Revoke the invitation for ${a.name}?`} description="The link stops working." okText="Revoke" onConfirm={async () => { await save(`${path}/invitations/${a.user_id}`, 'DELETE', undefined, 'Invitation revoked'); }}><Button size="small" danger>Revoke</Button></Popconfirm> : null}</Space> : null) }] : []),
             ]} />
           </Section>
         </Col>
       </Row>
-      {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite} /></Card>}
+      {invite && <Card size="small" className="ss-gap-top"><CopyLink label="Administrator invitation" url={invite.url} />{invite.code && <Alert type="info" showIcon className="ss-gap-top" title={<>Enrollment code: <strong className="ss-num">{invite.code}</strong></>} description="Read it to the administrator by phone. It works once, for 72 hours, and is not shown again." />}</Card>}
+      {password && <Card size="small" className="ss-gap-top"><CopyLink label="Password link, works once for 30 minutes" url={password.url} /><Alert type="info" showIcon className="ss-gap-top" title={<>Recovery code: <strong className="ss-num">{password.code}</strong></>} description="The link asks for it. It works once and is not shown again." /></Card>}
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />

@@ -1,6 +1,7 @@
+import { enter as openSite } from '../lib/sign-in';
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
 import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -134,7 +135,9 @@ export function CantSignInPage() {
 
 export function SignInPage() {
   const { t } = usePortal();
-  const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const after = next.startsWith('/my/') ? next : '/my';
+  const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const client = useQueryClient();
+  // Where this account belongs, asked of the server now that the password was right (lib/sign-in.ts): staff who came here go to the staff app.
+  const enterSite = async () => { navigate(await openSite(client, next || '/my')); };
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   // Set when the password was right and a code is on its way: the days this device may be remembered, 0 for never.
@@ -142,7 +145,7 @@ export function SignInPage() {
   const [remember, setRemember] = useState(false); const [sentAgain, setSentAgain] = useState(false);
   const enter = async (values: { code: string }) => {
     setBusy(true); setProblem(null);
-    try { await papi('/api/auth/two-factor/verify-otp', { json: { code: values.code.replace(/\D/g, '') }, headers: remember ? { 'x-remember-device': '1' } : undefined }); navigate(after); }
+    try { await papi('/api/auth/two-factor/verify-otp', { json: { code: values.code.replace(/\D/g, '') }, headers: remember ? { 'x-remember-device': '1' } : undefined }); await enterSite(); }
     catch (e) { setProblem((e as PortalError).status === 0 ? t.offline : t.codeWrong); }
     finally { setBusy(false); }
   };
@@ -152,7 +155,7 @@ export function SignInPage() {
     try {
       const answer = await papi<{ twoFactorRedirect?: boolean }>('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } });
       if (answer?.twoFactorRedirect) { await papi('/api/auth/two-factor/send-otp', { json: {} }); setCoding(Number(/(?:^|; )ss_remember_days=(\d+)/.exec(document.cookie)?.[1] ?? 0)); return; }
-      navigate(after);
+      await enterSite();
     }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
@@ -162,7 +165,7 @@ export function SignInPage() {
     try {
       const optionsJSON = await papi<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
       await papi('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
-      navigate(after);
+      await enterSite();
     } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
     finally { setBusy(false); }
   };

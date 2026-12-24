@@ -63,7 +63,7 @@ describe.skipIf(!url)('note drafts from sessions', () => {
 
   it('leaves a trainee’s note a trainee’s note: after the draft and the signature it waits for the supervisor', async () => {
     await h.db.query(`update o_staff_profile set supervisor_id = $2 where agency_id = $1 and user_id = $3`, [h.ana.agency.id, h.admin.user.id, h.tom.user.id]);
-    const s = await session(TALK, { ctx: h.tom }); answer((p) => ({ sections: { narrative: [{ text: 'The landlord called.', from: [p('Marlow')] }] } }));
+    const s = await session(TALK, { ctx: h.tom }); await h.db.query(`insert into trainee_disclosure (agency_id, member_id, user_id, answer, disclosed_on, recorded_by, recorded_at) select agency_id, id, $2, 'accepts', '2026-01-05', $2, now() from o_member where agency_id = $1 on conflict do nothing`, [h.ana.agency.id, h.tom.user.id]); answer((p) => ({ sections: { narrative: [{ text: 'The landlord called.', from: [p('Marlow')] }] } }));
     const { draft: d } = await drafted(s.id, {}, h.tom); const r = await act(h.tom, 'approve_note_draft', { draft_id: d.id }); const { saveDraft, signNote } = await import('../../src/modules/clinical/notes.js'); await saveDraft(h.tom, r.note_id, { start_time: '10:00', end_time: '10:30' });
     const { note } = await signNote(h.tom, r.note_id, { cosignerId: h.admin.user.id }); expect(note).toMatchObject({ status: 'pending_cosign', author_id: h.tom.user.id, ai_origin: { approved_by: 'Tom Trainee' } }); expect(note.cosigned_at ?? null).toBeNull();
   });

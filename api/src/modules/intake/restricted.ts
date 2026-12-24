@@ -46,7 +46,7 @@ const KIND: Record<Early, { table: string; second: string; page: (id: string) =>
   lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it with a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
 };
 /** The approved staff who can work on one of these, intake first. */
-const workers = (agencyId: string, kind: Early, may: Set<string>) => query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and (ro.permissions @> array[$3] or '*' = any(ro.permissions)) order by (ro.key = 'intake_coordinator') desc, m.created_at`, [agencyId, [...may], KIND[kind].work]);
+const workers = (agencyId: string, kind: Early, may: Set<string>) => query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and (held_permissions(m.agency_id, m.user_id) @> array[$3] or '*' = any(held_permissions(m.agency_id, m.user_id))) order by (ro.key = 'intake_coordinator') desc, m.created_at`, [agencyId, [...may], KIND[kind].work]);
 /** A lead about a program with a tag goes to somebody approved for it: whoever was chosen, or else the first who works leads. In a queue it waits as it would without a tag. */
 export async function ownLead(ctx: HookContext, next: Values, existing: Values | null): Promise<void> {
   if (existing && next.owner_id === undefined) return; const may = await mayWork(ctx, next, existing); if (!may) return; checkOwners(ctx, next, existing, may);
@@ -115,6 +115,7 @@ export async function placeWaiting(agency: Ctx['agency']): Promise<void> {
       await arrived(system, kind, await getRecord(system, kind, r.id, { system: true }));
     }
   } });
+  await (await import('../tasks/sensitive.js')).placeTasks(system);
 }
 onRecordEvent(async ({ type, ctx, object, record }) => { if ((object === 'referral' || object === 'lead') && type === 'created') await arrived(ctx, object, record); });
 

@@ -26,7 +26,9 @@ export async function verbalAccepted(ctx: { agency: { id: string } }, memberId: 
 }
 
 /** "A named staff member plus a recording reference or a staff witness." */
-export async function staffWitness(agencyId: string, witness: string | null | undefined, recording: string | null | undefined, self: string): Promise<string | null> {
+export async function staffWitness(agencyId: string, witness: string | null | undefined, recording: string | null | undefined, self: string, agreed?: boolean | null): Promise<string | null> {
+  // Recording a call needs every party's consent, captured on its own.
+  if (recording?.trim() && !agreed) throw badRequest('Confirm that everyone on the call agreed to the recording.');
   const name = witness?.trim() ?? '';
   if (!name) { if (recording?.trim()) return null; throw badRequest('Give the recording reference or name a staff witness.'); }
   if (name.toLowerCase() === self.trim().toLowerCase()) throw badRequest('The witness must be a different person from the staff member recording the consent.');

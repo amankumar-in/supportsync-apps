@@ -15,7 +15,7 @@ interface Entry { id: string; at: string; object: string; objectLabel: string; r
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
-  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'diagnosis', 'medication', 'allergy', 'plan_form', 'clinical_order', 'med_order'] },
+  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'resource_share', 'diagnosis', 'medication', 'allergy', 'plan_form', 'clinical_order', 'med_order'] },
   { value: 'visits', label: 'Visits and notes', objects: ['calendar_event', 'note', 'review_item'] },
   { value: 'tasks', label: 'Tasks', objects: ['task'] },
   { value: 'documents', label: 'Documents and consents', objects: ['document', 'consent', 'disclosure', 'signature_request'] },
@@ -57,7 +57,7 @@ export function TimelineTab({ member }: { member: RecordRow }) {
         <Button type="text" aria-expanded={more} onClick={() => { if (more) set({ episode: '', staff: '', from: '', to: '' }); setMore(!more); }}>{phone ? `${more ? 'Hide filters' : 'Filter'}${kinds.length ? ` (${kinds.length})` : ''}` : more ? 'Fewer filters' : 'More filters'}</Button>
         {more && <>
         {phone && kindPick}
-        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: String(r.number) }))} />}
+        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Program and case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: [r._labels?.program_id, String(r.number)].filter(Boolean).join(', ') }))} />}
         <Select allowClear showSearch placeholder="Anybody" aria-label="Staff member" value={only.staff} onChange={(staff) => set({ staff })} className="mb-timeline-pick" options={seen.map((n) => ({ value: n, label: n }))} />
         <DateInput aria-label="From" placeholder="From" className="mb-timeline-pick" allowClear value={only.from} onChange={(from) => set({ from: from ?? '' })} />
         <DateInput aria-label="To" placeholder="To" className="mb-timeline-pick" allowClear value={only.to} onChange={(to) => set({ to: to ?? '' })} />

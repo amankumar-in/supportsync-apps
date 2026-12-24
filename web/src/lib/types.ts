@@ -30,7 +30,7 @@ export interface ObjectDef {
 }
 export interface PicklistOption { value: string; label: string; color?: string; icon?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string; /** The standard value an added one counts as in rules and reports. */ counts_as?: string | null; /** First and last day the value can be chosen. `dated`: only its dates keep it out today. */ start_date?: string | null; end_date?: string | null; dated?: boolean }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
-export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean }
+export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean; /** Cannot be given members yet (staff clearance). */ not_cleared?: boolean; /** May review and co-sign other people’s work. */ cosigns?: boolean }
 export interface Meta {
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
@@ -38,12 +38,14 @@ export interface Meta {
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };
+  /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   permissions: string[];
   objects: ObjectDef[];
   picklists: Picklist[];
   people: Person[];
   teams: Array<{ id: string; name: string; lead_user_id: string | null }>;
   platformOperator?: boolean;
+  /** SupportSync staff who look into a ticket with this agency's approval: they only read. */ support?: { id: string; name: string; ends: string };
   serverTime: string;
 }
 export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }

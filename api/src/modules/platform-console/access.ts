@@ -1,10 +1,7 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
-import { madeWithPasskey, passkeysOf } from './passkey-sessions.js';
-import { auth } from '../../auth/auth.js';
-import { fromNodeHeaders } from 'better-auth/node';
-import { hasTwoStep, twoStepRule } from './two-step.js';
+import { secondStepLacks } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
@@ -49,7 +46,7 @@ export const OPERATOR_KEYS: Record<string, string> = {
   'audit.view': 'Read and export the console audit trail',
 };
 
-export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; ip: string; userAgent: string; can: (key: string) => boolean }
+export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; /** The agency's written request or order that a change follows. */ reference?: string; ip: string; userAgent: string; can: (key: string) => boolean }
 
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
 export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
@@ -62,13 +59,10 @@ export async function requireOperator(request: FastifyRequest, key?: string, opt
   const operator = await across('sign-in', () => operatorOf(request, key));
   enterWay('console');
   // Only the page that sets the second step up is answered without it.
-  const keys = await across('sign-in', () => passkeysOf(operator.user.id));
-  if (keys > 0) {
-    const session = (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id;
-    if (!session || !(await across('sign-in', () => madeWithPasskey(session)))) throw forbidden('Sign out, then sign in with your passkey to use the console.');
-  } else if (!options.beforeTwoStep && (await twoStepRule()).needed && !(await hasTwoStep(operator.user.id))) throw forbidden('Set up two-step verification to use the console.');
+  const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
   return operator;
 }
+const referenceOf = (request: FastifyRequest): string | undefined => { const h = request.headers['x-request-reference']; if (typeof h !== 'string') return undefined; try { return decodeURIComponent(h).trim().slice(0, 120) || undefined; } catch { return undefined; } };
 async function operatorOf(request: FastifyRequest, key?: string): Promise<Operator> {
   const user = await requirePlatformAdmin(request);
   const [row] = await query<{ role: string; title: string | null; keys: string[] | null; scope_agency_id: string | null; ends_on: string | null }>(
@@ -76,7 +70,7 @@ async function operatorOf(request: FastifyRequest, key?: string): Promise<Operat
   if (!row) throw forbidden('This area is for SupportSync staff.');
   if (row.ends_on && row.ends_on < dayIn(DEFAULT_ZONE)) throw forbidden('This Operator account has reached its end date.');
   const keys = new Set(row.role === 'admin' ? Object.keys(OPERATOR_KEYS) : row.keys ?? []);
-  const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
+  const operator: Operator = { user, role: row.role, title: row.title, keys, scopeAgencyId: row.scope_agency_id, ...(referenceOf(request) ? { reference: referenceOf(request) } : {}), ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), can: (k) => keys.has(k) };
   if (key && !keys.has(key)) throw forbidden(`Your Operator account does not have this permission: ${OPERATOR_KEYS[key] ?? key}.`);
   return operator;
 }
@@ -101,8 +95,8 @@ export function canonical(value: unknown): string {
  * When the action affects an agency, the same event is written in plain words to that agency's own change history.
  * Never put a member's name or member content in an entry.
  */
-export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip'> | null, given: ConsoleAuditEntry): Promise<void> {
-  const entry = { ...given, summary: usDays(given.summary), agencySummary: given.agencySummary ? usDays(given.agencySummary) : given.agencySummary };
+export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip' | 'reference'> | null, given: ConsoleAuditEntry): Promise<void> {
+  const asked = given.agencyId && operator?.reference ? `Request ${operator.reference}` : null; const entry = { ...given, reason: [given.reason, asked].filter(Boolean).join('. ') || null, summary: usDays(given.summary), agencySummary: given.agencySummary ? usDays(given.agencySummary) : given.agencySummary };
   // One writer at a time, so two entries never follow the same one.
   await transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtext('pc_audit'))`);

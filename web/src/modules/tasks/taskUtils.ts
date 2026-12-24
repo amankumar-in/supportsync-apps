@@ -54,14 +54,16 @@ export function sourceLabel(source: string | null | undefined): string | null {
 }
 
 /** Where a compliance or foster care task is worked. The task names the item by its number. */
-const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', disclosure: '/o/disclosure', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
+const ITEM_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', disclosure: '/o/disclosure', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
   foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_plan: '/o/foster_plan', foster_absence: '/o/foster_absence', foster_requirement: '/foster-care/requirement',
   med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', county: '/county-referrals' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
   if (kind === 'plan_form' && step === 'blank') return `/plan-forms/${id}?page=${day}`;
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
+  if (kind === 'clinical_settings') return '/setup/review?tab=settings';
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
+  if (kind === 'resource') return id === 'verify' ? '/directory?tab=review' : `/directory/${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if (kind === 'restricted_opening') return '/compliance?tab=restricted-access';
   if (kind === 'sensitive_tag') return '/compliance?tab=restricted-access&view=tags';
@@ -90,7 +92,11 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'icd10_release') return '/billing/setup/tables';
   if (kind === 'billing_batch') return `/billing/batches/${id}`;
   if (kind === 'credit') return `/billing/unapplied/${id}`;
-  if (kind === 'file_compare') return step === 'billing' ? `/exchange?tab=send&file=${id}` : null;
+  if (kind === 'file_compare') return step === 'billing' ? `/exchange/files/${id}` : null;
+  if (kind === 'exchange_file') return step === 'rows' ? '/exchange?tab=rows' : `/exchange/files/${id}`;
+  if (kind === 'exchange_file_row') return `/exchange/files/${id}`;
+  if (kind === 'exchange_connection' || kind === 'plan_pickup') return `/exchange/connections/${id}`;
+  if (kind === 'exchange-report' || kind === 'exchange-late') return '/exchange';
   if (kind === 'posting-rule') return '/billing/posting-rules';
   if (kind === 'member_refund') return '/billing/member-accounts?tab=refunds';
   if (kind === 'service_line' && (step === 'funding' || step === 'visit') || kind === 'visit_payment') return `/billing/charges?tab=all&charge=${id}`;

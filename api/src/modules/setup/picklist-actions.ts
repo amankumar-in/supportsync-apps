@@ -28,10 +28,10 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** Two values with one name cannot be told apart in a list, an import or a report. */
 const free = (options: PicklistOption[], label: string, path: string, except?: string) => { const hit = options.find((o) => o.value !== except && same(o.label, label)); if (hit) throw fieldError(path, hit.active === false ? `“${hit.label}” is an inactive value of this list. Activate it instead.` : `“${hit.label}” is already in this list.`); };
 
-/** Lists whose values rules and reports read: a value the agency adds says which built-in one it counts as (BILL-010). */
-export const COUNTED_AS = ['hold_reason', 'non_billable_reason', 'write_off_reason', 'claim_tag', 'work_item_outcome', 'denial_close_cause', 'payer_category'];
+/** Lists whose values rules and reports read: a value the agency adds says which built-in one it counts as (BILL-010, COMM-224). */
+export const COUNTED_AS = ['hold_reason', 'non_billable_reason', 'write_off_reason', 'claim_tag', 'work_item_outcome', 'denial_close_cause', 'payer_category', 'outreach_outcome'];
 const builtInOf = (key: string, countsAs: string | null | undefined): string | undefined => { if (!COUNTED_AS.includes(key)) return undefined; if (!countsAs) throw fieldError('counts_as', 'Counts as is required.'); if (!getPicklist(key)?.options.some((b) => b.value === countsAs)) throw fieldError('counts_as', 'Choose a standard value of this list.'); return countsAs; };
-const COUNTS = z.string().max(80).nullish().describe('Only for billing reasons, tags, actions and payer categories, and required there: the standard value the new one counts as in rules and reports.');
+const COUNTS = z.string().max(80).nullish().describe('Only for billing reasons, tags, actions, payer categories and call outcomes, and required there: the standard value the new one counts as in rules and reports.');
 
 defineAction({
   name: 'list_picklists', title: 'List picklists', effect: 'read', permission, description: 'Every picklist of the agency: how many values are active, the fields that offer it, whether its values are fixed and whether the agency changed it.',

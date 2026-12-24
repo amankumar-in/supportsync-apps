@@ -19,7 +19,7 @@ export interface ApplyResult { toVersion: number; dryRun: boolean; instances: Ar
 export interface InstanceRow { id: string; subject_id: string; subject_object?: string; subject_label: string | null; status: string; version: number; started_at: string; completed_at?: string | null; open_steps: number; overdue_steps: number }
 export interface CalendarSettings {
   workweek: number[]; holidays: Array<{ date: string; name: string }>; ownHolidays: Array<{ date: string; name: string }>; holidayListSetUp: boolean; sharedList?: boolean;
-  settings: { overrideRoles?: string[]; defaultReminderDays?: number[]; escalateAfterDays?: number; webhookHosts?: string[]; formObjects?: unknown[] };
+  settings: { overrideRoles?: string[]; defaultReminderDays?: number[]; escalateAfterDays?: number; formObjects?: unknown[] };
 }
 
 export const useDefinitions = () => useQuery({ queryKey: ['workflow', 'definitions'], queryFn: () => api<{ definitions: DefinitionRow[] }>('/api/workflow/definitions') });

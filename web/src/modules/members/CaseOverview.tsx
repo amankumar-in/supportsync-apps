@@ -6,7 +6,7 @@ import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
-import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { agencyToday, count, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
@@ -52,6 +52,9 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 }
 
 const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
+/** Days left of an authorization that has not ended yet (ELIG-206). */
+const daysTo = (end: string) => { const n = Math.round((Date.parse(end.slice(0, 10)) - Date.parse(agencyToday())) / 86_400_000); return n >= 0 ? ` (${count(n, 'day')} left)` : ''; };
+
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
@@ -101,10 +104,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
         (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
+        ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="cs-source">The plan has not confirmed this length</small>}</>],
         Boolean(ep.enrolled_on) && ['enrolled', 'closing', 'closed'].includes(ep.stage) && ['Enrolled', formatDate(ep.enrolled_on)],
         ['Last contact', ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'],
         Boolean(suggested) && ep.stage === 'outreach' && ['Suggested benefit start', <>{formatDate(suggested)}<small className="cs-source">{ep.billable_status === 'yes' ? 'Billing counts this service.' : ep.billable_status === 'no' ? 'Billing does not count this service.' : 'Billable status not known.'}</small></>],
-        ep.next_contact_due && ['Next contact due', due(ep.next_contact_due)],
+        ep.next_contact_due && ['Next contact due', <>{due(ep.next_contact_due)}{ep.clock_sources?.next_contact_due?.text && <small className="cs-source">{ep.clock_sources.next_contact_due.text}</small>}</>],
         ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="cs-source">{ep.clock_sources.assessment_due.text}</small>}</>],
         ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="cs-source">{ep.clock_sources.care_plan_due.text}</small>}</>],
       ]} />
@@ -119,7 +123,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Section>
       {holds.length > 0 && (
         <Section title="Holds" count={holds.length}>
-          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
+          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{h.kind}</small></span></li>)}</ul>
         </Section>
       )}
       <CaseWork episodeId={ep.id} />
@@ -131,11 +135,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           })}</ul>
         )}
       </Section>
-      {conferring && <ConferenceDialog episodeId={ep.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
+      {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       <CareGaps memberId={String(member.id)} />
       <Folds>
         {(!can('authorization.view') || (!service && !outreach)) && (
-        <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}` : ''}` : 'No ECM services authorization'}>
+        <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}${daysTo(service.end_date)}` : ''}` : 'No ECM services authorization'}>
           {service && <p><Link to={`/o/authorization/${service.id}`}>ECM services</Link> <Status tone={authTone(service.status)}>{label('auth_status', service.status)}</Status> {service.start_date ? `${formatDate(service.start_date)} to ${formatDate(service.end_date)}` : 'No dates'}{service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}{service.plan_reference ? `, ${service.plan_reference}` : ''}</p>}
           {outreach && <p><Link to={`/o/authorization/${outreach.id}`}>Outreach</Link> <Status tone={authTone(outreach.status)}>{label('auth_status', outreach.status)}</Status> Until {formatDate(outreach.end_date)}{outreach.plan_reference ? `, ${outreach.plan_reference}` : ''}</p>}
           {!service && !outreach && <p>No authorization on file.</p>}

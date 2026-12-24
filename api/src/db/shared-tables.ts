@@ -7,6 +7,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   account: ['ways', 'Password of a person'],
   session: ['ways', 'Sign-in of a person'],
   session_activity: ['ways', 'Last use of a sign-in'],
+  session_fact: ['ways', 'How a sign-in was made and on which device'],
+  staff_device: ['ways', 'Devices a staff member signed in on'],
   two_factor: ['ways', 'Second step of a person'],
   verification: ['ways', 'Links to set a password'],
   passkey: ['ways', 'Passkeys of a person'],
@@ -29,18 +31,19 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pf_map: ['everyone', 'What each box of a form is filled from'],
   pf_memory: ['everyone', 'Labels a plan uses on its forms'],
   pf_log: ['ways', 'Changes to the library of forms'],
+  exchange_layout_edition: ['everyone', 'Editions of the state’s layouts for plan files'],
+  exchange_value_list: ['everyone', 'Code lists the state names in its layouts for plan files'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
   platform_admin: ['ways', 'Operators'],
   pc_operator: ['ways', 'Operators and their permissions'],
   pc_confirm: ['ways', 'Password checks of Operators'],
-  pc_passkey_session: ['ways', 'Sign-ins of Operators made with a passkey'],
   pc_request: ['ways', 'Requests for a new agency, before it exists'],
   pc_catalog_key: ['ways', 'Modules that packages were already told about'],
   pc_flag: ['ways', 'Feature flags'],
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],
-  pc_backup: ['ways', 'When the last backup of the server ran'],
+  pc_backup: ['ways', 'When the backups of the whole service last ran'],
   pc_incident: ['ways', 'Incidents of the service'],
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],
@@ -80,4 +83,14 @@ export const CHILDREN: Record<string, { parent: string; by: string }> = {
   pc_golive_check: { parent: 'pc_cell', by: 'cell_id' },
   portal_upload_part: { parent: 'portal_upload', by: 'upload_id' },
   sig_code: { parent: 'sig_signer', by: 'signer_id' },
+};
+
+/** Tables that the application only adds to: its account may not change or delete a row. The columns named may be written again, and a rule on the table says how
+ *  (platform/audit-chain.ts: words can be hidden, never replaced). */
+export const APPEND_ONLY: Record<string, string[]> = {
+  audit_log: ['changes', 'record_label'],
+  audit_link: [],
+  audit_check: [],
+  audit_reading: [],
+  pc_audit: [],
 };

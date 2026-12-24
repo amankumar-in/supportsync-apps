@@ -44,7 +44,7 @@ export interface ReferralGuide {
   planDuties: PlanDuty[]; planLines: PlanLine[]; planCalendar: { confirmed: boolean; source: string | null }; closureNotice: { how: string | null; confirmed: boolean } | null;
   suggestion: { status: string; closureReason?: string | null; why: string } | null; unknown: string[];
 }
-export interface Routes { agreement: { state: 'current' | 'expired' | 'none'; type: string | null; expires_on: string | null }; problem: string | null; electronic: string[]; kinds: Record<string, string[]>; routes: Array<{ id: string; kind: string; value: string; confirmed_on: string; confirmed_with: string }> }
+export interface Routes { agreement: { state: 'current' | 'expired' | 'none'; type: string | null; expires_on: string | null }; problem: string | null; link_problem: string | null; electronic: string[]; kinds: Record<string, string[]>; routes: Array<{ id: string; kind: string; value: string; confirmed_on: string; confirmed_with: string }> }
 export const useRoutesOf = (organizationId: string | null | undefined) => useQuery({ queryKey: ['partners', 'routes', organizationId], enabled: Boolean(organizationId), retry: false, queryFn: () => act<Routes>('get_referral_routes', { organization_id: organizationId }) });
 /** Where a referral came from: the record the need was found on. The referral keeps the link. */
 export interface From { goalId?: string | null; noteId?: string | null; episodeId?: string | null; reason?: string | null; referralId?: string | null; service?: string | null; needId?: string | null; resourceId?: string | null; organizationId?: string | null; organizationName?: string | null; screeningId?: string | null; screeningSummary?: string | null }

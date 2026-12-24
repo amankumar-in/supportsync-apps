@@ -40,6 +40,7 @@ const MATCH_RULES: Record<string, { exact: string[][]; fuzzyName?: string[]; pho
   contact: { exact: [], fuzzyName: ['first_name', 'last_name'], phones: ['phone', 'mobile'], emails: ['email'] },
   organization: { exact: [['npi'], ['tax_id']], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
   payer: { exact: [['payer_id']], fuzzyName: ['name'] },
+  resource: { exact: [], fuzzyName: ['name'], phones: ['phone'], emails: ['email'] },
 };
 
 export interface DuplicateCandidate { id: string; name: string; reasons: string[]; score: number }
@@ -184,7 +185,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const body = z.object({ masterId: z.string().uuid(), duplicateId: z.string().uuid(), values: z.record(z.string(), z.unknown()).optional(), reason: z.string().trim().max(500).optional() }).parse(request.body);
     const objectKey = request.params.object;
     const def = getObject(objectKey);
-    if (!def || !MATCH_RULES[objectKey]) throw badRequest('These records cannot be merged.');
+    if (!def || !MATCH_RULES[objectKey] || objectKey === 'resource') throw badRequest('These records cannot be merged.');
     if (!ctx.can(`${objectKey}.edit`) || !ctx.can(`${objectKey}.delete`)) throw forbidden('Merging needs permission to change and delete these records.');
     // Members are one person's chart: only an identity steward joins two, and says why (MEMB-111, MEMB-112, SCRM-163).
     if (objectKey === 'member') {
@@ -350,17 +351,17 @@ export async function crmRoutes(app: FastifyInstance) {
     return tryForm(ctx, body.config, body.answers);
   });
 
-  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token));
+  app.get<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token, request.query.lang === 'es' ? 'es' : 'en'));
 
   const recent = new Map<string, number[]>();
-  app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
+  app.post<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
     // Simple protection against floods: at most 5 submissions a minute from one network address.
     const key = `${request.params.token}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);
     if (stamps.length >= 5) return reply.code(429).send({ code: 'too_many', message: 'Too many tries. Please wait a minute.' });
     if (recent.size > 5000) recent.clear();
     recent.set(key, [...stamps, Date.now()]);
-    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
+    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }, request.query.lang === 'es' ? 'es' : 'en');
   });
 }
 

@@ -1,7 +1,10 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { isTrainee } from '../../platform/staff-roles.js';
 import { licenseOf } from '../workforce/license.js';
 import { isEcmType } from '../casework/program-rules.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { rulesForType } from '../programs/rule-catalog.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -30,7 +33,7 @@ import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
-import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
+import { assertChecked, assertMaySee, careManagerOf, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
@@ -315,7 +318,7 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
 export interface StartResponseInput { answerSource?: string | null; formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
-  assertCan(ctx, 'form_response.create');
+  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
   if (formRecord.category === 'assessment' && COMPREHENSIVE_KEYS.has(String(formRecord.key))) {
     const { assessmentSource } = await import('../planforms/assessment.js');
@@ -341,6 +344,10 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   if (def.key === toc.TOOL_KEY && !decision) throw badRequest('Record the clinician’s decision to transition or add services first, on the member’s assessments.');
   // The plan's own answer on who may run the state's screening tools comes before the agency's general setting (PROG-074).
   const designated = practiceSetting === 'screeningDesignated' ? await ruleFor(query, ctx.agency.id, facts.episode as Record<string, unknown>, 'mh_screening_designated', todayOf(ctx)) : null;
+  // Where a plan's rule decides, the agency's own setting does not: without the plan's designation the tool is not offered for a real member.
+  const [program] = practiceSetting === 'screeningDesignated' && (facts.episode as Record<string, unknown>).program_id ? await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [(facts.episode as Record<string, unknown>).program_id, ctx.agency.id]) : [];
+  const planDecides = Boolean(program && rulesForType(program.type).some((x) => x.key === 'mh_screening_designated')); const mayScreen = designated?.value === 'yes' && designated.confirmed === true;
+  if (planDecides && !mayScreen && !isFictionalOnly(ctx.agency)) throw conflict('The health plan has not designated your agency’s staff to use this tool. When it does, an administrator records it on the program’s Rules tab.');
   const rules = rulesOf(formRecord);
   const closed = input.priorResponseId ? null : await closedReason(ctx.agency.id, formRecord.id, rules, input.memberId, todayOf(ctx));
   if (closed) throw conflict(closed);
@@ -351,7 +358,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
     member_id: input.memberId, episode_id: input.episodeId ?? (decision?.episode_id as string | null | undefined) ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', answer_source: input.answerSource ?? null, carried,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
-    practice_mode: practiceSetting ? !(designated?.value ? designated.value === 'yes' && designated.confirmed : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
+    practice_mode: practiceSetting ? !(planDecides ? mayScreen : settings[practiceSetting] === true) : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
   if (decision) await toc.started(ctx, decision, response);
   return presentResponse(ctx, response, def, evaluateResponse(ctx, def, answers, facts, language));
@@ -405,6 +412,12 @@ export async function getResponse(ctx: Ctx, id: string) {
   const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
   const shown = { ...response, answers: await hideLookups(ctx, def, (response.answers ?? {}) as Answers) };
   return { ...presentResponse(ctx, shown, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
+}
+
+/** The answers of a form that this person may read, for the search in a chart: a sensitive answer they may not see is left out, not masked. */
+export async function readableAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Promise<Answers> {
+  const open = ctx.can('phi.sensitive') && !assistantScope() ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !allFields(def).some((f) => f.key === key && f.sensitive)));
+  return hideLookups(ctx, def, open);
 }
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
@@ -540,12 +553,16 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const final = finalAnswers(def, (response.answers ?? {}) as Answers, evaluation);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
-  const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
+  // What a trainee wrote reaches the member's record when the supervisor approves it. An answer that raises an alarm still opens its task at once.
+  const writeback = isTrainee(ctx) ? null : await applyWriteback(ctx, response, def, evaluation, verified);
   const settings = settingsOf(ctx);
   // The plan's own interval first, else the agency's reminder.
   const [caseOf] = response.category === 'assessment' && response.episode_id ? await query<{ program_id: string; payer_id: string | null }>(`select program_id, payer_id from o_episode where id = $1 and agency_id = $2`, [response.episode_id, ctx.agency.id]) : [];
   const months = (caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'reassess_months', todayOf(ctx))) : null) ?? (['assessment', 'instrument'].includes(String(response.category)) ? await reassessMonths(ctx, response, settings.reassessmentMonths) : null);
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
+  // Beside the plan's interval the agency reminds itself once a year; the state sets no timeframe (PROG-206).
+  const yearly = caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'annual_review_months', todayOf(ctx))) : null;
+  if (yearly) { const key = `episode:${String(response.episode_id)}:annual`; await closeTask(ctx, key); await createTask(ctx, { subject: 'Complete the annual reassessment (agency policy)', assignee_id: await careManagerOf(ctx, response.episode_id as string), due_date: addMonths(toDay(response.administered_on) ?? todayOf(ctx), yearly), member_id: String(response.member_id), episode_id: String(response.episode_id), source: 'Case', source_key: key }); }
   const saved = await sysUpdate(ctx, 'form_response', id, {
     level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome), ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),
@@ -619,19 +636,24 @@ export async function submitResponseForReview(ctx: Ctx, id: string, reviewerId?:
 
 export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' | 'returned', comment?: string | null) {
   assertCan(ctx, 'notes.cosign');
-  const { response } = await loadResponse(ctx, id);
+  const { response, def, facts } = await loadResponse(ctx, id); if (decision === 'approved') await (await import('../workforce/supervision.js')).assertSupervises(ctx, response.completed_by as string | null);
   if (response.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (response.completed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (response.signed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
-  const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null });
+  if (decision === 'approved') await assertChecked(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other');
+  // Sent back before anybody signed it, the form is open again. The answers as they were sent stay in its history.
+  const reopen = decision === 'returned' && response.status === 'completed' && !response.signature_request_id;
+  const late = decision === 'approved' && response.writeback === null && response.verified === true ? await applyWriteback(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language), true) : undefined;
+  const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null, ...(late ? { writeback: late } : {}),
+    ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'approved' && response.category === 'assessment' && response.episode_id) {
     // The episode's assessment date is a fact other clocks read. It is set from the signed, approved assessment only.
     await updateRecord(ctx, 'episode', String(response.episode_id), { assessment_done: String(response.administered_on ?? todayOf(ctx)).slice(0, 10) }, { system: true, reason: `Assessment ${response.number} approved` });
   }
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `Assessment returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
+    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
   }
   return { response: saved };
 }

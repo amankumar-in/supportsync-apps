@@ -4,7 +4,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 const CHANGED = 'supportsync:changed';
-const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|test|ecm-summary|signal|heartbeat|preferences)$|^\/api\/auth\//;
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$/;
 
 export function announceChange(path: string, method: string) {
   const at = path.split('?')[0]!; if (method === 'GET' || (!at.startsWith('/api/actions/') && READS.test(at))) return;

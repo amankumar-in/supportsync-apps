@@ -4,3 +4,10 @@ export function cinNote(value: unknown): string | null {
   if (!cin || /^\d{8}[A-Z]$/.test(cin)) return null;
   return cin.length === 9 ? 'Not 8 digits and a letter' : `${cin.length} characters, a CIN has 9`;
 }
+
+/** The same for a Medicare Beneficiary Identifier: Medicare's own pattern, position by position. */
+export function mbiNote(value: unknown): string | null {
+  const mbi = String(value ?? '').toUpperCase().replace(/[\s-]+/g, '');
+  if (!mbi || /^[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y]{2}\d{2}$/.test(mbi)) return null;
+  return mbi.length === 11 ? 'Not the pattern of a Medicare number. Check it against the card.' : `${mbi.length} characters, a Medicare number has 11`;
+}

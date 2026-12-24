@@ -112,6 +112,9 @@ export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; 
   if (program && MEDI_CAL_PROGRAMS.includes(String(program.type))) return { code: 'medi_cal', message: `${program.name} is a Medi-Cal benefit. A member cannot be billed for it: no balance, copay, fee or collection.` };
   if (benefit) return { code: 'medi_cal', message: `${benefit} is a Medi-Cal benefit. A member cannot be billed for it: no balance, copay, fee or collection.` };
   if (coverage[0]) return { code: 'medi_cal', message: `The member had Medi-Cal (${coverage[0].name}) on ${onDay(input.date, 'en-US')}. A Medi-Cal member cannot be billed for a covered service, and a member who also has Medicare cannot be billed Medicare cost sharing.` };
+  // A Qualified Medicare Beneficiary is not billed Medicare cost sharing, with or without Medi-Cal on file (ELIG-144).
+  const [qmb] = await query<{ from: string }>(`select to_char(qmb_from, 'YYYY-MM-DD') as from from o_coverage where agency_id = $1 and deleted_at is null and member_id = $2 and qmb_from <= $3 and (qmb_to is null or qmb_to >= $3) order by qmb_from limit 1`, [ctx.agency.id, input.memberId, input.date]);
+  if (qmb && (input.financialClass ?? classOfPayer(payer)) === 'medicare_cost_sharing') return { code: 'medi_cal', message: `The member was a Qualified Medicare Beneficiary on ${onDay(input.date, 'en-US')}. Medicare deductibles, coinsurance and copays cannot be billed to them.` };
   const settings = memberBillingSettings(ctx);
   if (!settings.on) return { code: 'off', message: 'Member billing is off for this agency. An administrator switches it on in Billing setup, under Member billing.' };
   const cls = input.financialClass ?? classOfPayer(payer);

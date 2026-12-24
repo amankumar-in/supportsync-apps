@@ -220,6 +220,8 @@ export interface PicklistOption {
   label: string;
   color?: string;
   active?: boolean;
+  /** A program added in the console after the agency made the list its own: it joins the end of that list. */
+  added?: boolean;
   /** A value the agency added to a billing list: the built-in value that rules and reports treat it as. */
   counts_as?: string;
   /** A small picture shown with the value (task types). */

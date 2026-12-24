@@ -18,6 +18,7 @@ import { type Attachment, type Copy, errorText, fileSize, type Message, type Sen
 import { EmailEditor } from './EmailEditor';
 import { wordsOf } from './rich';
 import { CopyField, useAfterSend } from './writing';
+import '../../styles/messaging.css';
 
 const office = (f: Attachment) => /wordprocessingml|spreadsheetml|^text\/csv$/.test(f.mime ?? '');
 const viewable = (f: Attachment) => office(f) || /^image\/(png|jpe?g|gif|webp)$/.test(f.mime ?? '') || f.mime === 'application/pdf';

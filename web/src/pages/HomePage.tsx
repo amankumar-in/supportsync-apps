@@ -39,12 +39,14 @@ export function HomePage() {
   const workHome = ['care_manager', 'clinician', 'trainee', 'intake_coordinator'].includes(meta.role.key);
   // Supervisors land on the supervisor dashboard (CM-S19).
   const supervisorHome = meta.role.key === 'supervisor';
-  const canReports = can('reports.view') && !workHome && !supervisorHome;
-  const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports, retry: false });
+  const canReports = can('reports.view');
+  const home = useQuery({ queryKey: ['reports', 'home-dashboard'], queryFn: () => api<{ dashboard: SavedDashboard | null; chosen: boolean; canBuild: boolean }>('/api/dashboards/home'), enabled: canReports, retry: false });
   const schedule = can('calendar_event.view'); const tasks = can('task.view');
   const day = useMyDay(schedule || tasks); const c = day.data?.counts;
   // Billers land on the billing work queue (research BL-S01), which is Billing home.
-  if (meta.role.key === 'billing_specialist') return <Navigate to="/billing" replace />;
+  // What the person pinned, or an administrator chose for the role, comes before the screen the role has by itself.
+  const chosen = Boolean(home.data?.chosen && home.data.dashboard); const ownScreen = workHome || supervisorHome;
+  if (meta.role.key === 'billing_specialist' && !chosen) return canReports && home.isLoading ? <Page><Skeleton active paragraph={{ rows: 8 }} /></Page> : <Navigate to="/billing" replace />;
   const dashboard = home.data?.dashboard; const all = <Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>;
   return (
     <Page>
@@ -60,7 +62,7 @@ export function HomePage() {
         </div>
       )}
       <DraftsCard />
-      {workHome ? <MyWork /> : supervisorHome ? <SupervisorHome /> : !canReports ? <Waiting /> : (
+      {ownScreen && !chosen ? (canReports && home.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : workHome ? <MyWork /> : <SupervisorHome />) : !canReports ? <Waiting /> : (
         <div className="hm-figures">
           {home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
           {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}

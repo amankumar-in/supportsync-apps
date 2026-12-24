@@ -1,6 +1,10 @@
 // Making an agency from the console: the agency and its roles, its package, its first administrator, its plans and
 // programs, its onboarding project and, for a demo or trial, fictional records. Also its life afterwards: the BAA, a
 // change of kind, pausing, and the end of a demo.
+import { saveWorkforceSettings } from '../../workforce/settings.js';
+import { handOverLink } from '../../../auth/held-link.js';
+import { newCode } from '../../portal/recovery.js';
+import { reachesOutside } from '../outside.js';
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
 import { query } from '../../../db/client.js';
@@ -8,7 +12,7 @@ import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
-import { badRequest, fieldError } from '../../../lib/errors.js';
+import { badRequest, notFound, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
@@ -31,7 +35,7 @@ import { closeRequest, getRequest } from './requests.js';
 import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
-const KEPT = ['audit_log', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
   'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
   'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
@@ -59,7 +63,7 @@ export interface ProvisionInput {
   /** A pack of configuration put in before anybody signs in: a template, or the setup of another agency. */
   setupPackId?: string | null; copyOf?: string | null;
 }
-export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; questionnaireUrl: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
+export interface Provisioned { id: string; name: string; slug: string; inviteUrl: string | null; /** Read to the administrator by phone; it is not in the email. */ inviteCode: string | null; questionnaireUrl: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
 
 /** Problems with the form, all at once, before anything is made. */
 export function provisionProblems(input: ProvisionInput, today: string): string[] {
@@ -78,11 +82,6 @@ export function provisionProblems(input: ProvisionInput, today: string): string[
 }
 
 async function adminCtx(agencyId: string, operator: Operator): Promise<Ctx> { return operatorCtx(await loadAgency(agencyId), operator); }
-
-async function emailInvitation(agencyId: string, agencyName: string, admin: { name: string; email: string }, url: string): Promise<void> {
-  await queueOutbox({ agencyId, channel: 'email', to: admin.email, kind: 'staff_invitation', meta: { staff: true }, at: now(), subject: `Your SupportSync account for ${agencyName}`,
-    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync. Choose your password to sign in:`, '', url, '', 'The link works for 7 days.'].join('\n') });
-}
 
 export async function provisionAgency(input: ProvisionInput, operator: Operator): Promise<Provisioned> {
   const problems = provisionProblems(input, dayIn(DEFAULT_ZONE));
@@ -107,22 +106,24 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     if (input.copyOf) await query(`insert into o_payer (agency_id, name, short_name, type, status, created_at, updated_at) select $1, name, short_name, type, status, $3, $3 from o_payer where agency_id = $2 and deleted_at is null`, [id, input.copyOf, now()]);
     let setup: Provisioned['setup'] = null;
     if (input.setupPackId) { const { installIntoAgency } = await import('../packs/store.js'); const r = await installIntoAgency(operator, input.setupPackId, { agencyId: id, confirm: true, exact: Boolean(input.copyOf) }); if (!r.ok) throw badRequest(r.message ?? 'The setup could not be copied.'); setup = { applied: r.applied ?? 0, skipped: r.skipped ?? [] }; }
+    // After the setup of a pack, which may carry the role as another agency has it.
+    if (input.kind === 'production') await (await import('../../../platform/staff-roles.js')).adminWithoutCases(id);
     if (input.demoRecords) await seedDemo(id, made.roles);
+    // A new agency starts with staff clearance enforced. The administrator's role is not on the list, so setting up is never locked.
+    await saveWorkforceSettings(id, { clearance: { on: true } });
     const refused: string[] = [];
     for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
     if (refused.length) throw badRequest(refused.join(' '));
-    // The first administrator of a real agency sets up two-step verification before seeing anything (CONS-022). The agency may change the rule later.
-    if (input.kind === 'production') await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', coalesce(settings->'security', '{}'::jsonb) || '{"requireTwoStep":"admins"}'::jsonb) where id = $1`, [id]);
-    let inviteUrl: string | null = null;
+    let inviteUrl: string | null = null; let inviteCode: string | null = null;
     // The seat and storage limits of the signed order (CONS-018). Limits are soft: they are shown and told, and stop nothing.
     for (const [meter, key] of [['seats', 'c_seats'], ['storage', 'c_storage_gb']] as const) {
       const max = Number(request?.custom?.[key] ?? 0);
-      if (max > 0) await setLimit(operator, id, { meter, max, order_ref: String(request?.custom?.c_signed_order ?? '') || 'Order request' });
+      if (max > 0) await setLimit(operator, id, { meter, max, order_ref: input.orderReference?.trim() || 'Order request' });
     }
     if (input.admin) {
       const invitation = await addStaffMember(await adminCtx(id, operator), { name: input.admin.name, email: input.admin.email, roleId: made.roles.agency_admin! });
       inviteUrl = `${publicBaseUrl()}/invite/${invitation.token}`;
-      await emailInvitation(id, input.name.trim(), input.admin, inviteUrl);
+      inviteCode = invitation.code;
     }
     let questionnaireUrl: string | null = null;
     let onboardingUrl: string | null = null;
@@ -137,7 +138,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
       if (request.opportunity_id) await afterRequest(request.opportunity_id, input, operator);
     }
     await consoleAudit(operator, { action: 'tenant.create', area: 'tenants', agencyId: id, summary: `${TENANT_KINDS[input.kind]} agency "${input.name.trim()}" was created.`, after: { kind: input.kind, package: input.packageKey, endsOn: input.endsOn ?? null }, agencySummary: 'SupportSync created this agency.' });
-    return { id, name: input.name.trim(), slug: input.slug, inviteUrl, questionnaireUrl, onboardingUrl, setup };
+    return { id, name: input.name.trim(), slug: input.slug, inviteUrl, inviteCode, questionnaireUrl, onboardingUrl, setup };
   } catch (error) {
     // Half an agency is worse than none: the attempt is taken back so the same name can be used again.
     await query(`delete from agency where id = $1`, [id]).catch(() => undefined);
@@ -165,6 +166,9 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
 export async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
+  // Before enforcement on a new agency, and needed again after a reset: the fictional staff have their requirements on file.
+  const { clearDemoStaff } = await import('./demo-data.js');
+  await clearDemoStaff(ctx, Object.values(ids));
   const { members } = await loadDemoRecords({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids);
   await loadDemoVisits({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids, members);
 }
@@ -234,15 +238,24 @@ export async function revokeInvitation(agencyId: string, userId: string, operato
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: 'An invitation was revoked.' });
 }
 
-export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<string> {
-  const agency = await loadAgency(agencyId);
+export async function resendInvitation(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string | null }> {
+  await loadAgency(agencyId);
   const ctx = await adminCtx(agencyId, operator);
-  const invitation = await renewInvitation(ctx, userId) as { token: string };
-  const [user] = await query<{ name: string; email: string }>(`select name, email from "user" where id = $1`, [userId]);
+  const invitation = await renewInvitation(ctx, userId);
+  const [user] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
   const url = `${publicBaseUrl()}/invite/${invitation.token}`;
-  await emailInvitation(agencyId, agency.name, user!, url);
   await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `The invitation for ${user!.name} was sent again.` });
-  return url;
+  return { url, code: invitation.code };
+}
+
+/** A new password link for an administrator of an agency whose email is held, to hand over. */
+export async function passwordLink(agencyId: string, userId: string, operator: Operator): Promise<{ url: string; code: string }> {
+  const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+  if (!member) throw notFound('Person');
+  if (await reachesOutside(agencyId, 'email')) throw badRequest('This agency sends real email. The person asks for a link with “Forgot password”.');
+  const url = await handOverLink(userId); const code = await newCode(userId, agencyId, 'admin', operator.user.name, null);
+  await consoleAudit(operator, { action: 'tenant.invite', area: 'tenants', agencyId, summary: `A password link for ${member.name} was made to hand over.` });
+  return { url, code };
 }
 
 /** How many days before the end the owner asked to be told: seven unless the demo request says otherwise (SCRM-228). */
@@ -294,5 +307,5 @@ export async function tenantDetail(agencyId: string) {
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
   const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
-  return { agency: rest, info, entitlements: settings.entitlements ?? null, admins, counts };
+  return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };
 }

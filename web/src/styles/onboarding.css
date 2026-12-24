@@ -51,3 +51,5 @@
   .ob-public-main { padding: 16px 12px 48px; }
   .ob-progress { flex: 1 1 100%; }
 }
+.ob-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ob-note { margin: var(--ss-8) 0 0; }

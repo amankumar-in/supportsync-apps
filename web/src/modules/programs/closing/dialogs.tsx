@@ -58,11 +58,12 @@ export function DiscussionDialog({ d, onClose }: P) {
 }
 
 function HandoffFields({ d }: { d: View }) {
-  const form = Form.useFormInstance();
+  const form = Form.useFormInstance(); const { picklist } = useMeta();
   return (
     <>
       {!d.closing!.handoff_note && <TextDraft kind="closing" record={{ type: 'case_closing', id: d.episode.id }} useLabel="Use as handoff notes" onUse={(t) => form.setFieldValue('note', t)} />}
       <Form.Item name="endDate" label="Services end" rules={need('Services end')} extra={d.closing!.review_status === 'approved' ? 'The case closes on or after this day. With another date the closure needs approval again.' : 'The case closes on or after this day.'}><DateInput /></Form.Item>
+      <Form.Item name="disposition" label="Disposition"><Select allowClear placeholder="Select" options={(picklist('episode_disposition')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
       <div className="pr-pair"><Form.Item name="receivingService" label="Who takes over"><Input maxLength={300} placeholder="Service, program or person" /></Form.Item><Form.Item name="levelOfCare" label="Level of care"><Input maxLength={300} /></Form.Item></div>
       <Form.Item name="note" label="Handoff notes"><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item>
     </>
@@ -70,7 +71,7 @@ function HandoffFields({ d }: { d: View }) {
 }
 export function HandoffDialog({ d, onClose }: P) {
   const c = d.closing!;
-  return <Ask wide title="Handoff" ok="Save handoff" done="Handoff saved" onClose={onClose} initial={{ receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ?? undefined }} run={(v) => at(d, 'handoff', { receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate })}><HandoffFields d={d} /></Ask>;
+  return <Ask wide title="Handoff" ok="Save handoff" done="Handoff saved" onClose={onClose} initial={{ disposition: d.episode.disposition ?? undefined, receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ?? undefined }} run={(v) => at(d, 'handoff', { disposition: v.disposition || null, receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate })}><HandoffFields d={d} /></Ask>;
 }
 
 export function TaskDialog({ d, task, action, onClose }: P & { task: Task; action: 'reassign' | 'cancel' }) {
@@ -94,7 +95,7 @@ export function ReferralDialog({ d, referral, action, onClose }: P & { referral:
 }
 
 export function SendDialog({ d, onClose }: P) {
-  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra="Leave empty to send it to your supervisor. You cannot approve your own request."><UserInput /></Form.Item></Ask>;
+  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra="Leave empty to send it to your supervisor. You cannot approve your own request."><UserInput reviewers /></Form.Item></Ask>;
 }
 export function ReturnDialog({ d, onClose }: P) {
   return <Ask title="Return closure" ok="Return closure" done="Closure returned" onClose={onClose} run={(v) => at(d, 'approval', { decision: 'returned', comment: v.comment })}><Form.Item name="comment" label="What has to change" rules={need('Comment')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item></Ask>;

@@ -4,7 +4,7 @@
 // approver), an audit history and a place in Setup like everything else.
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { forbidden } from '../lib/errors.js';
-import { area, date, datetime, num, pick, text, user } from './helpers.js';
+import { area, bool, date, datetime, multi, num, pick, text, user } from './helpers.js';
 
 definePicklist('report_release_status', 'Report release status', [
   { value: 'requested', label: 'Pending approval', color: 'gold' },
@@ -12,6 +12,11 @@ definePicklist('report_release_status', 'Report release status', [
   { value: 'declined', label: 'Declined', color: 'red', closed: true },
   { value: 'withdrawn', label: 'Withdrawn', color: 'default', closed: true },
   { value: 'expired', label: 'Out of date', color: 'default', closed: true },
+], true);
+
+// The basis and the kinds of information are those of the disclosure log, so that both say the same.
+definePicklist('report_recipient_type', 'Recipient type', [
+  { value: 'plan', label: 'Health plan' }, { value: 'funder', label: 'Funder' }, { value: 'county', label: 'County' }, { value: 'state', label: 'State agency' }, { value: 'provider', label: 'Provider or partner' }, { value: 'board', label: 'Board' }, { value: 'public', label: 'Public' },
 ], true);
 
 defineObject({
@@ -36,7 +41,16 @@ defineObject({
     num('report_version', 'Report version', { readOnly: true }),
     pick('status', 'Status', 'report_release_status', { required: true, default: 'requested' }),
     text('recipient', 'Recipient', { required: true, maxLength: 300 }),
+    pick('recipient_type', 'Recipient type', 'report_recipient_type'),
+    pick('recipient_state', 'Recipient state', 'us_state'),
     area('purpose', 'Purpose', { required: true, maxLength: 2000 }),
+    bool('names_members', 'Names members', { readOnly: true }),
+    pick('disclosure_purpose', 'Disclosure purpose', 'disclosure_purpose', { readOnly: true }),
+    pick('legal_basis', 'Legal basis', 'disclosure_basis', { readOnly: true }),
+    area('basis_detail', 'Basis detail', { readOnly: true }),
+    multi('categories', 'Information categories', 'disclosure_category', { readOnly: true }),
+    num('member_count', 'Members', { readOnly: true }),
+    datetime('disclosed_at', 'Disclosed on', { readOnly: true }),
     num('threshold', 'Suppression threshold', { readOnly: true }),
     user('requested_by', 'Requested by', { readOnly: true }),
     datetime('requested_at', 'Request date', { readOnly: true }),
@@ -48,9 +62,9 @@ defineObject({
     datetime('last_exported_at', 'Last export date', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'report_name', 'report_version', 'status', 'recipient', 'purpose', 'threshold', 'requested_by', 'requested_at'] },
-    { key: 'decision', label: 'Decision', columns: 2, fields: ['decided_by', 'decided_at', 'decision_note', 'expires_on', 'export_count', 'last_exported_at'] },
+    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'report_name', 'report_version', 'status', 'recipient', 'recipient_type', 'recipient_state', 'purpose', 'names_members', 'disclosure_purpose', 'legal_basis', 'basis_detail', 'categories', 'member_count', 'threshold', 'requested_by', 'requested_at'] },
+    { key: 'decision', label: 'Decision', columns: 2, fields: ['decided_by', 'decided_at', 'decision_note', 'expires_on', 'disclosed_at', 'export_count', 'last_exported_at'] },
   ],
-  listColumns: ['number', 'report_name', 'status', 'recipient', 'requested_by', 'requested_at', 'decided_by', 'expires_on'],
+  listColumns: ['number', 'report_name', 'status', 'recipient', 'recipient_type', 'requested_by', 'requested_at', 'decided_by', 'expires_on'],
   defaultSort: { field: 'requested_at', dir: 'desc' },
 });

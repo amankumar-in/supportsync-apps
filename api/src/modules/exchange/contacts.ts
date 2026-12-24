@@ -7,6 +7,7 @@ import { openTags } from '../../db/scope.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { NOT_A_CONTACT } from '../clinical/note-rules.js';
 import { firstService } from '../intake/loop.js';
+import { joinFlags } from './populations.js';
 
 /** The day a case began: when it was assigned or entered, or the enrollment if that is earlier. A case that came from a prior system is entered long after it began. `e` is o_episode. */
 export const BEGINS_ON = `least(coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)), e.enrolled_on)`;
@@ -38,7 +39,7 @@ export async function ecmCases(agencyId: string, episodes: Row[]): Promise<EcmCa
   return groups.map((group) => {
     const [main, ...rest] = [...group].sort((a, b) => rank(b) - rank(a) || day(b.closed_on).localeCompare(day(a.closed_on)) || day(a.enrolled_on ?? '9999').localeCompare(day(b.enrolled_on ?? '9999')) || day(a.begins_on).localeCompare(day(b.begins_on))) as [Row, ...Row[]];
     const ids = [main, ...rest].map((e) => String(e.id)); const enrolled = earliest(group.map((e) => e.enrolled_on)); const benefit = earliest(group.map((e) => e.benefit_start)); const service = earliest(ids.map((id) => first.get(id)));
-    const episode: Row = rest.length ? { ...main, populations_confirmed: [...new Set(group.flatMap((e) => list(e.populations_confirmed)))], enrolled_on: enrolled || null, benefit_start: benefit || null, referral_id: main.referral_id ?? rest.find((e) => e.referral_id)?.referral_id ?? null } : main;
+    const episode: Row = rest.length ? { ...main, populations_confirmed: [...new Set(group.flatMap((e) => list(e.populations_confirmed)))], population_flags: joinFlags(group.map((e) => e.population_flags)), enrolled_on: enrolled || null, benefit_start: benefit || null, referral_id: main.referral_id ?? rest.find((e) => e.referral_id)?.referral_id ?? null } : main;
     const ended = main.stage === 'closed'; const end = ended ? [day(main.benefit_end), day(main.closed_on)].filter(Boolean).sort()[0] ?? '' : day(main.benefit_end);
     return { episode, ids, alsoOpen: ended ? [] : rest.filter((e) => e.stage !== 'closed'), benefitStart: earliest([benefit, service]), start: earliest([enrolled, benefit, service]), end, referrals: [...new Set([main, ...rest].flatMap((e) => (e.referral_id ? [String(e.referral_id)] : [])))] };
   });

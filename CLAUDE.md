@@ -111,7 +111,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   unless their own words give the case away (`tellsRestricted`, `modules/security/telling-words.ts`): that one closes, others see “Restricted consent” with its dates, and every check of a consent still counts it (`withClosedConsents`, way 'consent check').
   Its texts and JSON are sealed, so SQL cannot filter by them: a column that SQL must read and that holds no words is named in `unsealed`. After a new type becomes taggable the start-up step `restricted_records` tags what is on file.
   Every record type with a link to a case is one, unless it must stay readable for billing or as a list of work (authorization, charge, task, disclosure, grievance, incident); those name the case and its program neutrally.
-  A task keeps its place: its details are fields `withCase` (empty until the case is open), and `createTask({ words: true })` moves a subject that repeats somebody's words into them. What a signature request is found by stands in `keys`, never a word. A check of capacity, money or limits counts closed rows with `openTags('capacity' or 'billing')`
+  A task on such a case is seen only by who is approved for its tags, not even as a hint: a list of tasks written by hand adds `taskSeenSql` (`modules/tasks/sensitive.ts`), and a count may include it only as a number. When its person loses the approval, `placeTasks` gives it to somebody approved with its date, or asks the privacy officer to approve somebody.
+  For an approved person who has not opened the case the task stays neutral: its details are fields `withCase` (empty until the case is open), and `createTask({ words: true })` moves a subject that repeats somebody's words into them. What a signature request is found by stands in `keys`, never a word. A check of capacity, money or limits counts closed rows with `openTags('capacity' or 'billing')`
   and answers with a number. Who works on a restricted case still reaches its member through `restricted_care` (`platform/restricted-care.ts`). A page of such a record puts `OrRestricted` around its "not found".
 - **The calendar of a restricted case**: the time stays taken, without a word of whose it is. `loadRows({ tagged: true })` reads such rows too, `rowOpened(row)` says whether this person opened it, `presentInstance` makes the neutral entry, and `open_with` is there only for somebody on it who is approved. A title for others is `titleOutside`, for this person `titleFor`.
   After a save the row is read with `freshRow`. A page behind a member's own link calls `enterTagsBy('own link')` after `enterAgency`. An outside calendar, a feed and a text to the member get neutral words only.
@@ -148,12 +149,22 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
+- A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in. A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
+- **Signing in** (`auth/devices.ts`, `auth/policy.ts`, `auth/sessions.ts`): staff of a real agency use a passkey, or a password with an authenticator where the administrator allows it (`signInLacks`). A screen of staff locks after its idle time and keeps the session: a locked session opens
+  only `/api/session` and signing out (`OPEN_AUTH` in `app.ts`), so every area with a sign-in mounts `ScreenLock`. Whatever changes a way to sign in asks `mayChangeWays` and tells the person (`tellStaff`).
+- **Support access** (`platform-console/support-access.ts`): an Operator opens an agency's records only with that agency's approval, a passkey and an end within 4 hours. Operators need the same second step at sign-in as staff (`secondStepLacks`). `ctx.support` then only reads: `supportMay` lets through reads and lists, never a file, export, setup page or the AI, and `supportAnswers` stops every answer that is
+  a file. Each request is in the agency's audit trail with the number of the access. A step of an Operator on `/api/console/agencies/:id/…` of a real agency names the agency's written request (`reference_needed`) and needs training and agreements on record (`assertPapers`).
+- **Roles** (`platform/staff-roles.ts`): the main role (`membership.role_id`) names a person's work and decides where work is routed; additional roles with dates (`staff_role`) only add to what they may do. Whether somebody may do a thing is `ctx.can`, and in SQL `held_permissions(m.agency_id, m.user_id)`, never `r.permissions`;
+  how far they see is `reachOf(ctx, object)`, and what is given to a role asks `heldIds(ctx)`. What a role can never have is `lockOf`. Whether somebody is in training is `isTrainee(ctx)`, which also knows roles made from Trainee; a safety hold stops a trainee whatever their role opens. A role somebody had is retired (`retired_at`), so a list to choose from adds `retired_at is null`. The administrator of a real agency opens no cases (`no_cases`).
+  Access ends in one place only, `endAccess` in `workforce/leaving.ts`, whichever way it comes: sessions, authenticator, devices, shared lists and open work. Nobody approves their own request.
 - Every new password goes through `passwordProblem` (`auth/passwords.ts`). Sign-in limits are read from `policyOf(agency)`, never from a constant.
 - Notifications, emails, tab titles and addresses carry no member name and no health detail.
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
   not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
-- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
+- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. A refusal, a search and a step that wrote no entry are added for every route by themselves (`platform/audit-requests.ts`).
+  Entries are only added: the database refuses a change or deletion (`APPEND_ONLY` in `db/shared-tables.ts`), words can only be hidden, and each night the chain is recomputed (`platform/audit-chain.ts`). Whatever reads the trail asks `assertAuditOpen` (`modules/security/audit-log.ts`): everybody but the privacy officer gives a reason first.
+  An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
   the signals for the privacy officer (`modules/security/signals.ts`) count both. A signal names no member and opens no incident; a person decides.
 
 ## Records from and to other organizations
@@ -186,7 +197,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
 - The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
-  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. A demo's own staff still get their sign-in emails.
+  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. While email is held, only `MAIL_TEST_RECIPIENTS` get any, sign-in
+  and setup emails too: whoever may send such a link gets it on screen instead (`auth/held-link.ts`).
+- **Outside services** (`platform-console/processors.ts`): every company that may touch an agency's data is in the register, with its data, region and agreement, and a real agency reaches it only while it is approved there. A new vendor passes itself to `beforeLeaving(agencyId, door, { service, provider })` or asks
+  `processorProblem`; a payer or plan that is asked directly is none. Tests approve a made-up one with `approveService` (`test/approve-service.ts`).
 - When no Operator can sign in, `OPERATOR_GRANT` in the server's configuration adds one with named permissions, once (`server-operator.ts`). Never write an Operator into the database.
 - Each staff account holds one seat (`usage.ts`); a released seat keeps the person out (`no_seat`). Limits are soft: they are shown and told, and stop nothing. A meter is counted from the records and names
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
@@ -344,6 +358,12 @@ permissions and agency. The audit trail names the person with "(assistant)".
   the member's plan through `planOf`. "Write with AI" is only for a text field where rough words become full text, never for a list, checkbox, number or choice: for a list
   (next steps) the AI proposes items with their source and the person keeps or removes each one (`SuggestSteps`), and the button is hidden without a source. Nothing is saved, sent or signed by a draft, and `ownWords` fields (`ai/own-words.ts`) are never written; the assistant may put only a real quote there (`assistant/quotes.ts` looks it up).
 - No rule lives only in the web code. An error names the field that is missing or wrong (`fieldError`).
+
+## Who is cleared, and what arrives from outside
+- **Cleared to work with members** (`modules/workforce/clearance.ts`) is worked out, never stored: a missing item counts as not cleared. When the agency enforces it, `memberOf` takes member records out of the person's permissions and
+  `assertAssignable` refuses them; code that gives members to staff asks it. A new requirement is a line in `CLEARANCE_ITEMS`. A health item is named only to HR (`forViewer`).
+- **A referral from outside** (web form, partner form) goes through `takeInboundReferral` (`modules/intake/web-referral.ts`): consent, junk, a repeat by the same sender, then the referral. No second intake path.
+- A part that also stands on a page without a sign-in must not call `useMeta` (`DateInput` asks `useAgencyZone`). A date of birth there is `BirthDate`.
 
 ## Out of scope
 Removed by the owner on 2026-12-22: hiring, performance review cycles, social marketing, client stories, website kit, benchmarking,

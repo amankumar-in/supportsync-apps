@@ -22,6 +22,10 @@ export function chartPoints(result: ReportResult, type: ChartType, measureId?: s
       const [x, y] = [number(row, 'total', first), number(row, 'total', second === first ? Math.min(1, result.measures.length - 1) : second)];
       if (x !== null && y !== null) points.push({ x: row.labels[0]!, y, y2: x, series: row.labels[0]!, row, column: null, measure: result.measures[first]!.id });
     }
+  } else if (type === 'combo') {
+    // Columns for the first figure, a line for the second.
+    const second = result.measures.findIndex((m) => m.id === measure2Id); const line = second >= 0 && second !== first ? second : result.measures.findIndex((_, i) => i !== first);
+    for (const row of rows) for (const index of [first, line].filter((i) => i >= 0)) { const y = number(row, 'total', index); if (y !== null) points.push({ x: row.labels[0]!, y, series: result.measures[index]!.label, row, column: null, measure: result.measures[index]!.id }); }
   } else if (leafColumns.length && type !== 'pie' && type !== 'donut' && type !== 'funnel') {
     for (const row of rows) for (const column of leafColumns) {
       const y = number(row, column.id, first);
@@ -49,7 +53,8 @@ export default function ReportChart({ result, type: asked, measure, measure2, he
   const longest = points.reduce((m, p) => Math.max(m, p.x.length), 0);
   const type = (longest > 12 && (columned === 'column' || columned === 'stacked_column') ? (columned === 'column' ? 'bar' : 'stacked_bar') : columned) as ChartKind;
   // Values are written on the bars when there are few enough to read; otherwise the tooltip and the table carry them.
-  const few = ['pie', 'donut'].includes(type) || (['bar', 'column', 'stacked_bar', 'stacked_column'].includes(type) && periods <= 12 && (series.length === 1 || type.startsWith('stacked')));
+  const few = ['pie', 'donut'].includes(type) || (['bar', 'column', 'stacked_bar', 'stacked_column', 'combo'].includes(type) && periods <= 12 && (series.length === 1 || type === 'combo' || type.startsWith('stacked')));
+  const lineAt = type === 'combo' ? result.measures.find((m) => m.label === series.find((s) => s !== meta?.label)) : undefined; const other = lineAt && lineAt.format !== meta?.format;
   const second = result.measures[Math.max(0, result.measures.findIndex((m) => m.id === measure2))];
   return (
     <Chart
@@ -57,6 +62,7 @@ export default function ReportChart({ result, type: asked, measure, measure2, he
       order={result.rows.filter((r) => !r.total && r.level === 1).map((r) => r.labels[0]!)}
       whole={(meta?.decimals ?? 0) === 0 && meta?.format !== 'currency' && meta?.format !== 'percent' && points.every((p) => Number.isInteger(p.y))}
       words={(value) => formatMeasure(value, type === 'scatter' ? second : meta)} short={(value) => formatCompact(value, meta?.format)} acrossWords={(value) => formatMeasure(value, meta)} axes={[meta?.label ?? '', second?.label ?? '']}
+      line={lineAt ? { series: lineAt.label, ...(other ? { words: (v: number) => formatMeasure(v, lineAt), short: (v: number) => formatCompact(v, lineAt.format) } : {}) } : undefined}
       onPick={onDrill && !result.suppressed ? (index) => { const p = points[index]!; onDrill({ rows: p.row.keys, cols: p.column?.keys ?? [], measure: p.measure, label: [p.x, p.column ? p.series : null].filter(Boolean).join(', ') }); } : undefined}
     />
   );

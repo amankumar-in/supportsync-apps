@@ -1,8 +1,11 @@
+import { choosePlace, usePlaces } from '../lib/sign-in';
+import { useUnsavedNotice } from '../lib/unsaved';
+import { lockScreen } from '../lib/lock';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
+import { Alert, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography, Watermark } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -23,6 +26,7 @@ import { RecordForm } from '../platform/RecordForm';
 import { useRecord } from '../lib/records';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { SupportBar } from '../modules/security/SupportAccess';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
@@ -33,6 +37,7 @@ import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './na
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
+import '../styles/supervision.css';
 
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
@@ -117,7 +122,9 @@ function IconLink({ to, label, icon, on }: { to: string; label: string; icon: Ic
 }
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
-  const { meta, can } = useMeta();
+  useUnsavedNotice();
+  const { meta, can } = useMeta(); const paper = can('feature.print');
+  useEffect(() => { document.documentElement.classList.toggle('no-paper', !paper); }, [paper]);
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -201,6 +208,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const createMenu = quickCreate.length > 0 && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );
+  const mine = usePlaces();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
@@ -211,11 +219,13 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
       { key: 'status', icon: <Icon name="vitals" />, label: <a href="/status" target="_blank" rel="noreferrer">System status</a> },
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
+      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => void signOut() },
     ],
   };
@@ -229,7 +239,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><SupportBar /><RestrictedBar /><RunBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}
@@ -254,6 +264,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}
     >
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
+          {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
+          <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
             {closed.has(location.pathname) && areaOf(location.pathname) && !can(areaOf(location.pathname)!) ? <LockedPage module={areaOf(location.pathname)!.slice('module.'.length)} /> : closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
@@ -265,6 +277,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
             </Routes>}
           </Suspense>
           </RouteBoundary>
+          </TraineeMark>
           </AppearanceContext.Provider>
       <SigningCheck />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
@@ -274,4 +287,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Frame>
   );
+}
+
+function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
+  return name ? <Watermark content={[name, 'Trainee']}>{children}</Watermark> : <>{children}</>;
 }

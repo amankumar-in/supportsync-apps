@@ -72,7 +72,7 @@ export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hi
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }
-export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number } | null };
+export type ClaimFinding = ScrubIssue & { fix: { object: string; id: string; field: string | null; line?: number; at?: string } | null };
 /** Why the payer turned the claim back: in words, with the field it is about, and what its file says. */
 export interface RejectionReason { text: string; detail: string; fix: ClaimFinding['fix'] }
 export interface ClaimFindings { passed: boolean; version: string | null; checked_at: string | null; errors: ClaimFinding[]; warnings: ClaimFinding[] }

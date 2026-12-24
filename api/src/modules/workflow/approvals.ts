@@ -4,6 +4,7 @@
 //
 // An approval records who agreed and when. It is never a signature on a plan form and never ticks
 // an attestation (scope rule CM-R52).
+import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -19,9 +20,20 @@ import { recordScope } from './scope.js';
 import { conditionWords, fieldName, typeName, valueName } from './words.js';
 import { recordSetupChange } from '../../platform/setup-history.js';
 import { evaluate, explain, type Scope } from './conditions.js';
-import { agencyPeople, agencySetup, notify, SYSTEM_USER_ID, systemCtxFor } from './store.js';
+import { agencyPeople, agencySetup, SYSTEM_USER_ID, systemCtxFor } from './store.js';
+import { notify, registerNotificationEvent } from '../messaging/notify.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { templateProblems } from './messages.js';
 import { approvalBodySchema, messageProblems, type Action, type ApprovalBody, type ApproverRule } from './types.js';
+
+// Everybody hears of a request in the app and by a neutral email or browser notice (which carry no details); each person can change that in their own settings (CUST-135).
+registerNotificationEvent({ key: 'approval.waiting', group: 'Approvals', label: 'Something waits for my approval', defaults: { email: 'instant', push: true } });
+registerNotificationEvent({ key: 'approval.decided', group: 'Approvals', label: 'My request was approved or rejected', defaults: { push: true } });
+
+/** Approvals whose approver is given by the rules and not by the agency: the module that owns one names the roles that may decide. Nobody can choose other approvers, let the asker decide, or turn it off (CUST-138). */
+const fixed = new Map<string, string[]>();
+export const fixApprover = (processKey: string, roleKeys: string[]): void => { fixed.set(processKey, roleKeys); };
+export const isFixed = (processKey: string): boolean => fixed.has(processKey);
 
 export interface ProcessRow { id: string; agency_id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body: ApprovalBody & { gate?: Gate }; created_at: Date; updated_at: Date }
 /** Optional: a field may only take these values once a request for the record has been approved (for example stage → closed). */
@@ -72,6 +84,8 @@ export async function saveProcess(ctx: Ctx, id: string | null, input: { key?: st
   let row: ProcessRow | undefined; let before: Said | null = null;
   if (id) {
     const current = await getProcess(ctx.agency.id, id); before = await processStates(current);
+    const asked = (b: ApprovalBody) => JSON.stringify(b.steps.map((s) => [s.approver, s.require ?? 'any']));
+    if (isFixed(current.key) && (input.enabled === false || asked(body) !== asked(current.body))) throw badRequest(`Who decides “${current.name}” is a fixed rule. Its approvers can’t be changed and it can’t be turned off.`);
     [row] = await query<ProcessRow>(`update approval_process set name = $3, description = $4, enabled = $5, body = $6, updated_at = $7, updated_by = $8 where agency_id = $1 and id = $2 returning *`, [ctx.agency.id, current.id, input.name, input.description ?? null, input.enabled ?? current.enabled, JSON.stringify(body), at, ctx.user.id]);
   } else {
     const key = (input.key ?? input.name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
@@ -104,7 +118,7 @@ async function processStates(p: ProcessRow): Promise<Said> {
   const then = async (actions: Action[] | undefined) => (await Promise.all((actions ?? []).map((a) => actionWords(told, a)))).join('. ');
   return {
     Name: p.name, Description: p.description ?? '', 'Record type': await typeName(p.agency_id, p.object), ...steps,
-    'Can be asked for when': await conditionWords(p.agency_id, p.object, body.entry), 'Approving one’s own request': body.noSelfApproval ? 'No' : 'Allowed',
+    'Can be asked for when': await conditionWords(p.agency_id, p.object, body.entry),
     'Locked while it waits': body.lockFields.includes('*') ? 'The whole record' : (await Promise.all(body.lockFields.map((f) => fieldName(p.agency_id, p.object, f)))).join(', '),
     'Needed before': gate ? `${await fieldName(p.agency_id, p.object, gate.field)} can be ${await valueName(p.agency_id, p.object, gate.field, gate.values)}` : '',
     'When somebody asks': await then(body.onSubmit), 'When it is approved': await then(body.onApprove), 'When it is rejected': await then(body.onReject), On: p.enabled ? 'Yes' : 'No',
@@ -170,7 +184,7 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   }
   const steps: RequestStep[] = [];
   for (const [index, step] of process.body.steps.entries()) {
-    const approverIds = index === 0 ? await approversFor(ctx.agency.id, step.approver, record, ctx.user.id, process.body.noSelfApproval ? ctx.user.id : null) : [];
+    const approverIds = index === 0 ? await approversFor(ctx.agency.id, step.approver, record, ctx.user.id, ctx.user.id) : [];
     steps.push({ index, label: step.label, approverIds, require: step.require ?? 'any', status: index === 0 ? 'pending' : 'waiting', decisions: [] });
   }
   if (!steps[0]!.approverIds.length) throw badRequest('Nobody is set up to approve this. Ask an administrator to check the approval process.');
@@ -203,7 +217,7 @@ export async function supervisorChanged(agencyId: string, person: string, before
 async function tellApprovers(agencyId: string, process: ProcessRow, request: RequestRow, step: RequestStep): Promise<void> {
   // The notice names the kind of approval and the record's number only, never a member.
   const label = /^[A-Z]{1,5}-\d+/.exec(request.record_label ?? '')?.[0];
-  for (const id of step.approverIds) await notify(agencyId, id, { title: `Approval needed: ${process.name}${label ? ` (${label})` : ''}`, body: step.label, link: `/o/${request.object}/${request.record_id}`, kind: 'approval' });
+  for (const id of step.approverIds) await notify(agencyId, id, { title: `Approval needed: ${process.name}${label ? ` (${label})` : ''}`, body: step.label, link: `/approvals?request=${request.id}`, kind: 'approval', event: 'approval.waiting' });
 }
 
 export async function getRequest(agencyId: string, id: string): Promise<RequestRow> {
@@ -219,7 +233,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const step = request.steps[request.current_step];
   if (!step) throw badRequest('This request has no open step.');
   if (!step.approverIds.includes(ctx.user.id)) throw forbidden('You are not an approver for this step.');
-  if (process.body.noSelfApproval && request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
+  if (request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
   if (step.decisions.some((d) => d.by === ctx.user.id)) throw badRequest('You have already decided on this step.');
   if (decision === 'reject' && !comment?.trim()) throw badRequest('Say why you are rejecting it, so the person who asked knows what to change.');
   const system = systemCtxFor(ctx.agency);
@@ -233,7 +247,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
     step.status = 'approved';
     const next = request.steps[current + 1];
     if (next) {
-      next.approverIds = await approversFor(ctx.agency.id, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', process.body.noSelfApproval ? request.submitted_by : null);
+      next.approverIds = await approversFor(ctx.agency.id, process.body.steps[next.index]!.approver, record, request.submitted_by ?? '', request.submitted_by);
       next.status = 'pending';
       current += 1;
     } else status = 'approved';
@@ -244,7 +258,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const vars = { request_id: request.id, approver_id: ctx.user.id, approver_name: ctx.user.name, submitter_id: request.submitted_by, submitter_name: request.submitted_by_name, comment: comment ?? '' };
   if (status === 'pending' && current !== request.current_step) await tellApprovers(ctx.agency.id, process, updated[0], request.steps[current]!);
   if (status !== 'pending') {
-    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval' });
+    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}${request.record_label && !process.name.includes(request.record_label) ? ` (${request.record_label})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
     await runProcessActions(process, status === 'approved' ? process.body.onApprove : process.body.onReject, ctx, record, vars, ctx.user.id);
     for (const listener of decidedListeners) await listener(ctx, updated[0], process.key, comment?.trim() || null);
     // A workflow decision tied to this approval is answered by it.
@@ -253,6 +267,33 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   }
   return updated[0];
 }
+
+/** Who may take the place of somebody who was asked: the approver themself hands theirs on, an administrator moves anybody's, for example when that person is away. */
+export const mayReassign = (ctx: Ctx, request: RequestRow): boolean => { const step = request.steps[request.current_step]; return request.status === 'pending' && Boolean(step) && (ctx.can('setup.customize') || (step!.approverIds.includes(ctx.user.id) && !step!.decisions.some((d) => d.by === ctx.user.id))); };
+
+defineAction({
+  name: 'reassign_approval', title: 'Reassign an approval', effect: 'change', permission: [], description: 'Gives an open approval to another person. An approver hands on their own; an administrator can move anybody’s, for example while that person is away.',
+  input: z.object({ request_id: z.uuid('Request is required.').describe('The approval request.'), to: z.string().min(1, 'Approver is required.').describe('The person who decides instead.'), from: z.string().nullish().describe('Whose place they take. Leave out for your own, or when only one person is asked.'), reason: z.string().trim().max(500).nullish().describe('Why. Needed when an administrator moves somebody else’s.') }),
+  run: async (ctx, i) => {
+    const request = await getRequest(ctx.agency.id, i.request_id); if (request.status !== 'pending') throw badRequest('This request has already been decided.');
+    const process = await getProcess(ctx.agency.id, request.process_id); const step = request.steps[request.current_step]!; const waiting = step.approverIds.filter((id) => !step.decisions.some((d) => d.by === id));
+    const from = i.from ?? (waiting.includes(ctx.user.id) ? ctx.user.id : waiting.length === 1 ? waiting[0]! : null);
+    if (!mayReassign(ctx, request) || (from !== ctx.user.id && !ctx.can('setup.customize'))) throw forbidden('Only the approver or an administrator can give this to somebody else.');
+    if (!from) throw fieldError('from', 'Say whose place the new approver takes.'); if (!waiting.includes(from)) throw fieldError('from', 'This person is not asked any more.');
+    if (from !== ctx.user.id && !i.reason) throw fieldError('reason', 'Reason is required.');
+    const people = await agencyPeople(ctx.agency.id); const next = people.find((p) => p.user_id === i.to); if (!next) throw fieldError('to', 'Choose somebody who works here now.');
+    if (step.approverIds.includes(i.to)) throw fieldError('to', 'This person is already an approver of this step.');
+    if (request.submitted_by === i.to) throw fieldError('to', 'The person who asked can’t approve it.');
+    if (isFixed(process.key) && !fixed.get(process.key)!.includes(next.role_key ?? '')) throw fieldError('to', `A person with this role can’t decide “${process.name}”. Choose a supervisor.`);
+    const [sees] = await query(`select 1 from role where agency_id = $1 and key = $2 and $3 = any(permissions)`, [ctx.agency.id, next.role_key, `${request.object}.view`]);
+    if (!sees) throw fieldError('to', `${next.name} can’t open this kind of record. Choose somebody who can.`);
+    const was = JSON.stringify(request.steps); step.approverIds = step.approverIds.map((id) => (id === from ? i.to : id));
+    const [saved] = await query<RequestRow>(`update approval_request set steps = $2 where id = $1 and status = 'pending' and steps = $3::jsonb returning *`, [request.id, JSON.stringify(request.steps), was]); if (!saved) throw conflict('This request changed a moment ago. Open it again.');
+    const nameOf = (id: string) => people.find((p) => p.user_id === id)?.name ?? 'somebody who left';
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'approval_reassigned', object: request.object, recordId: request.record_id, recordLabel: request.record_label, summary: `Reassigned the approval ${process.name} from ${nameOf(from)} to ${next.name}`, reason: i.reason ?? null, ip: ctx.ip });
+    await tellApprovers(ctx.agency.id, process, saved, { ...step, approverIds: [i.to] }); return { approvers: step.approverIds };
+  },
+});
 
 export async function recall(ctx: Ctx, requestId: string): Promise<RequestRow> {
   const request = await getRequest(ctx.agency.id, requestId);
@@ -324,23 +365,23 @@ export async function installApprovalLocks(): Promise<void> {
 export async function installStarterApprovals(agencyId: string): Promise<{ created: string[] }> {
   const starters: Array<{ key: string; name: string; description: string; object: string; body: ApprovalBody }> = [
     {
-      key: 'episode_closure', name: 'Closing an episode', object: 'episode',
+      key: 'episode_closure', name: 'Case closure', object: 'episode',
       description: 'A supervisor approves the closure before the discontinuation request is prepared. The reason and closing date cannot be changed while it waits.',
       body: {
         entry: { match: 'all', conditions: [{ field: 'stage', op: 'ne', value: 'closed' }, { field: 'closure_reason', op: 'is_not_empty' }] },
-        steps: [{ label: 'Supervisor approval', approver: { type: 'record_field', field: 'supervisor_id' } }], lockFields: ['closure_reason', 'closure_notes', 'closed_on'], noSelfApproval: true,
+        steps: [{ label: 'Supervisor approval', approver: { type: 'record_field', field: 'supervisor_id' } }], lockFields: ['closure_reason', 'closure_notes', 'closed_on'],
         onApprove: [{ type: 'update_fields', values: { closure_approved_by: '{{vars.approver_id}}' } }],
       },
     },
     {
       key: 'care_plan_approval', name: 'Care plan approval', object: 'care_plan',
       description: 'Clinical oversight approves a care plan version. The whole plan is locked while it waits.',
-      body: { steps: [{ label: 'Clinical oversight', approver: { type: 'agency_role', roleKey: 'clinician' } }], lockFields: ['*'], noSelfApproval: true },
+      body: { steps: [{ label: 'Clinical oversight', approver: { type: 'agency_role', roleKey: 'clinician' } }], lockFields: ['*'] },
     },
     {
       key: 'write_off', name: 'Write-off approval', object: 'billing_transaction',
       description: 'A supervisor approves a write-off before it is posted.',
-      body: { entry: { match: 'all', conditions: [{ field: 'write_off_reason', op: 'is_not_empty' }] }, steps: [{ label: 'Supervisor approval', approver: { type: 'agency_role', roleKey: 'supervisor' } }], lockFields: ['amount', 'write_off_reason'], noSelfApproval: true },
+      body: { entry: { match: 'all', conditions: [{ field: 'write_off_reason', op: 'is_not_empty' }] }, steps: [{ label: 'Supervisor approval', approver: { type: 'agency_role', roleKey: 'supervisor' } }], lockFields: ['amount', 'write_off_reason'] },
     },
   ];
   const created: string[] = [];

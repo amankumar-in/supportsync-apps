@@ -1,5 +1,6 @@
 // The page a signer opens from their private link (or is handed on a staff device). No account.
 // Everything the signer does here is their own action: nothing is typed, drawn or ticked for them.
+import { tappable } from '../../../lib/tel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Checkbox, ConfigProvider, Grid, Input, type InputRef, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
 import { BrandLogo } from '../../../shell/Brand';
@@ -744,7 +745,7 @@ function SignSession({ token }: { token: string }) {
   const unlock = data.in_person ? <Unlock t={t} /> : null;
   if (data.step === 'problem') {
     const key = data.problem ?? 'not_found';
-    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={back} />{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status={key === 'not_your_turn' ? 'info' : 'warning'} title={t.problemTitle[key] ?? t.problemTitle.not_found} subTitle={<>{t.problemText[key] ?? data.message}<br />{tappable(t.callUs(data.agency.name, formatPhone(data.agency.phone) || null), formatPhone(data.agency.phone))}</>} extra={back} />{unlock}</Card>);
   }
   if (data.step === 'done') {
     return frame(
@@ -765,7 +766,7 @@ function SignSession({ token }: { token: string }) {
   }
   if (data.step === 'identity') return frame(<Identity token={token} state={data} t={t} onDone={reload} />);
   if (data.wants_paper && !onScreen) {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{t.callUs(data.agency.name, formatPhone(data.agency.phone) || null)}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{tappable(t.callUs(data.agency.name, formatPhone(data.agency.phone) || null), formatPhone(data.agency.phone))}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}{unlock}</Card>);
   }
   const askedPaper = () => { setOnScreen(false); reload(); };
   if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);

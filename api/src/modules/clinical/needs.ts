@@ -125,7 +125,7 @@ export interface RiskValue { level: string; total: number; inputs: Array<{ label
  *  A formula keeps the flag, or `form.question=answer`, as before; this only lets a person pick them. */
 export async function screeningChoices(ctx: Ctx) {
   assertCan(ctx, 'setup.customize');
-  const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
+  const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
   const published = await query<{ key: string; name: string; category: string; definition: FormDefinition | null }>(
     `select f.key, f.name, f.category, (select v.definition from o_form_version v where v.agency_id = f.agency_id and v.form_id = f.id and v.deleted_at is null order by v.version desc limit 1) as definition
        from o_form_definition f where f.agency_id = $1 and f.deleted_at is null and f.status = 'published' and f.category <> 'note_template' order by f.name`, [ctx.agency.id]);

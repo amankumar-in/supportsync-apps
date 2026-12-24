@@ -250,12 +250,13 @@ export function CarePlanPage() {
       <h1 className="pt-hello">{t.carePlan}</h1>
       {plan.error ? <Trouble error={plan.error} retry={() => void plan.refetch()} /> : !p?.available ? <Card><p className="pt-quiet">{t.planOff}</p></Card> : !p.shared ? <Card><p className="pt-quiet">{t.planNone}</p></Card> : (
         <>
+          {/* What the team typed stays as written; said once for the whole page. */}
+          <Typed />
           {(p.summary || p.in_your_words || p.strengths) && (
             <Card>
               {p.summary && <p className="pt-detail">{p.summary}</p>}
               {p.in_your_words && <><h3 className="pt-sub">{t.inYourWords}</h3><p className="pt-detail">{p.in_your_words}</p></>}
               {p.strengths && <><h3 className="pt-sub">{t.strengths}</h3><p className="pt-detail">{p.strengths}</p></>}
-              {(p.summary || p.in_your_words || p.strengths) && <Typed />}
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
@@ -263,7 +264,6 @@ export function CarePlanPage() {
           {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
-              <Typed />
               {Boolean(g.progress) && typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
               {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
@@ -271,7 +271,6 @@ export function CarePlanPage() {
           {oncePerPlan(p.goals ?? []).shared.length > 0 && (
             <Card title={t.wholePlan}>
               <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
-              <Typed />
             </Card>
           )}
         </>

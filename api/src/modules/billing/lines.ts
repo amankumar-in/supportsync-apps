@@ -413,8 +413,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   const coverage = (await find(ctx, 'coverage', line.coverage_id)) ?? (payer ? await resolveCoverage(ctx, String(line.member_id), date, payer.id) : null);
   const coverageActive = Boolean(coverage && coverage.effective_date <= date && (!coverage.end_date || (coverage.end_date as string) >= date) && coverage.status !== 'inactive');
-  const inWindow = (d: string | null) => Boolean(d) && (settings.eligibilityWindow === 'same_month' ? d!.slice(0, 7) === date.slice(0, 7) : d === date);
-  const covers = (c: Row) => (settings.eligibilityWindow === 'service_date' ? answerCovers({ service_date: isoDate(c.service_date), coverage_start: isoDate(c.coverage_start), coverage_end: isoDate(c.coverage_end) }, date) : inWindow(isoDate(c.service_date)));
+  const window = (contract?.eligibility_window as typeof settings.eligibilityWindow | null) || settings.eligibilityWindow;
+  const inWindow = (d: string | null) => Boolean(d) && (window === 'same_month' ? d!.slice(0, 7) === date.slice(0, 7) : d === date);
+  const covers = (c: Row) => (window === 'service_date' ? answerCovers({ service_date: isoDate(c.service_date), coverage_start: isoDate(c.coverage_start), coverage_end: isoDate(c.coverage_end) }, date) : inWindow(isoDate(c.service_date)));
   let verified = false; let verifiedActive: boolean | null = null; let coverageDetail = '';
   let shareOfCost = n(coverage?.share_of_cost);
   const staffOnDate = await staffFacts(ctx, line.rendering_user_id, date);
@@ -431,7 +432,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
     } else if (coverage && inWindow(isoDate(coverage.last_verified_on))) {
       verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(coverage.last_verified_result ?? ''));
-    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
+    } else coverageDetail = `Coverage has not been verified for ${window === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
   }
 
   const coverageDoubt = payer ? await doubtOn(ctx, String(line.member_id), payer.id, date) : null;
@@ -552,7 +553,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),
     payerFound: Boolean(payer),
-    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
+    contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), hold_other_coverage: Boolean(contract?.hold_other_coverage), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && (REPORTED_ONLY.includes(rate.payment_basis) || (rate.amount !== null && rate.amount > 0))), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
     // The contract's rule gives the units once its terms are confirmed. Without a rule, or with other units typed by hand, billing confirms them (on the note's coding page or here).
     units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, countedIn, ruleKnown: Boolean(rule) || (overrides.includes('manual_units') && !typedUnits(line)) || (Boolean(note?.units_confirmed_at) && units > 0 && !typedUnits(line)),
@@ -738,7 +739,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   }
   const contract = payerId ? await resolveContract(ctx, payerId, programId, date) : null;
   // Place of service: what the note says, else the site's, else the agency's mapping for the contact method. Unmapped holds.
-  const pos = (note.place_of_service as string) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;
+  const pos = (note.place_of_service as string) ?? (note.mobile_team ? '15' : null) ?? (site?.place_of_service as string) ?? settings.posByContactMethod[String(note.contact_method ?? '')] ?? null;
   const telehealth = settings.telehealthMethods.includes(String(note.contact_method ?? '')) || ['02', '10'].includes(String(pos ?? ''));
   // A note is outreach when it is an outreach note, or when the member had not agreed to ECM by the date of service.
   // A non-outreach note on an episode the member accepted is a service, even if the stage has not moved yet.
@@ -896,7 +897,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
     member_id: memberId, episode_id: attempt.episode_id ?? null, outreach_attempt_id: attemptId, payer_id: payerId, coverage_id: coverage?.id ?? null, contract_id: contract?.id ?? null, rate_id: chosen.rate?.id ?? null, program_id: programId,
     service_date: date, minutes, ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
     units: unitResult && !unitResult.needsMinutes ? unitResult.units : 1, unit_rule_used: unitResult ? unitResult.explanation.slice(0, 250) : null,
-    place_of_service: (attempt.place_of_service as string) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
+    place_of_service: (attempt.place_of_service as string) ?? (attempt.mobile_team ? '15' : null) ?? settings.posByContactMethod[method] ?? null, diagnosis_1: diagnosis, rendering_user_id: staffId, staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null,
     status: 'held', hold_detail: code ? 'Being checked.' : 'No procedure code yet.', is_outreach: true, telehealth, contact_method: method || null, start_time: time, paid: 0, adjusted: 0, owner_id: null,
   });
   await logBilling(ctx, `Charge ${line.number} made from an outreach attempt (${method || 'method not given'}, ${String(attempt.outcome ?? '')})`, 'service_line', line.id);

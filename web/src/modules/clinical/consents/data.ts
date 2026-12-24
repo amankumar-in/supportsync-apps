@@ -10,7 +10,7 @@ export interface ConsentRow {
   signed_on: string | null; received_on: string | null; expires_on: string | null; expiry_event: string | null; guardianship_changed_on: string | null;
   revocation_signed_on: string | null; revocation_received_on: string | null; revocation_effective_on: string | null; revocation_method: string | null; revocation_form: string | null;
   superseded_on: string | null; superseded_by_id: string | null; ended_on: string | null; ended_reason: string | null; document_ref: string | null; recording_ref: string | null; witness: string | null;
-  signature_request_id?: string | null; child_treatment?: boolean | null; consent_basis?: string | null; collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
+  document_id?: string | null; signature_request_id?: string | null; child_treatment?: boolean | null; consent_basis?: string | null; collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
 }
 export interface AscmiPanel {
   id?: string; type?: string; formNumber?: string | null; status: string; signedOn?: string | null; expiresOn?: string | null; choices?: Record<string, string>; contactChoice?: string | null;
@@ -22,6 +22,8 @@ export interface ConsentPanel {
   ascmi: AscmiPanel;
   checklist: Array<{ type: string; status: string; consentId: string | null; signedOn: string | null; expiresOn: string | null }>;
   consents: ConsentRow[]; /** Consents about the whole member whose words closed them with a restricted case: only that there is one, and its dates. */ restricted?: Array<{ status: string; signed_on: string | null; declined_on: string | null; expires_on: string | null; ended_on: string | null }>;
+  medications?: Array<{ id: string; medication: string; authorization: string; on: string | null; expires: string | null; order_status: string; state: 'active' | 'expired' | 'stopped'; document_id: string | null }>;
+  /** Every two programs with an open case, and the basis on which they share. */ programs?: Array<{ a: { id: string; name: string }; b: { id: string; name: string }; basis: string | null; detail: string | null; by: string | null; at: string | null }>;
   /** Where a signed permission for substance use information is not in force, and why. */ sud_notes: Record<string, string>;
 }
 export const useConsentPanel = (memberId: string | undefined) => useClinical<ConsentPanel>(['consents', memberId], memberId ? `/members/${memberId}/consents` : null);
@@ -39,7 +41,7 @@ export const checkSharing = (question: ShareQuestion) => cPost<ShareCheck>('/dis
 
 export interface DisclosureRow {
   id: string; number: string | null; disclosed_at: string; recipient_name: string; purpose: string; purpose_detail: string | null; categories: string[] | null; description: string;
-  route: string | null; legal_basis: string; basis_detail: string | null; disclosed_by_name: string | null; correction: string | null; consent_id: string | null; voided: boolean | null; corrects: string | null; corrected_by: string | null; suspended_until: string | null;
+  route: string | null; delivery?: 'waiting' | 'received' | 'failed' | null; delivery_on?: string | null; legal_basis: string; basis_detail: string | null; disclosed_by_name: string | null; correction: string | null; consent_id: string | null; voided: boolean | null; corrects: string | null; corrected_by: string | null; suspended_until: string | null;
 }
 export function useDisclosures(memberId: string | undefined, from?: string | null, to?: string | null) {
   const query = [from ? `from=${from}` : '', to ? `to=${to}` : ''].filter(Boolean).join('&');

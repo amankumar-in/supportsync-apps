@@ -1,6 +1,7 @@
 // A service that a health plan is billed for and a grant counts or pays too (BILL-261, 262). The check raises a flag, also when the plan pays after a report
 // went to the funder. One person proposes one of four outcomes and a second person decides. The product changes no claim and moves no money by itself: a claim to
 // void is voided by billing on its page, and an overpayment is the case that billing already works with.
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
@@ -110,7 +111,7 @@ export async function removeAllocationInternal(ctx: Ctx, allocationId: string, r
 
 // ---------- Two people decide ----------
 
-const reviewers = (ctx: Ctx) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'grants.flag_review' = any(r.permissions) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
+const reviewers = (ctx: Ctx) => query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'grants.flag_review' = any(held_permissions(m.agency_id, m.user_id)) and m.user_id <> $2`, [ctx.agency.id, ctx.user.id]);
 const load = async (ctx: Ctx, id: string) => { if (!ctx.can('grants.flag_review')) throw forbidden(); return getRecord(ctx, 'funding_flag', id); };
 
 export async function proposeOutcome(ctx: Ctx, flagId: string, input: { resolution: FlagResolution; note: string; counsel?: string | null; clause?: string | null }): Promise<RecordRow> {
@@ -168,7 +169,7 @@ export async function closedServices(ctx: Ctx, ids: string[]): Promise<Set<strin
 export const veil = <T extends Row>(row: T): T => ({ ...row, closed: true, service_number: null, service_code: null, service_line_id: null, claim_id: null, claim_number: null, note: null });
 
 export async function listFlags(ctx: Ctx, filter: { status?: string; grantId?: string; flagId?: string; serviceId?: string; claimId?: string }) {
-  if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access funding.'); if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
+  if (isTrainee(ctx)) throw forbidden('Trainees can’t access funding.'); if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
   const where = ['f.agency_id = $1', 'f.deleted_at is null']; const params: unknown[] = [ctx.agency.id];
   for (const [column, id] of [['grant_id', filter.grantId], ['id', filter.flagId], ['service_line_id', filter.serviceId], ['claim_id', filter.claimId]] as const) if (id) { params.push(id); where.push(`f.${column} = $${params.length}`); }
   const [counts] = await query<Record<string, number>>(`select count(*) filter (where f.status = 'open')::int as open, count(*) filter (where f.status = 'proposed')::int as proposed, count(*) filter (where f.status = 'approved')::int as approved from o_funding_flag f where ${where.join(' and ')}`, params);

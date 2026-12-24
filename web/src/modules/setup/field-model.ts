@@ -10,7 +10,7 @@ export const LISTS = ['picklist', 'multipicklist']; export const NUMBERS = ['num
 /** Kinds of value that a formula can give, and a total. */
 export const FORMULA_TYPES = ['text', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean']; export const TOTAL_TYPES = [...NUMBERS, ...DATES];
 
-export type Settings = Record<string, unknown> & { dependsOn?: { field: string; map: Record<string, string[]> }; visibleWhen?: { field: string; in: unknown[] }; access?: Record<string, 'hidden' | 'read'>; rollup?: { object: string; field: string; op: string; of?: string; filters?: unknown[]; match?: string }; numbering?: { prefix?: string; digits?: number } };
+export type Settings = Record<string, unknown> & { visibleWhen?: { field: string; in: Array<string | boolean> }; dependsOn?: { field: string; map: Record<string, string[]> }; access?: Record<string, 'hidden' | 'read'>; rollup?: { object: string; field: string; op: string; of?: string; filters?: unknown[]; match?: string }; numbering?: { prefix?: string; digits?: number } };
 export interface SetupField {
   key: string; custom: boolean; label: string; standard_label: string; type: FieldType; help: string | null; required: boolean; always_required: boolean; set_by_product: boolean; sensitive: boolean; shown: boolean; standard_shown: boolean; changed: boolean;
   picklist: string | null; ref: string | null; section?: string | null; settings: Settings; version: number; state: 'on' | 'off' | 'deleted'; deleted_at?: string | null; deleted_by?: string | null; problem: string | null;
@@ -21,20 +21,19 @@ export interface FieldsData { object: { key: string; label: string; plural: stri
 export interface Answers {
   label: string; type: FieldType; how: 'typed' | 'formula' | 'total'; section?: string | null; help?: string; list: 'new' | 'shared'; values?: string; picklist?: string; ref?: string; formula?: string; link?: string; op?: string; of?: string;
   required?: boolean; quickAdd?: boolean; offFilters?: boolean; unique?: boolean; placeholder?: string; maxLength?: number; min?: number; max?: number; decimals?: number; display?: string; pattern?: string; dates?: string; after?: string; default?: unknown;
-  parent?: string; map?: Record<string, string[]>; showField?: string; showIn?: string[]; sensitive?: boolean; access?: Record<string, string>; prefix?: string; digits?: number; number_existing?: boolean;
+  parent?: string; map?: Record<string, string[]>; when?: string; whenIn?: Array<string | boolean>; sensitive?: boolean; access?: Record<string, string>; prefix?: string; digits?: number; number_existing?: boolean;
 }
 export const linesOf = (text?: string) => (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
 export const answersOf = (f: SetupField | null): Partial<Answers> => {
   if (!f) return { type: 'text', how: 'typed', list: 'new', digits: 4, op: 'count' }; const s = f.settings; const { formula, rollup, numbering, dependsOn, visibleWhen, access, required: _r, help: _h, ...rest } = s;
   return { ...(rest as Partial<Answers>), label: f.label, type: f.type, how: formula ? 'formula' : rollup ? 'total' : 'typed', section: f.section ?? undefined, help: f.help ?? '', list: 'shared', picklist: f.picklist ?? undefined, ref: f.ref ?? undefined, required: f.required, sensitive: f.sensitive, formula: formula as string | undefined,
-    ...(rollup ? { link: `${rollup.object}.${rollup.field}`, op: rollup.op, of: rollup.of } : { op: 'count' }), parent: dependsOn?.field, map: dependsOn?.map, showField: visibleWhen?.field, showIn: visibleWhen?.in.map(String), access, prefix: numbering?.prefix, digits: numbering?.digits ?? 4 };
+    ...(rollup ? { link: `${rollup.object}.${rollup.field}`, op: rollup.op, of: rollup.of } : { op: 'count' }), parent: dependsOn?.field, map: dependsOn?.map, when: visibleWhen?.field, whenIn: visibleWhen?.in, access, prefix: numbering?.prefix, digits: numbering?.digits ?? 4 };
 };
 /** The settings that the answers mean. What a total was limited to before is kept: this form does not ask for it. */
 export function settingsOf(a: Answers, was: SetupField | null): Settings {
   const s: Settings = { help: a.help?.trim() ?? '' }; if (a.sensitive) s.sensitive = true;
-  if (a.showField) s.visibleWhen = { field: a.showField, in: a.showIn ?? [] };
   if (a.type === 'autonumber') s.numbering = { prefix: a.prefix?.trim() ?? '', digits: a.digits ?? 4 };
-  const access = Object.fromEntries(Object.entries(a.access ?? {}).filter(([, v]) => v === 'hidden' || v === 'read')) as Record<string, 'hidden' | 'read'>; if (Object.keys(access).length) s.access = access;
+  const access = Object.fromEntries(Object.entries(a.access ?? {}).filter(([, v]) => v === 'hidden' || v === 'read')) as Record<string, 'hidden' | 'read'>; if (Object.keys(access).length) s.access = access; if (a.when) s.visibleWhen = { field: a.when, in: a.whenIn ?? [] };
   if (a.how === 'formula') return { ...s, formula: a.formula ?? '', ...(a.decimals !== undefined ? { decimals: a.decimals } : {}) };
   if (a.how === 'total') { const [object = '', field = ''] = (a.link ?? '').split('.'); const old = was?.settings.rollup; return { ...s, rollup: { object, field, op: a.op ?? 'count', ...(a.op !== 'count' && a.of ? { of: a.of } : {}), ...(old?.filters && old.object === object ? { filters: old.filters, match: old.match } : {}) } }; }
   const keep = ['quickAdd', 'offFilters', 'required', 'unique', 'placeholder', 'maxLength', 'min', 'max', 'decimals', 'display', 'pattern', 'dates', 'after', 'default', 'ref'] as const; for (const k of keep) { const v = a[k]; if (v !== undefined && v !== null && v !== '' && !(v === false && k !== 'default')) s[k] = v; }
@@ -43,4 +42,4 @@ export function settingsOf(a: Answers, was: SetupField | null): Settings {
   return s;
 }
 /** Where a message of the server stands in the form. */
-export const PLACE: Record<string, string> = { rollup: 'link', dependsOn: 'parent', visibleWhen: 'showField', numbering: 'prefix', access: 'access' };
+export const PLACE: Record<string, string> = { rollup: 'link', dependsOn: 'parent', visibleWhen: 'when', numbering: 'prefix', access: 'access' };

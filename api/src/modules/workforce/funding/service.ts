@@ -1,5 +1,6 @@
 // What the funding screens do beyond plain records: grant status moves, deliverable tasks, linking services,
 // the possible-duplicate-funding check, budget figures and settings.
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { dayIn } from '../../../lib/agency-date.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -19,7 +20,7 @@ import {
 } from './rules.js';
 
 export function assertFunding(ctx: Ctx, permission?: string): void {
-  if (ctx.role.key === 'trainee') throw forbidden('Trainees can’t access funding.');
+  if (isTrainee(ctx)) throw forbidden('Trainees can’t access funding.');
   if (permission && !ctx.can(permission)) throw forbidden();
 }
 export const todayIn = dayIn;

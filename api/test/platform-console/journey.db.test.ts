@@ -1,5 +1,6 @@
 // A visitor books a demo, the sale is won, the agency is created and set up, and the demo tenant is reset and ends.
 // Every person and organization here is fictional.
+import { pastTheRules } from '../past-the-rules.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { Operator } from '../../src/modules/platform-console/access.js';
@@ -38,6 +39,8 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     companyId = (await company.ensureCompanyWorkspace(operator)).id;
     const agency = await one<Ctx['agency'] & Record<string, unknown>>(`select * from agency where id = $1`, [companyId]);
     sales = { ...(await (await import('../../src/modules/workflow/store.js')).systemCtx(companyId)), agency, user: operator.user } as Ctx;
+    // The code by email that a page for everybody asks for has its own test (scheduling/booking.db.test.ts).
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [companyId]);
     // An earlier run of this test may have left a page that points at another operator.
     await db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, JSON.stringify([userId])]).catch(() => db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, [userId]]));
     // This journey is about the sale. The code that an instant page asks for is covered in scheduling/booking.db.test.ts.
@@ -239,9 +242,9 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const good = await verifyConsoleAudit();
     expect(good.brokenAt === null || Number(good.brokenAt) < Number(first!.id)).toBe(true);
     expect(good.intact).toBe(true);
-    await query(`update pc_audit set summary = 'ZZ changed' where id = $1`, [first!.id]);
+    await pastTheRules(`update pc_audit set summary = 'ZZ changed' where id = $1`, [first!.id]);
     expect(Number((await verifyConsoleAudit()).brokenAt)).toBe(Number(first!.id));
-    await query(`update pc_audit set summary = (select 'ZZ entry ' || (after->>'zebra')) where id = $1`, [first!.id]);
+    await pastTheRules(`update pc_audit set summary = (select 'ZZ entry ' || (after->>'zebra')) where id = $1`, [first!.id]);
     expect((await verifyConsoleAudit()).intact).toBe(true);
   });
 });

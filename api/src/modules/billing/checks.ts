@@ -140,7 +140,7 @@ export interface LineFacts {
   providerProblem?: string | null;
   /** What the payer's recorded rules ask of this charge (payer-rules.ts). */
   payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null } | null;
-  contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
+  contract: { found: boolean; hold_other_coverage?: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
   units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The day's units stand on an earlier charge, because the contract adds up the day. */ countedIn?: string | null; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
   /** Why a diagnosis code on the charge cannot be billed for its date. */
@@ -308,8 +308,8 @@ export function checkLine(f: LineFacts): LineCheckResult {
     else if (f.coverage.verified && f.coverage.verifiedActive === false) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The latest eligibility check says coverage was not active on ${L.service_date}.`, 'Intake coordinator');
     else if (!f.coverage.verified) add('coverage_not_verified', 'hold', 'coverage_not_verified', f.coverage.detail || `Coverage has not been verified for ${L.service_date}. Run an eligibility check.`, 'Intake coordinator');
     if (f.coverage.doubt) add('coverage_conflict', 'hold', 'eligibility_conflict', `Coverage change ${f.coverage.doubt.number} is open: ${f.coverage.doubt.summary}`, 'Lead care manager');
-    if (f.coverage.otherFirst) add('other_coverage', 'warning', 'other', `The member also has ${f.coverage.otherFirst} on ${L.service_date}. Medi-Cal pays after it, so bill ${f.coverage.otherFirst} first.`, 'Billing specialist');
-    else if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
+    if (f.coverage.otherFirst) add('other_coverage', f.contract.hold_other_coverage ? 'hold' : 'warning', 'other', `The member also has ${f.coverage.otherFirst} on ${L.service_date}. Medi-Cal pays after it, so bill ${f.coverage.otherFirst} first.`, 'Billing specialist');
+    else if (f.coverage.otherCoverage) add('other_coverage', f.contract.hold_other_coverage ? 'hold' : 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
 
   // How the payer wants the provider, the modifiers and the code reported (BILL-005, 007, 020, 041). Without a recorded rule the charge waits.

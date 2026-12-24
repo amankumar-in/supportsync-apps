@@ -2,6 +2,7 @@
 // services that count toward or are charged to a grant, and the "possible duplicate funding" review list.
 // Funders are Organizations and the pipeline of grants being pursued is the Opportunity type "Grant".
 // The product never writes a grant application: every term here is typed by a person from the award documents.
+import { isTrainee } from '../../../platform/staff-roles.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { badRequest, forbidden } from '../../../lib/errors.js';
 import { fieldError } from '../../../platform/actions.js';
@@ -18,12 +19,12 @@ export const sys = (input: Record<string, unknown>): Record<string, unknown> => 
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 /** Trainees never see grants (requirement WORK-357). Applied to lists, search, totals, exports and direct links. */
-export const notForTrainees = (ctx: Ctx) => (ctx.role.key === 'trainee' ? 'false' : null);
+export const notForTrainees = (ctx: Ctx) => (isTrainee(ctx) ? 'false' : null);
 
 /** Save hooks do not carry the person's permissions, so the special permission is read from their role here. */
 export async function requirePermission(ctx: HookContext, permission: string, message: string): Promise<void> {
   if (ctx.userId === 'system-automation') return;
-  const rows = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(r.permissions) limit 1`, [ctx.agencyId, ctx.userId, permission]);
+  const rows = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id)) limit 1`, [ctx.agencyId, ctx.userId, permission]);
   if (!rows.length) throw forbidden(message);
 }
 const MANAGE_MESSAGE = 'Your role does not allow you to change grants. Ask an administrator for the “Manage grants, budgets and deliverables” permission.';
@@ -287,7 +288,7 @@ defineObject({
   rowFilter: notForTrainees,
   fields: [
     text('name', 'Funding source', { required: true, searchable: true }), pick('type', 'Type', 'funding_source_type', { required: true, default: 'other' }), ref('payer_id', 'Payer', 'payer', { visibleWhen: { field: 'type', in: ['medi_cal_plan'] } }),
-    ref('grant_id', 'Grant', 'grant', { readOnly: true }), text('cost_code', 'Cost code'), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
+    ref('grant_id', 'Grant', 'grant', { readOnly: true }), pick('cost_code', 'Cost code', 'wf_cost_code', { help: 'The agency adds and retires codes under Admin, Dropdown lists.' }), bool('active', 'Active', { default: true }), bool('system_created', 'System created', { readOnly: true }), text('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Funding source', columns: 2, fields: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active', 'system_created', 'notes'] }],
   listColumns: ['name', 'type', 'payer_id', 'grant_id', 'cost_code', 'active'],

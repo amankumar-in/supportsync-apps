@@ -1,11 +1,12 @@
-// Sign-in with a passkey (face, fingerprint or screen lock) for members and their helpers. The password stays. The table and the
-// plugin are set up once, here, so that staff sign-in can use them later; today a staff or operator account is refused, because
-// a passkey would skip the agency's two-step verification.
+// Sign-in with a passkey (face, fingerprint or screen lock) for members, their helpers and staff. For staff it is the first way to sign in: it proves the device and the person
+// at once, so it stands in place of the second step (auth/devices.ts). An account that only runs the console keeps its password and authenticator app.
 import { passkey } from '@better-auth/passkey';
 import { APIError, getSessionFromCtx } from 'better-auth/api';
 import { queryAs } from '../db/client.js';
 import { env } from '../env.js';
-import { recordSignIn } from './events.js';
+import { countryOf, placeOf, recordSignIn } from './events.js';
+import { type From, abroad, mayChangeWays, tellStaff, waysOf, worksHere } from './devices.js';
+import { policyOf } from './policy.js';
 
 
 export const passkeyPlugin = () => passkey({
@@ -16,18 +17,18 @@ export const passkeyPlugin = () => passkey({
   authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
   authentication: {
     // Checked again at sign-in: a member who has since become staff keeps no way around the second step.
-    afterVerification: async ({ clientData }) => {
+    afterVerification: async ({ clientData, ctx }) => {
       const [own] = await queryAs<{ user_id: string }>('sign-in', `select user_id from passkey where credential_id = $1`, [clientData.id]);
       if (!own || !(await mayUsePasskey(own.user_id))) throw new APIError('FORBIDDEN', { code: 'PASSKEY_NOT_OFFERED', message: 'Sign in with your email and password.' });
+      const h = ctx.headers; if (await abroad(own.user_id, { ip: h?.get('cf-connecting-ip') ?? null, userAgent: h?.get('user-agent') ?? null, country: countryOf(h?.get('cf-ipcountry')), place: placeOf(h ?? undefined) })) throw new APIError('FORBIDDEN', { code: 'OUTSIDE_US', message: 'Your agency allows sign-in only from the United States.' });
     },
   },
 });
 
-/** A member or a helper with an open account, or an Operator of SupportSync's console; no other person who works at an agency, whose two-step rule a passkey would pass by. */
+/** Staff, and a member or a helper with an open account. */
 export async function mayUsePasskey(userId: string): Promise<boolean> {
-  // An Operator may, also with a place in the sales workspace: a passkey with the device's own check is stronger than a password and a code.
-  const [row] = await queryAs<{ ok: boolean }>('sign-in', `select exists (select 1 from platform_admin where user_id = $1)
-       or (exists (select 1 from portal_account where user_id = $1 and status = 'active') and not exists (select 1 from membership where user_id = $1 and status = 'active')) as ok`, [userId]);
+  const [row] = await queryAs<{ ok: boolean }>('sign-in', `select exists (select 1 from membership where user_id = $1 and status = 'active') or
+       (exists (select 1 from portal_account where user_id = $1 and status = 'active') and not exists (select 1 from pc_operator where user_id = $1)) as ok`, [userId]);
   return row?.ok === true;
 }
 
@@ -35,37 +36,51 @@ type Ctx = Parameters<typeof getSessionFromCtx>[0] & { path: string; body?: unkn
 
 export async function passkeyBefore(ctx: unknown): Promise<void> {
   const c = ctx as Ctx;
+  if (['/passkey/generate-register-options', '/passkey/verify-registration', '/passkey/delete-passkey', '/two-factor/enable', '/two-factor/disable', '/two-factor/generate-backup-codes'].includes(c.path)) {
+    const found = await getSessionFromCtx(c).catch(() => null);
+    if (found && (await worksHere(found.user.id))) return staffBefore(c, found);
+  }
   // Adding or removing a way to sign in asks again who is there.
   // Adding one asks for the password or another proof even straight after signing in: an open page is not enough to add a way in.
   if (['/passkey/generate-register-options', '/passkey/verify-registration', '/passkey/delete-passkey'].includes(c.path)) {
     const found = await getSessionFromCtx(c).catch(() => null);
     const { recentlyProven } = await import('../modules/portal/step-up.js');
-    const operator = found ? await isOperator(found.user.id) : false;
-    const proven = !found ? true : operator ? await (await import('../modules/platform-console/passkey-sessions.js')).passwordJustGiven(found.user.id, found.session.id) : await recentlyProven(found.session.id, c.path === '/passkey/delete-passkey' ? found.session.createdAt : null, true);
-    if (!proven) throw new APIError('FORBIDDEN', { code: 'prove_again_strong', message: 'Confirm it is you.' });
+    if (found && !(await recentlyProven(found.session.id, c.path === '/passkey/delete-passkey' ? found.session.createdAt : null, true))) throw new APIError('FORBIDDEN', { code: 'prove_again_strong', message: 'Confirm it is you.' });
   }
   if (!['/passkey/generate-register-options', '/passkey/verify-registration'].includes(c.path)) return;
   const session = await getSessionFromCtx(c).catch(() => null);
   if (!session || !(await mayUsePasskey(session.user.id))) throw new APIError('FORBIDDEN', { code: 'PASSKEY_NOT_OFFERED', message: 'Passkeys are offered on the member website.' });
 }
-const isOperator = async (userId: string): Promise<boolean> => (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [userId])).length > 0;
 
-export async function passkeyAfter(ctx: unknown, from: { ip: string | null; userAgent: string | null; country?: string | null }): Promise<void> {
+const refuse = (code: string, message: string) => { throw new APIError('FORBIDDEN', { code, message }); };
+/** Staff change how they sign in from a sign-in that used one of the ways they have, and prove again who they are when that was more than 15 minutes ago. */
+async function staffBefore(c: Ctx, found: { session: { id: string; createdAt: Date }; user: { id: string } }): Promise<void> {
+  const problem = await mayChangeWays({ id: found.session.id, userId: found.user.id }); if (problem) refuse('SIGN_IN_AGAIN', problem);
+  if (!c.path.startsWith('/passkey/')) return; // The others ask for the password themselves.
+  const { provenIn } = await import('../modules/security/signing.js'); if (!(await provenIn(found.user.id, found.session))) refuse('identity_needed', 'Enter your password or use your passkey to go on.');
+  if (c.path !== '/passkey/delete-passkey' || (await waysOf(found.user.id)).passkeys > 1) return;
+  const agencies = await queryAs<{ settings: Record<string, unknown> }>('sign-in', `select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [found.user.id]);
+  if (agencies.some((a) => !policyOf(a).passwordSignIn)) refuse('LAST_PASSKEY', 'This is your only passkey. Add another one before you remove it.');
+}
+
+export async function passkeyAfter(ctx: unknown, from: From): Promise<void> {
   const c = ctx as Ctx;
   if (!c.path.startsWith('/passkey/')) return;
   const failed = c.context.returned instanceof Error;
   if (c.path === '/passkey/verify-authentication') {
     const session = c.context.newSession;
-    // The console lets an Operator with a passkey in only on a sign-in made with it (CONS-002).
-    if (!failed && session) { const made = (c.context as { newSession?: { session?: { id: string } } }).newSession?.session?.id; if (made && (await isOperator(session.user.id))) await (await import('../modules/platform-console/passkey-sessions.js')).passkeySession(made); }
     await recordSignIn({ email: session?.user.email ?? null, userId: session?.user.id ?? null, ...from, outcome: failed ? 'failed' : 'success', method: 'passkey' }).catch(() => undefined);
     return;
   }
   if (failed || (c.path !== '/passkey/verify-registration' && c.path !== '/passkey/delete-passkey')) return;
   const session = await getSessionFromCtx(c).catch(() => null);
   if (!session) return;
-  // Whoever adds one has just given the password and the passkey's own check: this sign-in counts, so that the console does not close on them.
-  if (await isOperator(session.user.id)) { if (c.path === '/passkey/verify-registration') await (await import('../modules/platform-console/passkey-sessions.js')).passkeySession(session.session.id); return; }
+  if (await worksHere(session.user.id)) {
+    const added = c.path === '/passkey/verify-registration';
+    // The person has just used the new passkey here, so this sign-in counts as one with it.
+    if (added) await queryAs('sign-in', `update session_fact set method = 'passkey', key_bound = (select device_type = 'singleDevice' from passkey where user_id = $2 order by created_at desc limit 1) where session_id = $1`, [session.session.id, session.user.id]);
+    await tellStaff(session.user.id, added ? 'Added a passkey' : 'Removed a passkey', added ? 'A passkey was added to your account' : 'A passkey was removed from your account', from).catch((error: unknown) => console.error('A passkey change could not be told', error));
+  }
   // Told and recorded by the member website (modules/portal/security.ts); loaded here so that sign-in does not depend on it at start.
   const { passkeyChanged } = await import('../modules/portal/security.js');
   await passkeyChanged(session.user.id, c.path === '/passkey/verify-registration' ? 'added' : 'removed').catch((error: unknown) => console.error('A passkey change could not be told', error));

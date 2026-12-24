@@ -47,7 +47,7 @@ const twiml = (body: string) => `<?xml version="1.0" encoding="UTF-8"?><Response
 const base = (id: string) => `${publicApiUrl()}/api/public/visit-call/${id}`;
 
 async function ring(agencyId: string, callId: string, from: string, staff: string): Promise<string> {
-  await beforeLeaving(agencyId, 'call');
+  await beforeLeaving(agencyId, 'call', { service: 'texting', provider: 'twilio' });
   const { sid, token } = keys();
   // What is said to the staff member names no member and no agency.
   const form = new URLSearchParams({ To: staff, From: from, Twiml: twiml(`<Gather numDigits="1" timeout="15" action="${xml(base(callId))}/connect" method="POST"><Say>This is your visit call. Press 1 to place it.</Say></Gather><Say>The call was not placed.</Say>`), StatusCallback: `${base(callId)}/status`, StatusCallbackEvent: 'completed' });
@@ -74,7 +74,7 @@ export async function placeCall(ctx: Ctx, id: string, input: { my_phone: string;
   const unsafe = await safeContactProblem(ctx.agency.id, String(member.id), agencyToday(ctx), call.phone); if (unsafe) throw badRequest(unsafe);
   const to = dialable(call.phone); if (!to) throw badRequest('The member’s number is not a complete US number.');
   if (to === staff) throw fieldError('my_phone', 'This is the member’s number. Enter the phone you will answer.');
-  if (mode === 'live') { const problem = await processorProblem(ctx.agency, 'phone', 'Twilio'); if (problem) throw badRequest(problem); }
+  if (mode === 'live') { const problem = await processorProblem(ctx.agency, 'texting', 'twilio'); if (problem) throw badRequest(problem); }
   const [busy] = await query(`select 1 from visit_call where visit_id = $1 and status in ('ringing', 'connecting') and created_at > $2`, [visit.id, new Date(now().getTime() - 2 * 60_000)]);
   if (busy) throw conflict('A call for this visit is already ringing.');
   // The same checks as any phone visit: consent for audio visits is asked for before the first ring.

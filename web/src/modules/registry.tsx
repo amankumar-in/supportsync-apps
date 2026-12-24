@@ -1,5 +1,6 @@
 // Screens with their own design (calendar, billing workbench, setup and so on) register here.
 // Record types without a dedicated screen use the generic list and record pages.
+import type { FormInstance } from 'antd';
 import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
@@ -43,6 +44,12 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+/** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
+export type SectionAction = (form: FormInstance) => ReactNode;
+const sectionActions = new Map<string, SectionAction>();
+export const registerSectionAction = (object: string, section: string, action: SectionAction) => { sectionActions.set(`${object}:${section}`, action); };
+export const sectionActionFor = (object: string, section: string) => sectionActions.get(`${object}:${section}`);
+
 export const layoutFor = (object: string): RecordGroup[] | undefined => recordLayouts.get(object);
 export const extrasFor = (object: string): ExtrasFn[] => [...(recordExtras.get('*') ?? []), ...(recordExtras.get(object) ?? [])];
 

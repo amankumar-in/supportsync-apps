@@ -72,12 +72,11 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
     const list = await listOptions(ctx, String(standard?.picklist ?? c.picklist)); const map = Object.fromEntries(Object.entries(d.map ?? {}).filter((x): x is [string, string[]] => Array.isArray(x[1])).map(([k, v]) => [k, v.map(String).filter((x) => list.some((o) => o.value === x))]));
     if (!Object.keys(map).length) bad('dependsOn', `Choose at least one answer of ${parent.label} and the values that go with it.`); c.dependsOn = { field: parent.key, map };
   }
-  // A field of one kind of record (a task type, say) is shown, and asked for, only while another answer says that kind (TASK-007).
   if (c.visibleWhen !== undefined) {
-    const w = c.visibleWhen as { field?: unknown; in?: unknown[] }; const parent = other(w.field); if (!parent || parent.key === key || !['picklist', 'boolean'].includes(parent.type) || parent.visibleWhen) return bad('visibleWhen', 'Choose another list or yes/no field of this record that is always shown.');
-    const list = parent.type === 'boolean' ? [] : await listOptions(ctx, String(parent.picklist));
-    const values = (Array.isArray(w.in) ? w.in : []).map((v) => (parent.type === 'boolean' ? v === true || v === 'true' : String(v))).filter((v) => parent.type === 'boolean' || list.some((o) => o.value === v));
-    if (!values.length) bad('visibleWhen', `Choose the answers of ${parent.label} that show this field.`); c.visibleWhen = { field: parent.key, in: values };
+    const w = c.visibleWhen as { field?: unknown; in?: unknown[] }; const parent = other(w.field); if (!parent || parent.key === key || !(['picklist', 'boolean'].includes(parent.type) || (parent.type === 'lookup' && parent.ref === 'program')) || parent.formula || parent.rollup) return bad('visibleWhen', 'Choose a list, a yes/no field or the program of this record.');
+    for (let at: FieldDef | undefined = parent, n = 0; at && n < 20; at = at.visibleWhen && other(at.visibleWhen.field), n++) if (at.key === key) bad('visibleWhen', `“${parent.label}” itself shows only with this field.`);
+    const known: unknown[] = parent.type === 'boolean' ? [true, false] : parent.type === 'lookup' ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null`, [ctx.agency.id])).map((p) => p.id) : (await listOptions(ctx, String(parent.picklist))).map((o) => o.value);
+    const values = [...new Set((Array.isArray(w.in) ? w.in : []).filter((v) => known.includes(v)))]; if (!values.length) bad('visibleWhen', `Choose at least one answer of ${parent.label}.`); c.visibleWhen = { field: parent.key, in: values };
   }
   if (c.default !== undefined) {
     const v = c.default; const wrong = () => bad('default', 'The default does not fit this field.');

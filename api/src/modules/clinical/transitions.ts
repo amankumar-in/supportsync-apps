@@ -4,6 +4,7 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { isEcmType } from '../casework/program-rules.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -168,9 +169,9 @@ export async function transitionGuide(ctx: Ctx, id: string) {
   assertCan(ctx, 'transition_event.view');
   const event = await getRecord(ctx, 'transition_event', id);
   const type = String(event.type);
+  const taskArgs: unknown[] = [ctx.agency.id, `transition:${id}:%`];
   const tasks = await query<{ id: string; subject: string; status: string; due_date: string | null; assignee: string | null }>(
-    `select t.id, t.subject, t.status, to_char(t.due_date, 'YYYY-MM-DD') as due_date, u.name as assignee from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source_key like $2 and t.deleted_at is null order by t.due_date nulls last, t.created_at`,
-    [ctx.agency.id, `transition:${id}:%`]);
+    `select t.id, t.subject, t.status, to_char(t.due_date, 'YYYY-MM-DD') as due_date, u.name as assignee from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.source_key like $2 and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`)} order by t.due_date nulls last, t.created_at`, taskArgs);
   const [plan] = event.episode_id || event.member_id ? await query<{ id: string; number: string; version: number; status: string }>(
     `select p.id, p.number, p.version, p.status from o_care_plan p where p.agency_id = $1 and p.deleted_at is null and p.member_id = $2 and p.status in ('active', 'draft', 'in_review', 'returned') order by (p.status = 'active') desc, p.version desc limit 1`, [ctx.agency.id, event.member_id]) : [];
   const ackDue = event.ack_due_at ? new Date(String(event.ack_due_at)) : null;

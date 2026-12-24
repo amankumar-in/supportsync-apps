@@ -13,7 +13,7 @@ export function LeadFormsPage() {
   const { can } = useMeta(); const go = useNavigate();
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['lead-forms'], queryFn: () => api<FormsAnswer>('/api/crm/lead-forms') });
   const manage = can('setup.customize');
-  const create = manage && <Dropdown trigger={['click']} menu={{ items: [{ key: 'member', label: 'For people who ask for services' }, { key: 'partner', label: 'For partners' }], onClick: ({ key }) => void go(`/crm/lead-forms/new?kind=${key}`) }}><Button type="primary">New form</Button></Dropdown>;
+  const create = manage && <Dropdown trigger={['click']} menu={{ items: [{ key: 'member', label: 'For people who ask for services' }, { key: 'partner', label: 'For partners' }, { key: 'referral', label: 'Referrals, into the referral inbox' }], onClick: ({ key }) => void go(`/crm/lead-forms/new?kind=${key}`) }}><Button type="primary">New form</Button></Dropdown>;
   return (
     <Page>
       <Head title="Web-to-lead forms" tab="Web-to-lead forms" actions={create} />
@@ -22,7 +22,7 @@ export function LeadFormsPage() {
           locale={{ emptyText: <Nothing title="No forms" action={create} /> }}
           columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string) => <b>{name}</b> },
-            { title: 'For', key: 'kind', render: (_, r) => (r.config.kind === 'partner' ? 'Partners' : 'People') },
+            { title: 'For', key: 'kind', render: (_, r) => (r.config.kind === 'partner' ? 'Partners' : r.config.kind === 'referral' ? 'Referrals' : 'People') },
             { title: 'Status', key: 'status', render: (_, r) => (r.approval === 'needed' ? <Status tone="warn">Needs approval</Status> : r.active ? <Status tone="good">On</Status> : <Status tone="none">Off</Status>) },
             { title: 'Leads', dataIndex: 'submissions', align: 'right' },
             { title: 'Created', dataIndex: 'created_at', render: (v: string) => formatDate(v) },

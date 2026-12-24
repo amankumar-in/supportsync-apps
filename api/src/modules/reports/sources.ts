@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
+import { authInEffectSql, caseOfAuthSql, contactsSql, lastSignedContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
 import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { BILLING_SOURCES, CLAIM_FACTS } from '../billing/report-sources.js';
@@ -13,7 +13,7 @@ import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.j
 
 registerDdl(
   `create or replace view o_audit_entry with (security_invoker = true) as select ('00000000-0000-4000-8000-' || lpad(to_hex(id), 12, '0'))::uuid as id, agency_id, null::timestamptz as deleted_at, at as created_at, at as updated_at, user_id as created_by, user_id as owner_id, '{}'::jsonb as custom,
-     at, user_id, user_name, action, object as record_type, record_label, case when object = 'member' and record_id ~ '^[0-9a-f-]{36}$' then record_id::uuid end as member_id, summary, reason, (reason is not null) as reason_given, ip from audit_log`,
+     at, user_id, user_name, action, object as record_type, record_label, coalesce(member_id, case when object = 'member' and record_id ~ '^[0-9a-f-]{36}$' then record_id::uuid end) as member_id, summary, reason, (reason is not null) as reason_given, ip, coalesce(outcome, 'allowed') = 'refused' as refused, role_name from audit_log`,
 );
 
 const field = (key: string, label: string, type: FieldDef['type'], more: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, readOnly: true, ...more });
@@ -21,7 +21,7 @@ const AUDIT: ObjectDef = {
   key: 'audit_entry', label: 'Audit entry', plural: 'Audit trail', group: 'compliance', nameField: 'summary', ownAccessRule: true, hidden: true, listColumns: ['at', 'user_id', 'action', 'record_type', 'record_label', 'summary'], defaultSort: { field: 'at', dir: 'desc' },
   fields: [
     field('at', 'Date and time', 'datetime'), field('user_id', 'User', 'user'), field('user_name', 'User name at the time', 'text'), field('action', 'Action', 'picklist', { picklist: 'audit_action' }), field('record_type', 'Record type', 'picklist', { picklist: 'audit_object' }),
-    field('record_label', 'Record', 'text'), field('member_id', 'Member', 'lookup', { ref: 'member' }), field('summary', 'Summary', 'text'), field('reason', 'Reason', 'text'), field('reason_given', 'Reason given', 'boolean'), field('ip', 'IP address', 'text'),
+    field('record_label', 'Record', 'text'), field('member_id', 'Member', 'lookup', { ref: 'member' }), field('summary', 'Summary', 'text'), field('reason', 'Reason', 'text'), field('reason_given', 'Reason given', 'boolean'), field('ip', 'IP address', 'text'), field('refused', 'Refused', 'boolean'), field('role_name', 'Role at the time', 'text'),
   ],
   sections: [],
 } as ObjectDef;
@@ -42,7 +42,7 @@ function facts(at: Date): Record<string, FieldDef[]> {
   const fact = (key: string, label: string, type: FieldDef['type'], sql: (a: string) => string) => field(key, label, type, { sql: (a: string) => `(${sql(a)})` });
   return {
     episode: [
-      fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
+      fact('last_signed_contact', 'Last signed contact', 'date', lastSignedContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],
     note: [fact('member_contact', 'Signed contact with the member', 'boolean', memberContactSql)],
@@ -79,6 +79,7 @@ export async function reportPicklists(agencyId: string, objects?: Map<string, Re
 /** For the report builder: the sources this person may read, with the choices of their lists, and what reports work out for a record type. */
 export async function sourcesFor(ctx: Ctx) {
   const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); const worked = Object.fromEntries(Object.entries(facts(now())).filter(([key]) => ctx.can(`${key}.view`)).map(([key, list]) => [key, list.map(({ key: k, label, type, readOnly }) => ({ key: k, label, type, readOnly }))]));
-  if (!mine.length) return { objects: [], picklists: {}, facts: worked };
+  // The lists of the audit trail say what happened at the agency, so they go only to who may read it.
+  if (!mayRead(ctx, 'audit_entry')) return { objects: mine.map(([, x]) => x.def), picklists: {}, facts: worked };
   const lists = await reportPicklists(ctx.agency.id); return { objects: mine.map(([, s]) => s.def), picklists: Object.fromEntries(['audit_action', 'audit_object'].map((k) => [k, lists.get(k) ?? []])), facts: worked };
 }

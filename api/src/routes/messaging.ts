@@ -32,13 +32,13 @@ import { officeView } from '../modules/documents/preview.js';
 import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
-import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
+import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
 import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
-import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
+import { deliverDue, recordDeliveryStatus, recordMailNotice, startSender, stopSender } from '../modules/messaging/sender.js';
 import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
@@ -89,7 +89,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -318,8 +318,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   const ruleFields = {
     name: z.string().trim().min(1, 'Name is required.').max(120), active: z.boolean(), position: z.number().int().min(0).max(1000),
-    when: z.object({ trigger: z.enum(['new', 'every', 'unanswered']).optional(), minutes: z.number().int().min(5).max(43200).nullable().optional(), fromContains: z.array(z.string().max(80)).max(20).optional(), subjectContains: z.array(z.string().max(80)).max(20).optional(), office: z.enum(['open', 'closed']).nullable().optional(), channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
-    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional(), replyTemplateId: uuid.nullable().optional() }),
+    when: z.object({ trigger: z.enum(['new', 'every', 'unanswered', 'sent', 'assigned', 'tagged']).optional(), tags: z.array(z.string().max(40)).max(10).optional(), kinds: z.array(z.enum(['member', 'helper', 'contact', 'lead'])).max(4).optional(), fromTime: z.string().regex(/^\d\d:\d\d$/).nullable().optional(), toTime: z.string().regex(/^\d\d:\d\d$/).nullable().optional(), minutes: z.number().int().min(5).max(43200).nullable().optional(), fromContains: z.array(z.string().max(80)).max(20).optional(), subjectContains: z.array(z.string().max(80)).max(20).optional(), office: z.enum(['open', 'closed']).nullable().optional(), channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
+    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional(), replyTemplateId: uuid.nullable().optional(), replyMinutes: z.number().int().min(1).max(43200).nullable().optional() }),
   };
   // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
   const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
@@ -358,7 +358,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
       discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
-      webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
+      webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET), emailReports: `${api}/api/messaging/webhooks/zeptomail`, emailReportsSigned: Boolean(env.ZEPTOMAIL_WEBHOOK_KEY) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
       optOuts: ctx.can('conversation.view') ? await query(`select o.channel, o.address, o.opted_out_at, o.keyword, o.source, l.method, l.by_name from msg_optout o left join lateral (select c.method, u.name as by_name from msg_consent_log c left join "user" u on u.id = c.created_by where c.agency_id = o.agency_id and c.channel = o.channel and c.address = o.address and c.action = 'stop' order by c.created_at desc limit 1) l on true where o.agency_id = $1 order by opted_out_at desc limit 200`, [ctx.agency.id]) : [],
@@ -373,7 +373,7 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), discreetName: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
+      inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), languageNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
     }).parse(request.body);
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
     await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
@@ -501,7 +501,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Staff chat -----
   app.get('/api/chat/channels', async (request) => {
     const ctx = await requireMember(request);
-    return { channels: await chat.listChannels(ctx), me: ctx.user.id, present: await chat.presentNow(ctx) };
+    const { archived } = z.object({ archived: z.coerce.boolean().optional() }).parse(request.query);
+    return { channels: await chat.listChannels(ctx, { archived }), me: ctx.user.id, present: await chat.presentNow(ctx) };
   });
   app.post('/api/chat/channels', async (request, reply) => {
     const ctx = await requireMember(request);
@@ -516,13 +517,13 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   app.patch<{ Params: { id: string } }>('/api/chat/channels/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ topic: z.string().max(200).nullable().optional(), archived: z.boolean().optional(), muted: z.boolean().optional(), join: z.boolean().optional(), leave: z.boolean().optional(), addMembers: z.array(z.string()).max(100).optional(), removeMembers: z.array(z.string()).max(100).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().max(80).nullable().optional(), topic: z.string().max(200).nullable().optional(), archived: z.boolean().optional(), muted: z.boolean().optional(), join: z.boolean().optional(), leave: z.boolean().optional(), addMembers: z.array(z.string()).max(100).optional(), removeMembers: z.array(z.string()).max(100).optional() }).parse(request.body);
     await chat.updateChannel(ctx, request.params.id, body);
     return { ok: true };
   });
   app.get<{ Params: { id: string } }>('/api/chat/channels/:id/messages', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ before: z.string().optional(), parentId: uuid.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(request.query);
+    const q = z.object({ before: z.string().datetime().optional(), around: uuid.optional(), parentId: uuid.optional(), limit: z.coerce.number().int().min(1).max(200).optional() }).parse(request.query);
     return chat.listMessages(ctx, request.params.id, q);
   });
   app.post<{ Params: { id: string } }>('/api/chat/channels/:id/messages', async (request, reply) => {
@@ -538,14 +539,14 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   app.patch<{ Params: { id: string } }>('/api/chat/messages/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ body: z.string().max(8000).optional(), delete: z.boolean().optional(), react: z.string().max(16).optional() }).parse(request.body);
+    const body = z.object({ body: z.string().max(8000).optional(), delete: z.boolean().optional(), restore: z.boolean().optional(), react: z.string().max(16).optional() }).parse(request.body);
     await chat.editMessage(ctx, request.params.id, body);
     return { ok: true };
   });
   app.get('/api/chat/search', async (request) => {
     const ctx = await requireMember(request);
     const { q } = z.object({ q: z.string().max(200).default('') }).parse(request.query);
-    return { results: await chat.searchChat(ctx, q) };
+    return chat.searchChat(ctx, q);
   });
 
   // ----- Notification centre -----
@@ -630,7 +631,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const clock = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/).nullable();
     const body = z.object({
-      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
+      events: z.record(z.string(), z.object({ in_app: z.boolean().optional(), email: z.enum(['off', 'instant', 'hourly', 'daily', 'weekly']).optional(), push: z.boolean().optional() })).optional(),
       digestHour: z.number().int().min(0).max(23).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), pausedUntil: z.string().nullable().optional(),
     }).parse(request.body);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
@@ -748,6 +749,19 @@ async function webhookRoutes(app: FastifyInstance) {
     return reply.code(204).send();
   });
 
+  app.post('/api/messaging/webhooks/zeptomail', async (request, reply) => {
+    const raw = String(request.body ?? '');
+    if (!raw) return reply.code(200).send(); // the "verify" button of the provider's page posts nothing
+    if (!validZeptoSignature(env.ZEPTOMAIL_WEBHOOK_KEY, String(request.headers['producer-signature'] ?? ''), raw, now().getTime())) { await noteBadSignature('an email delivery report', request.ip); return reply.code(403).send({ code: 'bad_signature', message: 'Signature check failed.' }); }
+    let event: unknown; try { event = JSON.parse(raw.startsWith('{') ? raw : decodeURIComponent(raw.replace(/^[^=]*=/, '').replace(/\+/g, ' '))); } catch { return reply.code(400).send({ code: 'invalid_json', message: 'Not JSON.' }); }
+    for (const n of zeptoNotices(event)) {
+      const whose = await recordMailNotice(n.ids, n.what === 'delivered' ? 'delivered' : 'failed', n.what === 'bounced' ? 'The email bounced: the address does not accept mail.' : n.what === 'complaint' ? 'The person marked the email as unwanted.' : null);
+      // Whoever calls our email unwanted gets no more of it.
+      if (whose && n.what === 'complaint') { enterAgency(whose.agencyId); await setEmailOptOut(whose.agencyId, whose.address.toLowerCase(), true, 'reply', null); }
+    }
+    return reply.code(204).send();
+  });
+
   app.post('/api/messaging/webhooks/resend/inbound', async (request, reply) => {
     const raw = String(request.body ?? '');
     const secret = process.env.RESEND_WEBHOOK_SECRET;
@@ -766,8 +780,6 @@ async function webhookRoutes(app: FastifyInstance) {
       }
       await receiveEmail({ emailId: data.email_id, from: data.from, to: data.to ?? [], subject: data.subject ?? null, messageId: data.message_id ?? null }, { unsubscribe: (agencyId, address) => setEmailOptOut(agencyId, address, true, 'reply', null) })
         .catch((error) => request.log.warn({ err: String(error) }, 'inbound email not filed'));
-    } else if ((event.type === 'email.delivered' || event.type === 'email.bounced' || event.type === 'email.complained') && data.email_id) {
-      await recordDeliveryStatus(data.email_id, event.type === 'email.delivered' ? 'delivered' : 'failed', event.type === 'email.bounced' ? 'The email bounced: the address does not accept mail.' : event.type === 'email.complained' ? 'The person marked the email as unwanted.' : null);
     }
     return reply.code(204).send();
   });

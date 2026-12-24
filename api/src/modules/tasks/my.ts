@@ -161,13 +161,14 @@ export const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup
 
 /** The queues I belong to (all of them for supervisors and admins), each with its open count, plus Unassigned. */
 export async function queuesFor(ctx: Ctx) {
+  const args: unknown[] = [ctx.agency.id]; const seen = taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`);
   const queues = await query<{ id: string; name: string; description: string | null; color: string | null; member_ids: unknown; open: number }>(
     `select q.id, q.name, q.description, q.color, q.member_ids,
-            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and t.deleted_at is null and t.status in ('open','in_progress','waiting')) as open
-       from o_task_queue q where q.agency_id = $1 and q.deleted_at is null and coalesce(q.active, true) order by q.name`, [ctx.agency.id]);
+            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and t.deleted_at is null and t.status in ('open','in_progress','waiting') and ${seen}) as open
+       from o_task_queue q where q.agency_id = $1 and q.deleted_at is null and coalesce(q.active, true) order by q.name`, args);
   const all = supervises(ctx);
   const visible = queues.filter((q) => all || memberOf(q.member_ids, ctx.user.id)).map((q) => ({ id: q.id, name: q.name, description: q.description, color: q.color, open: q.open, member: memberOf(q.member_ids, ctx.user.id), memberCount: Array.isArray(q.member_ids) ? q.member_ids.length : 0 }));
-  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and deleted_at is null and assignee_id is null and queue_id is null and status in ('open','in_progress','waiting')`, [ctx.agency.id]) : [];
+  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task t where agency_id = $1 and deleted_at is null and assignee_id is null and queue_id is null and status in ('open','in_progress','waiting') and ${seen}`, args) : [];
   return { queues: visible, unassigned: all ? unassigned?.n ?? 0 : null, canRoute: all };
 }
 
@@ -199,9 +200,11 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
 export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** How many days before its end a consent or an authorization shows on My Work. */ consentDays?: number; authDays?: number; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
 
+/** Until an agency sets its own days: the backup hears after one day, the supervisor after three (PROG-085). An empty list turns it off. */
+export const ESCALATE: TodoSettings['escalation'] = { '*': { backup: 1, supervisor: 3 } };
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : {}, consentDays: raw.consentDays, authDays: raw.authDays, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
+  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : ESCALATE, consentDays: raw.consentDays, authDays: raw.authDays, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
 }
 
 export async function saveTodoSettings(ctx: Ctx, input: Pick<TodoSettings, 'statuses' | 'memberRequired'> & Partial<TodoSettings>): Promise<TodoSettings> {

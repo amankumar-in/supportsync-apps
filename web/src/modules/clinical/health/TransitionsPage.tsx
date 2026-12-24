@@ -46,6 +46,7 @@ function Transitions({ adding, onAdded }: { adding: boolean; onAdded: () => void
     { title: 'Lead', dataIndex: 'owner_name', render: (v: string | null) => v ?? <Tag color="gold" variant="outlined">Unassigned</Tag> },
   ];
   return <>
+    <p className="pr-quiet">No admission, discharge or transfer feed is connected. Staff add each transition.</p>
     <div className="cl-toolbar">
       <Segmented aria-label="Scope" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />
       {filter === 'closed' && <Select aria-label="Closed in" className="cls-filter-wide" value={days} onChange={setDays} options={[{ value: 30, label: 'Closed in the last 30 days' }, { value: 90, label: 'Closed in the last 90 days' }, { value: 365, label: 'Closed in the last year' }]} />}

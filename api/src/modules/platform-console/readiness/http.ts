@@ -7,6 +7,8 @@ import { assertCan, requireMember, type Ctx } from '../../../lib/context.js';
 import { notFound } from '../../../lib/errors.js';
 import { assertAgencyScope, requireOperator, type Operator } from '../access.js';
 import { PLANS, PROGRAMS } from '../registry.js';
+import { toCsv } from '../../workforce/service.js';
+import { cellTerms, setupCells, setupTable } from './plan-terms.js';
 import { cellHistory, decideCellRequest, getCell, listCellRequests, listCells, openCell, requestCell, researchMap, saveResearch, setFact, setStatewideBuilt, statewideState } from './cells.js';
 import { SECTIONS, QUESTION_TYPES, type ChecklistItem } from './defaults.js';
 import { assignItem, itemChecked, openItems } from './assign.js';
@@ -58,11 +60,11 @@ export async function readinessRoutes(app: FastifyInstance) {
     const o = await requireOperator(request);
     return { cells: await listCells(o.scopeAgencyId ?? undefined), requests: await listCellRequests(o.scopeAgencyId ? { agencyId: o.scopeAgencyId } : {}), plans: PLANS, programs: PROGRAMS.map((p) => ({ key: p.key, name: p.name })) };
   });
-  app.get<P>('/api/console/agencies/:id/cells', async (request) => { await forAgency(request); return { cells: await listCells(request.params.id!), requests: await listCellRequests({ agencyId: request.params.id! }) }; });
+  app.get<P>('/api/console/agencies/:id/cells', async (request) => { await forAgency(request); return { cells: await setupCells(request.params.id!), requests: await listCellRequests({ agencyId: request.params.id! }) }; });
   app.post<P>('/api/console/agencies/:id/cells', async (request, reply) => { const o = await forAgency(request, 'readiness.manage'); const b = z.object({ planId: z.string(), program: z.string() }).parse(request.body); reply.code(201); return openCell({ agencyId: request.params.id!, ...b, operator: o }); });
   app.get('/api/console/readiness/open-items', async (request) => { const o = await requireOperator(request, 'readiness.manage'); return openItems(o.scopeAgencyId ?? undefined); });
   app.put<P>('/api/console/cells/:cell/checks/:item/owner', async (request) => { const { o } = await forCell(request, 'readiness.manage'); const b = z.object({ userId: z.string().max(100), dueOn: z.iso.date() }).parse(request.body); await assignItem(request.params.cell!, request.params.item!, b, o); return { ok: true }; });
-  app.get<P>('/api/console/cells/:cell', async (request) => { const { cell } = await forCell(request, 'readiness.manage'); return { ...(await goLiveView(cell.id)), levels: await cellHistory(cell.id) }; });
+  app.get<P>('/api/console/cells/:cell', async (request) => { const { cell } = await forCell(request, 'readiness.manage'); return { ...(await goLiveView(cell.id)), ...(await cellTerms(cell)), levels: await cellHistory(cell.id) }; });
   const factBody = z.object({ status: z.enum(['unknown', 'confirmed']), documentRef: z.string().max(200).nullish(), note: z.string().max(1000).nullish(), reason: z.string().max(1000).nullish() });
   const factKey = z.enum(['contract', 'route', 'users']);
   app.put<P>('/api/console/cells/:cell/facts/:fact', async (request) => { const { o } = await forCell(request, 'readiness.manage'); await setFact(request.params.cell!, factKey.parse(request.params.fact), factBody.parse(request.body), o); return { ok: true }; });
@@ -105,10 +107,11 @@ export async function readinessRoutes(app: FastifyInstance) {
   const admin = async (request: FastifyRequest) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); return ctx; };
   app.get('/api/readiness', async (request) => {
     const ctx = await admin(request);
-    return { cells: await listCells(ctx.agency.id), requests: await listCellRequests({ agencyId: ctx.agency.id }), legal: await legalPack(ctx.agency.id), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })) };
+    return { cells: await setupCells(ctx.agency.id), requests: await listCellRequests({ agencyId: ctx.agency.id }), legal: await legalPack(ctx.agency.id), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })) };
   });
+  app.get('/api/readiness/export', async (request, reply) => { const ctx = await admin(request); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="Health plan setup.csv"').send(`\uFEFF${toCsv(await setupTable(ctx.agency.id))}`); });
   app.post('/api/readiness/requests', async (request, reply) => { const ctx = await admin(request); const b = z.object({ planId: z.string(), program: z.string(), note: z.string().max(1000).nullish() }).parse(request.body); reply.code(201); return requestCell({ agencyId: ctx.agency.id, ...b }, { user: ctx.user, ip: ctx.ip ?? '' }); });
-  app.get<P>('/api/readiness/cells/:cell', async (request) => { const ctx = await admin(request); return { ...(await goLiveView(request.params.cell!, ctx.agency.id)), levels: await cellHistory(request.params.cell!) }; });
+  app.get<P>('/api/readiness/cells/:cell', async (request) => { const ctx = await admin(request); const view = await goLiveView(request.params.cell!, ctx.agency.id); return { ...view, ...(await cellTerms(view.cell)), levels: await cellHistory(request.params.cell!) }; });
   app.put<P>('/api/readiness/cells/:cell/facts/:fact', async (request) => { const ctx = await admin(request); await getCell(request.params.cell!, ctx.agency.id); await setFact(request.params.cell!, factKey.parse(request.params.fact), factBody.parse(request.body), { user: ctx.user, ip: ctx.ip ?? '' }, true); return { ok: true }; });
   app.post<P>('/api/readiness/cells/:cell/checks/:item', async (request) => { const ctx = await admin(request); await checkItem(request.params.cell!, request.params.item!, evidence.parse(request.body).evidenceRef, { user: ctx.user, ip: ctx.ip ?? '' }, ctx.agency.id); await itemChecked(request.params.cell!, request.params.item!, ctx.agency.id); return { ok: true }; });
   // The named approver may not be an administrator, so this one asks only that the person belongs to the agency.

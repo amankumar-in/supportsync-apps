@@ -9,14 +9,14 @@ import { useNavigate } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { InvitationLink, useAccessRefresh, useRoles } from './access';
+import { CodeOnce, InvitationLink, useAccessRefresh, useRoles } from './access';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Values {
   name: string; email: string; roleId: string; teamId?: string; external?: boolean; external_organization?: string; job_title?: string; department?: string; employment_type?: string; supervisor_id?: string;
   start_date?: Dayjs; work_phone?: string; credential_suffix?: string; npi?: string; staff_classification?: 'clinical' | 'non_clinical'; site_id?: string;
 }
-interface Added { user_id: string; token: string; expires_at: string }
+interface Added { user_id: string; token: string; code: string | null; expires_at: string }
 
 export function AddStaffDialog({ onClose }: { onClose: () => void }) {
   const { meta } = useMeta();
@@ -44,8 +44,9 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
   if (added) {
     return (
       <Modal open title={`${added.name} added`} onCancel={onClose} footer={<><Button onClick={onClose}>Close</Button><Button type="primary" onClick={() => { onClose(); navigate(`/workforce/staff/${added.user_id}`); }}>Open staff record</Button></>}>
-        <Typography.Paragraph>Send this invitation link to {added.name}. It expires {formatDate(added.expires_at)}.</Typography.Paragraph>
+        <Typography.Paragraph>{added.name} gets this link by email. It expires {formatDate(added.expires_at)}.</Typography.Paragraph>
         <InvitationLink token={added.token} />
+        {added.code && <div className="ss-gap-top"><CodeOnce code={added.code} label="Enrollment code" /></div>}
       </Modal>
     );
   }
@@ -61,7 +62,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
         </div>
         <Typography.Title level={5}>Access</Typography.Title>
         <div className="wf-form-grid">
-          <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+          <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item name="teamId" label="Team"><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} notFoundContent="No teams" /></Form.Item>
         </div>
         <Typography.Title level={5}>Job</Typography.Title>

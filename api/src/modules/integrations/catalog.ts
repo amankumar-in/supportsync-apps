@@ -9,6 +9,7 @@ import { assistantSettings } from '../assistant/settings.js';
 import { transportStatus } from '../billing/transports.js';
 import { faxAdapter } from '../documents/fax.js';
 import { partnerOf, readiness, type EdiTransaction } from '../edi/adapter.js';
+import { FOLDER_ROUTES } from '../exchange/connections.js';
 import { eligibilitySettings, transportFor } from '../eligibility/service.js';
 import { caqhCredentials } from '../eligibility/transports.js';
 import { connected as registryConnected, registrySettings } from '../immunizations/registry.js';
@@ -80,19 +81,19 @@ const FIXED: Connector[] = [
     now: async (ctx) => { const s = visitSettings(ctx.agency); const now = speechStatus(ctx.agency, s); if (s.speechToText === 'none') return { state: 'off', note: 'Transcription is off.' }; if (!now.connected) return { state: 'missing', note: 'Recordings are kept without a transcript.', needs: ['The speech service on the server'] }; if (now.test) return { state: 'test', provider: 'Simulator', note: 'Transcripts are simulated.' }; const h = await speechHealth(); return h.ok ? { state: 'connected', provider: now.label, note: 'Transcripts are made on SupportSync’s own server.' } : { state: 'missing', provider: now.label, note: h.error ?? 'The speech service does not answer.', needs: ['The speech service has to run'] }; } },
   { key: 'assistant', name: 'Assistant and AI writing', group: 'ai', module: 'assistant', by: 'supportsync', link: 'assistant', switch: 'ai', setup: { label: 'Assistant', to: '/admin/assistant', permission: 'setup.agency' }, does: 'Answers in the chat, writing help and prepared drafts.', shares: 'What the person asking may see, without names where possible.',
     now: (ctx) => { const p = processor(); if (!assistantSettings(ctx.agency).on) return { state: 'off', note: 'Your agency has turned the assistant off.' }; if (!providerReady()) return { state: 'missing', note: 'The AI service is not connected.', needs: ['The AI service key on the server'] }; if (!p.approvedForMemberData && !isFictionalOnly(ctx.agency)) return { state: 'missing', note: 'The AI service has no agreement for member data.', needs: ['An agreement for member data'] }; return { state: 'connected', provider: p.name, note: 'The assistant is on.', facts: [['Agreement for member data', p.approvedForMemberData ? 'Signed' : 'None. Fictional records only.']] }; } },
-  { key: 'webhooks', name: 'Webhooks', group: 'automation', module: 'workflow', by: 'agency', link: 'webhooks', setup: { label: 'Automation rules', to: '/setup/automation', permission: 'setup.customize' }, does: 'An automation rule tells another system that something changed.', shares: 'The record’s ID and the names of changed fields. No member details.',
-    now: async (ctx) => { const [r] = await query<{ n: number }>(`select count(*)::int as n from auto_rule where agency_id = $1 and enabled and deleted_at is null and body->'actions' @> '[{"type":"webhook"}]'`, [ctx.agency.id]); return !r!.n ? { state: 'off', note: 'No automation rule calls another system.' } : { state: isFictionalOnly(ctx.agency) ? 'test' : 'connected', note: `${n(r!.n, 'rule')} ${r!.n === 1 ? 'calls' : 'call'} another system.` }; } },
+  { key: 'webhooks', name: 'Webhooks', group: 'automation', module: 'workflow', by: 'agency', link: 'webhooks', setup: { label: 'Destinations', to: '/setup/automation?tab=reach', permission: 'automation.build' }, does: 'An automation rule tells another system that something changed.', shares: 'The record’s ID and the names of changed fields. No member details.',
+    now: async (ctx) => { const [r] = await query<{ n: number }>(`select count(*)::int as n from auto_rule where agency_id = $1 and enabled and deleted_at is null and (body->'actions' @> '[{"type":"webhook"}]' or body->'otherwise' @> '[{"type":"webhook"}]')`, [ctx.agency.id]); return !r!.n ? { state: 'off', note: 'No automation rule calls another system.' } : { state: isFictionalOnly(ctx.agency) ? 'test' : 'connected', note: `${n(r!.n, 'rule')} ${r!.n === 1 ? 'calls' : 'call'} another system.` }; } },
 ];
 
-const ROUTES: Record<string, string> = { sftp: 'Secure file transfer (SFTP)', core: 'Real-time (CAQH CORE)', stedi: 'Stedi clearinghouse', availity: 'Availity mailbox', manual: 'By hand' };
+const ROUTES: Record<string, string> = { sftp: 'Secure file transfer (SFTP)', ftps: 'Encrypted FTP (FTPS)', https: 'Upload over HTTPS', core: 'Real-time (CAQH CORE)', stedi: 'Stedi clearinghouse', availity: 'Availity mailbox', manual: 'By hand' };
 const listed = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.replace(/[{}"]/g, '').split(',').filter(Boolean) : []);
 export const EVERY: Record<string, string> = { hour: 'Every hour', day: 'Every day' };
 /** Each trading partner connection stands in the list by its own name, with what is still missing for each transaction it lists. */
 function partnerConnector(r: RecordRow & { payer: string; signed: string | null }): Connector {
-  const files = ['sftp', 'availity'].includes(text(r.route ?? 'sftp'));
+  const files = FOLDER_ROUTES.includes(text(r.route ?? 'sftp'));
   return {
     key: `partner_${r.id}`, name: text(r.name), group: 'payers', module: 'core', by: 'agency', link: 'partners', ref: r.id, switch: 'plan_files', goAhead: true, ...(files ? { test: 'partner' as const } : {}),
-    setup: { label: 'Trading partner connections', to: '/exchange?tab=setup', permission: 'exchange_connection.view' }, does: `Exchanges files with ${r.payer}.`, shares: `Members’ information in ${listed(r.transactions).map((t) => t.toUpperCase()).join(', ') || 'the plan’s'} files.`,
+    setup: { label: 'Trading partner connections', to: `/exchange/connections/${r.id}`, permission: 'exchange_connection.view' }, does: `Exchanges files with ${r.payer}.`, shares: `Members’ information in ${listed(r.transactions).map((t) => t.toUpperCase()).join(', ') || 'the plan’s'} files.`,
     now: async (ctx) => {
       const list = listed(r.transactions); const partner = await partnerOf(ctx, r); const needs = [...new Set((list.length ? list : ['mif']).flatMap((t) => readiness(partner, t as EdiTransaction)))]; const live = r.usage === 'P';
       const certified = listed(r.certified).filter((t) => list.includes(t));
