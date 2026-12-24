@@ -238,7 +238,7 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} target={definition.chart.target} goal={definition.chart.goal} onDrill={onDrill} />;
   if (kind === 'gauge') return <GaugeView result={result} measure={definition.chart.measure} target={definition.chart.target} size={Math.max(100, Math.min(220, height - 40))} />;
   if (isChart(kind)) {
-    if (!grouped) return <Nothing title="Nothing to draw yet">Group rows by a field to draw this chart.</Nothing>;
+    if (!grouped) return <Nothing title="No data to chart">Group rows by a field to draw this chart.</Nothing>;
     if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
     if (kind === 'map') return <div className="ss-chart" role="group" aria-label={`Map of ${result.measures[0]?.label ?? 'values'} by county`}><MapView result={result} measure={definition.chart.measure} height={height} onDrill={onDrill} /></div>;
     return (

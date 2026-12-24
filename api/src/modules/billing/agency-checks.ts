@@ -45,7 +45,7 @@ async function privacy(ctx: Ctx, line: Row, note: Row | null, payerName: string 
   if (note?.sensitive && note.restriction_reason === 'part2') kinds.add('sud_part2');
   if (note?.sensitive && note.restriction_reason === 'minor_consent') kinds.add('minor_consent_service');
   for (const code of restricted) { const kind = categoryOf({ kind: 'problem', name: marked.find((m) => m.code.toUpperCase() === code)?.description ?? '', code, system: 'icd10', sensitive: true, data: {} } as Parameters<typeof categoryOf>[0]); if ((PRIVATE as string[]).includes(kind)) kinds.add(kind as DisclosureCategory); }
-  const wait = (): ExtraFinding => ({ code: 'sensitive_disclosure', level: 'hold', reason: 'sensitive_disclosure', owner: RULE_OWNERS.privacy, message: 'This service comes from a restricted record, and nothing on file allows its disclosure to the payer. The privacy officer records the member’s consent or another legal basis.' });
+  const wait = (): ExtraFinding => ({ code: 'sensitive_disclosure', level: 'hold', reason: 'sensitive_disclosure', owner: RULE_OWNERS.privacy, message: 'This service comes from a restricted record and can\'t be disclosed to the payer. Ask the privacy officer to record the member’s consent or another legal basis.' });
   // The tag alone does not say which service it was, so no consent for one kind of information can be matched to it.
   if (tags.includes('sensitive_service')) return { restricted, tags, findings: [wait()] };
   for (const category of kinds) {
@@ -122,7 +122,7 @@ export async function endPastHolds(ctx: Ctx): Promise<number> {
 
 defineAction({
   name: 'record_disclosure_basis', title: 'Record why a service may be disclosed to the payer', effect: 'final', permission: ['service_line.view', 'phi.sensitive'], description: 'For a charge from a restricted record: records the consent or other legal basis for its disclosure to the payer, and checks the charge again.',
-  input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), basis: z.enum(['consent', 'part2_payment_consent', 'required_by_law', 'other']).describe('What allows it.'), detail: z.string().trim().min(5, 'Say where it is on file.').max(500).describe('The document and its date, or the law.') }),
+  input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), basis: z.enum(['consent', 'part2_payment_consent', 'required_by_law', 'other']).describe('What allows it.'), detail: z.string().trim().min(5, 'Enter where it’s filed.').max(500).describe('The document and its date, or the law.') }),
   run: async (ctx, i) => {
     const line = await get(ctx, 'service_line', i.charge_id); if (line.claim_id) throw badRequest('This charge is already on a claim.');
     const findings = ((line.check_results as { findings?: Array<{ code: string }> } | null)?.findings ?? []); if (!findings.some((f) => f.code === 'sensitive_disclosure')) throw badRequest('This charge is not waiting for a disclosure review.');

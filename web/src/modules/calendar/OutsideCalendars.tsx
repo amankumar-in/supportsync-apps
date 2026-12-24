@@ -25,7 +25,7 @@ const STATES: Record<State, { label: string; color?: string }> = {
   connected: { label: 'Connected', color: 'success' }, choose_calendar: { label: 'Calendar needed', color: 'warning' }, paused: { label: 'Paused' }, sign_in: { label: 'Sign-in needed', color: 'error' }, error: { label: 'Not syncing', color: 'warning' },
 };
 const ICONS: Record<string, React.ReactNode> = { google: <GoogleOutlined />, microsoft: <WindowsOutlined />, caldav: <AppleOutlined /> };
-const DIRECTIONS: Array<{ value: Direction; label: string }> = [{ value: 'two_way', label: 'Two-way' }, { value: 'import_only', label: 'Outside to SupportSync' }, { value: 'export_only', label: 'SupportSync to outside' }];
+const DIRECTIONS: Array<{ value: Direction; label: string }> = [{ value: 'two_way', label: 'Two-way' }, { value: 'import_only', label: 'From outside calendar to SupportSync' }, { value: 'export_only', label: 'From SupportSync to outside calendar' }];
 const LIST = ['cal', 'outside'] as const;
 
 /** Settings › Connected accounts: outside calendars. */
@@ -143,9 +143,9 @@ function EditDialog({ connection: c, onClose }: { connection: Connection; onClos
           <Form.Item name="external_calendar_id" label="Main calendar" rules={[{ required: true, message: 'Main calendar is required.' }]}>
             <Select options={calendars.map((o) => ({ value: o.id, label: o.canEdit ? o.name : `${o.name} (read-only)`, disabled: !o.canEdit && direction !== 'import_only' }))} />
           </Form.Item>
-          {calendars.length > 1 && <Form.Item name="read_calendar_ids" label="Also read busy time from"><Checkbox.Group className="cals-stack-radio" options={calendars.filter((o) => o.id !== main).map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>}
+          {calendars.length > 1 && <Form.Item name="read_calendar_ids" label="Also check busy times from"><Checkbox.Group className="cals-stack-radio" options={calendars.filter((o) => o.id !== main).map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>}
           {direction !== 'import_only' && (
-            <Form.Item name="push_details" required label="Send titles and details" valuePropName="checked" extra={details ? 'When off, entries show only “Appointment” or “Busy”.' : 'Off for this agency. An administrator can change this in Scheduling rules.'}><Switch disabled={!details} /></Form.Item>
+            <Form.Item name="push_details" required label="Sync titles and details" valuePropName="checked" extra={details ? 'When off, entries show only “Appointment” or “Busy”.' : 'Off for this agency. An administrator can change this in Scheduling rules.'}><Switch disabled={!details} /></Form.Item>
           )}
           {c.state !== 'paused' && <Button type="link" size="small" className="cals-link-flush" onClick={() => { void act('change_outside_calendar', { connection_id: c.id, paused: true }).then(() => { void message.success('Paused'); onClose(); }).catch((e) => { void message.error(errorText(e)); }); }}>Pause syncing</Button>}
         </Form>

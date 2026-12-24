@@ -190,7 +190,7 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
     const approverIds = index === 0 ? await approversFor(ctx.agency.id, process.object, step.approver, record, ctx.user.id, ctx.user.id) : [];
     steps.push({ index, label: step.label, approverIds, require: step.require ?? 'any', status: index === 0 ? 'pending' : 'waiting', decisions: [] });
   }
-  if (!steps[0]!.approverIds.length) throw badRequest('Nobody is set up to approve this. Ask an administrator to check the approval process.');
+  if (!steps[0]!.approverIds.length) throw badRequest('No one is set up to approve this. Ask an administrator to check the approval process.');
   const inserted = await query<RequestRow>(
     `insert into approval_request (agency_id, process_id, object, record_id, record_label, status, current_step, steps, lock_fields, submitted_by, submitted_by_name, submitted_at, comment)
      values ($1,$2,$3,$4,$5,'pending',0,$6,$7,$8,$9,$10,$11) on conflict (process_id, record_id) where status = 'pending' do nothing returning *`,
@@ -239,7 +239,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   if (request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
   assertApprove(ctx, request.object);
   if (step.decisions.some((d) => d.by === ctx.user.id)) throw badRequest('You have already decided on this step.');
-  if (decision === 'reject' && !comment?.trim()) throw badRequest('Say why you are rejecting it, so the person who asked knows what to change.');
+  if (decision === 'reject' && !comment?.trim()) throw badRequest('Enter why you’re rejecting it, so the requester knows what to change.');
   const system = systemCtxFor(ctx.agency);
   const record = await getRecord(system, request.object, request.record_id, { system: true });
   step.decisions.push({ by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), decision: decision === 'approve' ? 'approved' : 'rejected', comment: comment?.trim() || null });

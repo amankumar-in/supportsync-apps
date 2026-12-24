@@ -50,7 +50,7 @@ export async function decideChange(ctx: Ctx, memberId: string, changeId: string,
   const change = await waiting(ctx.agency.id, memberId);
   if (!change || change.id !== changeId) throw notFound('Change');
   const why = (reason ?? '').trim().slice(0, 500);
-  if (action === 'decline' && !why) throw badRequest('Write the reason. The member will see it.');
+  if (action === 'decline' && !why) throw badRequest('Reason is required. The member will see it.');
   // The phone or email on the record is told before it is replaced (PORT-038). Staff leave it untold only by writing why that would put the member in danger.
   const contact = action === 'verify' && Boolean(change.patch.phone !== undefined || change.patch.email !== undefined);
   const untold = contact ? (noNotice ?? '').trim().slice(0, 500) : '';
@@ -62,6 +62,6 @@ export async function decideChange(ctx: Ctx, memberId: string, changeId: string,
   if (action === 'verify') await updateRecord(ctx, 'member', memberId, { ...change.patch, contact_checked: 'member_sent_it' }, { reason: 'Sent by the member in the member website and verified' });
   await query(`update portal_change set status = $3, reason = $4, decided_by_name = $5, decided_at = $6, updated_at = $6 where id = $1 and agency_id = $2`, [change.id, ctx.agency.id, action === 'verify' ? 'verified' : 'declined', why || null, ctx.user.name, now()]);
   await closeTask(ctx, `portal_change:${change.id}`);
-  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id, ...(untold ? { old_contact_not_told: untold } : notTold ? { old_contact_not_told: 'The sending rules stopped it' } : {}) } });
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id, ...(untold ? { old_contact_not_told: untold } : notTold ? { old_contact_not_told: 'Blocked by sending rules' } : {}) } });
   return { ok: true, not_told: notTold };
 }

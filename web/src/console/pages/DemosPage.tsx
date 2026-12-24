@@ -150,7 +150,7 @@ function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; 
         <Problem error={problem} />
         <p>{demo.email ? `An email says the demo is canceled: ${demo.email}` : 'No email address is on file, so nobody is told.'}</p>
         <Form form={form} layout="vertical" preserve={false} initialValues={{ by: 'them' }} onFinish={async (v) => { if (await act('cancel', v, 'Demo canceled')) onClose(); }}>
-          <Form.Item name="by" label="Who canceled"><Radio.Group optionType="button" options={[{ value: 'them', label: 'They did' }, { value: 'us', label: 'We did' }]} /></Form.Item>
+          <Form.Item name="by" label="Who canceled" required><Radio.Group optionType="button" options={[{ value: 'them', label: 'They did' }, { value: 'us', label: 'We did' }]} /></Form.Item>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={data.reasons} /></Form.Item>
           <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>

@@ -179,9 +179,9 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
   let taken = 0;
   for (const id of taskIds) {
     const task = await getRecord(ctx, 'task', id).catch(ifMissing(null));
-    if (!task) { skipped.push({ id, reason: 'Not found or not yours to see.' }); continue; }
-    if (task.assignee_id) { skipped.push({ id, reason: 'Someone already has it.' }); continue; }
-    if (['done', 'cancelled'].includes(String(task.status))) { skipped.push({ id, reason: 'It is already closed.' }); continue; }
+    if (!task) { skipped.push({ id, reason: 'This task wasn’t found, or you don’t have access to it.' }); continue; }
+    if (task.assignee_id) { skipped.push({ id, reason: 'This task is already assigned.' }); continue; }
+    if (['done', 'cancelled'].includes(String(task.status))) { skipped.push({ id, reason: 'This task is already closed.' }); continue; }
     const closed = await closedLink(ctx.agency.id, ctx.user.id, task);
     if (closed) { skipped.push({ id, reason: `You cannot open this ${closed.noun}.` }); continue; }
     if (task.queue_id) {

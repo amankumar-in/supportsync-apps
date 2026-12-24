@@ -41,7 +41,7 @@ import { configureConnection, disconnect, externalCalendars, finishConnect, list
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
-const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'That occurrence could not be read.').nullish();
+const occurrence = z.string().regex(/^\d{8}T\d{6}$/, 'This event date couldn’t be read.').nullish();
 const writeOptions = { scope, occurrence, version: z.string().nullish(), override_reason: z.string().max(500).nullish(), notify: z.boolean().optional(), notify_note: z.string().max(2000).nullish() };
 const fields = z.record(z.string(), z.unknown());
 const instant = z.string().refine((v) => !Number.isNaN(new Date(v).getTime()), 'Enter a valid date and time.');
@@ -102,7 +102,7 @@ async function availabilityOf(ctx: Ctx, staffId: string) {
 function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): void {
   if (staffId === ctx.user.id) return;
   // Other people's working hours: looking needs the working-hours record permission, changing needs "manage other people's calendars".
-  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. Changing someone else’s needs the permission to manage other people’s calendars.' : 'You do not have permission to see other people’s working hours.');
+  if (write ? !canManageOthers(ctx) : !(ctx.can('staff_availability.view') || canManageOthers(ctx))) throw forbidden(write ? 'You can change your own working hours. You need permission to manage other people’s calendars to change theirs.' : 'You do not have permission to see other people’s working hours.');
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
@@ -273,7 +273,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/events', async (request) => {
     const ctx = await requireMember(request);
     const q = request.query as Record<string, string | undefined>;
-    const { from, to } = parseRange(q.from, q.to);
+    const { from, to } = parseRange(q.from, q.to, undefined, ctx.agency.timezone);
     const memberIds = csvList(q.member_ids ?? q.member_id);
     return listEvents(ctx, { from, to, calendarIds: csvList(q.calendar_ids), staffIds: csvList(q.staff_ids), resourceIds: csvList(q.resource_ids), memberIds, siteIds: csvList(q.site_ids), statuses: csvList(q.statuses), kinds: csvList(q.kinds), typeIds: csvList(q.appointment_type_ids),
       include: csvList(q.include) ?? ['holidays'], hideDeclined: q.hide_declined === 'true' });
@@ -367,7 +367,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post('/api/calendar/free-busy', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ from: instant, to: instant, staff_ids: idList.default([]), resource_ids: idList.default([]) }).parse(request.body);
-    const { from, to } = parseRange(body.from, body.to, 62);
+    const { from, to } = parseRange(body.from, body.to, 62, ctx.agency.timezone);
     return freeBusy(ctx, { from, to, staffIds: body.staff_ids, resourceIds: body.resource_ids });
   });
   app.post('/api/calendar/find-time', async (request) => {
@@ -378,7 +378,7 @@ export async function calendarRoutes(app: FastifyInstance) {
       appointment_type_id: z.string().uuid().nullish(), program_id: z.string().uuid().nullish(), site_id: z.string().uuid().nullish(), modality: z.string().nullish(), step_minutes: z.number().int().min(5).max(120).optional(), limit: z.number().int().min(1).max(100).optional(),
       weekdays: z.array(z.enum(['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'])).optional(), time_from: z.string().regex(/^\d{2}:\d{2}$/).nullish(), time_to: z.string().regex(/^\d{2}:\d{2}$/).nullish(), ignore_event_id: z.string().nullish(), ignore_working_hours: z.boolean().optional(), spread: z.boolean().optional(),
     }).parse(request.body);
-    const { from, to } = parseRange(body.from, body.to, 124);
+    const { from, to } = parseRange(body.from, body.to, 124, ctx.agency.timezone);
     return findTime(ctx, { ...body, from, to, ignore_event_id: body.ignore_event_id ? parseInstanceId(body.ignore_event_id).id : null });
   });
   app.get('/api/calendar/next-available', async (request) => {
@@ -586,7 +586,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const { event } = await getEvent(ctx, ref.id, null);
     if (!event.can_edit) throw forbidden('You can see this entry but not change it.');
     const row = (await loadEventRow(ctx.agency.id, ref.id))!;
-    if (row.rrule) throw badRequest('Open the single occurrence to ask for its confirmation.');
+    if (row.rrule) throw badRequest('Open a single appointment in the series to request confirmation.');
     return requestConfirmation(ctx, row, body.channel);
   });
   app.post('/api/calendar/undo', async (request) => {

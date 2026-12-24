@@ -17,7 +17,7 @@ export interface DryRun { headers: string[]; unmappedHeaders: string[]; missingH
 function checkField(field: FieldDef, value: string, picklists: Map<string, Set<string>>): string | null {
   if (!value) return null;
   if (field.type === 'picklist' && field.picklist && !picklists.get(field.picklist)?.has(value)) return `"${value}" is not one of the choices for ${field.label}. Add a translation table.`;
-  if ((field.type === 'date') && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return `"${value}" is not a date. Add a date conversion that says how the file writes dates.`;
+  if ((field.type === 'date') && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return `“${value}” isn’t a valid date. Add a date format conversion.`;
   if ((field.type === 'number' || field.type === 'currency' || field.type === 'percent') && Number.isNaN(Number(value))) return `"${value}" is not a number.`;
   if (field.type === 'boolean' && !['true', 'false', '1', '0', 'yes', 'no', 'y', 'n'].includes(value.toLowerCase())) return `"${value}" is not yes or no. Add a translation table.`;
   return null;
@@ -29,7 +29,7 @@ export async function dryRun(ctx: Ctx, mapping: Mapping, table: Table): Promise<
   const fields = new Map(object.fields.map((f) => [f.key, f]));
   const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p: { key: string; options: Array<{ value: string }> }) => [p.key, new Set(p.options.map((o) => o.value))]));
   const columns = mapping.columns.filter((c) => c.field);
-  for (const c of columns) if (!fields.has(c.field)) throw badRequest(`The column map sends “${c.header}” to a field that does not exist (${c.field}).`);
+  for (const c of columns) if (!fields.has(c.field)) throw badRequest(`The column mapping sends “${c.header}” to a field that doesn’t exist (${c.field}).`);
   const lower = table.headers.map((h) => h.trim().toLowerCase());
   const usesOnlyConstant = (c: MapColumn) => (c.transforms ?? []).some((t) => t.type === 'constant');
   const missingHeaders = columns.filter((c) => !usesOnlyConstant(c) && !lower.includes(c.header.trim().toLowerCase())).map((c) => c.header);
@@ -80,7 +80,7 @@ export async function runExport(ctx: Ctx, mapping: Mapping, limit = 10_000): Pro
   const object = await objectFor(ctx, mapping.object);
   const fields = new Map(object.fields.map((f) => [f.key, f]));
   const columns = mapping.columns.filter((c) => c.header);
-  for (const c of columns) if (c.field && !fields.has(c.field) && !['id', 'created_at', 'updated_at'].includes(c.field)) throw badRequest(`The column map reads a field that does not exist (${c.field}).`);
+  for (const c of columns) if (c.field && !fields.has(c.field) && !['id', 'created_at', 'updated_at'].includes(c.field)) throw badRequest(`The column mapping refers to a field that doesn’t exist (${c.field}).`);
   const { records } = await listRecords(ctx, mapping.object, { pageSize: limit });
   const text = (value: unknown): string => (value === null || value === undefined ? '' : value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value));
   const cells = [columns.map((c) => c.header), ...records.map((record) => columns.map((c) => {

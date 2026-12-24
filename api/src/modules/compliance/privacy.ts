@@ -50,7 +50,7 @@ export const privacySteps: Step[] = [
     asks: (r) => [
       { ...pick('severity', 'Severity', 'privacy_severity', { required: true }), initial: r.severity }, { ...pick('category', 'Category', 'privacy_category', { required: true }), initial: r.category }, yes('phi_involved', 'Member information involved', r),
       { ...datetime('discovered_at', 'Discovered', { required: true, help: 'When anyone at the agency first knew.', ...past }), initial: r.discovered_at }, { ...pick('california', 'Unencrypted computer data of California residents', 'compliance_yes_no'), initial: r.california === 'undecided' ? undefined : r.california },
-      { ...json('payer_ids', 'Health plans involved', { listOf: 'payer', help: 'The plans of the members you list are added by themselves.' }), initial: r.payer_ids }, { ...bool('part2', 'Substance use treatment records (Part 2)'), initial: r.part2 },
+      { ...json('payer_ids', 'Health plans involved', { listOf: 'payer', help: 'The plans of the members you list are added automatically.' }), initial: r.payer_ids }, { ...bool('part2', 'Substance use treatment records (Part 2)'), initial: r.part2 },
       { ...ref('vendor_id', 'Vendor', 'organization'), initial: r.vendor_id }, date('vendor_discovered_on', 'Vendor discovery date', past), { ...ref('data_owner_id', 'Owner of the data, if not the agency', 'organization'), initial: r.data_owner_id }, { ...user('subject_user_id', 'Staff member involved'), initial: r.subject_user_id },
     ],
     run: async (ctx, r, v) => {

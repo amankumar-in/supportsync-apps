@@ -125,7 +125,7 @@ defineAction({
   name: 'clear_outside_authorization', title: 'Clear an outside authorization flag', effect: 'change', permission: ['authorization.edit'], description: 'Clears the flag of a service that needs no authorization, with the plan’s rule or answer that says so. The charge is released from that hold.',
   input: z.object({ flag_id: z.uuid().describe('The open flag.'), basis: z.enum(['plan_rule', 'plan_answer', 'not_billed']).describe('Why no authorization is needed.'), reference: z.string().trim().min(3, 'Reference is required.').max(500).describe('The rule, or who at the plan said so and when.') }),
   run: async (ctx, i) => {
-    if (!ctx.can('notes.cosign') && !ctx.can('billing.submit') && !ctx.can('setup.agency')) throw forbidden('A supervisor or billing staff clears this flag.');
+    if (!ctx.can('notes.cosign') && !ctx.can('billing.submit') && !ctx.can('setup.agency')) throw forbidden('A supervisor or biller must clear this flag.');
     const f = await getRecord(ctx, FLAG, i.flag_id); if (f.state !== 'open') throw badRequest('This flag is already settled.');
     await sysUpdate(ctx, FLAG, f.id, { state: 'cleared', basis: i.basis, reason: i.reference, cleared_on: agencyToday(ctx), cleared_by: ctx.user.id }, i.reference); const { recheckLine } = await import('../billing/lines.js'); await recheckLine(ctx, String(f.service_line_id)); return { cleared: true };
   },

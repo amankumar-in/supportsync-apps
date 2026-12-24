@@ -97,7 +97,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   const verify = () => act<{ ok: boolean; versions: Array<{ version: number; ok: boolean }>; signatures: { ok?: boolean; valid?: boolean } | null }>('verify_document', { document_id: id }).then((r) => {
     const signed = r.signatures ? (r.signatures.ok ?? r.signatures.valid) !== false : true;
     const same = r.ok && signed;
-    modal[same ? 'success' : 'error']({ title: same ? `Nothing has changed since it was ${d?.kind === 'signed' ? 'signed' : 'added'}` : 'Something has changed. Do not rely on this document, and tell your administrator.', content: same ? undefined : r.ok ? 'Technical details: the signing record does not match.' : `Technical details: the stored file of version ${r.versions.filter((v) => !v.ok).map((v) => v.version).join(', ')} no longer matches its fingerprint.` });
+    modal[same ? 'success' : 'error']({ title: same ? `Nothing has changed since it was ${d?.kind === 'signed' ? 'signed' : 'added'}` : 'Something has changed. Do not rely on this document, and tell your administrator.', content: same ? undefined : r.ok ? 'Technical details: the signing record does not match.' : `Technical details: version ${r.versions.filter((v) => !v.ok).map((v) => v.version).join(', ')} of the stored file has changed.` });
   }, (error: unknown) => void message.error(errorText(error)));
   const setLock = (kind: 'lock' | 'checkout', forHours: number | null) => run(() => act('lock_document', { document_id: id, kind, hours: forHours }), kind === 'lock' ? 'Document locked' : 'Checked out').then((ok) => { if (ok) setLocking(false); });
   // A plan form's final copy is never changed: a correction is a new version of the form, made from here or from the form.
@@ -117,7 +117,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     can('document.create') && isPdf && { key: 'arrange', label: 'Arrange pages', onClick: () => setPages('arrange') },
     can('document.create') && isPdf && { key: 'mark', label: 'Mark up', onClick: () => setPages('mark') },
     can('document.create') && isPdf && { key: 'redact', label: 'Redact', onClick: () => setPages('redact') },
-    can('document_send.create') && { key: 'send', label: 'Record a send', onClick: () => setSending('record') },
+    can('document_send.create') && { key: 'send', label: 'Record submission', onClick: () => setSending('record') },
     can('document_send.create') && isPdf && { key: 'fax', label: 'Send by fax', onClick: () => setSending('fax') },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
     ...sensitive.items, { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
@@ -129,10 +129,10 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       <Notice of={[
         planForm && { tone: 'info', title: `Final copy of a plan form, version ${planForm.version}`, why: planForm.edition ? `Edition ${planForm.edition}` : undefined, action: <><Button size="small" onClick={() => navigate(`/plan-forms/${planForm.id}`)}>Open form</Button>{correctable && <Button size="small" onClick={() => setCorrecting(true)}>Correct this form</Button>}</> },
         q.data!.newer && { tone: 'info', title: `Replaced by ${q.data!.newer.name}`, action: <Button size="small" onClick={() => onMade?.(q.data!.newer!.id)}>Open</Button> },
-        d.mismatch && { tone: 'bad', title: 'This file no longer matches its hash', why: 'Stop and tell your administrator before using it.' },
+        d.mismatch && { tone: 'bad', title: 'This file failed its integrity check', why: 'Stop and tell your administrator before using it.' },
         d.deleted_at && { tone: 'warn', title: `In trash since ${formatDate(d.deleted_at)}` },
         lock && { tone: heldByOther ? 'warn' : 'info', title: `${lock.kind === 'checkout' ? 'Checked out' : 'Locked'} by ${lock.user_id === me ? 'you' : lock.name ?? 'another user'}${lock.until ? ` until ${formatDateTime(lock.until)}` : ''}` },
-        locked && { tone: 'info', title: 'Kept as it was', why: d.lock_reason },
+        locked && { tone: 'info', title: 'Locked record', why: d.lock_reason },
       ]} />
       <Form form={form} layout="vertical" disabled={!editable} onFinish={(values) => void save(values)}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={200} disabled={!editable || locked} /></Form.Item>
@@ -260,7 +260,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       {sending && d && <SendDialog key={sending} doc={d} mode={sending} onRecord={() => setSending('record')} onClose={() => { setSending(null); void reload(); }} />}
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>
-        <label className="dx-field">Ends after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>
+        <label className="dx-field">Unlocks after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>
       </Modal>
       <Modal open={correcting} title="Correct this form" okText="Start correction" confirmLoading={busy} onCancel={() => setCorrecting(false)} okButtonProps={{ htmlType: 'submit', form: 'dx-correct' }} destroyOnHidden>
         <Form id="dx-correct" layout="vertical" requiredMark={false} onFinish={(values: { reason: string }) => void correct(values)}>

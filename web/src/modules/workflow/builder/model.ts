@@ -94,8 +94,8 @@ export function ruleWords(rule: Length, say: Say): string {
 export function completionWords(step: StepDef, { body: _body, options, words, subject }: Say): string {
   const c = step.completion;
   switch (c.mode) {
-    case 'manual': return 'A person marks it as done';
-    case 'auto': return 'Passes by itself';
+    case 'manual': return 'Marked done by staff';
+    case 'auto': return 'Completes automatically';
     case 'record_event': { const e = c.event; if (!e?.object) return 'A record that is not chosen'; const when = words.conditions(e.object, e.conditions); return `${words.typeName(e.object)} ${e.on === 'created' ? 'added' : e.on === 'updated' ? 'changed' : 'added or changed'}${when ? `, if ${when}` : ''}`; }
     case 'field_value': return words.conditions(subject, c.field) || 'A field that is not chosen';
     case 'form_signed': return `“${options?.forms.find((f) => f.key === c.form)?.name ?? 'A form that is not chosen'}” is signed`;
@@ -120,14 +120,14 @@ export function softChecks(body: WorkflowBody): Check[] {
   for (const step of body.steps) {
     if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” cannot be reached. No step, phase or starting point leads to it.` });
     const needsPerson = !step.informational && !['auto', 'timer'].includes(step.completion.mode) && (step.completion.mode === 'manual' || step.completion.allowManual);
-    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has nobody responsible, so it makes no task.` });
+    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has no one responsible, so it makes no task.` });
     if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an answer that has no name.` });
     if (!step.next.some((b) => b.kind !== 'reference') && !step.ends && !step.informational && !step.routine && body.phases.find((p) => p.key === step.phase)?.mode === 'once' && step.kind !== 'milestone') {
       out.push({ step: step.key, message: `“${step.title}” leads nowhere. Add a next step, or say that it ends the phase or the workflow.` });
     }
   }
   for (const role of body.responsibilities) {
-    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for who it is.` });
+    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for finding the person.` });
     else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” still needs to be set up.` });
   }
   const used = new Set(body.steps.map((s) => s.role).filter(Boolean));

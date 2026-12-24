@@ -51,7 +51,7 @@ function PeopleTab() {
   const byId = new Map(data.people.map((p) => [p.id, p]));
   const rows = meta.people.filter((p) => p.status === 'active' && byId.has(p.id)).map((p) => ({ ...p, ...byId.get(p.id)! }));
   const when = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-US', { timeZone: meta.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso)) : 'Never');
-  const unlock = async (p: typeof rows[number]) => { try { await act('unlock_user', { user_id: p.id }); void message.success(`${p.name} can sign in again`); void refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Not unlocked.'); } };
+  const unlock = async (p: typeof rows[number]) => { try { await act('unlock_user', { user_id: p.id }); void message.success(`${p.name} can sign in again`); void refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Couldn’t unlock.'); } };
   const signOut = (p: typeof rows[number]) => modal.confirm({ title: `Sign ${p.name} out everywhere?`, content: 'This ends all of their active sessions.', okText: 'Sign out', okButtonProps: { danger: true },
     onOk: async () => { const r = await api<{ ended: number }>(`/api/admin/users/${p.id}/sign-out`, { json: {} }); void message.success(`${r.ended} ${r.ended === 1 ? 'session' : 'sessions'} ended`); void refetch(); } });
   const reset = (p: typeof rows[number]) => modal.confirm({ title: `Reset how ${p.name} signs in?`, content: 'Their passkeys, authenticator app and backup codes stop working, and they are signed out. With single sign-on they sign in again as before.', okText: 'Reset', okButtonProps: { danger: true },

@@ -97,7 +97,7 @@ async function check(ctx: Ctx, config: FormConfig): Promise<void> {
   const fields = await fieldsFor(ctx.agency.id, kindOf(config)); const asked = questionsOf(config); const keys = asked.map((q) => q.key);
   const label = (key: string) => fields.find((f) => f.key === key)?.label ?? key;
   for (const q of asked) {
-    if (q.key !== 'source_detail' && !fields.some((f) => f.key === q.key)) throw badRequest(`${label(q.key)} cannot be on this kind of form.`);
+    if (q.key !== 'source_detail' && !fields.some((f) => f.key === q.key)) throw badRequest(`${label(q.key)} can’t be on this type of form.`);
     if (keys.filter((k) => k === q.key).length > 1) throw badRequest(`${label(q.key)} is on the form twice.`);
     if (q.showIf && (!keys.includes(q.showIf.key) || q.showIf.key === q.key || keys.indexOf(q.showIf.key) > keys.indexOf(q.key))) throw badRequest(`${label(q.key)} depends on a question that must come before it.`);
     if (q.hidden && q.required) throw badRequest(`${label(q.key)} is hidden, so it cannot be required.`);

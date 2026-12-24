@@ -33,7 +33,7 @@ export function MigrationPage() {
     <Page>
       <Head back={{ to: '/migrations', label: 'Migrations' }} title={p.name} status={<Space size={4}><StageTag stage={p.stage} />{p.kind === 'fictional' && <Tag tone="none">Fictional data</Tag>}</Space>} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} />
-      {!v.inside && <Nothing title="You are not on this migration">The privacy approver lets people into the staging area.</Nothing>}
+      {!v.inside && <Nothing title="You’re not assigned to this migration">The privacy approver grants access to the staging area.</Nothing>}
     </Page>
   );
 }

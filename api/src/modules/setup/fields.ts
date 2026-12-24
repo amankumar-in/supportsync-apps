@@ -68,10 +68,10 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
   number(c, 'maxLength', 'Maximum length', 1, type === 'text' ? 255 : 100_000); number(c, 'decimals', 'Decimals', 0, 6); number(c, 'min', 'Lowest', -1e12, 1e12, false); number(c, 'max', 'Highest', -1e12, 1e12, false);
   if (typeof c.min === 'number' && typeof c.max === 'number' && c.min > c.max) bad('max', 'Highest must not be below Lowest.');
   if (c.display !== undefined && !(DISPLAYS[type] ?? []).includes(String(c.display))) bad('display', 'Choose another way to show this kind of value.'); if (c.patternMessage !== undefined && String(c.patternMessage).trim().length > 200) bad('patternMessage', 'Message: use 200 characters or fewer.'); if (c.display === 'rating') { c.max ??= 5; number(c, 'max', 'Stars', 2, 10); drop('min', 'decimals'); } if (c.display === 'duration') { c.min ??= 0; drop('decimals'); }
-  if (c.pattern !== undefined && (String(c.pattern).length > 40 || !/[9A*]/.test(String(c.pattern)))) bad('pattern', 'Form: use 9 for a digit, A for a letter and * for either, up to 40 signs.');
+  if (c.pattern !== undefined && (String(c.pattern).length > 40 || !/[9A*]/.test(String(c.pattern)))) bad('pattern', 'Format: use 9 for a digit, A for a letter, and * for either (up to 40 characters).');
   if (c.dates !== undefined && !['not_future', 'not_past'].includes(String(c.dates))) bad('dates', 'Choose which dates are allowed.');
   if (c.after !== undefined && (c.after === key || !DATES.includes(other(c.after)?.type as FieldType))) bad('after', 'Choose another date of this record.');
-  if (c.numbering !== undefined) { const n = c.numbering as { prefix?: unknown; digits?: unknown }; const prefix = String(n.prefix ?? '').trim(); const digits = Number(n.digits ?? 4); if (prefix.length > 12 || !Number.isInteger(digits) || digits < 1 || digits > 10) bad('numbering', 'Use a beginning of up to 12 characters and 1 to 10 digits.'); c.numbering = { prefix, digits }; }
+  if (c.numbering !== undefined) { const n = c.numbering as { prefix?: unknown; digits?: unknown }; const prefix = String(n.prefix ?? '').trim(); const digits = Number(n.digits ?? 4); if (prefix.length > 12 || !Number.isInteger(digits) || digits < 1 || digits > 10) bad('numbering', 'Use a prefix of up to 12 characters and 1 to 10 digits.'); c.numbering = { prefix, digits }; }
   if (c.access !== undefined) {
     const roles = new Set((await query<{ key: string }>(`select key from role where agency_id = $1`, [ctx.agency.id])).map((r) => r.key)); const access = Object.fromEntries(Object.entries(c.access as Record<string, unknown>).filter(([, v]) => v === 'hidden' || v === 'read'));
     if (standard && Object.values(access).includes('hidden')) { const must = mustBeSeen(object, key); if (must) throw guarded('safety_fields', `${standard.label} cannot be hidden. ${must}`, 'access'); if (inItsName(object, key)) bad('access', `${standard.label} is part of the name of the record, so it cannot be hidden.`); if (standard.required) bad('access', `${standard.label} is needed by the product and cannot be hidden.`); }
@@ -90,7 +90,7 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
     const values = [...new Set((Array.isArray(w.in) ? w.in : []).filter((v) => known.includes(v)))]; if (!values.length) bad('visibleWhen', `Choose at least one answer of ${parent.label}.`); c.visibleWhen = { field: parent.key, in: values };
   }
   if (c.default !== undefined) {
-    const v = c.default; const wrong = () => bad('default', 'The default does not fit this field.');
+    const v = c.default; const wrong = () => bad('default', 'Enter a default value that’s valid for this field.');
     if (DATES.includes(type) ? !(v === '$today' && type === 'date') && !(v === '$now' && type === 'datetime') && !/^\d{4}-\d{2}-\d{2}/.test(String(v)) : type === 'user' ? v !== '$me' : NUMBERS.includes(type) ? typeof v !== 'number' : type === 'boolean' ? typeof v !== 'boolean' : ['lookup', 'json', 'tags'].includes(type) ? true : false) wrong();
     if (LISTS.includes(type)) { const list = await listOptions(ctx, String(standard?.picklist ?? c.picklist)); const values = [v].flat().map(String); if ((type === 'picklist') === Array.isArray(v) || values.some((x) => !list.some((o) => o.value === x))) wrong(); }
   }
@@ -99,7 +99,7 @@ async function checkSettings(ctx: Ctx, object: string, key: string, type: FieldT
   if (c.formula || c.rollup) {
     const env = await formulaObjects(ctx, object);
     if (c.formula) try { c.formula = toKeys(String(c.formula), env); } catch (error) { if (error instanceof FormulaError) bad('formula', error.message); throw error; }
-    if (c.rollup) { const r = c.rollup as NonNullable<FieldDef['rollup']>; if (r.filters?.some((f) => f.value === 'me' || (Array.isArray(f.value) && f.value.includes('me')) || f.field === 'member_group')) bad('rollup', 'A total is the same for everybody, so its conditions cannot name the person looking or a member group.'); }
+    if (c.rollup) { const r = c.rollup as NonNullable<FieldDef['rollup']>; if (r.filters?.some((f) => f.value === 'me' || (Array.isArray(f.value) && f.value.includes('me')) || f.field === 'member_group')) bad('rollup', 'A total’s conditions can’t refer to the current user or a member group.'); }
   }
   return c;
 }
@@ -111,7 +111,7 @@ async function tryIt(ctx: Ctx, object: string, key: string, row: CustomFieldRow 
   const field = after.objects.get(object)?.fieldMap.get(key); if (field?.problem) bad(field.rollup ? 'rollup' : 'formula', field.problem);
   for (const [k, o] of after.objects) for (const f of o.fieldMap.values()) if (f.problem && !(k === object && f.key === key) && !before.objects.get(k)?.fieldMap.get(f.key)?.problem) throw badRequest(`“${f.label}” on ${o.plural} would stop working. ${f.problem}`);
   // A worked-out field is asked for once, so that a mistake no rule foresaw is not found on the list page.
-  if (field?.sql) try { await query(`select ${field.sql('t')} from ${tableOf(object)} t where t.agency_id = $1 limit 1`, [ctx.agency.id]); } catch (error) { if (/^(22|42)/.test((error as { code?: string }).code ?? '')) bad(field.rollup ? 'rollup' : 'formula', 'This cannot be worked out for the records here. Check numbers, dates and text.'); throw error; }
+  if (field?.sql) try { await query(`select ${field.sql('t')} from ${tableOf(object)} t where t.agency_id = $1 limit 1`, [ctx.agency.id]); } catch (error) { if (/^(22|42)/.test((error as { code?: string }).code ?? '')) bad(field.rollup ? 'rollup' : 'formula', 'This formula can’t be calculated for existing records. Check numbers, dates, and text.'); throw error; }
   return field;
 }
 
@@ -281,7 +281,7 @@ function converted(v: unknown, from: FieldType, to: FieldType, c: { options: Pic
   }
 }
 async function typeChange(ctx: Ctx, object: string, key: string, to: FieldType) {
-  const row = await customRow(ctx.agency.id, object, key); if (!row) throw notFound('Field'); if (row.config.formula || row.config.rollup) throw badRequest('Change what a formula or a total gives in its settings.'); if (!TO[row.type]?.includes(to)) throw badRequest('This field cannot become that type.');
+  const row = await customRow(ctx.agency.id, object, key); if (!row) throw notFound('Field'); if (row.config.formula || row.config.rollup) throw badRequest('To change the result type of a formula or total, edit its settings.'); if (!TO[row.type]?.includes(to)) throw badRequest('This field cannot become that type.');
   const options = row.config.picklist ? await listOptions(ctx, String(row.config.picklist)) : []; const zone = ctx.agency.timezone;
   const rows = await query<{ id: string; v: unknown }>(`select id, custom->$2 as v from ${tableOf(object)} where agency_id = $1 and custom ? $2 and custom->$2 not in ('null'::jsonb, '""'::jsonb, '[]'::jsonb)`, [ctx.agency.id, key]);
   // A date kept as a moment starts at the agency's midnight of that day, which the database knows how to find.

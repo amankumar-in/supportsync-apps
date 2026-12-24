@@ -107,7 +107,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };
   else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${agencyDay(ctx, check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
   else if (check) identity = { ok: false, why: `The latest eligibility check (${agencyDay(ctx, check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
-  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and nobody has confirmed the match on the referral.', fix: eligFix };
+  else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and no one has confirmed the match on the referral.', fix: eligFix };
 
   const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);

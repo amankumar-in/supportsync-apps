@@ -25,7 +25,7 @@ import { KINDS, STATUS } from './TemplatesPage';
 interface MapRow { control: string; label?: string; rule: string; source?: string; transform?: string; on_state?: string; blank_when?: string }
 interface Template { id: string; name: string; kind: string; status: string; category: string | null; letter_use: string | null; language: string | null; body: string | null; font_size: number | null; blank_document_id: string | null; mapping: MapRow[] | null; version: number; summary: string | null; what_it_means: string | null; signing_message: string | null; lawyer_approval: string | null; translator_review: string | null; verbal_allowed: boolean | null; verbal_script: string | null; placed_fields: unknown[] | null; program_ids: string[] | null; role_ids: string[] | null }
 interface State { next: { values: Partial<Template>; starts_on: string | null; written_by_name: string | null; written_at: string } | null; versions: Array<{ version: number; created_at: string; created_by_name: string | null }>; uses: Array<{ kind: string; name: string; to: string | null }> }
-const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'A person types it' }, { value: 'attested', label: 'A reviewer ticks it' }, { value: 'never_fill', label: 'Completed by hand' }];
+const RULES = [{ value: 'mapped', label: 'From the record' }, { value: 'staff_entry', label: 'Entered manually' }, { value: 'attested', label: 'Checked by reviewer' }, { value: 'never_fill', label: 'Completed by hand' }];
 const NONE: Group[] = [];
 const DRAG = 'application/x-supportsync-field';
 
@@ -123,7 +123,7 @@ export function TemplatePage() {
               ...(sends ? [link.data?.active ? { key: 'unlink', label: 'Turn off open link', onClick: () => modal.confirm({ title: 'Turn off open link?', content: `Signed ${link.data!.used} times. The link stops working at once.`, okText: 'Turn off', onOk: () => openLink('DELETE') }) } : { key: 'link', label: 'Make open link', disabled: !forAnyone, title: forAnyone ? undefined : 'The text uses member information', onClick: () => void openLink('POST') }, { type: 'divider' as const }] : []),
               ...(next ? [{ key: 'discard', label: 'Discard draft', onClick: () => modal.confirm({ title: 'Discard this draft?', content: `Version ${q.data!.version} stays in use.`, okText: 'Discard', okButtonProps: { danger: true }, onOk: discard }) }] : []),
               ...(t.status === 'active' && !next ? [{ key: 'draft', label: 'Return to draft', onClick: () => setStatus('draft', 'Template returned to draft') }] : []),
-              ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: `${state.data?.uses.length ? `${state.data.uses.length === 1 ? 'One place uses' : `${state.data.uses.length} places use`} it: ${state.data.uses.slice(0, 5).map((u) => u.name).join(', ')}. ` : ''}New documents can’t be made from it. Documents already made stay.`, okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
+              ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: `${state.data?.uses.length ? `${state.data.uses.length === 1 ? 'One place uses' : `${state.data.uses.length} places use`} it: ${state.data.uses.slice(0, 5).map((u) => u.name).join(', ')}. ` : ''}You can’t create new documents from it. Existing documents aren’t affected.`, okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
             ] }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
             {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
@@ -158,7 +158,7 @@ export function TemplatePage() {
             {signable && (
               <>
                 <Form.Item label="Summary for the signer" required={signable} {...red('summary')}><Input.TextArea value={t.summary ?? ''} onChange={(e) => set({ summary: e.target.value })} autoSize /></Form.Item>
-                <Form.Item label="Signing meaning" required={signable} {...red('what_it_means')}><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
+                <Form.Item label="Meaning of signature" required={signable} {...red('what_it_means')}><Input.TextArea value={t.what_it_means ?? ''} onChange={(e) => set({ what_it_means: e.target.value })} autoSize /></Form.Item>
                 <Form.Item><Checkbox checked={t.verbal_allowed === true} onChange={(e) => set({ verbal_allowed: e.target.checked })}>Verbal consent allowed</Checkbox></Form.Item>
                 {t.verbal_allowed && <Form.Item label="Verbal consent script"><Input.TextArea value={t.verbal_script ?? ''} onChange={(e) => set({ verbal_script: e.target.value })} autoSize={{ minRows: 2 }} /></Form.Item>}
                 <Form.Item label="Message to signers"><Input.TextArea value={t.signing_message ?? ''} onChange={(e) => set({ signing_message: e.target.value })} autoSize /></Form.Item>
@@ -226,7 +226,7 @@ function Mapping({ template, groups, editable, onBlank, onChange }: { template: 
   }
   if (info.isLoading || file.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (info.error || file.error || !info.data || !file.data) return <Nothing title={errorText(info.error ?? file.error)} action={<Button onClick={() => setPick('')}>Choose another form</Button>} />;
-  if (info.data.plan_form) return <Nothing title={`This is the health plan form ${info.data.plan_form}`} action={<Button onClick={() => setPick('')}>Choose another form</Button>}>Plan forms are filled on the plan form pages, not mapped here.</Nothing>;
+  if (info.data.plan_form) return <Nothing title={`This is the health plan form ${info.data.plan_form}`} action={<Button onClick={() => setPick('')}>Choose another form</Button>}>Fill plan forms from the Plan forms pages.</Nothing>;
   if (!info.data.controls.length) return <Nothing title="This PDF has no boxes to fill" action={<Button onClick={() => setPick('')}>Choose another form</Button>} />;
   const all = groups.filter((g) => !g.list).flatMap((g) => g.fields.map((f) => ({ value: f.path, label: `${g.label}: ${f.label}` })));
   const sel = picked ? info.data.controls.find((c) => c.name === picked) : null;

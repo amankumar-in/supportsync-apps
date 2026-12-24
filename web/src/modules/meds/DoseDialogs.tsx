@@ -49,7 +49,7 @@ export function DoseDialog({ target, communityCare, canInject, onClose }: { targ
           <Form.Item name="at" label="Time" rules={paper ? required('Time') : []} extra={paper ? undefined : 'Leave empty to use the current time.'}><DateInput showTime /></Form.Item>
           <Form.Item name="reason" label="Reason" extra={taken ? 'Required when the dose is early, late, or a different amount.' : undefined} rules={taken || outcome === 'away' || !outcome ? [] : required('Reason')}><Input maxLength={500} /></Form.Item>
           {taken && <Form.Item name="amount" label="Amount, if different"><InputNumber min={0} className="ss-full" placeholder={String(Number(o.dose_amount))} suffix={option('med_unit', o.dose_unit)?.label ?? ''} /></Form.Item>}
-          {!taken && <><Form.Item name="notified" label="Who was told"><Input maxLength={200} /></Form.Item><Form.Item name="observed" label="What was observed"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item></>}
+          {!taken && <><Form.Item name="notified" label="Person notified"><Input maxLength={200} /></Form.Item><Form.Item name="observed" label="Observations"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item></>}
         </Form>
       )}
     </Modal>

@@ -4,6 +4,7 @@
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
+import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
 import { query } from '../../db/client.js';
@@ -27,7 +28,7 @@ import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
 registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 'A reminder I set is due', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.arrival', group: 'Calendar', label: 'A member arrives for my appointment', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.booking', group: 'Calendar', label: 'Someone books, confirms, moves or cancels online', defaults: { push: true } });
-registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an entry I am on', defaults: { push: true } });
+registerNotificationEvent({ key: 'calendar.change', group: 'Calendar', label: 'A colleague changes an event I’m on', defaults: { push: true } });
 registerNotificationEvent({ key: 'calendar.outside', group: 'Calendar', label: 'My outside calendar needs attention', defaults: { push: true } });
 const EVENT_OF: Record<string, string> = { reminder: 'calendar.reminder', arrival: 'calendar.arrival', booking: 'calendar.booking', cancellation: 'calendar.booking', calendar: 'calendar.change' };
 
@@ -123,12 +124,14 @@ export async function emailBooker(agency: AgencyRow, row: EventRow, what: 'updat
   const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true).text;
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   const join = what === 'updated' ? videoLink(row) : null;
+  const [from] = row.booking_page_id ? await query<{ slug: string }>(`select slug from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, agency.id]) : [];
+  const demo = await demoOf(agency, from?.slug, row); const mine = demo ? capital(yours(demo, es)) : es ? 'Su cita' : 'Your appointment';
   const lines = what === 'cancelled'
-    ? [es ? `Su cita del ${when} fue cancelada.` : `Your appointment on ${when} was canceled.`]
-    : [es ? `Su cita ahora es el ${when}.` : `Your appointment is now on ${when}.`, ...(join ? ['', es ? `Para entrar a la visita por video: ${join}` : `To join the video call: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`];
-  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: es ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
+    ? [es ? `${mine}${demo ? withHost(demo, es) : ''} del ${when} fue cancelada.` : `${mine}${demo ? withHost(demo, es) : ''} on ${when} was canceled.`]
+    : [es ? `${mine}${demo ? withHost(demo, es) : ''} ahora es el ${when}.` : `${mine}${demo ? withHost(demo, es) : ''} is now on ${when}.`, ...(join ? ['', es ? `Para entrar a la visita por video: ${join}` : `To join the video call: ${join}`] : []), '', es ? `Para cambiar o cancelar: ${manage}` : `To change or cancel: ${manage}`];
+  const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: demo ? calendarTitle(demo, es) : es ? 'Cita' : 'Appointment' })], { method: what === 'cancelled' ? 'CANCEL' : 'PUBLISH', now: now() });
   await queueOutbox({ agencyId: agency.id, channel: 'email', to: who.email, eventId: row.id, kind: `booking_${what === 'cancelled' ? 'canceled' : 'moved'}`, at: now(),
-    subject: what === 'cancelled' ? (es ? `Cita cancelada: ${agency.name}` : `Appointment canceled: ${agency.name}`) : es ? `Nueva hora de su cita: ${agency.name}` : `New time for your appointment: ${agency.name}`,
+    subject: demo ? (what === 'cancelled' ? `${mine} ${es ? 'fue cancelada' : 'was canceled'}: ${agency.name}` : `${es ? 'Nueva hora de' : 'New time for'} ${yours(demo, es)}: ${agency.name}`) : what === 'cancelled' ? (es ? `Cita cancelada: ${agency.name}` : `Appointment canceled: ${agency.name}`) : es ? `Nueva hora de su cita: ${agency.name}` : `New time for your appointment: ${agency.name}`,
     body: [es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`, '', ...lines].join('\n'),
     attachments: [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] });
 }

@@ -35,7 +35,7 @@ export function installMeds(): void {
     // The care of a member ends: nobody keeps giving medications to a closed case without a decision.
     if (object === 'episode' && type === 'updated' && changes.stage && record.stage === 'closed') {
       for (const o of await query<{ id: string; number: string; member_id: string }>(`select id, number, member_id from o_med_order where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('unsigned','unchecked','active','held')`, [ctx.agency.id, record.id]))
-        await createTask(ctx, { subject: `Stop ${o.number} or say who continues it`, member_id: o.member_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:closing` });
+        await createTask(ctx, { subject: `Stop ${o.number} or record who continues it`, member_id: o.member_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:closing` });
     }
   });
 }
@@ -48,7 +48,7 @@ export async function runMedsNow(agencyId: string): Promise<void> {
   for (const o of await all(ctx, MED_ORDER, [{ field: 'status', op: 'in', value: ['active', 'held'] }])) {
     const holds = (o.holds as Hold[] | null) ?? []; const held = holds.some((h) => new Date(h.from) <= at && (!h.until || new Date(h.until) > at));
     if (o.end_at && new Date(iso(o.end_at)) <= at) {
-      await sysUpdate(ctx, MED_ORDER, o.id, { status: 'completed' }, 'The order reached its end');
+      await sysUpdate(ctx, MED_ORDER, o.id, { status: 'completed' }, 'The order ended');
       if (o.medication_id) { ownChange.add(String(o.medication_id)); try { await sysUpdate(ctx, 'medication', String(o.medication_id), { status: 'stopped', stop_date: dayIn(ctx.agency.timezone, new Date(iso(o.end_at))), stop_reason: 'Course completed' }, `Medication order ${o.number}`); } finally { ownChange.delete(String(o.medication_id)); } }
     } else if (held !== (o.status === 'held')) await sysUpdate(ctx, MED_ORDER, o.id, { status: held ? 'held' : 'active' }, held ? 'Hold began' : 'Hold ended');
   }

@@ -66,7 +66,7 @@ export function readCsv(text: string, tz: string): FileRow[] {
     const to = get('endTime') ? readTime(get('endTime')) : null; if (get('endTime') && !to) return bad(`End Time "${get('endTime')}" is not a time.`);
     const moment = (day: string, t: { h: number; mi: number }) => { const [y, m, d] = day.split('-').map(Number); return fromLocal({ y: y!, m: m!, d: d!, h: t.h, mi: t.mi, s: 0 }, tz); };
     const start = moment(startDate, from); const end = to ? moment(endDate, to) : new Date(start.getTime() + 3_600_000);
-    if (end <= start) return bad('The end is not after the start.');
+    if (end <= start) return bad('End must be after start.');
     return { line, title, problem: null, item: { ...base, allDay: false, start, end, startDate: null, endDate: null } };
   });
 }

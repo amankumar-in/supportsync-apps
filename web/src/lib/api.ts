@@ -95,7 +95,7 @@ export async function apiStream<T>(path: string, json: unknown, onEvent: (event:
   const reader = response.body?.getReader(); if (!reader) return;
   const decoder = new TextDecoder(); let rest = '';
   for (;;) {
-    const { done, value } = await reader.read().catch(() => { throw new ApiError(0, 'offline', 'The connection was lost. The assistant may still be working. Open the conversation again to see.'); });
+    const { done, value } = await reader.read().catch(() => { throw new ApiError(0, 'offline', 'Connection lost. The assistant may still be working. Reopen the conversation to check.'); });
     if (done) break;
     rest += decoder.decode(value, { stream: true }); const parts = rest.split('\n\n'); rest = parts.pop() ?? '';
     for (const part of parts) for (const line of part.split('\n')) if (line.startsWith('data:')) { try { onEvent(JSON.parse(line.slice(5)) as T); } catch { /* a line that is not an event */ } }

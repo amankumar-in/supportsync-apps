@@ -34,7 +34,7 @@ export function StatusRules({ settings, save }: { settings: AgencySchedulingSett
           <Space.Compact key={o.value} className="ss-full"><SaveOnBlurInput label={`Name of ${o.label}`} required maxLength={60} value={o.label} onSave={(t) => void rename(o.value, { label: t })} />{colorSelect(o.color, (c) => void rename(o.value, { color: c }), o.label)}</Space.Compact>
         ))}</div>
       </Row>
-      <Row label="Agency statuses" help="Each one counts as the status it stands on, in steps, reports and billing." top stack>
+      <Row label="Agency statuses" help="Each custom status behaves like its base status in steps, reports, and billing." top stack>
         <div className="cals-own-statuses">
           {own.map((s, i) => (
             <div key={s.key} className="cals-own-status">

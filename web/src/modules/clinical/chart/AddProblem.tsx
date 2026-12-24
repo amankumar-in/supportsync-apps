@@ -17,7 +17,7 @@ export function AddProblem({ memberId, release, onClose, onSaved }: { memberId: 
     <Drawer open size={520} className="ss-form-drawer" title="Add problem" onClose={onClose} footer={<div className="hr-foot"><span /><span><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Add problem</Button></span></div>}>
       <Form form={form} layout="vertical" initialValues={{ kind: 'diagnosis', source: 'member' }} onFinish={(v) => void save(v)} scrollToFirstError>
         <Form.Item label="Diagnosis" htmlFor="hr-find" extra={release}>
-          <Select id="hr-find" allowClear value={picked?.code} placeholder="Search by code or words" showSearch={{ filterOption: false, onSearch: setTerm }} loading={q.isFetching} notFoundContent={term.trim().length < 2 ? null : q.isFetching ? 'Searching…' : 'No matching codes'}
+          <Select id="hr-find" allowClear value={picked?.code} placeholder="Search by code or description" showSearch={{ filterOption: false, onSearch: setTerm }} loading={q.isFetching} notFoundContent={term.trim().length < 2 ? null : q.isFetching ? 'Searching…' : 'No matching codes'}
             options={(picked && !found.some((f) => f.code === picked.code) ? [picked, ...found] : found).map((r) => ({ value: r.code, label: `${r.code} ${r.description}${r.billable ? '' : ' (not billable)'}` }))}
             onChange={(code: string | undefined) => { const one = [...found, ...(picked ? [picked] : [])].find((r) => r.code === code) ?? null; setPicked(one); if (one) form.setFieldsValue({ description: one.description }); }} />
         </Form.Item>

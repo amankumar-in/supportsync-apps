@@ -59,7 +59,7 @@ export async function assertFosterOn(ctx: HookContext): Promise<void> {
   const [row] = await ctx.query<{ on: boolean }>(`select coalesce((settings->'foster'->>'on')::boolean, false) as on from agency where id = $1`, [ctx.agencyId]);
   if (!row?.on) throw badRequest('Foster care is off for this agency. An administrator turns it on in Admin.');
 }
-const kept = (label: string, instead: string): ObjectHooks['beforeDelete'] => () => { throw badRequest(`${An(label)} is kept for the licensing file and cannot be deleted. ${instead}`); };
+const kept = (label: string, instead: string): ObjectHooks['beforeDelete'] => () => { throw badRequest(`You can’t delete a ${label}. It’s part of the licensing file. ${instead}`); };
 /** Rows changed through their own steps: once closed, a person cannot type over them. */
 const viaSteps = (label: string, closed: (r: RecordRow) => boolean, instead: string, more?: ObjectHooks['beforeSave']): ObjectHooks => ({
   beforeSave: async (ctx, next, existing) => {
@@ -110,7 +110,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Person', columns: 2, fields: ['home_id', 'role', 'first_name', 'last_name', 'date_of_birth', 'child_of_home', 'phone', 'email', 'drives', 'lived_elsewhere', 'since', 'left_on'] }],
   listColumns: ['first_name', 'last_name', 'role', 'date_of_birth', 'phone', 'left_on'], ownAccessRule: true, rowFilter: withHome,
-  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); if (existing && next.home_id && next.home_id !== existing.home_id) throw badRequest('A person stays with the home they were added to. Add them to the other home instead.'); }, beforeDelete: kept('household member', 'Enter the date they left the home instead.') },
+  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); if (existing && next.home_id && next.home_id !== existing.home_id) throw badRequest('A person can’t be moved between homes. Add them to the other home instead.'); }, beforeDelete: kept('household member', 'Enter the date they left the home instead.') },
 });
 
 defineObject({
@@ -204,7 +204,7 @@ defineObject({
   description: 'Homes asked about a placement request', nameTemplate: '{home_id}',
   fields: [
     ref('request_id', 'Placement request', 'foster_request', { required: true, readOnly: true }), ref('member_id', 'Member', 'member', { required: true, readOnly: true }), ref('home_id', 'Home', 'foster_home', { required: true, readOnly: true }), pick('status', 'Answer', 'foster_offer_status', { required: true, default: 'asked', readOnly: true }),
-    datetime('asked_at', 'Asked', { readOnly: true }), user('asked_by', 'Asked by', { readOnly: true }), datetime('answered_at', 'Answered', { readOnly: true }), pick('decline_reason', 'Decline reason', 'foster_decline_reason', { readOnly: true }), area('conflicts', 'Conflicts', { readOnly: true }), area('override_reason', 'Reason for asking anyway', { readOnly: true }), area('note', 'Note', { readOnly: true }),
+    datetime('asked_at', 'Asked', { readOnly: true }), user('asked_by', 'Requested by', { readOnly: true }), datetime('answered_at', 'Answered', { readOnly: true }), pick('decline_reason', 'Decline reason', 'foster_decline_reason', { readOnly: true }), area('conflicts', 'Conflicts', { readOnly: true }), area('override_reason', 'Reason for asking anyway', { readOnly: true }), area('note', 'Note', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Contact', columns: 2, fields: ['request_id', 'home_id', 'status', 'asked_at', 'asked_by', 'answered_at', 'decline_reason', 'conflicts', 'override_reason', 'note'] }],
   listColumns: ['home_id', 'status', 'asked_at', 'asked_by', 'answered_at', 'decline_reason'], defaultSort: { field: 'asked_at', dir: 'desc' },
@@ -260,7 +260,7 @@ defineObject({
   listColumns: ['number', 'type', 'start_at', 'status', 'worker_id', 'place'], defaultSort: { field: 'start_at', dir: 'desc' },
   // A visit about a child is part of the child's record and follows the caseload; a visit about the home follows the home.
   rowFilter: (ctx, p) => { const home = withHome(ctx, p); return home ? `(t.member_id is not null or ${home})` : null; },
-  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); const { checkVisit } = await import('../modules/foster/checks.js'); await checkVisit(ctx, next, existing); }, beforeDelete: (_ctx, r) => { if (r.status === 'held') throw badRequest('A visit that was held is kept for the record and cannot be deleted.'); } },
+  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); const { checkVisit } = await import('../modules/foster/checks.js'); await checkVisit(ctx, next, existing); }, beforeDelete: (_ctx, r) => { if (r.status === 'held') throw badRequest('You can’t delete a completed visit. It’s part of the record.'); } },
 });
 
 defineObject({
@@ -323,5 +323,5 @@ defineObject({
 
 // Lists used only by steps.
 list('foster_update_reason', 'Update reason', [c('due', '24-month update'), c('change', 'Significant change in the home'), c('moved', 'The family moved')], true);
-list('foster_end_type', 'How the approval ended', [c('surrendered', 'Surrendered by the family'), c('forfeited', 'Forfeited'), c('rescinded', 'Rescinded by the agency')], true);
+list('foster_end_type', 'Reason approval ended', [c('surrendered', 'Surrendered by the family'), c('forfeited', 'Forfeited'), c('rescinded', 'Rescinded by the agency')], true);
 list('foster_plan_decision', 'Review decision', [c('keep', 'Keep or change the plan'), c('dismiss', 'Dismiss the plan')], true);

@@ -73,7 +73,7 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
         </Form.Item>
         <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={categories} /></Form.Item>
         {category === 'note_template' && (
-          <Form.Item name="note_types" label="Note types" extra="Empty applies to all note types.">
+          <Form.Item name="note_types" label="Note types" extra="Leave blank to apply to all note types.">
             <Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(picklist('note_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
           </Form.Item>
         )}

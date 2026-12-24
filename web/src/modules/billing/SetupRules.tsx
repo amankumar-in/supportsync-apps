@@ -20,14 +20,14 @@ import { datesOf, None, PanelForm, SetupPage, useSetupSave } from './setupShared
 interface Rule extends RecordRow { payer_id: string; contract_id: string | null; kind: string; report_as: string | null; service_code: string | null; contact_method: string | null; applies_to: string | null; place_of_service: string | null; modifiers: string | null; status: string; confirmed_by_name: string | null; confirmed_on: string | null; effective_from: string; effective_to: string | null; source: string | null; notes: string | null; days: number | null }
 /** What each kind asks for: the fields of its form, the answers it allows and, where the name alone is not enough, what it decides. */
 const KINDS: Record<string, { fields: string[]; allowed?: string[]; help?: string }> = {
-  rendering_provider: { fields: ['report_as', 'service_code'], allowed: ['person', 'billing_only'], help: 'Who stands on the claim line as the one who gave the service.' },
+  rendering_provider: { fields: ['report_as', 'service_code'], allowed: ['person', 'billing_only'], help: 'Rendering provider shown on the claim line.' },
   no_npi: { fields: ['report_as', 'service_code'], allowed: ['billing_only', 'supervisor', 'hold'], help: 'What is reported when the staff member has no NPI.' },
   incident_to: { fields: ['report_as', 'applies_to', 'service_code'], allowed: ['person', 'supervisor', 'person_and_supervisor'], help: 'Who is reported when a practitioner without a full license gives the service.' },
-  taxonomy: { fields: ['report_as'], allowed: ['both', 'billing', 'rendering', 'none'], help: 'Which taxonomy codes stand on the claim.' },
+  taxonomy: { fields: ['report_as'], allowed: ['both', 'billing', 'rendering', 'none'], help: 'Taxonomy codes reported on the claim.' },
   telehealth_video: { fields: ['place_of_service', 'modifiers', 'service_code'] }, telehealth_audio: { fields: ['place_of_service', 'modifiers', 'service_code'] },
   place_of_service: { fields: ['contact_method', 'place_of_service', 'service_code'], help: 'The place of service for one contact method.' },
   required_modifier: { fields: ['modifiers', 'service_code'], help: 'Modifiers that are added to every line, or to one code.' },
-  code_choice: { fields: ['report_as'], allowed: ['per_15', 'per_day_code'], help: 'Which code is used where the state allows two.' }, abn: { fields: ['service_code'], help: 'An advance notice must be on file before the service is billed.' },
+  code_choice: { fields: ['report_as'], allowed: ['per_15', 'per_day_code'], help: 'Code to use when the state allows two.' }, abn: { fields: ['service_code'], help: 'An advance notice must be on file before the service is billed.' },
   referring_provider: { fields: ['service_code'], help: 'A charge without a referring provider is held.' },
   filing_alert: { fields: ['days'], help: 'How long before the last day to file a charge or claim is shown as near its deadline. Without a rule, the agency’s own number counts.' },
   no_response: { fields: ['days'], help: 'After how long a sent claim without a decision is followed up. Without a rule, the agency’s own number counts.' },

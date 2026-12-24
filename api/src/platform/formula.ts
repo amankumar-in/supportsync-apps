@@ -20,7 +20,7 @@ export const FUNCTIONS: typeof SHARED = {
   ADDMONTHS: { min: 2, max: 2, rowOnly: true, help: 'ADDMONTHS(date, number of months)' },
   INCLUDES: { min: 2, max: 2, rowOnly: true, help: 'INCLUDES(field, "value") is true when a field with several values holds this one' },
   RIGHT: { min: 2, max: 2, rowOnly: true, help: 'RIGHT(text, number of characters)' },
-  TRIM: { min: 1, max: 1, rowOnly: true, help: 'TRIM(text) takes away spaces at both ends' },
+  TRIM: { min: 1, max: 1, rowOnly: true, help: 'TRIM(text) removes spaces at both ends' },
 };
 export function parseFormula(text: string): Node {
   try { return parse(text, FUNCTIONS); } catch (error) { const said = (error as Error).message.replace(/^Formula: /, ''); throw new FormulaError(said[0]!.toUpperCase() + said.slice(1)); }
@@ -105,7 +105,7 @@ export function compileFormula(tree: Node, env: FormulaEnv, alias = 't'): { kind
   /** The answers of IF and COALESCE must be of one kind. */
   const oneKind = (list: Val[]): Val[] => {
     const plain = list.map((v) => (v.kind === 'choice' ? { kind: 'text' as const, sql: words(v) } : v)); const kinds = [...new Set(plain.filter((v) => v.kind !== 'blank').map((v) => v.kind))];
-    if (!kinds.length) fail('One of the values must not be BLANK.'); if (kinds.length > 1 && !kinds.every(isDay)) fail(`The values must be of one kind, not ${WORD[kinds[0]!]} and ${WORD[kinds[1]!]}.`);
+    if (!kinds.length) fail('One of the values must not be BLANK.'); if (kinds.length > 1 && !kinds.every(isDay)) fail(`The values must be the same type, not ${WORD[kinds[0]!]} and ${WORD[kinds[1]!]}.`);
     const kind = kinds.length > 1 ? 'date' : kinds[0]!; return plain.map((v) => ({ kind, sql: v.kind === 'blank' ? 'null' : kind === 'date' ? day(v) : v.sql }));
   };
   const go = (node: Node): Val => {

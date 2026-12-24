@@ -75,7 +75,7 @@ describe.skipIf(!url)('required reports', () => {
     const [p] = await db.query<{ id: string }>(`select id from required_report_period where report_id = $1 and period_start = '2026-01-01'`, [id]); await expect(act('send_required_report_for_approval', { id: p!.id })).rejects.toThrow(/Summary is empty/);
     await act('save_required_report_text', { id: p!.id, section: 'summary', text: 'We served {{served}} members.' }); await act('send_required_report_for_approval', { id: p!.id });
     await kase({ enrolled_on: '2026-01-03' }, [['2026-01-04']]); expect((await act('get_required_report', { id: p!.id })).figures.rows.find((x: any) => x.key === 'served').now).toBe(1);
-    await expect(act('decide_required_report', { id: p!.id, approve: true })).rejects.toThrow(/someone else/); await act('decide_required_report', { id: p!.id, approve: true }, second);
+    await expect(act('decide_required_report', { id: p!.id, approve: true })).rejects.toThrow(/The preparer can’t approve their own report/); await act('decide_required_report', { id: p!.id, approve: true }, second);
     await expect(act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal' })).rejects.toThrow(/Proof is required/); await act('record_required_report_sent', { id: p!.id, sent_on: '2026-04-20', how: 'portal', reference: 'ZZ-100' }); expect((await act('list_required_reports', {})).sent.find((x: any) => x.key === p!.id)).toMatchObject({ sent_on: '2026-04-20', status: { text: 'Sent' } });
     // The fixed copy of the approved version is on the page.
     const one = await act('get_required_report', { id: p!.id }); expect(one.sent).toMatchObject({ on: '2026-04-20', proof: 'ZZ-100' }); expect(one.copy_id).toMatch(/^[0-9a-f-]{36}$/);

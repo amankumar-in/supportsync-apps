@@ -146,7 +146,7 @@ export async function search(c: Caller, type: string, input: Record<string, unkn
   }
   else {
     const given = (p.patient ?? p.subject)?.[0]?.replace(/^.*Patient\//, ''); if (given) { if (!isUuid(given)) throw none('Patient'); if (c.onlyMember && given !== c.onlyMember) throw refused(); memberId = given; }
-    if (!memberId) throw new FhirError(400, 'required', 'Give the patient to search for.'); rows = await resourcesFor(c, type, memberId); if (p._id) rows = rows.filter((r) => p._id!.some((v) => v.split(',').includes(r.id!)));
+    if (!memberId) throw new FhirError(400, 'required', 'Enter a patient to search for.'); rows = await resourcesFor(c, type, memberId); if (p._id) rows = rows.filter((r) => p._id!.some((v) => v.split(',').includes(r.id!)));
     for (const [k, v] of Object.entries(p)) if (PARAMS[type].includes(k) && k !== '_id') rows = rows.filter((r) => matches(r, k, v));
   }
   const total = rows.length; const shown = rows.slice((page - 1) * count, page * count); const o = await optionsFor(c, memberId ?? ''); const link = (n: number) => `${c.base}/${type}?${new URLSearchParams([...Object.entries(p).filter(([k]) => k !== '_page').flatMap(([k, vs]) => vs.map((v) => [k, v] as [string, string])), ['_page', String(n)]])}`;
@@ -161,7 +161,7 @@ async function searchPatients(c: Caller, p: Params): Promise<Resource[]> {
   if (!p._id && !id && !((p.family || p.name) && p.birthdate)) throw new FhirError(400, 'required', 'Search with an identifier, or with a name and birth date.');
   const values: unknown[] = [c.agency.id]; const add = (v: unknown) => `$${values.push(v)}`; const where = ['agency_id = $1', 'deleted_at is null'];
   if (p._id) where.push(`id = any(${add(p._id.flatMap((v) => v.split(',')).filter(isUuid))}::uuid[])`); if (id) where.push(`(upper(number) = upper(${add(id)}) or upper(cin) = upper($${values.length}))`); if (p.birthdate) where.push(`date_of_birth = ${add(p.birthdate[0]!.replace(/^eq/, ''))}::date`);
-  if (p.birthdate && !/^(eq)?\d{4}-\d{2}-\d{2}$/.test(p.birthdate[0]!)) throw new FhirError(400, 'value', 'Give the whole birth date.');
+  if (p.birthdate && !/^(eq)?\d{4}-\d{2}-\d{2}$/.test(p.birthdate[0]!)) throw new FhirError(400, 'value', 'Enter the full birth date.');
   if (p.family) where.push(`starts_with(lower(last_name), ${add(flat(p.family))})`); if (p.given) where.push(`starts_with(lower(first_name), ${add(flat(p.given))})`); if (p.name) where.push(`(starts_with(lower(last_name), ${add(flat(p.name))}) or starts_with(lower(first_name), $${values.length}) or lower(first_name || ' ' || last_name) = $${values.length})`);
   if (p.gender) where.push(`sex_at_birth = ${add(({ female: 'F', male: 'M' } as Record<string, string>)[p.gender[0]!] ?? 'U')}`);
   const out: Resource[] = [];

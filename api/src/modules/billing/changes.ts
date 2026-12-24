@@ -32,7 +32,7 @@ async function impactOf(ctx: Ctx, object: string, record: Row | null, values: Ro
     const [f] = await query<{ open: number; claims: number }>(
       `select count(*) filter (where claim_id is null and status in ('ready', 'held', 'encounter_only'))::int as open, count(*) filter (where claim_id is not null and status = 'on_claim')::int as claims
          from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2 and ($3::text is null or service_code = $3)`, [ctx.agency.id, effective, code]);
-    return { open: f?.open ?? 0, onClaims: f?.claims ?? 0, note: 'Only when the agency bills its own fee schedule. Charges already submitted keep the values they were sent with.' };
+    return { open: f?.open ?? 0, onClaims: f?.claims ?? 0, note: 'Only if the agency bills from its own fee schedule. Submitted charges keep their original values.' };
   }
   if (!contractId && !payerId) return { open: 0, onClaims: 0, note: object === 'billing_provider' ? 'Every claim not yet approved uses the new details.' : null };
   const where = contractId ? 'contract_id = $2' : 'payer_id = $2';
@@ -52,13 +52,13 @@ function describe(object: string, action: string, record: Row | null, values: Ro
 
 /** Stages a change. Fails if it changes nothing under change control. */
 export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<RecordRow> {
-  if (!PROTECTED[input.object]) throw badRequest('This record is not under change control.');
+  if (!PROTECTED[input.object]) throw badRequest('This record doesn\'t require change approval.');
   const source = (input.sourceReference ?? '').trim();
   if (!source && !input.sourceDocumentId) throw badRequest('Name the source document and page for this change (for example “Contract amendment 2, page 4”), or attach the document.');
   const record = input.recordId ? await getRecord(ctx, input.object, input.recordId, { system: true }) : null;
   const values = { ...(input.values ?? {}) };
   for (const k of Object.keys(values)) if (k.startsWith('_')) delete values[k];
-  if (input.action === 'update' && record && !protectedChanges(input.object, values, record).length) throw badRequest('Nothing under change control was changed.');
+  if (input.action === 'update' && record && !protectedChanges(input.object, values, record).length) throw badRequest('No changes were made to records that require approval.');
   const effective = input.effectiveDate ?? (DATED.includes(input.object) ? String(values.effective_from ?? record?.effective_from ?? today(ctx)).slice(0, 10) : today(ctx));
   if (DATED.includes(input.object) && input.action !== 'delete') {
     const ends = values.effective_to !== undefined ? values.effective_to : record?.effective_to;
@@ -79,7 +79,7 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
 /** A second person approves: the change is applied as the system, and the request records who and when. */
 export async function approveChange(ctx: Ctx, changeId: string, note?: string | null): Promise<RecordRow> {
   const change = await get(ctx, 'billing_change', changeId);
-  if (change.status !== 'pending') throw badRequest('This change was already decided.');
+  if (change.status !== 'pending') throw badRequest('This change was already approved or denied.');
   if (change.requested_by === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('You asked for this change, so someone else must approve it.');
   const object = String(change.object_key);
   const values = { ...((change.after ?? {}) as Row), [SYSTEM]: true };
@@ -116,7 +116,7 @@ export async function approveChange(ctx: Ctx, changeId: string, note?: string | 
 
 export async function rejectChange(ctx: Ctx, changeId: string, note: string): Promise<RecordRow> {
   const change = await get(ctx, 'billing_change', changeId);
-  if (change.status !== 'pending') throw badRequest('This change was already decided.');
+  if (change.status !== 'pending') throw badRequest('This change was already approved or denied.');
   const withdrawing = change.requested_by === ctx.user.id;
   return update(ctx, 'billing_change', changeId, { status: withdrawing ? 'withdrawn' : 'rejected', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: note.slice(0, 500) });
 }
@@ -138,7 +138,7 @@ export async function requestSinglePersonException(ctx: Ctx, reason: string) {
 
 export async function approveSinglePersonException(ctx: Ctx) {
   const current = billingSettings(ctx).singlePersonException;
-  if (current.status !== 'requested') throw badRequest('Nobody has asked to turn on the single-person exception.');
+  if (current.status !== 'requested') throw badRequest('No one has asked to turn on the single-person exception.');
   if (current.requestedBy === ctx.user.id) throw forbidden('You asked for the exception, so someone else must approve it.');
   const saved = await saveBillingSettings(ctx, { singlePersonException: { ...current, status: 'on', approvedBy: ctx.user.id, approvedByName: ctx.user.name, approvedAt: now().toISOString() } });
   await logBilling(ctx, `Single-person exception turned on: asked by ${current.requestedByName ?? 'someone'}, approved by ${ctx.user.name}. Reason: ${current.reason ?? ''}`.slice(0, 500), 'agency', ctx.agency.id);

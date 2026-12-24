@@ -172,7 +172,7 @@ export async function postMessage(ctx: Ctx, channelId: string, input: { body: st
   if (input.parentId) {
     const parent = await query<{ parent_id: string | null }>(`select parent_id from chat_message where id = $1 and channel_id = $2`, [input.parentId, channelId]);
     if (!parent[0]) throw notFound('Message');
-    if (parent[0].parent_id) throw badRequest('Reply in the thread’s first message.');
+    if (parent[0].parent_id) throw badRequest('Reply to the first message in the thread.');
   }
   // Whoever left the agency reads nothing any more.
   const members = await query<{ user_id: string; muted: boolean; here: boolean }>(`select cm.user_id, cm.muted, exists (select 1 from membership ms where ms.agency_id = cm.agency_id and ms.user_id = cm.user_id and ms.status = 'active') as here from chat_member cm where cm.channel_id = $1 and cm.user_id <> $2`, [channelId, ctx.user.id]);
@@ -210,7 +210,7 @@ export async function editMessage(ctx: Ctx, id: string, patch: { body?: string; 
     const users = new Set(reactions[emoji] ?? []);
     if (users.has(ctx.user.id)) users.delete(ctx.user.id); else users.add(ctx.user.id);
     if (users.size) reactions[emoji] = [...users]; else delete reactions[emoji];
-    if (Object.keys(reactions).length > 20) throw badRequest('This message has enough different reactions.');
+    if (Object.keys(reactions).length > 20) throw badRequest('This message has too many different reactions.');
     await query(`update chat_message set reactions = $2 where id = $1`, [id, JSON.stringify(reactions)]);
     return;
   }

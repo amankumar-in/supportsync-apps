@@ -131,7 +131,7 @@ function RemoveDialog({ row, label, onClose }: { row: Row; label: (t: string) =>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ tags: row.tags.length === 1 ? row.tags : [] }}>
         <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={row.tags.map((t) => ({ value: t, label: label(t) }))} /></Form.Item>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
-        <Alert type="info" showIcon title="Without a tag, everybody who may see restricted information on this member can open the record." />
+        <Alert type="info" showIcon title="Without a tag, everyone who may see restricted information on this member can open the record." />
       </Form>
     </Modal>
   );

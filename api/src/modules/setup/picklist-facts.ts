@@ -9,10 +9,10 @@ export const RENAMED_ONLY = ['episode_stage'];
 export const LOCK_LISTS = [...STANDARD, ...MEDI_CAL, ...LAW];
 export function lockReason(key: string): string {
   if (RENAMED_ONLY.includes(key)) return 'Health plans and the state count cases by these stages, so none can be added, removed, moved or skipped.';
-  if (STANDARD.includes(key)) return 'These values come from a national standard. Claims, files and forms carry them as they are.';
-  if (MEDI_CAL.includes(key)) return 'These values come from the Medi-Cal program. Reports and health plan files carry them as they are.';
+  if (STANDARD.includes(key)) return 'These values come from a national standard and can’t be changed.';
+  if (MEDI_CAL.includes(key)) return 'These values come from Medi-Cal and can’t be changed.';
   if (LAW.includes(key)) return 'These values follow federal and state law.';
-  return 'SupportSync decides its next steps from these values, so they are the same in every agency.';
+  return 'SupportSync uses these values to drive workflows, so they can’t be changed.';
 }
 
 /** Screens that offer a list outside the fields of a record. Their values cannot be counted, so a value there is deactivated and never deleted. */

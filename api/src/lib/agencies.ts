@@ -22,7 +22,7 @@ async function addRole(agencyId: string, template: (typeof roleTemplates)[number
 
 export async function createAgency(input: { name: string; slug: string; timezone?: string; legalName?: string; npi?: string }): Promise<{ id: string; roles: Record<string, string> }> {
   const exists = await query(`select 1 from agency where slug = $1`, [input.slug]);
-  if (exists.length) throw conflict('An agency with this web address name already exists.');
+  if (exists.length) throw conflict('This web address name is already in use.');
   const at = now();
   const [agency] = await query<{ id: string }>(
     `insert into agency (name, slug, legal_name, npi, timezone, settings, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id`,
@@ -42,7 +42,7 @@ export async function addUserToAgency(input: { agencyId: string; roleId: string;
   const email = input.email.trim().toLowerCase();
   let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [email]);
   if (!user) {
-    if (!input.password) throw conflict('A password is needed for a new person.');
+    if (!input.password) throw conflict('Password is required for a new user.');
     const problem = await passwordProblem(input.password, { name: input.name, email });
     if (problem) throw badRequest(problem);
     const created = await auth.api.signUpEmail({ body: { name: input.name, email, password: input.password } });

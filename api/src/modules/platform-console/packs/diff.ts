@@ -82,7 +82,7 @@ export type RollbackDecision = { ok: true; action: 'remove' | 'restore' } | { ok
  * because restoring would silently throw that later change away.
  */
 export function rollbackDecision(entry: SnapshotEntry, current: PackItem | null): RollbackDecision {
-  if (!current) return entry.action === 'added' ? { ok: false, reason: 'It was already removed after the install.' } : { ok: false, reason: 'It was removed after the install, so there is nothing to restore over.' };
+  if (!current) return entry.action === 'added' ? { ok: false, reason: 'It was already removed after the install.' } : { ok: false, reason: 'It was removed after the install, so there’s nothing to roll back.' };
   if (hashOf(comparable(current)) !== entry.afterHash) return { ok: false, reason: 'It was changed again after this install. Rolling back would lose that change.' };
   return { ok: true, action: entry.action === 'added' ? 'remove' : 'restore' };
 }

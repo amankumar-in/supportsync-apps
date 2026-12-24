@@ -127,7 +127,7 @@ export function ReferralPage() {
   const acceptBlocked = !d.member ? 'Link a member first.' : d.missing.length ? `Missing: ${d.missing.map((m) => m.label).join(', ')}.` : '';
 
   const facts = [`${String(r.number)} · Received ${formatDateTime(String(r.received_at))} (${fromNow(String(r.received_at))})`,
-    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'nobody'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'nobody'}`,
+    `Owner: ${r.owner_id ? personName(String(r.owner_id)) : 'no one'}`, `Backup: ${r.backup_owner_id ? personName(String(r.backup_owner_id)) : 'no one'}`,
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
     r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
   const items = editable ? [
@@ -137,7 +137,7 @@ export function ReferralPage() {
     aiOn && !r.sensitive_tags && { key: 'read', label: 'Fill from referral text', onClick: () => setReading(true) },
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
-    r.status === 'waitlisted' && { key: 'unlist', label: 'Take off the waitlist', onClick: () => setDialog('unlist') },
+    r.status === 'waitlisted' && { key: 'unlist', label: 'Remove from waitlist', onClick: () => setDialog('unlist') },
     Boolean(r.service_key) && services.length > 1 && can('referral.create') && { key: 'services', label: 'Add other services', onClick: () => setDialog('services') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     ...sensitive.items,
@@ -204,7 +204,7 @@ export function ReferralPage() {
                 <Typography.Paragraph type="secondary">Row {d.source.row} · <Link to={`/exchange/files/${d.source.fileId}`}>{d.source.fileNumber}</Link> · Received {formatDateTime(d.source.receivedAt)}</Typography.Paragraph>
                 <Descriptions size="small" column={1} className="ri-raw" items={Object.entries(d.source.raw).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => ({ key: k, label: k, children: String(v) }))} />
               </>
-            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}{r.arrived_by === 'web_form' ? 'Sent through the website form' : `Entered by hand${r.created_by ? ` by ${personName(String(r.created_by))}` : ''}`} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
+            ) : <Typography.Paragraph type="secondary">{option('referral_origin', r.origin)?.label ? `Origin: ${option('referral_origin', r.origin)!.label}. ` : ''}{r.arrived_by === 'web_form' ? 'Sent through the website form' : `Entered manually${r.created_by ? ` by ${personName(String(r.created_by))}` : ''}`} on {formatDateTime(String(r.created_at))}.</Typography.Paragraph>}
           </section>
           <section className="ri-card" aria-label="Deadlines">
             <Typography.Title level={5}>Deadlines</Typography.Title>
@@ -280,11 +280,11 @@ export function ReferralPage() {
         <Segmented block vertical value={String(r.status)} options={(picklist('referral_status')?.options ?? []).filter((o) => !CLOSED.includes(o.value) && o.value !== 'waitlisted').map((o) => ({ value: o.value, label: o.label }))}
           onChange={(v) => void act('Status changed', () => api(`/api/o/referral/${id}`, { method: 'PATCH', json: { status: v } }))} />
       </Modal>
-      <Modal title={dialog === 'unlist' ? 'Take off the waitlist' : 'Put on the waitlist'} open={dialog === 'waitlist' || dialog === 'unlist'} onCancel={() => setDialog(null)} destroyOnHidden
+      <Modal title={dialog === 'unlist' ? 'Remove from waitlist' : 'Put on the waitlist'} open={dialog === 'waitlist' || dialog === 'unlist'} onCancel={() => setDialog(null)} destroyOnHidden
         okText={dialog === 'unlist' ? 'Take off' : 'Put on the waitlist'} okButtonProps={{ disabled: !text.trim() || (dialog === 'waitlist' && !priority) }} confirmLoading={busy}
-        onOk={() => void act(dialog === 'unlist' ? 'Taken off the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
+        onOk={() => void act(dialog === 'unlist' ? 'Removed from the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
         <Space orientation="vertical" className="ss-full">
-          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher is served first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
+          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher numbers go first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
           <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} placeholder="Why" aria-label="Why" />
         </Space>
       </Modal>

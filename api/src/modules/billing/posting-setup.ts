@@ -26,7 +26,7 @@ export async function postingActions(ctx: Ctx, payerId: unknown): Promise<(reaso
   const by = new Map(list.map((r) => [r.reason, r.action])); return (reason) => by.get(reason) ?? null;
 }
 
-export const ACTION_WORDS: Record<PostingAction, string> = { contractual: 'post as a contractual adjustment', case_rate: 'post as paid under the case rate', member: 'leave it with the member or the next payer', denial: 'send it to the denials', ignore: 'ignore it' };
+export const ACTION_WORDS: Record<PostingAction, string> = { contractual: 'post as a contractual adjustment', case_rate: 'post as paid under the case rate', member: 'leave it with the member or the next payer', denial: 'Send to Denials', ignore: 'ignore it' };
 const about = (r: Row, payer: string | null) => `${String(r.reason)} from ${payer ?? 'every payer'}: ${ACTION_WORDS[r.action as PostingAction]}`;
 const payerName = async (ctx: Ctx, id: unknown): Promise<string | null> => (id ? String((await get(ctx, 'payer', String(id))).name) : null);
 async function rule(ctx: Ctx, id: string): Promise<Row> { const [r] = await query<Row>(`select * from billing_posting_rule where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!r) throw notFound('Posting rule'); return r; }
@@ -49,7 +49,7 @@ defineAction({
   run: async (ctx, i) => {
     const payer = await payerName(ctx, i.payer_id); if (!CARC[i.reason]) throw fieldError('reason', `${i.reason} is not on the list of adjustment reason codes.`);
     const same = await query<Row>(`select status, action from billing_posting_rule where agency_id = $1 and coalesce(payer_id::text, '') = $2 and reason = $3 and status in ('proposed', 'approved')`, [ctx.agency.id, i.payer_id ?? '', i.reason]);
-    if (same.some((r) => r.status === 'proposed')) throw fieldError('reason', 'A rule for this code already waits for approval.'); if (same.some((r) => r.action === i.action)) throw fieldError('action', 'This rule is already in use.');
+    if (same.some((r) => r.status === 'proposed')) throw fieldError('reason', 'A rule for this code is already waiting for approval.'); if (same.some((r) => r.action === i.action)) throw fieldError('action', 'This rule is already in use.');
     await needSecond(ctx, 'setup_change');
     const [made] = await query<{ id: string }>(`insert into billing_posting_rule (agency_id, payer_id, reason, action, note, asked_by, asked_by_name, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, i.payer_id ?? null, i.reason, i.action, i.note, ctx.user.id, ctx.user.name, now()]);
     await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, assignee_id: await deciderOf(ctx, 'setup_change'), due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
@@ -74,7 +74,7 @@ defineAction({
   input: z.object({ rule_id: ruleId }),
   run: async (ctx, i) => {
     const r = await rule(ctx, i.rule_id); if (!['proposed', 'approved'].includes(String(r.status))) throw badRequest('This rule is not in use.');
-    if (r.status === 'approved' && !ctx.can('billing.approve_setup')) throw forbidden('A rule in use is ended by someone who can approve billing.'); if (r.status === 'proposed' && r.asked_by !== ctx.user.id && !ctx.can('billing.write_off')) throw forbidden('This rule is taken back by the person who asked for it.');
+    if (r.status === 'approved' && !ctx.can('billing.approve_setup')) throw forbidden('Only someone who can approve billing can end an active rule.'); if (r.status === 'proposed' && r.asked_by !== ctx.user.id && !ctx.can('billing.write_off')) throw forbidden('Only the person who requested this rule can withdraw it.');
     await query(`update billing_posting_rule set status = 'ended', ended_at = $2, ended_by_name = $3 where id = $1`, [r.id, now(), ctx.user.name]); await closeTask(ctx, `posting-rule:${r.id}:decide`);
     await logBilling(ctx, `Ended a posting rule: ${about(r, await payerName(ctx, r.payer_id))}`, 'payer', String(r.payer_id ?? r.id)); return { status: 'ended' };
   },

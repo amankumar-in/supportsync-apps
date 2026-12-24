@@ -338,7 +338,7 @@ export async function crmRoutes(app: FastifyInstance) {
     const part = await request.file({ limits: { files: 1, fileSize: 15 * 1024 * 1024 } }); if (!part) throw badRequest('Add a photo.'); const got = await receive(part.file);
     try {
       if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.');
-      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values by hand.');
+      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values manually.');
       const [org] = card.values.company && ctx.can('organization.view') ? await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, card.values.company]) : [];
       return { ...card, organization: org ?? null };
     } finally { await discard(got); }

@@ -33,7 +33,7 @@ export function Rules({ programId }: { programId: string }) {
   return (
     <>
       <div className="pr-filters">
-        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'All health plans' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} of its own)` : p.name }))]} />
+        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'All health plans' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} plan-specific)` : p.name }))]} />
         <Choose label="Rules to show" value={only ? 'open' : 'all'} onChange={(v) => put('show', v === 'open' ? 'open' : null)} options={[{ value: 'all', label: `All (${d.rules.length})` }, { value: 'open', label: `Not confirmed (${d.open})` }]} />
         {plan && d.can_edit && others.length > 0 && <Button onClick={() => setCopying(true)}>Copy rule list</Button>}
       </div>

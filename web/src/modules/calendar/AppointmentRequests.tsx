@@ -67,7 +67,7 @@ export function AppointmentRequests() {
             <Space size={4} onClick={(e) => e.stopPropagation()}>
               {!r.proposed && (r.event
                 ? <Button size="small" type="primary" onClick={() => void send('accept_appointment_request', { id: r.id }, 'Request accepted')}>Accept</Button>
-                : <Button size="small" type="primary" onClick={() => setTiming(r)}>Set a time</Button>)}
+                : <Button size="small" type="primary" onClick={() => setTiming(r)}>Schedule</Button>)}
               {!phone && (r.event || r.proposed) && <Button size="small" onClick={() => setTiming(r)}>{r.proposed ? 'Change time' : 'Propose another time'}</Button>}
               {!phone && <Button size="small" danger onClick={() => setDeclining(r)}>Decline</Button>}
               {phone && <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(r.event || r.proposed ? [{ key: 'time', label: r.proposed ? 'Change time' : 'Propose another time' }] : []), { key: 'decline', label: 'Decline', danger: true }], onClick: ({ key }) => (key === 'time' ? setTiming(r) : setDeclining(r)) }}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`More actions for ${who(r)}`} /></Dropdown>}

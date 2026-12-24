@@ -29,7 +29,7 @@ type Row = Record<string, unknown>;
 export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 'sent'; type?: string; status?: string } = {}) {
   assertCan(ctx, 'review_item.view');
   const scope = options.scope ?? 'mine';
-  if (scope !== 'sent' && !ctx.can('notes.cosign')) throw forbidden('The review queue is for supervisors. Use “sent” to see what you are waiting on.');
+  if (scope !== 'sent' && !ctx.can('notes.cosign')) throw forbidden('The review queue is for supervisors. Choose “Sent” to see what you’re waiting on.');
   const params: unknown[] = [ctx.agency.id, options.status ?? 'pending'];
   const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and (r.reviewer_role_id is null or r.reviewer_role_id = $${params.push(ctx.role.id)}))) and r.requested_by <> $${params.length - 1}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
   const type = options.type ? `and r.type = $${params.push(options.type)}` : '';
@@ -51,9 +51,9 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
 export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved' | 'returned', comment?: string | null) {
   assertCan(ctx, 'notes.cosign');
   const item = await getRecord(ctx, 'review_item', itemId, { system: true });
-  if (item.status !== 'pending') throw badRequest('This item was already decided.');
+  if (item.status !== 'pending') throw badRequest('This item was already approved or returned.');
   if (item.requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   if (item.reviewer_role_id && !item.reviewer_id && item.reviewer_role_id !== ctx.role.id && !hasRole(ctx, 'agency_admin')) throw forbidden('This review waits for somebody in the role your agency named for it.');
   if (decision === 'approved') { await assertSupervises(ctx, item.requested_by as string | null); await assertChecked(ctx, String(item.object), String(item.record_id), String(item.type)); }
   const recordId = String(item.record_id);
@@ -72,7 +72,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
 export async function reassignReview(ctx: Ctx, itemId: string, reviewerId: string) {
   assertCan(ctx, 'notes.cosign');
   const item = await getRecord(ctx, 'review_item', itemId, { system: true });
-  if (item.status !== 'pending') throw badRequest('This item was already decided.');
+  if (item.status !== 'pending') throw badRequest('This item was already approved or returned.');
   if (reviewerId === item.requested_by) throw badRequest('The person who sent it cannot review it.');
   const person = await query<{ permissions: string[] }>(`select held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, reviewerId]);
   if (!person[0]?.permissions.includes('notes.cosign')) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');

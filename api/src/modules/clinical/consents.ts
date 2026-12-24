@@ -42,7 +42,7 @@ const closedConsents = async (ctx: Ctx, memberId: string, seen: Row[]): Promise<
   const all = await openTags('consent check', () => query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and sensitive_tags is not null and type = any($3) order by signed_on desc nulls last, created_at desc`, [ctx.agency.id, memberId, [...MEMBER_WIDE]]));
   const ids = new Set(seen.map((r) => r.id)); return all.filter((r) => !ids.has(r.id));
 };
-const CLOSED_DECIDES = 'A restricted consent on file decides this. Ask someone who can open it, or the privacy officer.';
+const CLOSED_DECIDES = 'A restricted consent determines this. Ask someone who can open it, or the privacy officer.';
 
 /** Which ASCMI form applies, with the permissions on it exactly as printed. Staff answer all three questions; nothing is guessed. */
 export function ascmiChoice(criteria: { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown }) {
@@ -75,7 +75,7 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }
       : closed.some((c) => isAscmi(c.type) && c.signed_on && ['active', 'expiring'].includes(c.status)) ? { status: 'active', message: 'A restricted consent is on file. Ask someone who can open it.' }
-      : { status: 'not_signed', message: 'No ASCMI form is on file. Services are not held up; offer the form to the member.' },
+      : { status: 'not_signed', message: 'No ASCMI form is on file. Don’t delay services; offer the member the form.' },
     // Not having a consent never blocks care. It limits what may be shared.
     checklist: (await expectedConsents(ctx, memberId)).map((type) => {
       const latest = consents.find((c) => c.type === type); const kept = closed.find((c) => c.type === type);
@@ -128,7 +128,7 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   assertCan(ctx, 'consent.edit');
   const consent = await getRecord(ctx, 'consent', id);
   if (!consent.signed_on) throw badRequest('This consent was never signed.');
-  if (input.reason.trim().length < 3) throw badRequest('Say why the consent ended.');
+  if (input.reason.trim().length < 3) throw badRequest('Reason the consent ended is required.');
   if (input.endedOn > todayOf(ctx)) throw badRequest('The end date cannot be in the future.');
   const saved = await updateRecord(ctx, 'consent', id, { ended_on: input.endedOn, ended_reason: input.reason.trim(), ...(input.guardianshipChanged ? { guardianship_changed_on: input.endedOn } : {}) }, { reason: input.reason });
   await createTask(ctx, { subject: 'Offer the member a new consent form (the earlier one ended)', member_id: String(consent.member_id), episode_id: consent.episode_id as string | null, type: 'signature_needed', source: 'Consent', source_key: `consent_offer:${consent.member_id}` });

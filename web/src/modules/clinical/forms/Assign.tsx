@@ -64,7 +64,7 @@ function AssignForm({ title, memberId, onClose }: { title: string; memberId?: st
         <Form.Item name="due" label="Due date"><DateInput aria-label="Due date" /></Form.Item>
         <Form.Item name="remind" label="Remind every (days)"><InputNumber className="cl-days" min={1} max={90} placeholder="No reminders" /></Form.Item>
       </div>
-      <Form.Item name="send" label="How the member gets it"><Choose options={SEND} /></Form.Item>
+      <Form.Item name="send" label="Delivery method"><Choose options={SEND} /></Form.Item>
     </Form>,
     <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Assign forms</Button></>,
   );

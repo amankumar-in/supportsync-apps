@@ -18,7 +18,7 @@ const PART_MINUTES = 50; const KEEP_MS = 24 * 3600_000;
 
 interface Kept { id: string; visitId: string; capture: string; mime: string; seconds: number; touched: number }
 interface Piece { run: string; n: number; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }
-const wait = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error ?? new Error('The browser’s store failed.')); });
+const wait = <T,>(r: IDBRequest<T>) => new Promise<T>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error ?? new Error('This browser couldn’t save the recording.')); });
 let opened: Promise<{ db: IDBDatabase; key: CryptoKey }> | null = null;
 const store = () => (opened ??= (async () => {
   const ask = indexedDB.open('visit-sound', 1);
@@ -28,7 +28,7 @@ const store = () => (opened ??= (async () => {
 })());
 const keepRun = async (r: Kept) => { const { db } = await store(); await wait(db.transaction('runs', 'readwrite').objectStore('runs').put(r)); };
 const keepPiece = async (run: string, n: number, sound: Blob) => { const { db, key } = await store(); const iv = crypto.getRandomValues(new Uint8Array(12)); const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, await sound.arrayBuffer()); await wait(db.transaction('pieces', 'readwrite').objectStore('pieces').put({ run, n, iv, data } satisfies Piece)); };
-const drop = async (id: string) => { const { db } = await store(); const t = db.transaction(['runs', 'pieces'], 'readwrite'); t.objectStore('runs').delete(id); t.objectStore('pieces').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER])); await new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = () => no(t.error ?? new Error('The browser’s store failed.')); }); };
+const drop = async (id: string) => { const { db } = await store(); const t = db.transaction(['runs', 'pieces'], 'readwrite'); t.objectStore('runs').delete(id); t.objectStore('pieces').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER])); await new Promise<void>((ok, no) => { t.oncomplete = () => ok(); t.onerror = () => no(t.error ?? new Error('This browser couldn’t save the recording.')); }); };
 const soundOf = async (r: Kept) => { const { db, key } = await store(); const pieces = await wait(db.transaction('pieces').objectStore('pieces').getAll(IDBKeyRange.bound([r.id, 0], [r.id, Number.MAX_SAFE_INTEGER]))) as Piece[]; const open = await Promise.all(pieces.map((p) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: p.iv }, key, p.data))); return new Blob(open, { type: r.mime }); };
 /** Recordings running in this window: they are not sent as left over. */
 const running = new Set<string>();

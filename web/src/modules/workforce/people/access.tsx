@@ -77,7 +77,7 @@ export function AccessTab({ userId }: { userId: string }) {
   };
   const changeRole = async (roleId: string) => {
     const name = roles.data?.roles.find((r) => r.id === roleId)?.name; let c: RoleCheck; try { c = await checkRole(userId, roleId, true); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Something went wrong.'); return; }
-    modal.confirm({ title: `Change role to ${name}?`, content: <><p>What {a.name} can view and change follows the new role from their next page.</p><Notice of={[bothSides(a.name, c)]} /></>, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') });
+    modal.confirm({ title: `Change role to ${name}?`, content: <><p>What {a.name} can view and change follows the new role the next time they open a page.</p><Notice of={[bothSides(a.name, c)]} /></>, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') });
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });

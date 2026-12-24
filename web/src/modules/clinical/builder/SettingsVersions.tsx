@@ -137,8 +137,8 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
           <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
               { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="cl-small">{labelOf(key)}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
-              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not there</span>) },
-              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not there</span>) },
+              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not in this version</span>) },
+              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not in this version</span>) },
             ]}
           />
         </div>
@@ -173,7 +173,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
     setAsked({ from, to, stamp: Date.now() });
   };
   const restore = (version: FormVersionRow) => modal.confirm({
-    title: `Restore version ${version.version}?`, content: 'The draft is replaced with that version.', okText: 'Copy it in',
+    title: `Restore version ${version.version}?`, content: 'The draft is replaced with that version.', okText: 'Add to draft',
     onOk: async () => { try { onRestore(await fetchVersion(version.id)); message.success(`Version ${version.version} is now the working copy.`); } catch (e) { message.error(errorText(e)); } },
   });
   const options = versions.map((v) => ({ value: v.version, label: `Version ${v.version} (${formatDateTime(v.published_at)})` }));

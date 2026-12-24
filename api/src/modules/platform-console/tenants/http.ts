@@ -1,6 +1,8 @@
 // The console's agencies, requests, packages, onboarding projects, operators and audit trail; the client's own view of
 // its onboarding; and the sales team's requests from an opportunity.
+import { endOperator } from '../end-operator.js';
 import { secondStepLacks, twoStepRule } from '../two-step.js';
+import { worksHere } from '../../../auth/devices.js';
 import { CLOSING } from '../holdings.js';
 import { requireConfirmed } from '../confirm.js';
 import { runEndings } from '../endings.js';
@@ -40,7 +42,7 @@ export async function tenantRoutes(app: FastifyInstance) {
 
   app.get('/api/console/me', async (request) => {
     const o = await requireOperator(request, undefined, { beforeTwoStep: true });
-    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off };
+    const twoStep = { missing: await secondStepLacks(o.user.id, request.staff?.sessionId), off: (await twoStepRule()).off, /** A passkey is offered to somebody with a place in an agency. */ passkeys: await worksHere(o.user.id) };
     const company = await companyAgency();
     return { user: { id: o.user.id, name: o.user.name, email: o.user.email }, role: o.role, title: o.title, keys: [...o.keys], scopeAgencyId: o.scopeAgencyId, twoStep, company: company ? { id: company.id, slug: company.slug } : null };
   });
@@ -233,8 +235,7 @@ export async function tenantRoutes(app: FastifyInstance) {
     if (!before) throw notFound('Operator');
     if (request.params.user === o.user.id) throw badRequest('Ask another administrator to remove your own access.');
     if (before.role === 'admin' && o.role !== 'admin') throw forbidden('Only an administrator can remove an administrator.');
-    await query(`delete from platform_admin where user_id = $1`, [request.params.user]);
-    await query(`delete from pc_operator where user_id = $1`, [request.params.user]);
+    await endOperator(request.params.user!, { id: o.user.id, name: o.user.name, ip: request.ip });
     await consoleAudit(o, { action: 'operator.remove', area: 'operators', target: request.params.user, summary: `${before.name} is no longer an Operator.` });
     return { ok: true };
   });

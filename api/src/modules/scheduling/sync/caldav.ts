@@ -74,7 +74,7 @@ export function caldavAdapter(fetchImpl: Http = fetch as unknown as Http, checkA
       await checkAddress(current);
       // iCloud answers from a numbered host of the same company. The app password never goes to a different one.
       const host = new URL(current).hostname; const family = (h: string) => h.split('.').slice(-2).join('.');
-      if (family(host) !== family(origin)) throw new ProviderError(502, 'The calendar server sent us to a different site.');
+      if (family(host) !== family(origin)) throw new ProviderError(502, 'The calendar server redirected to a different site.');
       const res = await fetchImpl(current, { method, redirect: 'manual', body, headers: { Authorization: `Basic ${Buffer.from(`${account.username}:${account.password}`).toString('base64')}`, 'User-Agent': 'SupportSync-Calendar/1.0', ...(body ? { 'Content-Type': method === 'PUT' ? 'text/calendar; charset=utf-8' : 'application/xml; charset=utf-8' } : {}), ...extra } });
       const next = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && next) { current = new URL(next, current).toString(); continue; }

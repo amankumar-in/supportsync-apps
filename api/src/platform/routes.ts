@@ -164,7 +164,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx', 'pdf']).optional(), print: z.boolean().optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
     if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
-    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export holds 10,000, so narrow the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
+    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export can include up to 10,000. Filter the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
     if (body.format !== 'pdf') columns.push('id');

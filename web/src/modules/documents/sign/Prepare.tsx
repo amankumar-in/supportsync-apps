@@ -250,7 +250,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 </li>
               ))}
             </ul>
-            {suggestions.data?.why && <p className="sg-quiet">May sign: <Tooltip title={suggestions.data.why}><span tabIndex={0}>{suggestions.data.short}</span></Tooltip></p>}
+            {suggestions.data?.why && <p className="sg-quiet">Can sign: <Tooltip title={suggestions.data.why}><span tabIndex={0}>{suggestions.data.short}</span></Tooltip></p>}
           </Side>
           {!correcting && steps.length > 1 && (
             <Side title="Signing order">
@@ -264,14 +264,14 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
               <Form layout="vertical">
                 <Form.Item label="Title"><Input value={settings.title} maxLength={200} onChange={(e) => set('title', e.target.value)} /></Form.Item>
                 <Form.Item label="Signing order"><Choose value={settings.order_mode} onChange={(v) => set('order_mode', v)} options={[{ value: 'sequential', label: 'In order' }, { value: 'parallel', label: 'All at once' }]} /></Form.Item>
-                <Form.Item label="Identity check"><Select value={settings.identity_check} onChange={(v) => set('identity_check', v)} options={[{ value: 'none', label: 'The private link is enough' }, { value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }, { value: 'code', label: 'One-time code' }]} /></Form.Item>
+                <Form.Item label="Identity check"><Select value={settings.identity_check} onChange={(v) => set('identity_check', v)} options={[{ value: 'none', label: 'Private link only' }, { value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }, { value: 'code', label: 'One-time code' }]} /></Form.Item>
                 <Form.Item label="Message" extra="No health information."><Input.TextArea value={settings.message} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => set('message', e.target.value)} /></Form.Item>
                 <Form.Item label="Expires"><DateInput showTime value={settings.expires_at ?? undefined} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} onChange={(v) => set('expires_at', v)} /></Form.Item>
                 {days('First reminder after (days)', 'first_reminder_days', 60)}
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
                 {Boolean(request.verbal_allowed) && <Form.Item extra={detail.verbal?.why ?? undefined}><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
-                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>They may pass it on</Checkbox></Form.Item>}
+                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>Allow forwarding</Checkbox></Form.Item>}
               </Form>
             </Fold>
           )}
@@ -294,7 +294,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         <p>A {FIELD_LABEL[tool ?? 'signature'].toLowerCase()} field is added after each place these words appear.</p>
         <Form layout="vertical" component={false}><Form.Item label="Words in the document" required {...(anchorTried && (anchor ?? '').trim().length < 2 ? { validateStatus: 'error' as const, help: 'Enter at least two characters.' } : {})}><Input autoFocus aria-label="Words in the document" placeholder="Signature:" value={anchor ?? ''} maxLength={80} onChange={(e) => setAnchor(e.target.value)} /></Form.Item></Form>
       </Modal>
-      <Modal open={Boolean(links)} title="Who was sent what" closable={false} mask={{ closable: false }} footer={<Button type="primary" onClick={() => { setLinks(null); onChanged(); }}>Done</Button>}>
+      <Modal open={Boolean(links)} title="Delivery history" closable={false} mask={{ closable: false }} footer={<Button type="primary" onClick={() => { setLinks(null); onChanged(); }}>Done</Button>}>
         <LinkList links={(links ?? []).map((l) => ({ ...l, name: l.name ?? recipients.find((r) => r.key === l.signer_id)?.name }))} />
       </Modal>
     </Page>

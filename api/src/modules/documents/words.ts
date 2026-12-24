@@ -35,7 +35,7 @@ const has = (n: DocNode, kind: string) => (n.marks ?? []).some((m) => m.type ===
 function check(n: DocNode, depth = 0): void {
   if (depth > 20) throw badRequest('This text is nested too deeply to save.');
   if (!(BLOCKS.has(n.type) || n.type === 'text' || n.type === 'hardBreak')) throw badRequest(`This text holds something that cannot be saved (${n.type}).`);
-  for (const m of n.marks ?? []) { if (!MARKS.has(m.type)) throw badRequest(`This text holds something that cannot be saved (${m.type}).`); if (m.type === 'link' && !/^(https?:|mailto:|tel:)/i.test(String(m.attrs?.href ?? ''))) throw badRequest('A link must start with https.'); }
+  for (const m of n.marks ?? []) { if (!MARKS.has(m.type)) throw badRequest(`This text holds something that cannot be saved (${m.type}).`); if (m.type === 'link' && !/^(https?:|mailto:|tel:)/i.test(String(m.attrs?.href ?? ''))) throw badRequest('Links must start with https://.'); }
   for (const c of n.content ?? []) check(c, depth + 1);
 }
 /** The words as they stand on the record: a suggestion changes nothing until someone accepts it. */
@@ -96,25 +96,25 @@ const keep = (ctx: Ctx, root: { object: string; id: string }, p: { object: strin
 const root = { object: z.enum(['care_plan', 'note']).describe('Kind of document.'), record_id: z.uuid().describe('The document.') };
 /** The kept form of one part, written by the record's own route after the plain words are on the record. */
 export const keepPart = (ctx: Ctx, root: { object: string; id: string }, field: string, doc: DocNode[]) => keep(ctx, root, { object: root.object, id: root.id, field, plain: plainOf(doc), doc });
-export function checkPart(doc: DocNode[]): string { for (const b of doc) check(b); if (JSON.stringify(doc).length > 400_000) throw badRequest('This text is too long to save.'); return plainOf(doc); }
+export function checkPart(doc: DocNode[]): string { for (const b of doc) check(b); if (JSON.stringify(doc).length > 400_000) throw badRequest('This text is too long. Shorten it and save again.'); return plainOf(doc); }
 export const block = z.custom<DocNode>((v) => Boolean(v) && typeof v === 'object' && typeof (v as DocNode).type === 'string');
 const Part = z.object({ object: z.string().max(60).describe('Kind of record the words belong to.'), id: z.uuid().describe('That record.'), field: z.string().max(80).describe('Its field.'), was: z.string().max(100_000).describe('The plain words this window started from.'), doc: z.array(block).max(2000).describe('The words with their form.') });
 async function partOf(ctx: Ctx, i: { object: string; record_id: string }, p: { object: string; id: string; field: string }): Promise<RecordRow> {
   const kind = kindOf(i.object); const own = kind.fields[p.object]; const [name, index] = p.field.split('.');
-  if (!own?.fields.includes(name!) || (index !== undefined && !(own.maps?.includes(name!) ? /^[\w-]{1,80}$/ : /^\d{1,3}$/).test(index))) throw badRequest('These words do not belong to this document.');
-  const r = await getRecord(ctx, p.object, p.id); if (own.parent ? r[own.parent] !== i.record_id : r.id !== i.record_id) throw badRequest('These words do not belong to this document.'); return r;
+  if (!own?.fields.includes(name!) || (index !== undefined && !(own.maps?.includes(name!) ? /^[\w-]{1,80}$/ : /^\d{1,3}$/).test(index))) throw badRequest('This text isn’t part of this document. Refresh the page.');
+  const r = await getRecord(ctx, p.object, p.id); if (own.parent ? r[own.parent] !== i.record_id : r.id !== i.record_id) throw badRequest('This text isn’t part of this document. Refresh the page.'); return r;
 }
 
 defineAction({
-  name: 'save_document_words', title: 'Save the words of a document', effect: 'change', permission: [], description: 'Saves what was typed into a document, each part to the record it belongs to. Used by the writing screen only.',
+  name: 'save_document_words', title: 'Save document text', effect: 'change', permission: [], description: 'Saves what was typed into a document, each part to the record it belongs to. Used by the writing screen only.',
   input: z.object({ ...root, tab: z.string().min(8).max(64).describe('Names the open window.'), parts: z.array(Part).min(1).max(60).describe('The parts that changed.') }),
   run: async (ctx, i) => {
-    const kind = kindOf(i.object); const doc = await getRecord(ctx, i.object, i.record_id); if (!ctx.can(`${i.object}.edit`)) throw notFound(kind.label); if (!kind.open(doc)) throw badRequest(`This ${kind.label.toLowerCase()} is locked.`); if (kind.own) throw badRequest('These words are saved with the rest of the document.');
+    const kind = kindOf(i.object); const doc = await getRecord(ctx, i.object, i.record_id); if (!ctx.can(`${i.object}.edit`)) throw notFound(kind.label); if (!kind.open(doc)) throw badRequest(`This ${kind.label.toLowerCase()} is locked.`); if (kind.own) throw badRequest('This section is saved with the document.');
     await requirePen(ctx, i.object, i.record_id, i.tab); const refused: Array<{ key: string; message: string; stale: boolean }> = []; const saved: Array<{ key: string; plain: string }> = [];
     for (const p of i.parts) {
-      const key = partKey(p.object, p.id, p.field); for (const b of p.doc) check(b); if (JSON.stringify(p.doc).length > 400_000) throw badRequest('This text is too long to save.');
+      const key = partKey(p.object, p.id, p.field); for (const b of p.doc) check(b); if (JSON.stringify(p.doc).length > 400_000) throw badRequest('This text is too long. Shorten it and save again.');
       const r = await partOf(ctx, i, p); const before = valueOf(r, p.field); const plain = plainOf(p.doc);
-      if (before !== p.was && before !== plain) { refused.push({ key, message: 'These words were changed somewhere else in the meantime.', stale: true }); continue; }
+      if (before !== p.was && before !== plain) { refused.push({ key, message: 'Someone else changed this text. Refresh and try again.', stale: true }); continue; }
       const [name, index] = p.field.split('.');
       try {
         if (before !== plain) {
@@ -143,11 +143,11 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, i.object, i.record_id); const at = now(); const where = [ctx.agency.id, i.object, i.record_id];
     if (i.reply_to && !(await query(`select 1 from doc_text_comment where agency_id = $1 and root_object = $2 and root_id = $3 and id = $4 and parent_id is null and resolved_at is null`, [...where, i.reply_to])).length) throw conflict('This comment is already resolved.');
-    if (!i.reply_to && !i.quote) throw fieldError('quote', 'Select the words the comment is about.');
+    if (!i.reply_to && !i.quote) throw fieldError('quote', 'Select the text to comment on.');
     // The place is marked in the text. On a locked document nothing else about the text may differ.
     const marks = i.part ? [...idsIn(i.part.doc, ['comment'])] : []; const known = marks.length ? (await query<{ id: string }>(`select id from doc_text_comment where agency_id = $1 and root_object = $2 and root_id = $3 and id::text = any($4::text[])`, [...where, marks])).map((x) => x.id) : []; const fresh = marks.filter((m) => !known.includes(m)); const id = !i.reply_to && fresh.length === 1 && z.uuid().safeParse(fresh[0]).success ? fresh[0]! : randomUUID();
     if (i.part && !i.reply_to) {
-      for (const b of i.part.doc) check(b); const r = await partOf(ctx, i, i.part); const plain = plainOf(i.part.doc); if (plain !== valueOf(r, i.part.field)) throw conflict('These words were changed in the meantime. Select them again.');
+      for (const b of i.part.doc) check(b); const r = await partOf(ctx, i, i.part); const plain = plainOf(i.part.doc); if (plain !== valueOf(r, i.part.field)) throw conflict('The text changed. Select it again.');
       const [old] = await query<{ doc: DocNode[]; plain: string }>(`select doc, plain from doc_part where agency_id = $1 and object = $2 and record_id = $3 and field = $4`, [ctx.agency.id, i.part.object, i.part.id, i.part.field]);
       if (old && old.plain === plain && spelled(without(old.doc, ['comment'])) !== spelled(without(i.part.doc, ['comment'])) && !(kindOf(i.object).open(await getRecord(ctx, i.object, i.record_id)) && ctx.can(`${i.object}.edit`))) throw conflict('A comment cannot change the text.');
       await keep(ctx, { object: i.object, id: i.record_id }, { ...i.part, plain });

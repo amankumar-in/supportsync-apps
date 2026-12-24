@@ -478,7 +478,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const v = await visit(); const owner = await agencyOf(v.agency_id); const rule = visitSettings(owner ?? { settings: {} }).capture.onWithdraw; const run = r.id;
       if (run && rule === 'ask') room.asked.set(conn.seat.id, run);
       await query(`update video_visit set capture_declined = $2 where id = $1`, [v.id, JSON.stringify({ name: conn.seat.name, at: now().toISOString() })]);
-      await endRecording(room, v, conn.seat, 'withdrawn', 'agreement taken back', { name: conn.seat.name, at: now().toISOString(), choice: null });
+      await endRecording(room, v, conn.seat, 'withdrawn', 'consent withdrawn', { name: conn.seat.name, at: now().toISOString(), choice: null });
       if (!run) return;
       if (rule === 'ask') send(conn, { t: 'withdrawn_ask', id: run }); else { const { settleWithdrawn } = await import('./recordings.js'); await settleWithdrawn(v, run, rule, actor(conn.seat)); }
       return;
@@ -589,11 +589,11 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const who = kind === 'admit_all' ? [...room.conns.values()].filter((c) => c.seat.state === 'waiting') : target && target.seat.state === 'waiting' ? [target] : [];
       const v = await visit();
       for (const c of who) {
-        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let somebody else in.' }); break; }
-        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This visit holds ${mediaProvider().maxParticipants} people at once with the current video service. Nobody else can be let in.` }); break; }
+        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let someone else in.' }); break; }
+        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This video service allows ${mediaProvider().maxParticipants} participants. The visit is full.` }); break; }
         if (c.seat.role === 'staff' && c.seat.guest_role === OBSERVER) {
           const members = admitted(room).filter((x) => x.seat.role === 'member');
-          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether somebody may observe.' }); continue; }
+          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether someone may observe.' }); continue; }
           room.observing.set(c.seat.id, new Map(members.map((x) => [x.seat.id, false])));
           await writeLog(v, { kind: 'observer_asked', seat: conn.seat, detail: { observer: c.seat.name } });
           for (const x of members) send(x, { t: 'observe', state: 'asking', seat: c.seat.id, name: c.seat.name }); send(conn, { t: 'observe', state: 'waiting', seat: c.seat.id, name: c.seat.name, of: members.map((x) => x.seat.name) });

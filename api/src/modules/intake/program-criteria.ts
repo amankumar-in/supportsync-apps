@@ -78,7 +78,7 @@ defineAction({
 defineAction({
   name: 'override_program_eligibility', title: 'Override the program eligibility result', effect: 'final', permission: ['referral.edit'],
   description: 'Accepts the referral as eligible for the program although not every criterion is met, in your name with a reason.',
-  input: z.object({ referral_id: referralId, reason: z.string().trim().min(1, 'Say why.').max(1000).describe('Why.') }),
+  input: z.object({ referral_id: referralId, reason: z.string().trim().min(1, 'Enter a reason.').max(1000).describe('Why.') }),
   run: async (ctx, i) => {
     const r = await forMark(ctx, i.referral_id);
     const v = await view(ctx, r);

@@ -41,7 +41,7 @@ export function ReportBuilderPage() {
   const change = useCallback((patch: Partial<ReportDefinition>) => { setDefinition((now) => ({ ...now, ...patch })); setDirty(true); }, []);
   const changeObject = (object: string) => {
     const apply = () => { setDefinition(emptyDefinition(object)); setDirty(true); }; const used = definition.rows.length + definition.cols.length + definition.columns.length + definition.filters.length;
-    if (!used) apply(); else void modal.confirm({ title: 'Change the records?', content: 'Groups, figures, columns and filters start again.', okText: 'Change records', onOk: apply });
+    if (!used) apply(); else void modal.confirm({ title: 'Change the records?', content: 'Groups, figures, columns, and filters will be reset.', okText: 'Change records', onOk: apply });
   };
   const run = useReportRun({ definition: preview ?? undefined }, { preview: true, pageSize: 25 }, { enabled: Boolean(preview) }); const result = run.data; const root = objects.getObject(definition.object);
 
@@ -58,10 +58,10 @@ export function ReportBuilderPage() {
   const ask = () => { if (id) void save(); else setSaveOpen(true); };
   useEffect(() => { const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); ask(); } }; window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); });
   const to = id ? `/reports/${id}` : '/reports'; const back = { to, label: id ? 'Report' : 'Reports' };
-  const leave = () => { const go = () => navigate(to); if (dirty) void modal.confirm({ title: 'Discard changes?', content: 'What you changed in this report is lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: go }); else go(); };
+  const leave = () => { const go = () => navigate(to); if (dirty) void modal.confirm({ title: 'Discard changes?', content: 'Your changes to this report will be lost.', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: go }); else go(); };
 
   const stop = (title: string, why?: string, action?: React.ReactNode) => <Page><Head title="Report" back={back} tab="Report" /><Nothing title={title} action={action}>{why}</Nothing></Page>;
-  if (!can('reports.build')) return stop('Your role does not build reports');
+  if (!can('reports.build')) return stop('Your role can’t build reports');
   if (id && saved.error) return stop('Report not found', 'It was deleted, or it is not shared with you.');
   if ((id && !saved.data) || !objects.ready) return <Page><Head title="Report" back={back} tab="Report" /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (saved.data && !saved.data.canChange) return stop('You can open this report but not change it', 'Make a copy to change it.', <Link to={to}><Button>Open report</Button></Link>);

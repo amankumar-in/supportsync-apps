@@ -18,7 +18,7 @@ const name = (r: R) => (r.name ?? []).find((n: any) => n.use === 'official') ?? 
 export const FHIR_KINDS = Object.keys(SHEETS);
 function resources(data: Buffer): R[] {
   const text = data.toString('utf8').replace(/^\uFEFF/, '').trim(); let list: R[] = [];
-  try { const whole = JSON.parse(text) as R; list = whole.resourceType === 'Bundle' ? (whole.entry ?? []).map((e: any) => e.resource) : [whole]; } catch { for (const [i, line] of text.split('\n').entries()) if (line.trim()) try { list.push(JSON.parse(line) as R); } catch { throw badRequest(`Line ${i + 1} cannot be read, so the file was not taken.`); } } return list;
+  try { const whole = JSON.parse(text) as R; list = whole.resourceType === 'Bundle' ? (whole.entry ?? []).map((e: any) => e.resource) : [whole]; } catch { for (const [i, line] of text.split('\n').entries()) if (line.trim()) try { list.push(JSON.parse(line) as R); } catch { throw badRequest(`Line ${i + 1} can’t be read, so the file wasn’t imported.`); } } return list;
 }
 /** Kinds of records in the file that this import has no place for, with how many. They are said, not dropped in silence. */
 export function fhirLeftOut(data: Buffer): Record<string, number> { const out: Record<string, number> = {}; for (const r of resources(data)) if (!FHIR_KINDS.includes(r?.resourceType)) out[String(r?.resourceType ?? 'unknown')] = (out[String(r?.resourceType ?? 'unknown')] ?? 0) + 1; return out; }

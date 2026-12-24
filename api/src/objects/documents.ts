@@ -53,14 +53,14 @@ definePicklist('signature_status', 'Signature status', [
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
-  c('none', 'The private link is enough'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
+  c('none', 'Private link only'), c('dob_phone', 'Date of birth and last 4 digits of their phone'), c('code', 'A one-time code sent to them'),
 ], true);
 definePicklist('send_route', 'Submission method', [
-  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Another way'),
+  c('portal', 'Uploaded to a portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('mail', 'Mail'), c('sftp', 'Secure file transfer (SFTP)'), c('hand', 'Hand delivery'), c('other', 'Other'),
 ], true);
 definePicklist('send_status', 'Status', [
   c('sent', 'Sent', 'blue'), c('acknowledged', 'Acknowledged', 'cyan'), c('accepted', 'Accepted', 'green', true),
-  c('rejected', 'Rejected', 'red', true), c('failed', 'Did not go through', 'orange', true),
+  c('rejected', 'Rejected', 'red', true), c('failed', 'Failed', 'orange', true),
 ], true);
 
 defineObject({
@@ -126,7 +126,7 @@ defineObject({
       if (existing?.locked && !own) {
         const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
         const blocked = Object.keys(next).filter((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null));
-        if (blocked.length) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+        if (blocked.length) throw badRequest('This signed or finished copy can’t be changed. You can move, tag, or describe it, but not rename or recategorize it.');
       }
     },
   },
@@ -157,7 +157,7 @@ defineObject({
     text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
-    area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
+    area('summary', 'Summary'), area('what_it_means', 'Meaning of signature'),
     text('check_question', 'Comprehension question'), json('check_options', 'Answer options'), text('check_answer', 'Correct answer'),
     bool('verbal_allowed', 'Verbal consent allowed'), area('verbal_script', 'Verbal consent script'),
     json('signer_roles', 'Signer roles'), json('placed_fields', 'Placed fields'), area('signing_message', 'Message to signers'),
@@ -295,10 +295,10 @@ defineObject({
         const [doc] = await ctx.query<{ sha256: string; version: number; kind: string; member_id: string | null; name: string }>(
           `select sha256, version, kind, member_id, name from o_document where id = $1 and agency_id = $2 and deleted_at is null`, [next.document_id, ctx.agencyId]);
         if (!doc) throw badRequest('Choose the document that was sent.');
-        if (doc.kind === 'form_draft') throw badRequest('This is a draft that nobody has checked yet. Finish the form before sending it.');
+        if (doc.kind === 'form_draft') throw badRequest('This is a draft that no one has checked yet. Finish the form before sending it.');
         // A member's document leaves only with its disclosure on file (documents/sharing.ts, sendOutside).
         if (doc.member_id && !next.disclosure_id) throw badRequest('This is a member’s document. Record the send from the document with its recipient, purpose, and information shared, so the disclosure is logged.');
-        if (!String(next.destination ?? '').trim()) throw badRequest('Say where it was sent.');
+        if (!String(next.destination ?? '').trim()) throw badRequest('Enter where it was sent.');
         next.file_sha256 = doc.sha256;
         next.document_version = doc.version;
         next.member_id ??= doc.member_id;
@@ -313,7 +313,7 @@ defineObject({
           throw conflict(`This exact file was already sent to ${same.destination} on ${new Date(same.sent_at).toLocaleDateString('en-US')} (${same.number}). To send it again, give a reason.`);
         }
         const failed = earlier.find((row) => normalize(row.destination) === normalize(next.destination));
-        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier try to send this file there did not go through (${failed.number}). Give a reason for sending it again.`);
+        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier attempt to send this file failed (${failed.number}). Enter a reason to send it again.`);
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
         if (String(next.ack_reference ?? '').trim()) { next.ack_recorded_by = ctx.userId; next.ack_date ??= await todayAt(ctx.query, ctx.agencyId); if (!next.status || next.status === 'sent') next.status = 'acknowledged'; }
@@ -323,14 +323,14 @@ defineObject({
       for (const key of ['document_id', 'destination', 'route', 'sent_at', 'sent_by']) {
         if (next[key] !== undefined && normalize(next[key] instanceof Date ? next[key].toISOString() : next[key]) !== normalize(existing[key] instanceof Date ? (existing[key] as Date).toISOString() : existing[key])) {
           if (key === 'sent_at' && new Date(String(next[key])).getTime() === new Date(String(existing[key])).getTime()) continue;
-          throw badRequest('What was sent, where and when cannot be changed after it is recorded. Record a new send instead.');
+          throw badRequest('You can’t edit the details of a recorded send. Record a new one instead.');
         }
       }
       const status = String(next.status ?? existing.status);
       const reference = String((next.ack_reference === undefined ? existing.ack_reference : next.ack_reference) ?? '').trim();
       if (['accepted', 'rejected'].includes(String(existing.status)) && status !== existing.status) throw badRequest('The result of this send is final. If it was recorded wrongly, add a note and tell your supervisor.');
       if ((OUTCOMES.has(status) || status === 'acknowledged') && !reference) throw badRequest('Enter the confirmation number you were given.');
-      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Say why it was rejected or did not go through.');
+      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Rejection or failure reason is required.');
       if (next.ack_reference !== undefined && reference && reference !== String(existing.ack_reference ?? '')) {
         next.ack_recorded_by = ctx.userId;
         if (next.ack_date === undefined && !existing.ack_date) next.ack_date = await todayAt(ctx.query, ctx.agencyId);

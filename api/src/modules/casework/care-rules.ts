@@ -26,7 +26,7 @@ export async function refuseSecondCareManagement(q: Q, agencyId: string, episode
   // Two people saving at the same moment wait for each other here, so that both can't pass the check.
   await q(`select pg_advisory_xact_lock(hashtext($1))`, [`care-management:${String(episode.member_id)}`]);
   const [other] = await q<{ number: string; type: string }>(`select e.number, p.type from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = any($3::text[]) and p.type <> $4 and ($5::uuid is null or e.id <> $5) limit 1`, [agencyId, episode.member_id, EXCLUSIVE, mine.type, id]);
-  if (!other) return; if (isEcmType(other.type) && isEcmType(mine.type)) throw badRequest(`The member already has an open Enhanced Care Management episode (${other.number}). Care after release goes on in that episode.`);
+  if (!other) return; if (isEcmType(other.type) && isEcmType(mine.type)) throw badRequest(`The member already has an open Enhanced Care Management episode (${other.number}). Continue post-release care in that episode.`);
   throw badRequest(`The member has an open ${isEcmType(other.type) ? 'Enhanced Care Management' : 'Complex Care Management'} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
 }
 
@@ -99,7 +99,7 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
 
 defineAction({
   name: 'set_episode_waitlist', title: 'Put a case on the waitlist or take it off', effect: 'change', permission: ['episode.edit'], description: 'A case that waits for a place in its program. A higher priority is served first. Enhanced Care Management keeps no waitlist unless the program says it does.',
-  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), priority: z.number().int().min(1).max(100).nullable().describe('1 to 100 to put it on the waitlist, higher first. Empty takes it off.'), reason: z.string().trim().min(1, 'Say why.').max(500).describe('Why.') }),
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), priority: z.number().int().min(1).max(100).nullable().describe('1 to 100 to put it on the waitlist, higher first. Empty takes it off.'), reason: z.string().trim().min(1, 'Enter a reason.').max(500).describe('Why.') }),
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('Only a case that is not yet enrolled can wait for a place.');
     if (i.priority === null) { if (!e.waitlisted_on) throw badRequest('This case is not on the waitlist.'); } else await assertKeepsWaitlist(ctx, e.program_id);

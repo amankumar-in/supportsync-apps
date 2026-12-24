@@ -22,7 +22,7 @@ export function RecordSubmissionDialog({ claim, way, onClose }: P & { way: strin
   return (
     <FormDialog<{ route: string; sentAt: string; payerClaimNumber?: string; reference?: string; proof?: ProofFile }> title="Record submission" ok="Record submission" initial={{ route: first, sentAt: new Date().toISOString() }} onClose={onClose}
       onSave={async (v) => { await billingPost(`/claims/${claim.id}/record-submission`, { route: v.route, sentAt: new Date(v.sentAt).toISOString(), payerClaimNumber: v.payerClaimNumber?.trim() || null, confirmation: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null }); done('Submission recorded'); }}>
-      {invoice ? <Form.Item name="route" hidden><Input /></Form.Item> : <Form.Item name="route" label="How it was sent" required><Choose options={[{ value: 'portal', label: 'Payer’s website' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }]} /></Form.Item>}
+      {invoice ? <Form.Item name="route" hidden><Input /></Form.Item> : <Form.Item name="route" label="Submission method" required><Choose options={[{ value: 'portal', label: 'Payer’s website' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }]} /></Form.Item>}
       <Form.Item name="sentAt" label="Sent" rules={[{ required: true, message: 'Enter when it was sent.' }]}><DateInput showTime /></Form.Item>
       <Form.Item name="payerClaimNumber" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>
       <ProofFields object="claim" record={claim.id} max={120} also="payerClaimNumber" />
@@ -37,7 +37,7 @@ export function PayerAnswerDialog({ claim, onClose }: P) {
     <FormDialog<{ answer?: 'accepted' | 'returned'; on: string; payer_claim_number?: string; reason?: string; proof?: ProofFile }> title="Record payer’s answer" ok="Record answer" initial={{ on: agencyToday(), payer_claim_number: claim.payer_claim_number ?? undefined }} onClose={onClose}
       onSave={async (v) => { const back = v.answer === 'returned'; await act('record_payer_answer', { claim_id: claim.id, answer: v.answer, on: v.on, payer_claim_number: v.payer_claim_number?.trim() || null, reason: back ? v.reason?.trim() : null, proof_document_id: v.proof?.id ?? null }); done(back ? 'Claim rejected, follow-up opened' : 'Answer recorded'); }}>
       {(form) => <>
-        <Form.Item name="answer" label="What the payer did" rules={[{ required: true, message: 'Choose what the payer did.' }]}><Choose options={[{ value: 'accepted', label: 'Accepted it', note: 'The payer has the claim and is processing it.' }, { value: 'returned', label: 'Rejected it', note: 'The payer sent it back without processing it.' }]} /></Form.Item>
+        <Form.Item name="answer" label="What the payer did" rules={[{ required: true, message: 'Choose what the payer did.' }]}><Choose options={[{ value: 'accepted', label: 'Accepted', note: 'The payer has the claim and is processing it.' }, { value: 'returned', label: 'Rejected', note: 'The payer sent it back without processing it.' }]} /></Form.Item>
         <Form.Item name="on" label="Date of the answer" rules={[{ required: true, message: 'Enter the date of the answer.' }]}><DateInput /></Form.Item>
         <Form.Item noStyle dependencies={['answer']}>{() => (form.getFieldValue('answer') === 'returned' ? <ReasonField label="Reason from the payer" /> : <Form.Item name="payer_claim_number" label="Payer claim number" rules={claim.payer_claim_number ? undefined : [required('Payer claim number')]}><Input maxLength={50} className="bl-mono" /></Form.Item>)}</Form.Item>
         <Form.Item name="proof" label="Letter or picture of the website"><FileField object="claim" record={claim.id} /></Form.Item>
@@ -49,9 +49,9 @@ export function PayerAnswerDialog({ claim, onClose }: P) {
 export function ChooseWayDialog({ claim, way, onClose }: P & { way: ClaimDetail['way'] }) {
   const done = useDone(); const { message } = App.useApp();
   return (
-    <FormDialog<{ way: string; reason: string }> title="Choose how the claim goes" ok="Save" initial={{ way: claim.send_by ? way.way : 'usual' }} about={claim.status === 'approved' ? 'The claim is checked again. It goes back to draft when it does not pass for the new way.' : undefined} onClose={onClose}
+    <FormDialog<{ way: string; reason: string }> title="Choose how to send the claim" ok="Save" initial={{ way: claim.send_by ? way.way : 'usual' }} about={claim.status === 'approved' ? 'The claim is checked again. If it fails the new method’s checks, it returns to draft.' : undefined} onClose={onClose}
       onSave={async (v) => { const r = await act<{ passed: boolean }>('set_claim_way', { claim_id: claim.id, way: v.way, reason: v.reason.trim() }); if (!r.passed && claim.status === 'approved') message.warning('The claim is a draft again: it does not pass the checks for this way.'); done('Way of sending saved'); }}>
-      <Form.Item name="way" label="This claim goes" required><Choose options={[{ value: 'usual', label: 'The payer’s usual way', note: 'Like the payer’s other claims.' }, { value: 'edi_837p', label: WAY_LABEL.edi_837p!, note: 'In a batch with others.' }, { value: 'portal', label: WAY_LABEL.portal!, note: 'Staff enter it and record the payer’s number.' }, { value: 'paper', label: WAY_LABEL.paper!, note: 'Printed and mailed by staff.' }]} /></Form.Item>
+      <Form.Item name="way" label="Submission method" required><Choose options={[{ value: 'usual', label: 'Payer’s default method', note: 'Like the payer’s other claims.' }, { value: 'edi_837p', label: WAY_LABEL.edi_837p!, note: 'In a batch with others.' }, { value: 'portal', label: WAY_LABEL.portal!, note: 'Staff enter it and record the payer’s number.' }, { value: 'paper', label: WAY_LABEL.paper!, note: 'Printed and mailed by staff.' }]} /></Form.Item>
       <ReasonField />
     </FormDialog>
   );
@@ -77,8 +77,8 @@ export function StatusCheckDialog({ claim, onClose }: P) {
   return (
     <FormDialog<{ source: string; status: string; detail?: string }> title="Record a status check" ok="Record status" initial={{ source: 'website' }} onClose={onClose}
       onSave={async (v) => { await api(`/api/o/claim/${claim.id}/activity`, { json: { type: v.source === 'phone' ? 'call' : 'note', subject: `Status check (${words[v.source]}): ${v.status}`, body: v.detail?.trim() || null } }); done('Status recorded'); }}>
-      <Form.Item name="source" label="Where you asked" required><Choose options={[{ value: 'website', label: 'Payer’s website' }, { value: 'phone', label: 'Phone' }, { value: 'clearinghouse', label: 'Clearinghouse' }]} /></Form.Item>
-      <Form.Item name="status" label="What the payer said" rules={[required('An answer')]}><Select placeholder="Select" options={['Received, in process', 'Pending more information', 'Paid', 'Denied', 'Not on file', 'Other'].map((s) => ({ value: s, label: s }))} /></Form.Item>
+      <Form.Item name="source" label="Where you checked" required><Choose options={[{ value: 'website', label: 'Payer’s website' }, { value: 'phone', label: 'Phone' }, { value: 'clearinghouse', label: 'Clearinghouse' }]} /></Form.Item>
+      <Form.Item name="status" label="What the payer said" rules={[required('Response')]}><Select placeholder="Select" options={['Received, in process', 'Pending more information', 'Paid', 'Denied', 'Not on file', 'Other'].map((s) => ({ value: s, label: s }))} /></Form.Item>
       <Form.Item name="detail" label="Notes"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
     </FormDialog>
   );
@@ -94,7 +94,7 @@ export function AttachDialog({ claim, onClose }: P) {
     <FormDialog<{ file: ProofFile; kind: string; way: string }> title="Add attachment" ok="Add attachment" onClose={onClose} onSave={async (v) => { await act('attach_to_claim', { claim_id: claim.id, document_id: v.file.id, kind: v.kind, way: v.way }); done('Attachment added'); }}>
       <Form.Item name="file" label="File" rules={[{ required: true, message: 'Select a file.' }]}><FileField object="claim" record={claim.id} /></Form.Item>
       <Form.Item name="kind" label="What it is" rules={[{ required: true, message: 'Choose what the file is.' }]}><Select placeholder="Select" showSearch={searchBox(kinds.length)} options={kinds} /></Form.Item>
-      <Form.Item name="way" label="How it reaches the payer" rules={[{ required: true, message: 'Choose how it reaches the payer.' }]}><Select placeholder="Select" options={options(ATTACHMENT_WAY)} /></Form.Item>
+      <Form.Item name="way" label="Submission method" rules={[{ required: true, message: 'Submission method is required.' }]}><Select placeholder="Select" options={options(ATTACHMENT_WAY)} /></Form.Item>
     </FormDialog>
   );
 }

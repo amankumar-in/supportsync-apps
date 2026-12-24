@@ -76,7 +76,7 @@ defineAction({
   name: 'add_picklist_values', title: 'Add values to a picklist', effect: 'change', permission, description: 'Adds one or more values at the end of a picklist.',
   input: z.object({ key: KEY, labels: z.array(z.string().max(120)).min(1).max(100).describe('Labels of the new values, in order.'), counts_as: COUNTS, version: VERSION }),
   run: async (ctx, { key, labels, counts_as, version }) => { const countsAs = builtInOf(key, counts_as);
-    if (STAGE_LISTS[key]) throw badRequest('Stages are added on the Pipelines page, with their rules.'); const options = await open(ctx, key, version); const words = labels.map((l) => l.trim()).filter(Boolean); if (!words.length) throw fieldError('labels', 'Values is required.');
+    if (STAGE_LISTS[key]) throw badRequest('Stages are added on the Pipelines page, with their rules.'); const options = await open(ctx, key, version); const words = labels.map((l) => l.trim()).filter(Boolean); if (!words.length) throw fieldError('labels', 'Enter at least one value.');
     for (const label of words) { free(options, label, 'labels'); const root = (slug(label) || 'value').slice(0, 70); let value = root; for (let n = 2; options.some((o) => o.value === value); n++) value = `${root}_${n}`; options.push({ value, label, active: true, ...(countsAs ? { counts_as: countsAs } : {}) }); }
     if (options.length > 300) throw fieldError('labels', 'A picklist can have 300 values at most.'); return { ...(await save(ctx, key, options)), added: words.length };
   },
@@ -121,7 +121,7 @@ defineAction({
   name: 'order_picklist_values', title: 'Put a picklist in order', effect: 'change', permission, description: 'Puts the values of a picklist in the given order, or in the order of the alphabet.',
   input: z.object({ key: KEY, values: z.array(VALUE).max(300).nullish().describe('Stored values in their new order. Values left out keep their place.'), by_label: z.boolean().nullish().describe('True: from A to Z.'), version: VERSION }),
   run: async (ctx, { key, values, by_label, version }) => {
-    const options = await open(ctx, key, version); if (by_label && STAGE_LISTS[key]) throw badRequest('Stages stand in the order of the work.');
+    const options = await open(ctx, key, version); if (by_label && STAGE_LISTS[key]) throw badRequest('Stages stay in workflow order.');
     if (by_label) return save(ctx, key, [...options].sort((a, b) => Number(/^other\b/i.test(a.label)) - Number(/^other\b/i.test(b.label)) || a.label.localeCompare(b.label)));
     const wanted = values ?? []; const moved = wanted.map((v) => options.find((o) => o.value === v)); if (!wanted.length || new Set(wanted).size !== wanted.length || moved.some((o) => !o)) throw conflict('The list changed since you opened it. Reload and try again.');
     let n = 0; return save(ctx, key, options.map((o) => (wanted.includes(o.value) ? moved[n++]! : o)));

@@ -45,7 +45,7 @@ export function AgenciesPage() {
                 { title: 'Staff', dataIndex: 'staff', align: 'right', sorter: (a, b) => a.staff - b.staff }, { title: 'Seats', align: 'right', sorter: (a, b) => a.seats - b.seats, render: (_, a) => (a.seat_limit !== null ? `${a.seats} of ${a.seat_limit}` : a.seats || '') }, { title: 'Members', dataIndex: 'members', align: 'right', sorter: (a, b) => a.members - b.members },
                 { title: 'Storage', align: 'right', sorter: (a, b) => a.bytes - b.bytes, render: (_, a) => (a.bytes ? amountOf('storage', a.bytes / 1073741824) : '') },
                 { title: 'Health', render: (_, a) => (a.alerts ? <Tag tone="warn">{count(a.alerts, 'open alert')}</Tag> : '') },
-                { title: 'Live health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
+                { title: 'Active health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
                 { title: 'Ends', render: (_, a) => formatDate(a.ends_on) },
                 { title: 'Last activity', sorter: (a, b) => (a.last_seen ?? '').localeCompare(b.last_seen ?? ''), render: (_, a) => (a.last_seen ? formatDateTime(a.last_seen) : '') },
               ]} />

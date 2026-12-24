@@ -76,7 +76,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
 };
 /** A final form is named by how it was finished: signed by a person, or attested complete where the form has no signature line. */
 export const finalLabel = (kind: 'signed' | 'attested' | null | undefined) => (kind === 'signed' ? 'Signed' : kind === 'attested' ? 'Attested complete' : 'Final');
-const DRAFT: Record<string, { label: string; tone: Tone }> = { hold: { label: 'On hold', tone: 'warn' }, needs_staff: { label: 'Not complete', tone: 'warn' }, body_open: { label: 'Staff part open', tone: 'warn' }, ready: { label: 'Ready', tone: 'good' } };
+const DRAFT: Record<string, { label: string; tone: Tone }> = { hold: { label: 'On hold', tone: 'warn' }, needs_staff: { label: 'Not complete', tone: 'warn' }, body_open: { label: 'Staff section incomplete', tone: 'warn' }, ready: { label: 'Ready', tone: 'good' } };
 export const statusOf = (v: Pick<PlanFormView, 'status' | 'state' | 'answer' | 'review' | 'final'>): { label: string; tone: Tone } => (v.answer?.value === 'accepted' ? { label: 'Accepted', tone: 'good' } : v.status === 'draft' && v.review?.status === 'pending' ? { label: 'In review', tone: 'info' } : v.status === 'draft' && v.state ? DRAFT[v.state]! : v.status === 'finalized' ? { label: finalLabel(v.final?.kind), tone: 'info' } : STATUS[v.status] ?? { label: v.status, tone: 'none' });
 export const ROUTES: Array<{ value: string; label: string }> = [
   { value: 'portal', label: 'Provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },

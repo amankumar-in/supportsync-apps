@@ -45,10 +45,10 @@ export function conditionProblem(c: RuleCondition): string | null {
   if (bare) return null;
   if (!c.values.length || c.values.some((v) => !v.trim())) return 'Enter a value.';
   if (isNumber(c.field)) {
-    if (!['more_than', 'less_than', 'is', 'is_not'].includes(c.op)) return 'Choose more than, less than, is or is not.';
+    if (!['more_than', 'less_than', 'is', 'is_not'].includes(c.op)) return 'Choose is greater than, is less than, is, or is not.';
     return c.values.length === 1 && Number.isFinite(Number(c.values[0])) ? null : 'Enter one number.';
   }
-  return c.op === 'more_than' || c.op === 'less_than' ? 'More than and less than work with numbers only.' : null;
+  return c.op === 'more_than' || c.op === 'less_than' ? 'Greater than and less than work only with numbers.' : null;
 }
 
 export function conditionMet(c: RuleCondition, facts: RuleFacts): boolean {

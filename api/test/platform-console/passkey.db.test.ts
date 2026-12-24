@@ -15,6 +15,8 @@ describe.skipIf(!url)('passkeys of Operators', () => {
     const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { origin: 'http://localhost:3100' }, payload: { email, password: PASS } });
     cookie = [signed.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ');
     await db.query(`update "user" set two_factor_enabled = true where id = $1`, [userId]);
+    // The sign-in was made with the authenticator app too, so it holds whether or not a real agency is on file.
+    await db.query(`update session_fact set method = 'authenticator' where user_id = $1`, [userId]);
   }, 120_000);
   afterAll(async () => { await db?.query(`delete from platform_admin where user_id = $1`, [userId]).catch(() => undefined); await app?.close(); await db?.pool.end().catch(() => undefined); });
 

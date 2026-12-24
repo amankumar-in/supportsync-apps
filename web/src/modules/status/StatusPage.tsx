@@ -11,7 +11,7 @@ import { toneOf } from '../../ui/tone';
 
 interface Planned { id: string; title: string; starts_at: string; ends_at: string; closed: boolean }
 interface Data { maintenance?: Planned[]; checked_at: string | null; components: Array<{ key: string; name: string; state: 'working' | 'trouble' | 'down' | 'unknown' }>; incidents: Array<{ number: string; title: string; component: string; state: string; open: boolean; started_at: string; resolved_at: string | null; updates: Array<{ at: string; state: string; text: string }> }> }
-const STATE = { working: ['Working', 'green'], trouble: ['Some trouble', 'gold'], down: ['Not working', 'red'], unknown: ['Not checked', undefined] } as const;
+const STATE = { working: ['Working', 'green'], trouble: ['Degraded performance', 'gold'], down: ['Not working', 'red'], unknown: ['Not checked', undefined] } as const;
 export function StatusPage() {
   const query = useQuery({ queryKey: ['status'], queryFn: () => api<Data>('/api/status'), refetchInterval: 60_000 });
   setDisplayTimeZone('America/Los_Angeles', true);

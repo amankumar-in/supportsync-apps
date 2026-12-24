@@ -257,7 +257,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const [message] = await query<{ thread_id: string; status: string; outbox_id: string | null }>(`select thread_id, status, outbox_id from msg_message where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!message) throw notFound('Message');
     await svc.threadFor(ctx, message.thread_id, 'edit');
-    if (message.status !== 'failed' || !message.outbox_id) throw badRequest('Only a message that failed to deliver can be tried again.');
+    if (message.status !== 'failed' || !message.outbox_id) throw badRequest('You can retry only messages that weren’t delivered.');
     await query(`update outbox_message set status = 'queued', attempts = 0, next_attempt_at = $2, error = null where id = $1`, [message.outbox_id, now()]);
     await query(`update msg_message set status = 'queued', reasons = '[]' where id = $1`, [request.params.id]);
     return { ok: true };
@@ -659,7 +659,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (body.threadId) {
       await svc.threadFor(ctx, body.threadId);
       const person = (await svc.participantsOf(body.threadId)).find((p) => p.kind !== 'staff');
-      if (!person) throw badRequest('This conversation has nobody outside the agency to reply.');
+      if (!person) throw badRequest('No one outside the agency is in this conversation.');
       participantId = person.id;
       from = from || (body.channel === 'sms' ? person.phone : person.email) || '';
     }
@@ -683,7 +683,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const parsed = svc.readUnsubscribeToken(request.params.token);
     reply.header('content-type', 'text/html; charset=utf-8');
     if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid. Reply to the email with the word “unsubscribe” instead.'));
-    return page('Stop email?', `Press the button to stop email to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
+    return page('Stop email?', `Select the button to stop emails to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
   });
   // A mail client's one-click button and the button on this page both send a plain form, whose fields do not matter.
   await app.register(async (scope) => {

@@ -23,7 +23,7 @@ import { PayerFilter, usePayers } from './payerFilter';
 type Tab = 'post' | 'unmatched' | 'deposit' | 'all';
 const TABS: Tab[] = ['post', 'unmatched', 'deposit', 'all'];
 const OF: Record<Exclude<Tab, 'unmatched'>, Filter[]> = { post: [{ field: 'to_post', op: 'eq', value: true }], deposit: [{ field: 'status', op: 'ne', value: 'reconciled' }], all: [] };
-const EMPTY: Record<Tab, string> = { post: 'Nothing to post', unmatched: 'Every line has its charge', deposit: 'Every payment is reconciled', all: 'No remittances yet' };
+const EMPTY: Record<Tab, string> = { post: 'Nothing to post', unmatched: 'All lines are matched', deposit: 'Every payment is reconciled', all: 'No remittances yet' };
 /** Older links, and the lists that now have a page of their own. */
 const MOVED: Record<string, string> = { credits: paths.unapplied, batches: paths.paymentBatches, deposits: paths.deposits, 'to-post': paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, unreconciled: `${paths.remittances}?tab=deposit`, all: `${paths.remittances}?tab=all` };
 
@@ -52,7 +52,7 @@ function List() {
   const one = (key: Key, name: string, list: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => update({ [key]: v ?? null })} showSearch={searchBox(list.length)} options={list} />;
   const main = [<PayerFilter key="payer" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <DatePicker.RangePicker key="d" aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => update({ from: d?.[0]?.format('YYYY-MM-DD') ?? null, to: d?.[1]?.format('YYYY-MM-DD') ?? null })} />];
   const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
-  const rest = [one('status', 'Status', options('remit_status')), one('source', 'Came as', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
+  const rest = [one('status', 'Status', options('remit_status')), one('source', 'Source', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
   const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };
   const tabs = [{ key: 'post', label: <>To post{toPost.data?.total ? <Count n={toPost.data.total} /> : null}</> }, ...(lines ? [{ key: 'unmatched', label: <>Lines without a charge{open.data?.total ? <Count n={open.data.total} /> : null}</> }] : []), { key: 'deposit', label: <>Not reconciled{toBank.data?.total ? <Count n={toBank.data.total} /> : null}</> }, { key: 'all', label: 'All' }];
   return (

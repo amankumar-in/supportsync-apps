@@ -93,7 +93,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   const memberId = String(rec.member_id);
   for (const item of input.items) {
     if (item.action === 'new') {
-      if (!item.name?.trim()) throw badRequest('Name the new medication.');
+      if (!item.name?.trim()) throw badRequest('Enter the new medication’s name.');
       const created = await createRecord(ctx, 'medication', { member_id: memberId, name: item.name.trim(), dose: item.new_dose ?? item.dose ?? null, route: item.route ?? null, frequency: item.new_frequency ?? item.frequency ?? null, prescriber: item.prescriber ?? null, start_date: today, source: rec.transition_event_id ? 'discharge_summary' : 'member', last_verified_on: today, notes: item.note ?? null });
       item.medication_id = created.id;
     } else if (item.medication_id) {

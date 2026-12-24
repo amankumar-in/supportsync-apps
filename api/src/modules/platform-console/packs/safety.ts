@@ -83,7 +83,7 @@ export function scanValue(value: unknown, path = '', findings: ScanFinding[] = [
       if (!FIELD_KEYED_MAPS.has(parentKey) && isFilled(child)) {
         if (SECRET_KEYS.test(key) && typeof child !== 'boolean') findings.push({ path: at, reason: 'a password, key, token or other secret' });
         else if (ID_KEYS.test(key) && typeof child === 'string') findings.push({ path: at, reason: 'the ID of an agency, a user or a member' });
-        else if (PERSONAL_KEYS.test(key) && (typeof child === 'string' || typeof child === 'number') && !looksLikeConfiguration(key, child)) findings.push({ path: at, reason: 'a person’s own information' });
+        else if (PERSONAL_KEYS.test(key) && (typeof child === 'string' || typeof child === 'number') && !looksLikeConfiguration(key, child)) findings.push({ path: at, reason: 'personal information' });
       }
       scanValue(child, at, findings, key);
     }
@@ -108,20 +108,20 @@ export function scanPack(raw: unknown): ScanFinding[] {
   if (pack.format !== PACK_FORMAT) findings.push({ path: 'format', reason: 'not a SupportSync configuration pack file' });
   if (pack.formatVersion !== 1) findings.push({ path: 'formatVersion', reason: 'made by a version of SupportSync this one cannot read' });
   for (const key of Object.keys(pack)) {
-    if (!['format', 'formatVersion', 'name', 'description', 'sections', 'leftOut', 'exportedAt', 'version', 'hash', 'notes'].includes(key)) findings.push({ path: key, reason: PEOPLE_SECTIONS.test(key) ? 'a list of people or records, which a pack must never carry' : 'a part this version of SupportSync does not know' });
+    if (!['format', 'formatVersion', 'name', 'description', 'sections', 'leftOut', 'exportedAt', 'version', 'hash', 'notes'].includes(key)) findings.push({ path: key, reason: PEOPLE_SECTIONS.test(key) ? 'a list of people or records, which a pack must never carry' : 'a part this version of SupportSync doesn’t support' });
   }
   const sections = pack.sections;
   if (!sections || typeof sections !== 'object' || Array.isArray(sections)) { findings.push({ path: 'sections', reason: 'no configuration sections' }); return findings; }
   for (const [section, items] of Object.entries(sections as Record<string, unknown>)) {
     if (!(SECTION_KEYS as readonly string[]).includes(section)) {
-      findings.push({ path: `sections.${section}`, reason: PEOPLE_SECTIONS.test(section) || MEMBER_RECORD_TYPES.test(section) ? 'member records, people or users, which a pack must never carry' : 'a section this version of SupportSync does not know' });
+      findings.push({ path: `sections.${section}`, reason: PEOPLE_SECTIONS.test(section) || MEMBER_RECORD_TYPES.test(section) ? 'member records, people or users, which a pack must never carry' : 'a section this version of SupportSync doesn’t support' });
       continue;
     }
     if (!Array.isArray(items)) { findings.push({ path: `sections.${section}`, reason: 'not a list of items' }); continue; }
     items.forEach((item, index) => {
       const at = `sections.${section}[${index}]`;
       if (!item || typeof item !== 'object' || typeof (item as PackItem).key !== 'string' || typeof (item as PackItem).label !== 'string' || !(item as PackItem).data || typeof (item as PackItem).data !== 'object') { findings.push({ path: at, reason: 'an item with no key, name or content' }); return; }
-      for (const key of Object.keys(item as object)) if (!['key', 'label', 'data', 'refs', 'source'].includes(key)) findings.push({ path: `${at}.${key}`, reason: 'a part this version of SupportSync does not know' });
+      for (const key of Object.keys(item as object)) if (!['key', 'label', 'data', 'refs', 'source'].includes(key)) findings.push({ path: `${at}.${key}`, reason: 'a part this version of SupportSync doesn’t support' });
       const data = (item as PackItem).data;
       // Rows of a member record type hidden inside a section.
       const object = typeof data.object === 'string' ? data.object : null;
@@ -143,4 +143,4 @@ export function refusalMessage(findings: ScanFinding[]): string {
 export const carriesIds = (value: unknown): boolean => scanValue(value).some((f) => f.reason.includes('ID'));
 
 /** What a pack never holds, said wherever a setup is copied. */
-export const NOT_IN_PACK: Array<[string, string]> = [['Standard forms, reports, goals and care plan templates', 'Every agency has them already. Only what the agency made or changed is counted and copied.'], ['Health plans, contracts, rates and billing rules', 'Each agency has its own. Changes to them need a source document and a second person.'], ['Agency profile, sites, teams, staff, queues and working hours', 'They belong to one agency.'], ['Connections, sender numbers and passwords', 'They are set up in each agency.'], ['Members and their records', 'Never copied.']];
+export const NOT_IN_PACK: Array<[string, string]> = [['Standard forms, reports, goals and care plan templates', 'All agencies already have these. Only what your agency made or changed is counted and copied.'], ['Health plans, contracts, rates and billing rules', 'Each agency has its own. Changes to them need a source document and a second person.'], ['Agency profile, sites, teams, staff, queues and working hours', 'They belong to one agency.'], ['Connections, sender numbers and passwords', 'They are set up in each agency.'], ['Members and their records', 'Never copied.']];

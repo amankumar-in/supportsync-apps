@@ -27,7 +27,7 @@ defineObject({
       if (!existing || next.owner_id !== undefined) checkOwners(ctx, next, existing, await mayWork(ctx, next, existing));
       if (!['organization_id', 'contact_id', 'lead_id', 'opportunity_id'].some((k) => next[k] ?? (next[k] === undefined ? existing?.[k] : null))) throw fieldError('organization_id', 'Choose who the request is from.');
       const found = await memberDetailsIn(ctx.agencyId, next.subject as string, next.description as string, next.answer as string);
-      if (found.length) throw fieldError(next.description ? 'description' : 'subject', `This seems to hold ${found.join(' and ')}. Remove it. The care team answers about a referral itself.`);
+      if (found.length) throw fieldError(next.description ? 'description' : 'subject', `This appears to include ${found.join(' and ')}. Remove it. The care team answers referral questions directly.`);
       const answered = ['answered', 'closed'].includes(String(next.status)) && !['answered', 'closed'].includes(String(existing?.status));
       if (next.status === 'answered' && !String(next.answer ?? existing?.answer ?? '').trim()) throw fieldError('answer', 'Answer is required.');
       if (answered) { next.answered_at = now().toISOString(); next.answered_by = ctx.userId; }
@@ -61,6 +61,6 @@ defineObject({
         next.reviewed_by = ctx.userId; next.reviewed_on = await todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId);
       } else if (existing.status === 'reviewed' && !ctx.system && ['description', 'direction', 'value', 'given_on', 'organization_id'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? ''))) throw badRequest('This entry was reviewed. Add a new one instead of changing it.');
     },
-    beforeDelete: () => { throw badRequest('A gift stays on record. Correct it, or explain it in the review note.'); },
+    beforeDelete: () => { throw badRequest('You can’t delete a gift. Correct it or explain it in the review note.'); },
   },
 });

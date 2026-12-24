@@ -365,7 +365,7 @@ export async function takeEligibilityFile(ctx: Ctx, text: string, from: { fileNa
     const ack = parse999(text);
     const bad = ack.transactions.filter((t) => ['R', 'M', 'W', 'X'].includes(t.status));
     const whole = ['R', 'M', 'W', 'X'].includes(ack.group.status);
-    const why = ack.problems.join(' ') || 'The payer’s system rejected the request as badly formed.';
+    const why = ack.problems.join(' ') || 'The payer rejected the request as invalid.';
     await setFile(ctx.agency.id, acked.id, { format_at: now(), envelope_at: acked.envelope_at ?? now() });
     if (whole) await failFile(ctx, acked, 'rejected', why);
     else {

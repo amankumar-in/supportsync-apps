@@ -98,14 +98,14 @@ function useSave<T>(form: FormInstance<T>, onSaved: PanelProps['onSaved']) {
   return { save, busy, problem, setDirty, leave };
 }
 
-const CountsAs = ({ of }: { of: Array<{ value: string; label: string }> }) => <Form.Item name="counts_as" label="Counts as" extra="What rules and reports treat it as" rules={[{ required: true, message: 'Counts as is required.' }]}><Select options={of} showSearch={of.length > 7 ? { optionFilterProp: 'label' } : false} /></Form.Item>;
+const CountsAs = ({ of }: { of: Array<{ value: string; label: string }> }) => <Form.Item name="counts_as" label="Counts as" extra="Rules and reports treat it as" rules={[{ required: true, message: 'Counts as is required.' }]}><Select options={of} showSearch={of.length > 7 ? { optionFilterProp: 'label' } : false} /></Form.Item>;
 
 function NewValues({ data, onClose, onSaved }: PanelProps) {
   const [form] = Form.useForm<{ labels: string; counts_as?: string }>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const linesOf = (t: string | undefined) => (t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
   return <Drawer open size={640} className="ss-form-drawer" title="Add values" onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Add values</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} onFinish={(v) => void save('add_picklist_values', { key: data.key, version: data.version, labels: linesOf(v.labels), ...(data.counts_as ? { counts_as: v.counts_as } : {}) }, linesOf(v.labels).length === 1 ? 'Value added' : 'Values added')}>
-      <Form.Item name="labels" label="Values" extra="One value on each line" rules={[{ required: true, whitespace: true, message: 'Values is required.' }, { validator: async (_, t) => { const long = linesOf(t as string).find((x) => x.length > 120); if (long) throw new Error('A value can have 120 characters at most.'); } }]}><Input.TextArea autoFocus autoSize={{ minRows: 6, maxRows: 16 }} /></Form.Item>
+      <Form.Item name="labels" label="Values" extra="One value on each line" rules={[{ required: true, whitespace: true, message: 'Enter at least one value.' }, { validator: async (_, t) => { const long = linesOf(t as string).find((x) => x.length > 120); if (long) throw new Error('A value can have 120 characters at most.'); } }]}><Input.TextArea autoFocus autoSize={{ minRows: 6, maxRows: 16 }} /></Form.Item>
       {data.counts_as && <CountsAs of={data.counts_as} />}
     </Form>
   </Drawer>;
@@ -133,7 +133,7 @@ function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: 
       {data.key === 'task_type' && <Form.Item name="icon" label="Icon"><Select options={[{ value: 'none', label: 'No icon' }, ...TYPE_ICONS.map(([value, label]) => ({ value, label: <span><Icon name={value} /> {label}</span> }))]} /></Form.Item>}
       <div className="fs-two"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div></>}
     </Form>
-    <Section title="Where used">{uses.error ? <p className="fs-none">{(uses.error as Error).message}</p> : !u ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !u.records.length && !u.uses.length ? <p className="fs-none">{data.counted ? 'Not used' : 'Records of this screen are not counted'}</p>
+    <Section title="Where used">{uses.error ? <p className="fs-none">{(uses.error as Error).message}</p> : !u ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !u.records.length && !u.uses.length ? <p className="fs-none">{data.counted ? 'Not used' : 'Usage isn’t counted for this list'}</p>
       : <Facts items={[...u.records.map((r): [string, string] => [r.name, plural(r.n, 'record')]), ...u.uses.map((x): [string, React.ReactNode] => [x.kind, x.to ? <Link to={x.to}>{x.name}</Link> : x.name])]} />}</Section>
   </Drawer>;
 }

@@ -36,10 +36,10 @@ function DecideDialog({ template: t, decision, versions, language, onClose, onDo
         {decision === 'approve' && <>
           {versions.offers.length > 0 && <Form.Item name="offers_checked" valuePropName="checked" extra={`Offers something of value: “${versions.offers.join('”, “')}”.`} rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the offer was checked.'))) }]}><Checkbox>Checked against the rules on gifts to Medi-Cal members</Checkbox></Form.Item>}
           {translated && <><Form.Item name="translator_name" label={`Translator (${language})`} rules={[{ required: true, whitespace: true, message: 'Translator is required.' }]}><Input maxLength={160} autoComplete="off" /></Form.Item><Form.Item name="translator_qualification" label="Qualification" rules={[{ required: true, whitespace: true, message: 'Qualification is required.' }]}><Input maxLength={200} placeholder="ATA certified" /></Form.Item></>}
-          {t.used_for === 'text_warning' && <Form.Item name="counsel_name" label="Reviewed by counsel" rules={[{ required: true, whitespace: true, message: 'Reviewed by counsel is required.' }]}><Input maxLength={160} placeholder="Name and firm" autoComplete="off" /></Form.Item>}
+          {t.used_for === 'text_warning' && <Form.Item name="counsel_name" label="Reviewed by counsel" rules={[{ required: true, whitespace: true, message: 'Counsel reviewer is required.' }]}><Input maxLength={160} placeholder="Name and firm" autoComplete="off" /></Form.Item>}
           {versions.versions.some((x) => x.state === 'approved') && <Form.Item name="starts_on" label="In use from (optional)" extra="Until then the earlier wording is sent. Leave it empty to start now."><DateInput /></Form.Item>}
         </>}
-        <Form.Item name="note" label={decision === 'return' ? 'What has to change' : decision === 'withdraw' ? 'Reason' : 'Note'} rules={decision === 'return' ? [{ required: true, whitespace: true, message: 'What has to change is required.' }] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+        <Form.Item name="note" label={decision === 'return' ? 'Requested changes' : decision === 'withdraw' ? 'Reason' : 'Note'} rules={decision === 'return' ? [{ required: true, whitespace: true, message: 'Describe what needs to change.' }] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -93,14 +93,16 @@ export function TemplatePage() {
   // A link to a translation opens on that language.
   const t = all.find((x) => x.id === (params.get('version') ?? id)) ?? root; const versions = useTemplateVersions(t?.id); const [form, setForm] = useState<FormStart | null>(null); const [deciding, setDeciding] = useState<Decision | null>(null); const fields = boot?.mergeFields ?? [];
   const back = { to: root?.used_for ? '/messages/templates?tab=appointments' : root?.channel === 'todo' ? '/messages/templates?tab=todo' : '/messages/templates', label: 'Message templates' };
+  const v = versions.data; const waiting = v?.versions.find((x) => x.state === 'waiting'); const last = v?.versions[0];
+  const stamp = `${t?.updated_at ?? ''}:${last?.id ?? ''}:${last?.state ?? ''}`; const sample = useSample(t?.id, Boolean(waiting), stamp).data;
   if (!mayView) return <Page><Nothing title="Your role cannot see message templates" /></Page>;
   const failed = list.error ?? overview.error ?? versions.error; if (failed) return <Page><Head title="Message template" back={back} /><Nothing title="The template could not load" action={<Button onClick={() => { void list.refetch(); void overview.refetch(); void versions.refetch(); }}>Try again</Button>}>{errorText(failed)}</Nothing></Page>;
   if (!list.data || !overview.data) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!root || !t) return <Page><Head title="Message template" back={back} /><Nothing title="This template was deleted" /></Page>;
 
   const done = async () => { await Promise.all([list.refetch(), overview.refetch(), versions.refetch()]); void refresh(); }; const language = (x: TemplateRow) => option('language', x.language ?? 'english')?.label ?? 'English'; const edit = can('message_template.edit');
-  const v = versions.data; const waiting = v?.versions.find((x) => x.state === 'waiting'); const last = v?.versions[0]; const inUse = v?.versions.find((x) => x.state === 'approved'); const place = standing(t, overview.data); const off = root.active === false;
-  const planned = v?.versions.find((x) => x.state === 'scheduled'); const stamp = `${t.updated_at ?? ''}:${last?.id ?? ''}:${last?.state ?? ''}`; const sample = useSample(t.id, Boolean(waiting), stamp).data; const failing = waiting || !t.approved ? sample?.checks.filter((c) => !c.ok) ?? [] : [];
+ const inUse = v?.versions.find((x) => x.state === 'approved'); const place = standing(t, overview.data); const off = root.active === false;
+  const planned = v?.versions.find((x) => x.state === 'scheduled'); const failing = waiting || !t.approved ? sample?.checks.filter((c) => !c.ok) ?? [] : [];
   const mayDecide = Boolean(v?.may_approve) && !off; const words = (x: { subject: string | null; body: string }) => <Letter channel={t.channel} subject={x.subject && t.channel !== 'sms' && <ShownWords text={x.subject} fields={fields} />}><ShownWords text={x.body} fields={fields} /></Letter>;
   const change = async (values: Record<string, unknown>, said: string) => { try { await save.mutateAsync({ id: root.id, values }); void message.success(said); await done(); } catch (e) { void message.error(errorText(e)); } };
   const erase = (x: TemplateRow) => modal.confirm({ title: x === root ? 'Delete this template?' : `Delete the ${language(x)} wording?`, content: x === root && sample?.uses.length ? `${sample.uses.length === 1 ? 'One place uses' : `${sample.uses.length} places use`} it: ${sample.uses.slice(0, 5).map((u) => u.name).join(', ')}. They stop sending it.` : x === root && all.length > 1 ? 'Its other languages are deleted too. Messages already sent stay.' : 'Messages already sent stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => {
@@ -112,7 +114,7 @@ export function TemplatePage() {
     <Page>
       <Head back={back} tab="Message template" title={root.name} status={<Status tone={place.tone}>{place.label}</Status>} about={[CHANNEL_NAME[root.channel], root.used_for ? `Sent for: ${option('template_use', root.used_for)?.label ?? ''}` : root.channel === 'todo' ? option('todo_kind', root.todo_kind ?? '')?.label : PURPOSE_LABELS[root.purpose]].filter(Boolean).join(' · ')} actions={<>
         <MoreActions items={[
-          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Take out of use', onClick: () => void change({ active: false }, 'Template taken out of use') }] : []),
+          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Retire', onClick: () => void change({ active: false }, 'Template retired') }] : []),
           ...(mayDecide && t.approved && !waiting ? [{ key: 'withdraw', label: 'Withdraw approval', onClick: () => setDeciding('withdraw') }] : []),
           ...(can('message_template.delete') ? [...(t !== root ? [{ key: 'language', label: `Delete ${language(t)}`, danger: true, onClick: () => erase(t) }] : []), { key: 'delete', label: 'Delete template', danger: true, onClick: () => erase(root) }] : []),
         ]}>{edit && <Button onClick={() => setForm({ record: t })}>Edit</Button>}</MoreActions>
@@ -120,9 +122,9 @@ export function TemplatePage() {
       </>} />
       {(all.length > 1 || missingLanguage) && <Tabs activeKey={t.id} onChange={(key) => setParams(key === root.id && id === root.id ? {} : { version: key }, { replace: true })} tabBarExtraContent={missingLanguage} items={all.map((x) => ({ key: x.id, label: language(x) }))} />}
       <Notice of={[
-        off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Not in use: nobody can choose it' },
+        off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Inactive: can’t be selected' },
         !off && last?.state === 'returned' && { tone: 'bad', title: `Returned${last.decided_by_name ? ` by ${last.decided_by_name}` : ''}`, why: last.note },
-        !off && wait && { tone: 'warn', title: 'Waits for approval', why: [wait.written_by_name && `Written by ${wait.written_by_name}, ${formatDateTime(wait.written_at!)}.`, v?.written_by_me ? 'Another person has to approve your wording.' : '', inUse || t.approved ? 'The approved wording stays in use until then.' : root.used_for && root.used_for !== 'text_warning' ? 'The standard wording is sent until then.' : ''].filter(Boolean).join(' ') },
+        !off && wait && { tone: 'warn', title: 'Pending approval', why: [wait.written_by_name && `Written by ${wait.written_by_name}, ${formatDateTime(wait.written_at!)}.`, v?.written_by_me ? 'Another person has to approve your wording.' : '', inUse || t.approved ? 'The approved wording stays in use until then.' : root.used_for && root.used_for !== 'text_warning' ? 'The standard wording is sent until then.' : ''].filter(Boolean).join(' ') },
         !off && planned && { tone: 'info', title: `New wording starts on ${formatDate(planned.starts_on)}`, why: planned.decided_by_name && `Approved by ${planned.decided_by_name}.` },
         ...(!off && wait ? failing.map((c) => ({ tone: 'bad' as const, title: `Cannot be approved yet: ${c.label.toLowerCase()}`, why: c.why })) : []),
         !off && wait && Boolean(v?.offers.length) && { tone: 'warn', title: `Offers something of value: “${v!.offers.join('”, “')}”`, why: 'Federal rules limit gifts and rewards to Medi-Cal members.' },

@@ -64,7 +64,7 @@ const SERVER_FIELDS = ['contact_confirmed_at', 'contact_confirmed_by', 'cancelle
 const COPY_EXCLUDE = new Set(['contact_confirmed_at', 'contact_confirmed_by', 'cancelled_by_party', 'agency_status', 'request_id', 'proposed_at', 'proposed_by', 'decline_reason', 'makeup_for_id', 'roll_call_at', 'roll_call_by', 'rrule', 'exdates', 'series_id', 'original_start', 'series_until', 'split_from_id', 'ics_uid', 'confirm_token', 'sequence', 'external_source', 'external_id', 'external_etag',
   'note_id', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'cancel_reason', 'cancel_note', 'cancelled_by', 'cancelled_at', 'late_cancel', 'no_show_reason', 'rescheduled_from_id', 'rescheduled_to_id',
   'reschedule_reason', 'rescheduled_by', 'confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'conflict_override_reason', 'conflict_override_by', 'number', 'booking_answers']);
-const TIME_OFF_ONCE = 'Time off does not repeat. For the same hours every week, change the working hours or add blocked time.';
+const TIME_OFF_ONCE = 'Time off can’t repeat. For weekly hours off, change working hours or add blocked time.';
 const same = (a: unknown, b: unknown) => { const v = (x: unknown) => (x instanceof Date ? x.toISOString() : x === undefined || x === '' ? null : x); const [p, q] = [v(a), v(b)]; return p === q || (typeof p === 'string' && typeof q === 'string' && !Number.isNaN(Date.parse(p)) && Date.parse(p) === Date.parse(q)); };
 const TIME_FIELDS = ['start_at', 'end_at', 'all_day', 'start_date', 'end_date', 'time_zone', 'end_time_zone', 'rrule'];
 const CONFLICT_FIELDS = [...TIME_FIELDS, 'staff_id', 'room_id', 'resource_ids', 'member_id', 'member_ids', 'attendees', 'appointment_type_id', 'show_as', 'authorization_id', 'kind', 'roster'];
@@ -300,7 +300,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   calendar = (await staffCalendar(ctx, kind, data.staff_id, calendar)) ?? calendar;
   const level = calendarLevel(ctx, calendar);
   if (level === 'none') throw notFound('Calendar');
-  if (!canWriteOn(ctx, calendar, level, kind)) throw forbidden(calendar.type === 'external' ? 'Entries cannot be added to a subscribed outside calendar.' : 'This calendar is shared with you to look at, not to change.');
+  if (!canWriteOn(ctx, calendar, level, kind)) throw forbidden(calendar.type === 'external' ? 'Entries cannot be added to a subscribed outside calendar.' : 'This calendar is shared with you as view only.');
   data.calendar_id = calendar.id;
 
   const [type] = data.appointment_type_id ? await query<Record<string, unknown>>(`select * from o_appointment_type where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, data.appointment_type_id]) : [];
@@ -445,7 +445,7 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
 
 /** Gives one occurrence of a series its own stored row, so it can differ from the rest. */
 export async function materialize(ctx: Ctx, master: EventRow, key: string, undo: UndoLog): Promise<EventRow> {
-  if (!occurrenceKeyPattern.test(key)) throw badRequest('That occurrence could not be found.');
+  if (!occurrenceKeyPattern.test(key)) throw badRequest('That occurrence wasn’t found.');
   const occurrence = findOccurrence(master, key, ctx.agency.timezone);
   if (!occurrence || (master.exdates ?? []).includes(key)) throw notFound('That occurrence of the repeating entry');
   const [existing] = await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, master.id, occurrence.start]));
@@ -505,7 +505,7 @@ export async function dayRowId(ctx: Ctx, instance: string): Promise<string> {
 async function single(ctx: Ctx, id: string, occurrence: string | null | undefined, undo: UndoLog): Promise<EventRow> {
   const t = await target(ctx, id, occurrence);
   if (!t.row.rrule) return t.row;
-  if (!t.key) throw badRequest('Say which occurrence of the repeating entry this is about.');
+  if (!t.key) throw badRequest('Select an occurrence of the repeating entry.');
   return materialize(ctx, t.row, t.key, undo);
 }
 
@@ -569,7 +569,7 @@ async function reconcileExceptions(ctx: Ctx, before: EventRow, after: EventRow, 
     await undo.touch(o.id);
     const key = shift(overrideKey(o, tzBefore)!);
     if (valid.has(key)) await save(ctx, o.id, { ...propagate, original_start: fromLocal(parseLocalKey(key), tzAfter).toISOString() });
-    else await deleteRecord(ctx, 'calendar_event', o.id, { system: true, reason: 'The repeating entry changed and this changed occurrence no longer lines up with it.' });
+    else await deleteRecord(ctx, 'calendar_event', o.id, { system: true, reason: 'The repeating series changed, so this edited occurrence no longer matches it.' });
   }
 }
 
@@ -590,7 +590,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   await assertCanEdit(ctx, t.row);
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
-  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving it or giving it to someone else.`);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving or reassigning it.`);
   if (t.row.kind === 'out_of_office' || patch.kind === 'out_of_office') {
     if (patch.rrule) throw badRequest(TIME_OFF_ONCE);
     // Other days or another type is another request: the person's own waits for a decision again.
@@ -609,16 +609,16 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
     if ('rrule' in patch && patch.rrule && t.master) throw badRequest('To change how this repeats, choose "All events" or "This and following events".');
     result = await plainUpdate(ctx, t.row, patch, options, undo, { seriesId: t.master?.id ?? null });
   } else if (scope === 'this') {
-    if (!t.key) throw badRequest('Say which occurrence of the repeating entry to change.');
+    if (!t.key) throw badRequest('Select the occurrence to change.');
     if ('rrule' in patch) throw badRequest('To change how this repeats, choose "All events" or "This and following events".');
-    if (options.version && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Reload to see their changes, then make yours again.');
+    if (options.version && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Refresh, then make your changes again.');
     const occurrence = await materialize(ctx, t.master, t.key, undo);
     result = await plainUpdate(ctx, occurrence, patch, { ...options, version: null }, undo, { seriesId: t.master.id });
     related.push(t.master.id);
   } else if (scope === 'all') {
     result = await updateSeries(ctx, t.master, t.key, patch, t.row.id === t.master.id ? options : { ...options, version: null }, undo);
   } else {
-    if (!t.key) throw badRequest('Say from which occurrence the change applies.');
+    if (!t.key) throw badRequest('Select the first occurrence the change applies to.');
     let split;
     try { split = splitRule(t.master.rrule!, toLocal(t.master.start_at, tzOf(t.master, ctx.agency.timezone)), tzOf(t.master, ctx.agency.timezone), t.key); }
     catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; }
@@ -626,7 +626,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
     else {
       const occurrence = findOccurrence(t.master, t.key, ctx.agency.timezone);
       if (!occurrence) throw notFound('That occurrence of the repeating entry');
-      if (options.version && t.row.id === t.master.id && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Reload to see their changes, then make yours again.');
+      if (options.version && t.row.id === t.master.id && new Date(options.version).getTime() !== t.master.updated_at.getTime()) throw conflict('Someone else changed this entry while you were editing. Refresh, then make your changes again.');
       // Check the new half for warnings before anything is changed.
       const tz = tzOf(t.master, ctx.agency.timezone);
       const laterExdates = (t.master.exdates ?? []).filter((k) => k >= t.key!);
@@ -669,7 +669,7 @@ export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = 
 
   if (!t.master) await remove(t.row.id);
   else if (scope === 'this') {
-    if (!t.key) throw badRequest('Say which occurrence of the repeating entry to delete.');
+    if (!t.key) throw badRequest('Select the occurrence to delete.');
     await undo.touch(t.master.id);
     await save(ctx, t.master.id, { exdates: [...new Set([...(t.master.exdates ?? []), t.key])] });
     if (!t.row.rrule) await remove(t.row.id);
@@ -829,7 +829,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
       row = (await freshRow(ctx.agency.id, t.row.id))!;
     }
   } else {
-    const one = t.row.rrule ? await materialize(ctx, t.row, t.key ?? (() => { throw badRequest('Say which occurrence to cancel.'); })(), undo) : t.row;
+    const one = t.row.rrule ? await materialize(ctx, t.row, t.key ?? (() => { throw badRequest('Select the occurrence to cancel.'); })(), undo) : t.row;
     if (['completed', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(one.status)) throw conflict('This appointment is already closed.');
     await undo.touch(one.id);
     await save(ctx, one.id, patch(one, one.start_at), input.note ?? undefined, input.version && one.id === id ? input.version : null);
@@ -916,11 +916,11 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const { level } = await calendarOf(ctx, row.calendar_id);
   const access = eventAccess(ctx, level, row);
   if (access.see !== 'details') throw notFound('Calendar entry');
-  if (row.kind !== 'appointment') throw badRequest('Only appointments can be turned into a note.');
+  if (row.kind !== 'appointment') throw badRequest('A note can be started only from an appointment.');
   if (row.status !== 'completed') throw badRequest('Mark the appointment as completed first, then start the note.');
   const roster = row.roster ?? [];
   const memberId = input.member_id ?? row.member_id;
-  if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so there is nobody to write a note about.');
+  if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so no note can be written.');
   const entry = roster.find((e) => e.member_id === memberId);
   if (input.member_id && input.member_id !== row.member_id && !entry && !(row.member_ids ?? []).includes(input.member_id)) throw badRequest('That member is not part of this appointment.');
   // Each member of a shared appointment has one note: the one on their roster line, the appointment's own for its first member, or the one started from it
@@ -999,7 +999,7 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   if (row.kind !== 'out_of_office') throw badRequest('This entry is not time off.');
   if (row.approval_status !== 'pending') throw conflict('This time off is not waiting for a decision.');
   const [supervised] = await query(`select 1 from staff_account where agency_id = $1 and user_id = $2 and supervisor_user_id = $3`, [ctx.agency.id, row.staff_id, ctx.user.id]);
-  if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx) || ctx.can('workforce.manage'))) throw forbidden('Time off is approved by the person’s supervisor or someone who manages other people’s calendars.');
+  if (row.staff_id === ctx.user.id || !(supervised || canManageOthers(ctx) || ctx.can('workforce.manage'))) throw forbidden('Only the person’s supervisor or a calendar manager can approve time off.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments are required.');
   const undo = new UndoLog(ctx);
   await undo.touch(row.id);
@@ -1028,7 +1028,7 @@ function normalizeRoster(raw: unknown, existing: RosterEntry[], capacity: number
       note_id: before?.note_id, added_at: before?.added_at ?? now().toISOString(),
       ...(before?.invite ? { invite: before.invite, invited_at: before.invited_at, invite_token: before.invite_token, invite_message_id: before.invite_message_id, answered_at: before.answered_at, answered_how: before.answered_how } : {}) });
   }
-  if (capacity && out.filter((e) => e.status === 'enrolled').length > capacity) throw badRequest(`This group holds ${capacity}. Put the others on its waitlist.`);
+  if (capacity && out.filter((e) => e.status === 'enrolled').length > capacity) throw badRequest(`This group is limited to ${capacity}. Add the others to the waitlist.`);
   return out;
 }
 

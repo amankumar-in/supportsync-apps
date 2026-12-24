@@ -147,7 +147,7 @@ describe.skipIf(!url)('working through charges', () => {
     await expect(act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer' })).rejects.toThrow('already on hold');
     const second = await signedNote(m.member.id, { service_date: '2026-11-05' }); expect(second.line).toMatchObject({ status: 'held', hold_reason: 'waiting_for_answer' });
     expect((await act(ctx, 'get_group_holds', {})).holds.find((h: any) => h.id === placed.id)).toMatchObject({ charges: 2, amount: 150 });
-    expect(await act(ctx, 'release_group_holds', { ids: [placed.id], reason: 'The plan answered' })).toEqual({ released: 1, charges: 2, ready: 2 }); expect((await read('service_line', first.line!.id)).status).toBe('ready');
+    expect(await act(ctx, 'release_group_holds', { ids: [placed.id], reason: 'Plan response' })).toEqual({ released: 1, charges: 2, ready: 2 }); expect((await read('service_line', first.line!.id)).status).toBe('ready');
     const old = await act(ctx, 'place_group_hold', { scope: 'member', target: m.member.id, reason: 'waiting_for_answer' }); await sql(`update billing_hold set until = '2020-01-01' where id = $1`, [old.id]);
     const { endPastHolds } = await import('../../src/modules/billing/agency-checks.js'); expect(await endPastHolds(ctx)).toBe(1); expect((await read('service_line', first.line!.id)).status).toBe('ready');
   });
@@ -223,7 +223,7 @@ describe.skipIf(!url)('working through charges', () => {
   it('finds signed notes without a charge, and shows a supervisor what does not agree in a staff member’s month', async () => {
     const m = await member(); const { note, line } = await signedNote(m.member.id, { service_date: '2026-11-17' }); await sql(`update o_service_line set minutes = 60 where id = $1`, [line!.id]);
     const review = await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId }); expect(review.services.find((s: any) => s.id === line!.id).mismatches).toContain('The charge has 60 minutes and the note 38.'); expect(JSON.stringify(review)).not.toContain('"charge"');
-    await act(ctx, 'finish_staff_review', { month: '2026-11', user_id: clinicianId }); expect((await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId })).review).toMatchObject({ by: 'Avery Admin' }); await expect(act(ctx, 'finish_staff_review', { month: '2026-11', user_id: ctx.user.id })).rejects.toThrow('Someone else');
+    await act(ctx, 'finish_staff_review', { month: '2026-11', user_id: clinicianId }); expect((await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId })).review).toMatchObject({ by: 'Avery Admin' }); await expect(act(ctx, 'finish_staff_review', { month: '2026-11', user_id: ctx.user.id })).rejects.toThrow('Another person');
     await sql(`update o_service_line set deleted_at = now() where id = $1`, [line!.id]); await sql(`update o_note set service_line_id = null where id = $1`, [note.id]);
     expect((await act(ctx, 'get_missing_charges', { from: '2026-11-01', to: '2026-11-30' })).notes.map((x: any) => x.id)).toContain(note.id);
   });

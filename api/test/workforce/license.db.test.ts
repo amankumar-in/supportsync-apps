@@ -14,7 +14,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('license of a person', () => {
   it('counts a verified full license in force, and says why anything else does not', async () => {
     expect(await lib.licenseOf(ctx, who)).toEqual({ license: null, problem: 'No professional license is on the staff record.' });
     await put({}); expect(await lib.licenseOf(ctx, who, { types: ['lcsw'] })).toMatchObject({ problem: null, license: { type: 'lcsw', number: '12345', verified: true, expires_on: '2099-01-31', standing: 'licensed', full: true, in_force: true } });
-    expect((await lib.licenseOf(ctx, who, { types: ['physician'] })).problem).toMatch(/not a license type that counts/); expect((await lib.licenseOf(ctx, who, { on: '2099-02-01' })).problem).toMatch(/expired on/);
+    expect((await lib.licenseOf(ctx, who, { types: ['physician'] })).problem).toMatch(/isn’t an accepted license type/); expect((await lib.licenseOf(ctx, who, { on: '2099-02-01' })).problem).toMatch(/expired on/);
     for (const [change, why] of [[{ verification_status: 'pending' }, /not been verified/], [{ expiry_date: '2020-01-01' }, /expired on/], [{ expiry_date: null }, /expiration date .* not on file/], [{ license_standing: null }, /standing .* not on file/], [{ license_type: null }, /license type .* not on file/], [{ issue_date: '2098-01-01' }, /starts on/]] as Array<[object, RegExp]>) { await put({ ...change }); expect(await lib.licenseOf(ctx, who)).toMatchObject({ license: null, problem: expect.stringMatching(why) }); }
   });
   it('says when a code lies outside the services of a license level, and nothing where no list was made', async () => {

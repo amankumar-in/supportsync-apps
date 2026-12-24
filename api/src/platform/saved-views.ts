@@ -38,7 +38,7 @@ async function oneForRoles(ctx: Ctx, id: string, config: Record<string, unknown>
 }
 async function oneForEveryone(ctx: Ctx, id: string, config: Record<string, unknown>, everyone: boolean): Promise<void> {
   if (!config.forEveryone) return;
-  if (!ctx.can('setup.customize') || !everyone) throw forbidden('Only an administrator sets the view everyone starts with, and only on a view for everyone.');
+  if (!ctx.can('setup.customize') || !everyone) throw forbidden('Only an administrator can set the default view, and only for a view shared with everyone.');
   await query(`update saved_view set config = config - 'forEveryone' where agency_id = $1 and id <> $2 and object = (select object from saved_view where id = $2 and agency_id = $1)`, [ctx.agency.id, id]);
 }
 
@@ -53,7 +53,7 @@ async function assertAudience(ctx: Ctx, object: string, teams: string[], everyon
 
 export async function createView(ctx: Ctx, object: string, body: z.infer<typeof viewInput>) {
   const teams = body.shared ? [] : body.team_ids ?? []; await assertAudience(ctx, object, teams, Boolean(body.shared));
-  if ((body.config.forEveryone || body.config.locked || rolesOf(body.config).length) && !(body.shared && ctx.can('setup.customize'))) throw forbidden('Only an administrator sets the view everyone starts with, and only on a view for everyone.');
+  if ((body.config.forEveryone || body.config.locked || rolesOf(body.config).length) && !(body.shared && ctx.can('setup.customize'))) throw forbidden('Only an administrator can set the default view, and only for a view shared with everyone.');
   const [made] = await query<{ id: string }>(`insert into saved_view (agency_id, user_id, object, name, config, position, team_ids, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$8) returning id`,
     [ctx.agency.id, body.shared ? null : ctx.user.id, object, body.name, JSON.stringify(body.config), body.position ?? 0, teams.length ? teams : null, now()]);
   await oneForEveryone(ctx, made!.id, body.config, Boolean(body.shared)); await oneForRoles(ctx, made!.id, body.config, Boolean(body.shared));

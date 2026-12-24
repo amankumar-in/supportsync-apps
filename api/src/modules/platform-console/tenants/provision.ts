@@ -69,14 +69,14 @@ export interface Provisioned { id: string; name: string; slug: string; inviteUrl
 export function provisionProblems(input: ProvisionInput, today: string): string[] {
   const out: string[] = [];
   if (input.name.trim().length < 2) out.push('Name is required.');
-  if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name needs 4 to 60 lowercase letters, numbers or dashes.');
+  if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name must be 4 to 60 lowercase letters, numbers, or dashes.');
   if (input.npi && !/^\d{10}$/.test(input.npi)) out.push('Enter a 10-digit NPI.');
   const temporary = input.kind === 'demo' || input.kind === 'trial';
   if (temporary && !input.endsOn) out.push('End date is required for a demo or trial.');
   if (input.endsOn && input.endsOn <= today) out.push('The end date must be in the future.');
   if (input.kind === 'production' && !input.admin) out.push('The first administrator is required.');
   if (input.kind === 'production' && !input.orderReference?.trim()) out.push('The signed order reference is required.');
-  if (input.kind === 'production' && input.demoRecords) out.push('Fictional records go into a demo, trial or practice agency only.');
+  if (input.kind === 'production' && input.demoRecords) out.push('Fictional records can be added only to a demo, trial, or practice agency.');
   if (input.admin && (!input.admin.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.admin.email))) out.push('Enter the administrator’s name and email.');
   return out;
 }
@@ -198,7 +198,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
     if (!reason) throw badRequest('Reason is required.');
     const [members] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]);
     const [fictional] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]);
-    if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency never becomes a production agency. Create a production agency and copy this one’s setup into it.`);
+    if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency can’t become a production agency. Create a production agency and copy this setup into it.`);
     if (patch.kind === 'production' && fictional!.n) throw badRequest('This agency has fictional members. Create a production agency instead, so fictional and real records never mix.');
     if (patch.kind !== 'production' && members!.n) throw badRequest('This agency has member records, so it stays a production agency.');
     said.push(`kind changed from ${TENANT_KINDS[info.kind]} to ${TENANT_KINDS[patch.kind]}`);

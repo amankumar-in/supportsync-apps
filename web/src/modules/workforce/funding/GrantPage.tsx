@@ -18,7 +18,7 @@ import { count, DeadlineTag, elapsedPercent, FormDialog, LoadError, Money, NoAcc
 const BACK = { to: fundingPaths.home, label: 'Grants' };
 const MOVE: Record<string, { ok: string; title: string; done: string; about?: string; reason?: boolean; danger?: boolean }> = {
   active: { ok: 'Activate grant', title: 'Activate grant', done: 'Grant activated', about: 'Each open deliverable gets a task for its owner, and staff can charge time to this grant.' }, closing: { ok: 'Start close-out', title: 'Start close-out', done: 'Close-out started', about: 'No more services can be linked. Open deliverables stay open.' },
-  closed: { ok: 'Close grant', title: 'Close grant', done: 'Grant closed', about: 'Everything on this grant can only be read after this.' }, declined: { ok: 'Mark declined', title: 'Mark declined', done: 'Grant declined', reason: true },
+  closed: { ok: 'Close grant', title: 'Close grant', done: 'Grant closed', about: 'After this, the grant is read-only.' }, declined: { ok: 'Decline', title: 'Decline', done: 'Grant declined', reason: true },
   withdrawn: { ok: 'Withdraw grant', title: 'Withdraw grant', done: 'Grant withdrawn', about: 'Its open tasks are canceled.', reason: true, danger: true }, draft: { ok: 'Return to draft', title: 'Return to draft', done: 'Grant returned to draft' },
 };
 
@@ -63,16 +63,16 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
   return (
     <Columns side={<>
       <Side title="Award"><Facts items={[
-        ['Funder', g.funder_id ? <Link key="f" to={`/o/organization/${String(g.funder_id)}`}>{g._labels?.funder_id}</Link> : 'None'], Boolean(g.funder_type) && ['Funder type', <PickTag key="t" list="funder_type" value={g.funder_type} />], ['Award number', text(g.grant_number)], ['Grant manager', g.manager_id ? personName(g.manager_id) : 'Nobody'],
+        ['Funder', g.funder_id ? <Link key="f" to={`/o/organization/${String(g.funder_id)}`}>{g._labels?.funder_id}</Link> : 'None'], Boolean(g.funder_type) && ['Funder type', <PickTag key="t" list="funder_type" value={g.funder_type} />], ['Award number', text(g.grant_number)], ['Grant manager', g.manager_id ? personName(g.manager_id) : 'No one'],
         Boolean(g.contact_id) && ['Funder contact', text(g._labels?.contact_id)], Boolean(g.program_id) && ['Program', text(g._labels?.program_id)], Boolean(g.retention_end) && ['Keep records until', formatDate(g.retention_end)], Boolean(g.activated_at) && ['Activated', at(g.activated_at, g.activated_by)], Boolean(g.closed_at) && ['Closed', at(g.closed_at, g.closed_by)], Boolean(g.status_reason) && ['Status reason', text(g.status_reason)],
       ]} /></Side>
     </>}>
-      <Section title="Where it stands"><Facts items={[
+      <Section title="Status"><Facts items={[
         ['Award', award > 0 ? <Money key="a" value={award} strong /> : 'Not entered'], ['Used', <span key="u"><Money value={s.budget.actual} />{award > 0 && `, ${pct(Math.round((s.budget.actual / award) * 1000) / 10)} of the award`}</span>], passed !== null && ['Period passed', pct(passed)],
         ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing'], ['Services', `${s.services.counts_toward} counted, ${s.services.charged_to} charged`], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
       ]} /></Section>
       <Section title="Terms"><Facts items={[
-        ['Restrictions', <span key="r" className="wf-fund-words">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Where it says so', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="wf-fund-words">{text(g.notes)}</span>],
+        ['Restrictions', <span key="r" className="wf-fund-words">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="wf-fund-words">{text(g.notes)}</span>],
       ]} /></Section>
     </Columns>
   );

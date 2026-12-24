@@ -145,7 +145,7 @@ export async function ensureCompanyWorkspace(operator: Operator): Promise<{ id: 
     }, SYS);
   }
   await ensureSalesReports({ ...ctx, user: { id: operator.user.id, name: operator.user.name, email: operator.user.email } });
-  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was made.' });
+  if (created) await consoleAudit(operator, { action: 'company.create', area: 'sales', agencyId: id, summary: 'The SupportSync sales workspace was created.' });
   return { id, created };
 }
 
@@ -271,7 +271,7 @@ onOpportunitySave(async (ctx, next, existing) => {
   const signed = existing?.id ? await signedPapers(ctx.agencyId, String(existing.id), ctx.query) : new Set<string>();
   const missing = missingToWin((key) => (next[key] !== undefined ? next[key] : existing?.[key]), signed);
   if (!missing.length) next.c_signed_on = dayIn((await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]))[0]!.timezone, now());
-  if (missing.length) throw badRequest(`Before this can be won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
+  if (missing.length) throw badRequest(`Before marking this as won, add ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]}.`);
 });
 
 onRecordEvent(async ({ type, object, record, changes, ctx }) => {

@@ -204,7 +204,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('lets a scheduler book on a colleague’s calendar but not a peer with view-only sharing', async () => {
-    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', member_id: memberId, calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/look at, not to change/);
+    await expect(actions.createEvent(ben, { kind: 'appointment', title: 'Visit', member_id: memberId, calendar_id: anaCalendar, start_at: at(5, 9), end_at: at(5, 10) })).rejects.toThrow(/shared with you as view only/);
     const booked = await actions.createEvent(admin, { kind: 'appointment', title: 'Visit', member_id: memberId, staff_id: ana.user.id, start_at: at(5, 9), end_at: at(5, 10) });
     expect(booked.event).toMatchObject({ calendar_id: anaCalendar, staff_id: ana.user.id });
     const told = await db.query<{ title: string }>(`select title from notification where user_id = $1 order by created_at desc limit 1`, [ana.user.id]);
@@ -259,7 +259,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // Not on the board before arriving; a vehicle is never a box.
     expect(Object.values(await names()).flat()).not.toContain(id);
     expect(Object.keys(await names())).not.toContain('ZZTEST Van');
-    await expect(board.placeMember(ana, id, String(waiting.id))).rejects.toThrow(/arrived/);
+    await expect(board.placeMember(ana, id, String(waiting.id))).rejects.toThrow(/Check the member in before assigning a room/);
     // Checked in to the waiting area, then moved to the booked room.
     await actions.changeStatus(ana, id, 'check_in', { location_id: String(waiting.id) });
     expect((await names())['ZZTEST Waiting area']).toEqual([id]);
@@ -421,7 +421,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(dayTwo).not.toBe(dayOne);
     expect((await engine.getRecord(admin, 'calendar_event', dayOne)).status).toBe('scheduled');
     expect((await engine.getRecord(admin, 'calendar_event', dayTwo)).status).toBe('checked_in');
-    await expect(actions.dayRowId(admin, id)).rejects.toThrow(/which occurrence/);
+    await expect(actions.dayRowId(admin, id)).rejects.toThrow(/Select an occurrence/);
     // The member's own link to the series changes nothing: it is for no one day.
     const [token] = await db.query<{ confirm_token: string }>(`select confirm_token from o_calendar_event where id = $1`, [id]);
     expect(await booking.publicAppointmentView(token!.confirm_token)).toMatchObject({ can_confirm: false, can_cancel: false, can_reschedule: false });
@@ -680,7 +680,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const request = async () => (await db.query<{ status: string; type: string; day: string; note: string | null; by: string | null }>(`select status, type, start_date::text as day, decision_note as note, decided_by as by from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ana.agency.id, off.event!.id]))[0];
     expect(await request()).toMatchObject({ status: 'approved', type: 'personal', day: '2027-03-24', note: 'Enjoy', by: admin.user.id });
     await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-23', end_date: '2027-03-24' })).rejects.toThrow(/already covers/);
-    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/does not repeat/);
+    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/Time off can’t repeat/);
     const moved = await actions.updateEvent(anaNow, String(off.event!.id), { start_date: '2027-03-31', end_date: '2027-03-31', all_day: true }); expect(moved.event).toMatchObject({ approval_status: 'pending' }); expect(await request()).toMatchObject({ status: 'pending', day: '2027-03-31', note: null });
     const gone = await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await request()).toMatchObject({ status: 'cancelled' }); await actions.undoAction(anaNow, String(gone.undo_id)); expect(await request()).toMatchObject({ status: 'pending' });
     await actions.deleteEvent(anaNow, String(off.event!.id));
@@ -916,7 +916,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const made = await actions.createEvent(boss, { title: 'ZZTEST locked visit', kind: 'appointment', start_at: at(29, 9), end_at: at(29, 10), member_id: memberId }, why);
     const id = String(made.event!.id);
     await actions.changeStatus(ana, id, 'check_in');
-    await expect(actions.updateEvent(ana, id, { start_at: at(29, 11), end_at: at(29, 12) })).rejects.toThrow(/Change its status before moving it/);
+    await expect(actions.updateEvent(ana, id, { start_at: at(29, 11), end_at: at(29, 12) })).rejects.toThrow(/Change its status before moving or reassigning/);
     await expect(actions.deleteEvent(ana, id)).rejects.toThrow(/Change its status before deleting it/);
     // What does not move it can still be changed.
     expect((await actions.updateEvent(ana, id, { description: 'ZZTEST brought the forms' })).event).toMatchObject({ status: 'checked_in' });

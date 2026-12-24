@@ -35,7 +35,7 @@ export function WorkflowSettings() {
         <Form.Item label="Tell the supervisor this many days after a missed deadline" required extra="Does not apply to deadlines marked Not confirmed."><InputNumber min={0} max={365} precision={0} value={s.escalateAfterDays ?? 1} onChange={(n) => change({ escalateAfterDays: n ?? 1 })} /></Form.Item>
         <Button type="primary" disabled={!dirty} loading={busy} onClick={save}>Save settings</Button>
       </Form>
-      {own.length > 0 && <Section title="Days only workflows skip" count={own.length} className="wfb-gap"><DataTable opens={null} rowKey="date" dataSource={own} pagination={false} columns={[
+      {own.length > 0 && <Section title="Extra non-working days for workflows" count={own.length} className="wfb-gap"><DataTable opens={null} rowKey="date" dataSource={own} pagination={false} columns={[
         { title: 'Day', key: 'name', render: (_, h) => <b>{h.name}</b> }, { title: 'Date', key: 'date', render: (_, h) => formatDate(h.date) }, { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 110, render: (_, h) => <Button type="text" onClick={() => drop(h.date, h.name)}>Remove</Button> },
       ]} /></Section>}
     </>

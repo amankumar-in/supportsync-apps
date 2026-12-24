@@ -39,9 +39,9 @@ defineAction({
 
 defineAction({
   name: 'mark_note_entered_in_error', title: 'Mark note as entered in error', effect: 'final', permission: ['notes.amend_signed'], description: 'For a signed note that should not be there, such as one written for the wrong member. It leaves the chart, the counts and the files, and stays readable. Its charge is held.',
-  input: z.object({ note_id: z.uuid('Note is required.').describe('The signed note.'), reason: reason('Why the note should not be there.') }),
+  input: z.object({ note_id: z.uuid('Note is required.').describe('The signed note.'), reason: reason('Why the note shouldn’t be in the chart.') }),
   run: async (ctx, i) => {
-    const note = await mayCorrect(ctx, i.note_id); if (![...SIGNED, 'pending_cosign'].includes(String(note.status))) throw conflict(note.status === 'draft' ? 'This note is a draft. Delete it instead.' : 'This note is already out of the chart.');
+    const note = await mayCorrect(ctx, i.note_id); if (![...SIGNED, 'pending_cosign'].includes(String(note.status))) throw conflict(note.status === 'draft' ? 'This note is a draft. Delete it instead.' : 'This note has already been removed from the chart.');
     const saved = await sysUpdate(ctx, 'note', note.id, { status: 'entered_in_error', error_reason: i.reason, error_at: now().toISOString(), error_by: ctx.user.id }, i.reason);
     if (note.status === 'pending_cosign') await closeReview(ctx, 'note', note.id, 'cosign', 'returned', i.reason);
     await logEvent(ctx, 'note', saved, 'error', 'Marked as entered in error', i.reason); await settleCharge(ctx, saved, null, i.reason); await askAboutBenefitStart(ctx, saved); return { ok: true };
@@ -102,7 +102,7 @@ export const authorGone = async (agencyId: string, author: string | null): Promi
 /** A draft whose author left can no longer be signed. A supervisor closes it: the text stays readable, it is not part of the signed record and nothing is billed from it. */
 defineAction({
   name: 'close_unsigned_note', title: 'Close unsigned note', effect: 'final', permission: ['notes.cosign'], description: 'For a draft whose author can no longer sign, because the person left or has no seat. The draft stays readable as "Closed, never signed" and is never billed. If the service must be documented, somebody who was there writes a note of their own.',
-  input: z.object({ note_id: z.uuid('Note is required.').describe('The draft.'), reason: reason('Why it was never signed.') }),
+  input: z.object({ note_id: z.uuid('Note is required.').describe('The draft.'), reason: reason('Why the note was never signed.') }),
   run: async (ctx, i) => {
     const note = await getRecord(ctx, 'note', i.note_id); assertMaySee(ctx, note, 'note'); if (note.status !== 'draft') throw conflict('Only a draft can be closed without a signature.'); if (note.author_id === ctx.user.id) throw conflict('This is your own note. Sign it or delete it.');
     if (!(await authorGone(ctx.agency.id, note.author_id as string | null))) throw conflict('The author still works here. Ask them to sign or delete the note.');

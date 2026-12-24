@@ -119,7 +119,7 @@ function wordsFrom(s: Sources) {
       case 'update_fields': { const said = settings(object, targetOf(object, str(a.target)), a.values); return said ? `Set ${said}${on(object, a.target)}` : 'Set fields that are not chosen'; }
       case 'change_stage': { const target = targetOf(object, str(a.target)); const def = target ? s.object(target) : undefined; const field = def?.fields.find((f) => f.key === def.stageField) ?? null; return `Change the stage${on(object, a.target)} to ${a.stage ? value(object, field, a.stage) : 'one that is not chosen'}`; }
       case 'assign_owner': return `Assign ${a.field && a.field !== 'owner_id' ? `“${place(object, str(a.field)).label}”` : 'the record'} to ${assignee(object, a.rule as AssigneeRule | undefined)}`;
-      case 'assign_queue': return `Put in ${pool({ queueId: str(a.queueId) || '-' })}`;
+      case 'assign_queue': return `Add to ${pool({ queueId: str(a.queueId) || '-' })}`;
       case 'notify': return `Notify ${assignee(object, a.to as AssigneeRule | undefined)}: “${plain(a.title) || 'without a title'}”`;
       case 'queue_message': return `Send ${a.channel === 'sms' ? 'a text' : 'an email'} to ${recipient(object, str(a.to))} with the template “${template(a)?.name ?? (a.templateId || a.templateName ? 'that no longer exists' : 'that is not chosen')}”`;
       case 'create_record': { const said = a.object ? settings(object, str(a.object), a.values) : ''; return a.object ? `Create ${an(typeName(str(a.object)).toLowerCase())}${said ? ` and set ${said}` : ''}` : 'Create a record that is not chosen'; }

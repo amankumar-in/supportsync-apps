@@ -25,8 +25,8 @@ export type SourceLabel = (typeof sourceLabels)[number];
 export const labelDefinitions: Record<SourceLabel, string> = {
   LAW: 'A statute, regulation, All Plan Letter or DHCS policy document is the source. Counsel should review.',
   PLAN: 'A health plan public document is the source. To be confirmed against the agency’s executed contract.',
-  SS: 'A choice made in the design of this software.',
-  TV: 'To verify: not confirmed. The software does not present it as a rule.',
+  SS: 'SupportSync default.',
+  TV: 'Not confirmed. SupportSync doesn’t treat it as a rule.',
   AGENCY: 'Set by the agency.',
 };
 
@@ -202,7 +202,7 @@ const onlyIf = { onlyIf: conditionGroupSchema.optional(), onFail: onFailSchema.o
 const text = (max: number) => z.string().min(1).max(max);
 /** What is still missing in the messages among these actions. A saved draft may have gaps; a rule or a published workflow may not. */
 export function messageProblems(actions: Action[] | undefined): string[] {
-  return (actions ?? []).flatMap((a) => (a.type === 'generate_document' ? (a.templateId || a.templateKey ? [] : ['Choose a document template for each document.']) : a.type !== 'queue_message' ? [] : a.to === 'owner' ? ['Use “Send notification” to tell a colleague. Messages go to people outside the staff.'] : a.templateId || a.templateName ? [] : ['Choose a message template for each message.']));
+  return (actions ?? []).flatMap((a) => (a.type === 'generate_document' ? (a.templateId || a.templateKey ? [] : ['Choose a document template for each document.']) : a.type !== 'queue_message' ? [] : a.to === 'owner' ? ['Use “Send notification” to notify a colleague. Messages are only for people outside your staff.'] : a.templateId || a.templateName ? [] : ['Choose a message template for each message.']));
 }
 export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('create_task'), subject: text(255), description: z.string().max(5000).optional(), assignTo: assigneeRuleSchema.optional(), dueIn: durationSchema.optional(), priority: z.string().max(40).optional(), taskType: z.string().max(40).optional(), ...onlyIf }),

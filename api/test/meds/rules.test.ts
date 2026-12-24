@@ -32,7 +32,7 @@ describe('doses that are due', () => {
     expect(at('2026-10-06T13:59:00Z')).toBe('later'); expect(at('2026-10-06T14:00:00Z')).toBe('due'); expect(at('2026-10-06T15:30:00Z')).toBe('due'); expect(at('2026-10-06T15:31:00Z')).toBe('overdue');
   });
   it('refuses a schedule that cannot work', () => {
-    expect(planProblem(plan({ times: [] }))).toMatch(/time/); expect(planProblem(plan({ times: ['08:00', '08:00'] }))).toMatch(/once/); expect(planProblem(plan({ repeat: 'weekdays', weekdays: [] }))).toMatch(/day of the week/); expect(planProblem(plan({ end_at: '2026-10-01T00:00:00Z' }))).toMatch(/after Start/); expect(planProblem(plan())).toBeNull();
+    expect(planProblem(plan({ times: [] }))).toMatch(/time/); expect(planProblem(plan({ times: ['08:00', '08:00'] }))).toMatch(/must be unique/); expect(planProblem(plan({ repeat: 'weekdays', weekdays: [] }))).toMatch(/day of the week/); expect(planProblem(plan({ end_at: '2026-10-01T00:00:00Z' }))).toMatch(/after Start/); expect(planProblem(plan())).toBeNull();
   });
 });
 
@@ -67,7 +67,7 @@ describe('what the order says', () => {
 describe('settings and dates', () => {
   it('cannot be turned on without the agency’s own times', () => {
     expect(settingsProblem(DEFAULTS)).toBeNull(); const on = { ...DEFAULTS, on: true, programs: ['p'] };
-    expect(settingsProblem(on)).toMatch(/on time/); expect(settingsProblem({ ...on, before_minutes: 60, after_minutes: 60 })).toMatch(/effect/); expect(settingsProblem({ ...on, before_minutes: 60, after_minutes: 60, follow_up_minutes: 60 })).toBeNull();
+    expect(settingsProblem(on)).toMatch(/on-time window/); expect(settingsProblem({ ...on, before_minutes: 60, after_minutes: 60 })).toMatch(/effect/); expect(settingsProblem({ ...on, before_minutes: 60, after_minutes: 60, follow_up_minutes: 60 })).toBeNull();
   });
   it('counts monitoring from the start, then from the last time it was done', () => {
     const rule = { first_days: 30, repeat_days: 90 }; expect(monitoringDue(rule, '2026-10-01', null)).toBe('2026-10-31'); expect(monitoringDue(rule, '2026-10-01', '2026-10-20')).toBe('2027-01-18'); expect(monitoringDue({ ...rule, repeat_days: null }, '2026-10-01', '2026-10-20')).toBeNull();

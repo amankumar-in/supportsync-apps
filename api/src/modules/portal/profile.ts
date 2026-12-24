@@ -81,7 +81,7 @@ export async function saveProfile(view: View, input: ProfileInput) {
   }
   if (changed.size) {
     const what = [...changed].join(', ');
-    await followUp(view, 'Check the details the member changed', `Changed in the member website: ${what}. Phone, email and address wait on the member’s record until you verify them. Check whether the health plan needs the new details.`, 'follow_up', changeId ? `portal_change:${changeId}` : `profile_change:${view.member.id}:${view.today}:${what}`);
+    await followUp(view, 'Check the details the member changed', `Changed in the member website: ${what}. Phone, email, and address changes are pending until you verify them. Check whether the health plan needs the new details.`, 'follow_up', changeId ? `portal_change:${changeId}` : `profile_change:${view.member.id}:${view.today}:${what}`);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'profile_changed', detail: { fields: [...changed] } });
   }
   return getProfile({ ...view, member: (await loadMember(view.agency.id, view.member.id))! });

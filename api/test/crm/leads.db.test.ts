@@ -31,7 +31,8 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const { createAgency } = await import('../../src/lib/agencies.js');
     const made = await createAgency({ name: 'ZZTEST CRM Agency', slug: `zztest-crm-${Date.now()}`, timezone: 'America/Los_Angeles' });
     const [agency] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [made.id]);
-    admin = await person(agency!, made.roles, 'ZZTEST Avery', 'agency_admin'); await person(agency!, made.roles, 'ZZTEST Bo', 'supervisor'); privacyId = (await person(agency!, made.roles, 'ZZTEST Pat', 'privacy_officer')).user.id;
+    // An ECM referral needs a second person behind it.
+    admin = await person(agency!, made.roles, 'ZZTEST Avery', 'agency_admin'); await person(agency!, made.roles, 'ZZTEST Blair', 'agency_admin'); privacyId = (await person(agency!, made.roles, 'ZZTEST Pat', 'privacy_officer')).user.id;
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     programId = (await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true })).id;
   });
@@ -67,7 +68,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const bare = await make('lead', { first_name: 'ZZTEST Solo', source: 'phone_call' }); await db.query(`update o_lead set source = null where id = $1`, [bare.id]); // as one from before the source was required
     await expect(convert.convertLead(admin, bare.id, { mode: 'member' })).rejects.toThrow('add the program, the lead source, the last name and the date of birth');
     const l = await lead({ date_of_birth: '1990-01-01' }); await convert.convertLead(admin, l.id, { mode: 'member', programId });
-    await expect(engine.updateRecord(admin, 'lead', l.id, { need: 'Changed' })).rejects.toThrow('was converted'); await expect(engine.deleteRecord(admin, 'lead', l.id)).rejects.toThrow('kept as the source');
+    await expect(engine.updateRecord(admin, 'lead', l.id, { need: 'Changed' })).rejects.toThrow('was converted'); await expect(engine.deleteRecord(admin, 'lead', l.id)).rejects.toThrow('It’s the source of its new record');
     await expect(engine.updateRecord(admin, 'lead', bare.id, { status: 'lost' })).rejects.toThrow('Closed reason is required');
   });
 
@@ -137,7 +138,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
   it('takes the fields an admin mapped along, and refuses a pair that does not fit', async () => {
     const { runAction } = await import('../../src/platform/actions.js'); const none = { member: [], organization: [], contact: [], opportunity: [] };
     const save = (map: object) => runAction(admin, 'save_lead_field_map', { ...none, ...map });
-    await expect(save({ contact: [{ from: 'need', to: 'department' }] })).rejects.toThrow(/does not fit|holds only/); await expect(save({ contact: [{ from: 'source', to: 'role' }] })).rejects.toThrow('different lists');
+    await expect(save({ contact: [{ from: 'need', to: 'department' }] })).rejects.toThrow(/does not fit|holds only/); await expect(save({ contact: [{ from: 'source', to: 'role' }] })).rejects.toThrow('different picklists');
     await expect(save({ contact: [{ from: 'source_detail', to: 'first_name' }] })).rejects.toThrow('no longer exists');
     await save({ contact: [{ from: 'source_detail', to: 'department' }] }); const [agency] = await db.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [admin.agency.id]);
     const ctx = { ...admin, can: admin.can, agency: { ...admin.agency, settings: agency!.settings } } as typeof admin; const l = await lead({ company: 'ZZTEST Mapped Clinic', email: 'mapped@zztest.example', phone: null, source_detail: 'Discharge office' });

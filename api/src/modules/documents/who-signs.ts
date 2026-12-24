@@ -13,7 +13,7 @@ const PARENT = /parent|guardian|conservator|court|foster/i;
 const REPRESENTATIVE = /guardian|conservator|court|attorney|\bpoa\b|health ?care agent|representative|surrogate/i;
 /** The one place the fact is read. Until a record holds it the answer is no: nobody is assumed to be safe. */
 const outsideHold = (helper: HelperFacts) => helper.outside_safety_hold === true;
-export const HOLD_WHY = 'There is a safety hold. Only a person named by a court or the county, recorded as outside the hold, may sign.';
+export const HOLD_WHY = 'Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign.';
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 
 const BY: Record<string, [string, string]> = { marriage: ['married', 'por matrimonio'], active_duty: ['military duty', 'servicio militar'], court: ['declared by a court', 'declarado por un tribunal'] };
@@ -85,8 +85,8 @@ export function basisOf(member: MemberFacts, helper: BasisHelper | null, today: 
       : say('none', `The member may not sign alone: under ${rules.adultAge}. A parent or guardian with checked authority signs.`, `Todavía no puede firmar a solas: es menor de ${rules.adultAge} años.`);
   }
   // Under a safety hold and for a minor's own consent, no parent or other person is named.
-  if (member.safety_hold && !authority.held) return say('none', 'Nobody else may sign: safety hold.', 'Solo el miembro puede firmar.');
-  if (member.is_minor_consent) return say('none', 'Nobody else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
+  if (member.safety_hold && !authority.held) return say('none', 'No one else may sign: safety hold.', 'Solo el miembro puede firmar.');
+  if (member.is_minor_consent) return say('none', 'No one else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
   const problem = helperProblem(helper, today, authority);
   // Under a hold nobody who may not sign is named.
   if (problem) return authority.held ? say('none', HOLD_WHY, 'Todavía nadie puede firmar.') : say('none', `${helper.name} may not sign yet. ${problem}`, `${helper.name} todavía no puede firmar.`);

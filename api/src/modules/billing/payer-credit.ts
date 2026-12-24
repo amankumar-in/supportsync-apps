@@ -104,7 +104,7 @@ defineAction({
   name: 'decide_payer_refund', title: 'Decide a payer refund', effect: 'final', permission: PERMISSION, description: 'A second person approves or returns a refund to a payer. The person who asked cannot approve it.',
   input: z.object({ refund_id: z.uuid().describe('The refund.'), approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(500).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
-    const m = await refund(ctx, i.refund_id, 'requested'); if (i.approve && m.by_id === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('A refund is approved by someone else than the person who asked for it.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
+    const m = await refund(ctx, i.refund_id, 'requested'); if (i.approve && m.by_id === ctx.user.id && twoPeopleRequired(ctx)) throw forbidden('Someone other than the requester must approve a refund.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
     await query(`update payer_credit_move set status = $2, decided_by = $3, decided_by_name = $4, decided_at = $5, decision_note = $6 where id = $1`, [m.id, i.approve ? 'approved' : 'returned', ctx.user.id, ctx.user.name, now(), i.note ?? null]); if (!i.approve) await query(`update payer_credit set left_amount = left_amount + $2 where id = $1`, [m.credit_id, m.amount]); await closeTask(ctx, `credit:${m.id}:refund`); return { status: i.approve ? 'approved' : 'returned' };
   },
 });
@@ -121,10 +121,10 @@ defineAction({
   name: 'move_payer_takeback', title: 'Move a takeback to another charge', effect: 'change', permission: PERMISSION, description: 'A payer took money back on one charge that belongs to another. The takeback moves, and both charges keep an entry that names the other.',
   input: z.object({ remittance_line_id: z.uuid().describe('The posted line that took the money back.'), charge_id: z.uuid('Charge is required.').describe('The charge it belongs to.'), amount: AMOUNT.describe('Amount to move.'), reason: REASON.describe('Why.') }),
   run: async (ctx, i) => {
-    const r = await get(ctx, 'remittance_line', i.remittance_line_id); if (!r.posted || r.reversed || n(r.paid) >= 0) throw badRequest('Choose a posted line on which the payer took money back.'); if (i.charge_id === r.service_line_id) throw fieldError('charge_id', 'Choose another charge.');
+    const r = await get(ctx, 'remittance_line', i.remittance_line_id); if (!r.posted || r.reversed || n(r.paid) >= 0) throw badRequest('Choose a posted line where the payer took money back.'); if (i.charge_id === r.service_line_id) throw fieldError('charge_id', 'Choose another charge.');
     const from = await charge(ctx, String(r.service_line_id)); const to = await charge(ctx, i.charge_id); const remit = await get(ctx, 'remittance', String(r.remittance_id)); const toClaim = await claimTo(ctx, to, remit.payer_id, 'charge_id');
     const [moved] = await query<{ t: number }>(`select coalesce(sum(amount), 0)::float as t from o_billing_transaction where agency_id = $1 and remittance_line_id = $2 and type = 'recoupment' and service_line_id = $3 and status = 'posted' and deleted_at is null and amount > 0`, [ctx.agency.id, r.id, from.id]); const left = round2(Math.abs(n(r.paid)) - (moved?.t ?? 0)); if (i.amount > left + 0.004) throw fieldError('amount', `${money(left)} of this takeback can still be moved.`);
-    if (i.amount > n(to.paid) + 0.004) throw fieldError('amount', `The payer paid ${money(n(to.paid))} on charge ${String(to.number)}. It can’t take back more.`); await assertPeriodOpen(ctx, today(ctx)); const base = { type: 'recoupment', posted_on: today(ctx), payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: r.id, reference: remit.payment_reference ?? null };
+    if (i.amount > n(to.paid) + 0.004) throw fieldError('amount', `The payer paid ${money(n(to.paid))} on charge ${String(to.number)}, so it can’t recoup more than that.`); await assertPeriodOpen(ctx, today(ctx)); const base = { type: 'recoupment', posted_on: today(ctx), payer_id: remit.payer_id, remittance_id: remit.id, remittance_line_id: r.id, reference: remit.payment_reference ?? null };
     await postEntry(ctx, { ...base, amount: round2(i.amount), claim_id: r.claim_id ?? from.claim_id, service_line_id: from.id, member_id: from.member_id, reason_text: `Takeback moved to ${String(to.number)}: ${i.reason}`.slice(0, 250) }); await postEntry(ctx, { ...base, amount: round2(-i.amount), claim_id: toClaim, service_line_id: to.id, member_id: to.member_id, reason_text: `Takeback moved from ${String(from.number)}: ${i.reason}`.slice(0, 250) }); await settle(ctx, from); await settle(ctx, to); return { left: round2(left - i.amount) };
   },
 });
@@ -140,7 +140,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'transfer_charge_balance', title: 'Move a balance to who owes it', effect: 'change', permission: ['service_line.edit'], description: 'Moves what is left on a charge to the member’s next payer, or to the member. A Medi-Cal member never receives a balance for a covered service.',
+  name: 'transfer_charge_balance', title: 'Move a balance to the next responsible party', effect: 'change', permission: ['service_line.edit'], description: 'Moves what is left on a charge to the member’s next payer, or to the member. A Medi-Cal member never receives a balance for a covered service.',
   input: z.object({ charge_id: z.uuid().describe('The charge.'), to: z.enum(['next_payer', 'member']).describe('Who owes it.'), amount: AMOUNT.nullish().describe('Amount for the member. The whole balance when left out.'), reason: REASON.describe('Why.') }),
   run: async (ctx, i) => {
     const l = await charge(ctx, i.charge_id); if (n(l.balance) <= 0.004) throw badRequest('Nothing is left on this charge.');

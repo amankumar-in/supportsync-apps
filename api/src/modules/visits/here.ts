@@ -73,9 +73,9 @@ export async function stopHere(ctx: Ctx, visit: VisitRow, why: string): Promise<
 export async function withdrawHere(ctx: Ctx, id: string, name: string) {
   const { visit } = await hostVisit(ctx, id); const run = visit.place === 'video' ? null : await running(visit.id); if (!run) throw conflict('This session is not being recorded.');
   if (!run.consents.some((c) => c.name === name && c.agreed)) throw fieldError('name', 'Select a person who agreed to the recording.');
-  await stopCapture(visit, run.id, actor(ctx), 'agreement taken back', { name, at: now().toISOString(), choice: null });
+  await stopCapture(visit, run.id, actor(ctx), 'consent withdrawn', { name, at: now().toISOString(), choice: null });
   await query(`update video_visit set capture_declined = $2 where id = $1`, [visit.id, JSON.stringify({ name, at: now().toISOString() })]);
-  await writeLog(visit, { kind: 'recording_stopped', label: name, detail: { reason: 'agreement taken back' } });
+  await writeLog(visit, { kind: 'recording_stopped', label: name, detail: { reason: 'consent withdrawn' } });
   const rule = visitSettings(ctx.agency).capture.onWithdraw; if (rule !== 'ask') await settleWithdrawn(visit, run.id, rule, ctx.user);
   return { ask: rule === 'ask', capture_id: run.id };
 }

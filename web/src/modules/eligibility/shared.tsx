@@ -44,7 +44,7 @@ export function ResultTextTag({ text }: { text: string | null | undefined }) {
 
 const METHODS: Record<string, string> = {
   simulator: 'Simulator', stedi: 'Stedi clearinghouse', caqh_core: 'Direct to payer', manual: 'By hand',
-  manual_portal: 'By hand, payer’s website', manual_phone: 'By hand, phone', manual_letter: 'By hand, letter', manual_state_line: 'By hand, state phone line', manual_plan_file: 'By hand, plan file', manual_other: 'By hand',
+  manual_portal: 'Manual: payer’s website', manual_phone: 'Manual (phone)', manual_letter: 'Manual (letter)', manual_state_line: 'Manual: state phone line', manual_plan_file: 'Manual: plan file', manual_other: 'By hand',
 };
 export const methodLabel = (method: string | null | undefined) => (method ? METHODS[method] ?? method : 'Not recorded');
 export const isManual = (method: string | null | undefined) => Boolean(method?.startsWith('manual'));
@@ -54,7 +54,7 @@ const TRANSPORTS: Record<string, string> = {
 };
 export const transportLabel = (transport: string | null | undefined) => (transport ? TRANSPORTS[transport] ?? transport : 'None');
 
-const REASONS: Record<string, string> = { on_demand: 'Asked by a person', recheck: 'Asked again', batch: 'Run for many members', monthly: 'Monthly run', manual: 'Looked up by hand' };
+const REASONS: Record<string, string> = { on_demand: 'Single check', recheck: 'Rechecked', batch: 'Batch check', monthly: 'Monthly run', manual: 'Manual lookup' };
 export const reasonLabel = (reason: string | null | undefined) => (reason ? REASONS[reason] ?? reason : '');
 
 export const rankLabel = (rank: number | string | null | undefined) => {

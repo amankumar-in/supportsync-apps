@@ -52,7 +52,7 @@ function General({ s }: { s: Settings }) {
         {counted && <Form.Item name="period_start" label="Start date of any pay period" dependencies={['on']} rules={[({ getFieldValue }) => ({ required: Boolean(getFieldValue('on')), message: 'Pay period start date is required.' })]}><DateInput /></Form.Item>}
         <Form.Item name="week_start" required label="Workweek starts on"><Select options={WEEK.map((d, i) => ({ value: i, label: d }))} /></Form.Item>
         <Form.Item name="max_hours" required label="Longest shift" extra="After that, clocking out asks when the shift ended."><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
-        <Form.Item name="late_minutes" label="A start is late after"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
+        <Form.Item name="late_minutes" label="Clock-in is late after"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
         <Form.Item name="day_hours" required label="Hours in a day of time off"><InputNumber min={1} max={24} step={0.5} suffix="hours" className="ss-full" /></Form.Item>
       </div>
       <Form.Item name="staff_edit" valuePropName="checked"><Checkbox>Staff correct their own time without asking an approver</Checkbox></Form.Item>
@@ -66,7 +66,7 @@ function Confirmation({ s, name, label }: { s: Settings; name: string; label: st
   return (
     <div className="tm-confirm">
       {c ? <><Status tone="good">Confirmed</Status><span>{c.source} · {c.by_name}, {formatDate(c.at)}</span></> : <><Status tone="warn">Not confirmed</Status><Button size="small" onClick={() => setAsk(true)}>Confirm</Button></>}
-      {ask && <Modal open title={`Confirm: ${label}`} okText="Confirm" confirmLoading={busy} onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { source: string }) => void save({ confirm: { key: name, source: v.source } }, 'Confirmed').then((ok) => ok && setAsk(false))}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="source" label="Who or what confirms it" rules={[{ required: true, min: 3, message: 'Enter who or what confirms it.' }]}><Input maxLength={300} placeholder="Employment counsel, December 2026" /></Form.Item></Form></Modal>}
+      {ask && <Modal open title={`Confirm: ${label}`} okText="Confirm" confirmLoading={busy} onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { source: string }) => void save({ confirm: { key: name, source: v.source } }, 'Confirmed').then((ok) => ok && setAsk(false))}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="source" label="Who or what confirms it" rules={[{ required: true, min: 3, message: 'Confirmed by' }]}><Input maxLength={300} placeholder="Employment counsel, December 2026" /></Form.Item></Form></Modal>}
     </div>
   );
 }
@@ -76,7 +76,7 @@ function Rules({ s }: { s: Settings }) {
     <Form form={form} layout="vertical" className="cp-settings" initialValues={s} onFinish={(v) => void save(v as Partial<Settings>)}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form.Item name="overtime" required label="Overtime"><Radio.Group className="tm-choices" options={[
-        { value: 'california', label: 'California: over 8 hours a day, over 40 a week, and the first 8 on the seventh day in a row of a workweek. Double time over 12 a day and over 8 on that seventh day.' }, { value: 'federal', label: 'Federal: over 40 hours a week' }, { value: 'none', label: 'Do not work out overtime' }]} /></Form.Item>
+        { value: 'california', label: 'California: over 8 hours a day, over 40 a week, and the first 8 on the seventh day in a row of a workweek. Double time over 12 a day and over 8 on that seventh day.' }, { value: 'federal', label: 'Federal: over 40 hours a week' }, { value: 'none', label: 'Don’t calculate overtime' }]} /></Form.Item>
       <Confirmation s={s} name="overtime" label="Overtime rule" />
       <Form.Item name="meals" required label="Meal periods" className="ss-gap-top"><Radio.Group className="tm-choices" options={[{ value: 'california', label: 'California: 30 minutes, started by the end of the fifth hour of work, and a second by the end of the tenth' }, { value: 'none', label: 'Do not check meal periods' }]} /></Form.Item>
       <Confirmation s={s} name="meals" label="Meal period rule" />
@@ -117,7 +117,7 @@ function Codes({ s, kinds }: { s: Settings; kinds: View['kinds'] }) {
   return (
     <Form form={form} layout="vertical" className="cp-settings" initialValues={{ export_layout: s.export_layout, codes: s.codes }} onFinish={(v: { export_layout: string; codes: Record<string, string | undefined> }) => void save({ export_layout: v.export_layout, codes: Object.fromEntries(Object.entries(v.codes ?? {}).filter(([, c]) => c?.trim())) })}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form.Item name="export_layout" required label="Payroll file"><Radio.Group className="tm-choices" options={[{ value: 'by_kind', label: 'A line for each person and kind of hours' }, { value: 'by_person', label: 'A line for each person, with a column for each kind of hours' }]} /></Form.Item>
+      <Form.Item name="export_layout" required label="Payroll file"><Radio.Group className="tm-choices" options={[{ value: 'by_kind', label: 'One row per person and type of hours' }, { value: 'by_person', label: 'One row per person, with a column for each type of hours' }]} /></Form.Item>
       <Typography.Title level={5}>Codes in your payroll system</Typography.Title>
       <div className="cp-two">{kinds.map((k) => <Form.Item key={k.key} name={['codes', k.key]} label={k.label}><Input maxLength={40} placeholder={k.label} /></Form.Item>)}</div>
       <Button type="primary" htmlType="submit" loading={busy}>Save</Button>
@@ -131,9 +131,9 @@ function Mileage({ s }: { s: Settings }) {
       <Checkbox checked={s.expenses} disabled={busy} onChange={(e) => void save({ expenses: e.target.checked }, e.target.checked ? 'Expenses are on' : 'Expenses are off')}>Staff enter mileage and expenses</Checkbox>
       <div className="cp-bar"><Typography.Title level={5} className="tm-flat">Mileage rates</Typography.Title><Button icon={<Icon name="plus" />} onClick={() => setAdd(true)}>Add rate</Button></div>
       <Notice of={[problem && !add && { tone: 'bad', title: problem }]} />
-      <DataTable<{ from: string; rate: number }> opens={null} rowKey="from" size="middle" pagination={false} dataSource={s.mileage} locale={{ emptyText: 'No mileage rates' }} columns={[{ title: 'From', key: 'f', render: (_, m) => <strong>{formatDate(m.from)}</strong> }, { title: 'Rate a mile', key: 'r', render: (_, m) => `$${m.rate}` }, { title: '', key: 'x', align: 'right', render: (_, m) => <Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove rate" onClick={() => void save({ mileage: s.mileage.filter((x) => x.from !== m.from) }, 'Rate removed')} /> }]} />
+      <DataTable<{ from: string; rate: number }> opens={null} rowKey="from" size="middle" pagination={false} dataSource={s.mileage} locale={{ emptyText: 'No mileage rates' }} columns={[{ title: 'From', key: 'f', render: (_, m) => <strong>{formatDate(m.from)}</strong> }, { title: 'Rate per mile', key: 'r', render: (_, m) => `$${m.rate}` }, { title: '', key: 'x', align: 'right', render: (_, m) => <Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove rate" onClick={() => void save({ mileage: s.mileage.filter((x) => x.from !== m.from) }, 'Rate removed')} /> }]} />
       {s.mileage.length > 0 && <Confirmation s={s} name="mileage" label="Mileage rate" />}
-      {add && <Modal open title="Add mileage rate" okText="Add" confirmLoading={busy} onCancel={() => setAdd(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { from: string; rate: number }) => void save({ mileage: [...s.mileage, v] }, 'Rate added').then((ok) => ok && setAdd(false))}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="from" label="From" rules={[{ required: true, message: 'From is required.' }]}><DateInput /></Form.Item><Form.Item name="rate" label="Rate a mile" rules={[{ required: true, message: 'Rate a mile is required.' }]}><InputNumber min={0.001} max={10} step={0.005} prefix="$" className="ss-full" /></Form.Item></Form></Modal>}
+      {add && <Modal open title="Add mileage rate" okText="Add" confirmLoading={busy} onCancel={() => setAdd(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { from: string; rate: number }) => void save({ mileage: [...s.mileage, v] }, 'Rate added').then((ok) => ok && setAdd(false))}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="from" label="From" rules={[{ required: true, message: 'From is required.' }]}><DateInput /></Form.Item><Form.Item name="rate" label="Rate per mile" rules={[{ required: true, message: 'Rate per mile is required.' }]}><InputNumber min={0.001} max={10} step={0.005} prefix="$" className="ss-full" /></Form.Item></Form></Modal>}
     </div>
   );
 }

@@ -67,7 +67,7 @@ export const MEASURES: Measure[] = [
   {
     key: 'depression_screening', name: 'Depression screening and follow-up', id: 'CMS2', version: 'v15', source: 'https://ecqi.healthit.gov/ecqm/ec/2026/cms0002v15', higher: true, unit: 'members',
     about: 'Members 12 and older screened for depression, with a follow-up plan when the screen is positive.', denominator: 'Members 12 or older on the first day of the period with a visit in it.', numerator: 'A PHQ-9 or PHQ-2 on the day of a visit or up to 14 days before. When positive, a follow-up plan on the day of the visit or up to 2 days after.',
-    exclusions: 'Bipolar disorder. Exceptions: the member refused; a medical reason.', limits: 'Counts the PHQ-9 and PHQ-2. A follow-up plan is a mental health referral sent, or a follow-up recorded here; treatment described only in a note is not seen.',
+    exclusions: 'Bipolar disorder. Exceptions: the member refused; a medical reason.', limits: 'Counts the PHQ-9 and PHQ-2. A follow-up plan is a mental health referral sent or a follow-up recorded here. Treatment described only in notes isn’t counted.',
     closes: [{ kind: 'follow_up', label: 'Record follow-up plan', reasons: ['Referred for further evaluation', 'Medication started or changed', 'Therapy or other treatment', 'Active depression management'] }, { kind: 'exception', label: 'Record exception', reasons: ['Member refused', 'Medical reason', 'Urgent or emergency situation'] }],
     lines: (d) => perMember(d, 'depression_screening', (dob) => ageOn(dob, d.from) >= 12, (v) => v, (id, visits) => {
       if (has(d, id, BIPOLAR, 'ever')) return { standing: 'excluded', detail: 'Bipolar disorder', on: null };
@@ -93,7 +93,7 @@ export const MEASURES: Measure[] = [
   {
     key: 'blood_pressure_control', name: 'Blood pressure control', id: 'CMS165', version: 'v14', source: 'https://ecqi.healthit.gov/ecqm/ec/2026/cms0165v14', higher: true, unit: 'members',
     about: 'Members with high blood pressure whose latest reading is under 140/90.', denominator: 'Members 18 to 85 at the end of the period with a visit in it and essential hypertension that began before the period or in its first six months.', numerator: 'The latest reading in the period is under 140 and under 90. On a day with several readings the lowest of each counts. No reading counts as not controlled.',
-    exclusions: 'End-stage kidney disease, dialysis or kidney transplant; pregnancy; hospice or palliative care; frailty with advanced illness; long-term nursing home.', limits: 'Hypertension is ICD-10 I10. Frailty and nursing home residence are not worked out from the chart: record them as an exclusion.',
+    exclusions: 'End-stage kidney disease, dialysis or kidney transplant; pregnancy; hospice or palliative care; frailty with advanced illness; long-term nursing home.', limits: 'Hypertension is ICD-10 I10. Frailty and nursing home residence aren’t derived from the chart; record them as exclusions.',
     closes: [{ kind: 'exclusion', label: 'Record exclusion', reasons: [...HOSPICE, ...FRAIL, 'Age 81 or older with frailty', 'Pregnancy', 'Kidney transplant or dialysis'] }],
     lines: (d) => { const end = `${d.from.slice(0, 4)}-12-31`; const half = `${d.from.slice(0, 4)}-06-30`; return perMember(d, 'blood_pressure_control', (dob) => ageOn(dob, end) >= 18 && ageOn(dob, end) <= 85, (v) => v, (id, visits) => {
       if (!of(d.diagnoses, id).some((x) => HYPERTENSION.test(x.code) && (!x.start || x.start <= half) && (!x.stop || x.stop >= d.from))) return null;
@@ -141,7 +141,7 @@ export const MEASURES: Measure[] = [
   {
     key: 'transition_visit', name: 'Provider visit after discharge', id: null, version: null, source: null, higher: true, unit: 'stays',
     about: 'Hospital and facility stays followed by a completed provider visit in time.', denominator: 'Stays discharged in the period that a person screened as high or lower risk, once their deadline has passed or the visit is done.', numerator: 'A completed visit within 7 days of a high-risk discharge or 30 days of a lower-risk one.',
-    exclusions: 'The first of two high-risk discharges within 7 days, because its visit counts from the second.', limits: 'State transitional care deadlines (Population Health Management Policy Guide, July 2026, section F). It is not a published rate. Stays nobody screened are left out.', closes: [],
+    exclusions: 'The first of two high-risk discharges within 7 days, because its visit counts from the second.', limits: 'State transitional care deadlines (Population Health Management Policy Guide, July 2026, section F). It is not a published rate. Stays no one screened are left out.', closes: [],
     lines: (d) => [...d.stays.values()].flat().filter((s) => d.members.has(s.member_id) && ['high', 'lower'].includes(s.path) && s.visit_due && !s.moved).flatMap((s): Line[] => { if (!s.visit && s.visit_due >= d.today) return []; const ok = s.visit && s.visit <= s.visit_due; return [{ member_id: s.member_id, standing: ok ? 'met' : 'gap', detail: s.visit ? `Visit ${ok ? 'on time' : 'late'}` : 'No completed visit', on: s.day }]; }),
   },
 ];

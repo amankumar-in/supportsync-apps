@@ -47,7 +47,7 @@ const no = (...reasons: string[]): SendAnswer => ({ sent: false, reasons, checks
 export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [input.agencyId]); if (!agency) throw notFound('Agency');
   const rule: SendUseRule = SEND_USES[input.use]; if (!rule) { const error = new Error(`Unknown kind of message: ${String(input.use)}`); logFailure('Send request')(error); throw badRequest('This kind of message is not known, so nothing was sent.'); }
-  if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed words. Leave the words and the template out.' : 'Give the words of the message or a template, one of the two.');
+  if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed text. Don’t add text or a template.' : 'Enter a message or select a template, not both.');
   const who = 'person' in input.to ? input.to.person : 'memberId' in input.to ? { object: 'member', id: input.to.memberId } : { object: 'member_contact', id: input.to.helperId }; const person = await loadPerson(agency.id, who.object, who.id); if (!person) throw notFound(who.object === 'member' ? 'Member' : who.object === 'member_contact' ? 'Helper' : 'Person');
   if (input.key && !input.ask) {
     const [before] = await query<{ id: string; channel: 'sms' | 'email' }>(`select id, channel from outbox_message where agency_id = $1 and kind = $2 and meta ->> 'key' = $3 and status in ('queued', 'sent', 'delivered') limit 1`, [agency.id, input.use, input.key]); if (before) return { sent: true, channel: before.channel, messageId: before.id, at: null, waits: null, again: true };
@@ -55,7 +55,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   // A staff-assisted member gets no notice from any step: staff tell them.
   if (person.kind === 'member' && person.staffAssisted && !rule.answers && !person.deceased && (rule.afterClose || !(await caseIsClosed(agency.id, person.id, input.episodeId ?? null)))) {
     if (!input.ask) await tellInstead(agency.id, person.id, { what: input.tell ?? rule.tell, key: `${input.key ?? input.about?.id ?? person.id}:${input.use}`, episodeId: input.episodeId ?? null, fallback: input.userId });
-    return no(input.ask ? STAFF_ASSISTED : `${STAFF_ASSISTED} They have a task for it.`);
+    return no(input.ask ? STAFF_ASSISTED : `${STAFF_ASSISTED} A task was created for them.`);
   }
   if (input.channel === 'either') {
     const text = await one('sms', true); if (text.sent) return one('sms', input.ask === true); const answer = await one('email', input.ask === true); if (answer.sent) return answer;
@@ -82,7 +82,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; 
     // A code opens an account, so it never goes to a phone that somebody else answers too (PLAT-089). The same person on another list has the same name.
     if (rule.secret && channel === 'sms' && d.address && (await peopleOnAddress(agency!.id, 'sms', d.address)).some((p) => p.id !== person!.id && p.name.toLowerCase() !== person!.name.toLowerCase())) reasons.push('Several people share this phone number, so a code cannot be texted to it. Check who the person is and give them a code.');
-    if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
+    if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It couldn’t be sent before the time it refers to.');
     const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId, about: input.about ?? null, templateId };
     if (reasons.length) { if (!ask) { await logBlocked({ ...log, outcome: 'blocked', reasons }); if (!d.connectionReason && input.channel !== 'either') await callInstead(agency!.id, person, input.use, d.decision.checks, reasons, input.about ?? null).catch(logFailure('Task to call the member')); } return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };

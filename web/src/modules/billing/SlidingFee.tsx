@@ -28,14 +28,14 @@ export function SlidingFeeBlock({ memberId, onSet, onEnd }: { memberId: string; 
   return (
     <Side title="Sliding fee" extra={now ? <Status tone={STATE[now.state].tone}>{STATE[now.state].text}</Status> : undefined}>
       {now ? <Facts items={facts(now)} /> : <p>None set.</p>}
-      {d.can_edit && d.allowed && <div className="bl-row"><Button size="small" onClick={onSet}>{now ? 'Work out again' : 'Set sliding fee'}</Button>{now && <Button size="small" type="text" onClick={() => onEnd(now)}>End</Button>}</div>}
+      {d.can_edit && d.allowed && <div className="bl-row"><Button size="small" onClick={onSet}>{now ? 'Recalculate' : 'Set sliding fee'}</Button>{now && <Button size="small" type="text" onClick={() => onEnd(now)}>End</Button>}</div>}
       {rest.length > 0 && <Fold title="Earlier" summary={`${rest.length}`}>{rest.map((f) => <Facts key={f.id} items={facts(f)} />)}</Fold>}
     </Side>
   );
 }
 export function EndSlidingFee({ memberId, fee, onClose }: { memberId: string; fee: SlidingFee; onClose: () => void }) {
   const done = useDone();
-  return <FormDialog<{ reason: string }> title="End sliding fee" ok="End sliding fee" about="Services up to today keep it. From tomorrow the member pays the full charge." onClose={onClose} onSave={(v) => done(act('end_member_sliding_fee', { member_id: memberId, grant_id: fee.id, reason: v.reason.trim() }), 'Sliding fee ended')}><ReasonField /></FormDialog>;
+  return <FormDialog<{ reason: string }> title="End sliding fee" ok="End sliding fee" about="The fee applies to services through today. From tomorrow the member pays the full charge." onClose={onClose} onSave={(v) => done(act('end_member_sliding_fee', { member_id: memberId, grant_id: fee.id, reason: v.reason.trim() }), 'Sliding fee ended')}><ReasonField /></FormDialog>;
 }
 
 interface Measure { scale_id: string; household_size: number; income: number; income_period: string; starts_on: string; expires_on?: string; proof?: 'file' | 'none'; proof_id?: string; no_proof_reason?: string }
@@ -50,11 +50,11 @@ export function SetSlidingFee({ memberId, onClose }: { memberId: string; onClose
       {(form) => <>
         <Form.Item name="scale_id" label="Scale" rules={[required('Scale')]}><Select options={live} showSearch={searchBox(live.length)} placeholder="Select" /></Form.Item>
         <div className="bl-form-row"><Form.Item name="household_size" label="People in the household" rules={[{ required: true, message: 'People in the household is required.' }]}><InputNumber min={1} max={30} precision={0} className="ss-full" /></Form.Item><Form.Item name="starts_on" label="First day" rules={[required('First day')]}><DateInput /></Form.Item></div>
-        <div className="bl-form-row"><Form.Item name="income" label="Household income before taxes" rules={[{ required: true, message: 'Household income is required.' }]}><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="income_period" label="Income for one" rules={[required('Income period')]}><Select options={PERIODS} /></Form.Item></div>
+        <div className="bl-form-row"><Form.Item name="income" label="Household income before taxes" rules={[{ required: true, message: 'Household income is required.' }]}><InputNumber min={0} precision={2} prefix="$" className="ss-full" /></Form.Item><Form.Item name="income_period" label="Individual income" rules={[required('Income period')]}><Select options={PERIODS} /></Form.Item></div>
         <Form.Item noStyle shouldUpdate>{() => { const v = form.getFieldsValue(true) as Partial<Measure>; return <WorkedOut memberId={memberId} v={v} />; }}</Form.Item>
         {files && <Form.Item name="proof" label="Proof of income" rules={[required('Proof of income')]}><Choose options={[{ value: 'file', label: 'Document on file' }, { value: 'none', label: 'No document' }]} /></Form.Item>}
-        <Form.Item noStyle dependencies={['proof']}>{(f) => (f.getFieldValue('proof') === 'none' ? <ReasonField name="no_proof_reason" label="Why there is no document" /> : <Form.Item name="proof_id" label="Document" rules={[required('Document')]}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} placeholder="Pay stub, tax return or award letter" /></Form.Item>)}</Form.Item>
-        <Form.Item name="expires_on" label="Last day" extra="Left empty, the scale decides."><DateInput /></Form.Item>
+        <Form.Item noStyle dependencies={['proof']}>{(f) => (f.getFieldValue('proof') === 'none' ? <ReasonField name="no_proof_reason" label="Reason for no document" /> : <Form.Item name="proof_id" label="Document" rules={[required('Document')]}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: memberId }]} placeholder="Pay stub, tax return or award letter" /></Form.Item>)}</Form.Item>
+        <Form.Item name="expires_on" label="Last day" extra="Leave blank to use the scale."><DateInput /></Form.Item>
       </>}
     </FormDialog>
   );
@@ -94,9 +94,9 @@ function ScalePanel({ scale, edit, onClose, onCopy }: { scale: Scale | null; edi
   };
   if (scale && !isNew && (!edit || used)) return (
     <Drawer open size={640} title={scale.name} onClose={onClose} extra={edit && <Button onClick={() => onCopy(scale)}>Copy as new scale</Button>} footer={edit ? <div className="bl-dialog-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save scale</Button></div> : undefined}>
-      <Facts items={[['First day', formatDate(scale.effective_from)], ['Guideline for one person', money(scale.income_one)], ['Each further person', money(scale.income_more)], ['Source', scale.source], ['Lasts', `${scale.valid_months} months`], ['Members measured with it', scale.used]]} />
+      <Facts items={[['First day', formatDate(scale.effective_from)], ['Guideline for one person', money(scale.income_one)], ['Each further person', money(scale.income_more)], ['Source', scale.source], ['Duration', `${scale.valid_months} months`], ['Members assessed with it', scale.used]]} />
       <Section title="Bands"><Facts items={scale.bands.map((b, i) => [b.up_to === null ? `Above ${scale.bands[i - 1]?.up_to ?? 0}%` : `Up to ${b.up_to}%`, b.words])} /></Section>
-      {edit && <Form form={form} layout="vertical" initialValues={{ name: scale.name, effective_to: scale.effective_to }}><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item><Form.Item name="effective_to" label="Last day" extra="Its figures stay as they are, because members were measured with them."><DateInput /></Form.Item></Form>}
+      {edit && <Form form={form} layout="vertical" initialValues={{ name: scale.name, effective_to: scale.effective_to }}><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={80} /></Form.Item><Form.Item name="effective_to" label="Last day" extra="This scale has been used for members, so its figures can’t be changed."><DateInput /></Form.Item></Form>}
       <FormError>{error}</FormError>
     </Drawer>
   );

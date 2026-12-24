@@ -35,7 +35,7 @@ export function seriesProblem(fills: Array<{ days_supply: number; earliest_fill_
   if (fills.length < 2) return null;
   if (fills.some((f, i) => i > 0 && !f.earliest_fill_on)) return 'Each later prescription needs an earliest fill date.';
   if (fills.some((f) => f.earliest_fill_on && f.earliest_fill_on < writtenOn)) return 'An earliest fill date cannot be before today.';
-  if (fills.some((f, i) => i > 0 && f.earliest_fill_on! <= (fills[i - 1]!.earliest_fill_on ?? writtenOn))) return 'Each earliest fill date must be after the one before it.';
+  if (fills.some((f, i) => i > 0 && f.earliest_fill_on! <= (fills[i - 1]!.earliest_fill_on ?? writtenOn))) return 'Each earliest fill date must be after the previous one.';
   if (fills.reduce((n, f) => n + f.days_supply, 0) > 90) return 'Schedule II prescriptions written together cannot cover more than 90 days (21 CFR 1306.12).';
   return null;
 }
@@ -68,7 +68,7 @@ export function credentialsFor(rows: Credential[], site: { id: string; name: str
   const state = site.state || 'CA';
   const deas = rows.filter((r) => r.type === 'dea' && r.site_id === site.id);
   const licenses = rows.filter((r) => r.type === 'professional_license' && (!r.site_id || r.site_id === site.id) && (r.state ?? state) === state);
-  const why = (list: Credential[], what: string) => (!list.length ? `No ${what} is on file for ${site.name}.` : list.some((r) => !r.identifier?.trim()) ? `The ${what} for ${site.name} has no number.` : list.some((r) => !r.expiry_date) ? `The ${what} for ${site.name} has no expiration date.` : `The ${what} for ${site.name} has expired.`);
+  const why = (list: Credential[], what: string) => (!list.length ? `No ${what} is recorded for ${site.name}.` : list.some((r) => !r.identifier?.trim()) ? `The ${what} for ${site.name} has no number.` : list.some((r) => !r.expiry_date) ? `The ${what} for ${site.name} has no expiration date.` : `The ${what} for ${site.name} has expired.`);
   const invalid = (r: Credential, what = 'The state license') => licenseProblem({ name: r.name || what, issued_on: r.issue_date ?? null, expires_on: r.expiry_date, verified: r.verification_status === 'verified' }, today);
   // The registration counts like the license: on file with its number, checked by somebody, and in force on the day.
   const registered = deas.filter(good); if (!registered.length) return { problem: why(deas, 'DEA registration') };

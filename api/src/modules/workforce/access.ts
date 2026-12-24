@@ -166,7 +166,7 @@ export async function correctEmail(ctx: Ctx, userId: string, next: string): Prom
   const account = await accountOf(ctx, userId);
   const email = next.trim().toLowerCase();
   if (email === account.email) return;
-  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so their sign-in email can no longer be changed here.');
+  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so you can no longer change their sign-in email here.');
   if ((await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await queryAs('sign-in', `select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
   if ((await query(`select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
   await query(`update "user" set email = $2, updated_at = $3 where id = $1`, [userId, email, now()]);

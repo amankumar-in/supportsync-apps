@@ -129,7 +129,7 @@ export function matchHome(h: HomeFacts, k: ChildFacts, label: (list: string, val
   if (open < 1 && h.status === 'approved') stops.push('No open bed');
   if (h.on_hold_until && h.on_hold_until >= k.needed_by) conflicts.push(`No placements until ${usDay(h.on_hold_until)}`);
   if (h.specific_child) conflicts.push('Approved for a specific child');
-  if (k.keep_with > 0 && !h.sibling_here && open < k.keep_with + 1 && open > 0) conflicts.push(`No room for the sibling group of ${k.keep_with + 1}`);
+  if (k.keep_with > 0 && !h.sibling_here && open < k.keep_with + 1 && open > 0) conflicts.push(`Not enough room for a sibling group of ${k.keep_with + 1}`);
   if (k.keep_with > 0 && h.siblings_max !== null && h.siblings_max < k.keep_with + 1) conflicts.push(`Takes sibling groups of up to ${h.siblings_max}`);
   if ((h.min_age !== null && k.age < h.min_age) || (h.max_age !== null && k.age > h.max_age)) conflicts.push(`Accepts ages ${h.min_age ?? 0} to ${h.max_age ?? 21}`); else if (h.min_age !== null || h.max_age !== null) fits.push('Age');
   if (h.genders.length && k.gender && !h.genders.includes(k.gender)) conflicts.push(`Accepts ${h.genders.map((g) => label('foster_gender', g).toLowerCase()).join(', ')}`);

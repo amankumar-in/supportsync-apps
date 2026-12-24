@@ -24,8 +24,9 @@ export async function grantedTags(agencyId: string, traineeId: string, memberId:
 }
 
 /** Keeps members with a safety hold, and everything recorded about them, from a trainee without a grant. Null for a record type that is about no member. */
-export function heldFromTraineeSql(def: Pick<ObjectDef, 'key' | 'fields'>, alias: string, agencyParam: string, me: string, todayParam: string): string | null {
-  const field = def.key === 'member' ? 'id' : def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom) ? 'member_id' : null;
+/** The condition, or null for a type that is about no member. A lead that became a member counts as about them. */
+export function heldFromTraineeSql(def: Pick<ObjectDef, 'key' | 'fields'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias: string, agencyParam: string, me: string, todayParam: string): string | null {
+  const field = def.key === 'member' ? 'id' : def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom) ? 'member_id' : def.memberFrom ?? null;
   return field && `not exists (select 1 from o_member hm where hm.agency_id = ${agencyParam} and hm.id = ${alias}.${field} and hm.safety_hold
     and not exists (select 1 from trainee_grant tg where tg.agency_id = ${agencyParam} and tg.trainee_id = ${me} and tg.member_id = hm.id and '${HOLD}' = any(tg.tags) and tg.ended_at is null and tg.starts_on <= ${todayParam}::date and coalesce(tg.ends_on, 'infinity') >= ${todayParam}::date))`;
 }

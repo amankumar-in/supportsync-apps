@@ -15,7 +15,7 @@ import { Phases, PhasePanel, newPhase } from './Phases';
 const Chart = lazy(() => import('./FlowCanvas').then((m) => ({ default: m.FlowCanvas })));
 type View = 'chart' | 'phases' | 'list';
 type Show = 'open' | 'deadline' | 'decision' | 'nobody' | 'auto';
-const SHOW: Array<{ value: Show; label: string }> = [{ value: 'open', label: 'Not confirmed' }, { value: 'deadline', label: 'With a deadline' }, { value: 'decision', label: 'Decisions' }, { value: 'nobody', label: 'Unassigned' }, { value: 'auto', label: 'With automatic actions' }];
+const SHOW: Array<{ value: Show; label: string }> = [{ value: 'open', label: 'Not confirmed' }, { value: 'deadline', label: 'With a deadline' }, { value: 'decision', label: 'Decisions' }, { value: 'nobody', label: 'No one responsible' }, { value: 'auto', label: 'With automatic actions' }];
 const fits: Record<Show, (s: StepDef) => boolean> = { open: (s) => !s.source.confirmed, deadline: (s) => Boolean(s.deadline), decision: (s) => s.kind === 'decision', nobody: (s) => !s.role && !s.informational, auto: (s) => Boolean(s.onEnter?.length || s.onComplete?.length) };
 
 function List({ rows }: { rows: StepDef[] }) {
@@ -26,7 +26,7 @@ function List({ rows }: { rows: StepDef[] }) {
       { title: 'Step', key: 'title', width: '26%', render: (_, s) => <b>{s.title}</b> },
       { title: 'Phase', key: 'phase', width: '20%', render: (_, s) => { const p = phases.get(s.phase); return p ? `${p.n}. ${p.title}` : <Status tone="bad">No phase</Status>; } },
       { title: 'Type', key: 'kind', width: 110, render: (_, s) => KIND_WORDS[s.kind] },
-      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="wfb-quiet">{s.informational ? 'Reference only' : 'Unassigned'}</span> },
+      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="wfb-quiet">{s.informational ? 'Informational only' : 'No one'}</span> },
       { title: 'Deadline', key: 'due', render: (_, s) => due(s) },
       { title: 'Next', key: 'next', responsive: ['xl'], render: (_, s) => (s.next.length === 1 ? titles.get(s.next[0]!.to) ?? 'A step that no longer exists' : s.next.length ? `${s.next.length} ways on` : <span className="wfb-quiet">{s.ends === 'instance' ? 'The workflow ends' : s.ends === 'phase' ? 'The phase ends' : 'Nothing'}</span>) },
       { title: 'Source', key: 'source', render: (_, s) => <>{sourceWords(s.source.labels)}{!s.source.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</> },

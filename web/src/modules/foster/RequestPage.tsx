@@ -17,7 +17,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
   const { option } = useMeta(); const { message } = App.useApp(); const [all, setAll] = useState(false); const [dialog, setDialog] = useState<Dialog | null>(null);
   const q = useQuery({ queryKey: ['foster', 'matches', id], queryFn: () => api<{ matches: Match[] }>(`/api/foster/requests/${id}/matches`) });
   const rows = q.data?.matches ?? []; const possible = rows.filter((m) => !m.stops.length); const waiting = new Set(asked.filter((o) => ['asked', 'accepted'].includes(o.status)).map((o) => o.home_id));
-  const ask = (m: Match) => setDialog({ label: `Ask ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
+  const ask = (m: Match) => setDialog({ label: `Contact ${m.name}`, warning: m.conflicts.length ? `Does not match: ${m.conflicts.join('; ')}.` : null, asks: [{ key: 'reason', label: m.conflicts.length ? 'Reason for asking this home' : 'Note', type: 'textarea', required: m.conflicts.length > 0 }], run: async (v) => { await api(`/api/foster/requests/${id}/ask`, { json: { home_id: m.home_id, reason: v.reason ?? null } }); void message.success(`${m.name} added to calls`); } });
   return (
     <>
       <div className="cp-bar"><label className="cp-inline"><Switch size="small" checked={all} onChange={setAll} /> Show homes that cannot take the child ({rows.length - possible.length})</label></div>
@@ -25,7 +25,7 @@ function Matches({ id, canAsk, manages, asked }: { id: string; canAsk: boolean; 
         { title: 'Home', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'County', dataIndex: 'county', render: (v: string | null) => option('county_ca', v)?.label ?? v }, { title: 'Open beds', dataIndex: 'open_beds', align: 'right' },
         { title: 'Matches', render: (_, m) => <div className="fc-tags">{m.fits.map((x) => <Tag key={x}>{x}</Tag>)}</div> },
         { title: 'Does not match', render: (_, m) => <div className="fc-tags">{m.stops.map((x) => <Tag key={x} color="red">{x}</Tag>)}{m.conflicts.map((x) => <Tag key={x} color="gold">{x}</Tag>)}</div> },
-        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? <Tag>Asked</Tag> : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor decides on a home that does not match.' : undefined} onClick={() => ask(m)}>Ask</Button>) }] : []),
+        ...(canAsk ? [{ key: 'ask', fixed: 'right' as const, render: (_: unknown, m: Match) => (m.stops.length ? null : waiting.has(m.home_id) ? <Tag>Asked</Tag> : <Button size="small" disabled={m.conflicts.length > 0 && !manages} title={m.conflicts.length > 0 && !manages ? 'A supervisor must approve a home that doesn’t match.' : undefined} onClick={() => ask(m)}>Send request</Button>) }] : []),
       ]} />
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
     </>
@@ -39,7 +39,7 @@ function Calls({ offers, open, canEdit }: { offers: Offer[]; open: boolean; canE
   return (
     <>
       <DataTable<Offer> rowKey="id" size="small" dataSource={offers} opens={null} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No calls' }} columns={[
-        { title: 'Home', render: (_, o) => <Link to={`${PATHS.foster_home}/${o.home_id}`}><strong>{o.home}</strong></Link> }, { title: 'Asked', dataIndex: 'asked_at', render: (v: string) => formatDateTime(v) }, { title: 'Asked by', dataIndex: 'asked_by_name' },
+        { title: 'Home', render: (_, o) => <Link to={`${PATHS.foster_home}/${o.home_id}`}><strong>{o.home}</strong></Link> }, { title: 'Asked', dataIndex: 'asked_at', render: (v: string) => formatDateTime(v) }, { title: 'Requested by', dataIndex: 'asked_by_name' },
         { title: 'Answer', dataIndex: 'status', render: (v: string, o) => <><StatusTag list="foster_offer_status" value={v} />{o.decline_reason && <div className="fc-sub">{option('foster_decline_reason', o.decline_reason)?.label ?? o.decline_reason}</div>}</> },
         { title: 'Note', render: (_, o) => <div className="fc-note">{[o.conflicts && `Did not match: ${o.conflicts.split('\n').join('; ')}.`, o.override_reason, o.note].filter(Boolean).join(' ')}</div> },
         ...(open && canEdit ? [{ key: 'do', fixed: 'right' as const, render: (_: unknown, o: Offer) => (o.status === 'asked' ? <Space><Button size="small" onClick={() => answer(o, 'accepted', 'Accept', [note])}>Accept</Button><Button size="small" onClick={() => answer(o, 'declined', 'Decline', [{ key: 'decline_reason', label: 'Decline reason', type: 'picklist', picklist: 'foster_decline_reason', required: true }, note])}>Decline</Button></Space> : o.status === 'accepted' ? <Button size="small" onClick={() => answer(o, 'withdrawn', 'Withdraw', [note])}>Withdraw</Button> : null) }] : []),
