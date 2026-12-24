@@ -207,6 +207,23 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     await expect(svc.threadFor(admin, thread.id)).rejects.toMatchObject({ statusCode: 404 });
   });
 
+  it('counts every role a person holds in a team inbox: the widest one, among those that open conversations', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Two roles', member_ids: [] }); const thread = await svc.createThread(admin, { subject: 'ZZTEST two roles', queueId: queue.id });
+    await db.query(`update o_conversation set queue_id = $2, assignee_id = null, created_by = null where id = $1`, [thread.id, queue.id]); await db.query(`delete from msg_participant where thread_id = $1`, [thread.id]);
+    const role = async (key: string) => (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = $2`, [agencyId, key]))[0]!.id; const says = (access: object) => db.query(`update o_message_queue set role_access = $2 where id = $1`, [queue.id, JSON.stringify(access)]);
+    const may = async (action: 'view' | 'edit') => svc.threadFor(await ctxOf('intake_coordinator'), thread.id, action).then(() => true, () => false); const inList = async () => { const ctx = await ctxOf('intake_coordinator'); const params: unknown[] = [agencyId, thread.id]; return (await db.query(`select 1 from o_conversation t where t.agency_id = $1 and t.id = $2 and ${svc.visibleSql(ctx, params)}`, params)).length === 1; };
+    await says({ intake_coordinator: 'none', supervisor: 'reply' }); expect([await may('view'), await inList()]).toEqual([false, false]);
+    await db.query(`insert into staff_role (agency_id, user_id, role_id, created_at) values ($1, $2, $3, now())`, [agencyId, people.intake_coordinator, await role('supervisor')]);
+    expect([await may('view'), await inList(), await may('edit')]).toEqual([true, true, true]);
+    await says({ intake_coordinator: 'none', supervisor: 'view' }); expect([await may('view'), await may('edit')]).toEqual([true, false]);
+    await says({ intake_coordinator: 'none', supervisor: 'none' }); expect([await may('view'), await inList()]).toEqual([false, false]);
+    // A role that opens no conversations opens no inbox either.
+    const [plain] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions, record_access, system, created_at, updated_at) values ($1, 'zz_plain', 'ZZTEST Plain', array['task.view'], 'all', false, now(), now()) returning id`, [agencyId]);
+    await db.query(`update staff_role set role_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, people.intake_coordinator, plain!.id]); expect([await may('view'), await inList()]).toEqual([false, false]);
+    await db.query(`delete from staff_role where agency_id = $1`, [agencyId]);
+  });
+
   it('takes an email of a team mailbox into its inbox, once', async () => {
     const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
     await import('../../src/modules/messaging/mailboxes.js');

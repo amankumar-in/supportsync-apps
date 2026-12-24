@@ -1,6 +1,7 @@
 // A task the software makes always has a due date and a person. When the work has no deadline of its own (or one that is
 // not confirmed with the plan), the due date is the agency's own target for that priority, counted in its business days
 // and labeled as such, so it is never mistaken for a rule. A person's own task is left as they wrote it.
+import { holdersOf, type Holder } from '../../platform/by-role.js';
 import { fieldError } from '../../platform/actions.js';
 import { closedLink } from './access.js';
 import { query } from '../../db/client.js';
@@ -39,10 +40,14 @@ export async function personFor(q: Query, agencyId: string, t: { episode_id?: un
       join membership s on s.agency_id = $1 and s.user_id = p.user_id and s.status = 'active' order by p.n limit 1`, [agencyId, t.episode_id ?? null, t.member_id ?? null, t.referral_id ?? null]);
   if (linked) return linked.user_id;
   const roles = t.referral_id ? ['intake_coordinator', 'supervisor'] : ['supervisor', 'intake_coordinator'];
-  const [free] = await q<{ user_id: string }>(
-    `select s.user_id from membership s join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and coalesce(r.based_on, r.key) = any($2::text[])
-      order by array_position($2::text[], coalesce(r.based_on, r.key)), (select count(*) from o_task t where t.agency_id = $1 and t.assignee_id = s.user_id and t.deleted_at is null and t.status in ('open','in_progress','waiting')), s.user_id limit 1`, [agencyId, roles]);
-  return free?.user_id ?? null;
+  return (await leastBusy(agencyId, await holdersOf(agencyId, roles), q))?.user_id ?? null;
+}
+
+/** Of the people found by role, the first role that has anybody, and in it whoever has the fewest open tasks. */
+export async function leastBusy(agencyId: string, people: Holder[], q: typeof query = query): Promise<Holder | undefined> {
+  const same = people.filter((p) => p.role === people[0]?.role); if (same.length < 2) return same[0];
+  const [free] = await q<{ user_id: string }>(`select p.user_id from unnest($2::text[]) with ordinality p(user_id, n) order by (select count(*) from o_task t where t.agency_id = $1 and t.assignee_id = p.user_id and t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting')), p.n limit 1`, [agencyId, same.map((p) => p.user_id)]);
+  return same.find((p) => p.user_id === free?.user_id);
 }
 
 /** Work whose date the plan has not published carries no date: an agency target there would read as a deadline. */

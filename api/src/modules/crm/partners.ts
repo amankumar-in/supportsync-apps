@@ -1,6 +1,7 @@
 // The partner side of an organization: how many people it refers (as counts, never as a list), links between people and organizations,
 // a question handed to the care team, and gifts that someone has to look at.
-import { holdersOf } from '../../platform/by-role.js';
+import { leastBusy } from '../tasks/defaults.js';
+import { ableTo, holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
@@ -127,8 +128,8 @@ defineAction({
   run: async (ctx, i) => {
     const org = await getRecord(ctx, 'organization', i.organization_id); if (i.contact_id) await getRecord(ctx, 'contact', i.contact_id);
     // Whoever can open a referral and works intake; nobody there, then the supervisors.
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and coalesce(r.based_on, r.key) in ('intake_coordinator', 'supervisor', 'agency_admin') and 'referral.view' = any(held_permissions(m.agency_id, m.user_id))
-      order by array_position(array['intake_coordinator', 'supervisor', 'agency_admin'], coalesce(r.based_on, r.key)), (select count(*) from o_task t where t.agency_id = m.agency_id and t.assignee_id = m.user_id and t.status not in ('done', 'cancelled') and t.deleted_at is null), m.created_at limit 1`, [ctx.agency.id]);
+    const can = new Set(await ableTo(ctx.agency.id, 'referral.view')); const people = (await holdersOf(ctx.agency.id, ['intake_coordinator', 'supervisor', 'agency_admin'])).filter((p) => can.has(p.user_id));
+    const who = await leastBusy(ctx.agency.id, people);
     const number = i.referral_number?.trim() || null;
     const request = await createRecord(ctx, 'crm_request', { subject: number ? `Question about referral ${number}` : 'Question about a referral', type: 'referral_status', organization_id: org.id, contact_id: i.contact_id ?? null, description: i.question, due_on: addDays(agencyToday(ctx), 2), owner_id: who?.user_id ?? ctx.user.id });
     await createTask(ctx, { subject: `Answer a partner’s question: ${String(request.number)}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_request:${request.id}`, links: { organization_id: org.id } });

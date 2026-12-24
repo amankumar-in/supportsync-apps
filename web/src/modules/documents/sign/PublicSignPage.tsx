@@ -750,7 +750,7 @@ function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
   const location = useLocation();
   const carried = (location.state ?? {}) as Carried;
   const client = useQueryClient();
-  const [chosen, setChosen] = useState<Lang | null>(carried.lang ?? null);
+  const [chosen, setChosen] = useState<Lang | null>(carried.lang ?? (new URLSearchParams(window.location.search).get('lang') === 'es' ? 'es' : null));
   const { data, error, isLoading, refetch, isFetching } = useQuery({ queryKey: ['public-sign', token], queryFn: () => call<PublicState>(token, '', chosen ?? 'en'), retry: false, refetchOnWindowFocus: false });
   const [handed, setHanded] = useState(carried.handed === true);
   const [finished, setFinished] = useState<{ completed: boolean; next: string | null; inPerson: boolean; staff: boolean; agency: PublicState['agency'] } | null>(null);

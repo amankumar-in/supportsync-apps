@@ -1,6 +1,6 @@
 // What a case page says about its program and plan: which combination it is and how far it is set up, where each date comes from, the contacts of the last months, the papers the program
 // asks for, and what the plan's rules still leave open (PROG-001, PROG-004, PROG-008, PROG-027, PROG-084).
-import { holdersOf } from '../../platform/by-role.js';
+import { ableTo, holdersOf } from '../../platform/by-role.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
@@ -60,10 +60,10 @@ export async function caseProgram(ctx: Ctx, episode: RecordRow) {
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'episode' || (type !== 'created' && !(type === 'updated' && changes.stage)) || record.stage === 'closed') return; const { matchingDefinitions } = await import('../workflow/runtime.js'); if ((await matchingDefinitions(ctx.agency.id, 'episode', record)).length) return;
   const [names] = await query<{ program: string | null; payer: string | null }>(`select (select name from o_program where id = $1) as program, (select name from o_payer where id = $2) as payer`, [record.program_id ?? null, record.payer_id ?? null]); if (!names?.program) return;
-  const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(held_permissions(m.agency_id, m.user_id)) order by (coalesce(r.based_on, r.key) = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id]);
+  const [admin] = await ableTo(ctx.agency.id, 'setup.customize', { first: ['agency_admin'] });
   // One task per program, plan and stage, not one per case.
   const stage = type === 'created' ? null : (await picklistOptions(ctx.agency.id, 'episode_stage')).find((o) => o.value === record.stage)?.label ?? null;
-  await createTask(ctx, { subject: `Add the ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}: none are set up`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
+  await createTask(ctx, { subject: `Add the ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}: none are set up`, assignee_id: admin ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
 });
 
 // A referral that arrived by itself is kept without a second person; an administrator is asked for one (PROG-043).

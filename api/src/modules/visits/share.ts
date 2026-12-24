@@ -11,8 +11,10 @@ import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { getRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
 import { assertClean, checkFileType, cleanName, discard, keepBlob, receive, virusScanner } from '../documents/storage.js';
+import { assign, memberAssignments, visitFormLink, type ItemState } from '../forms/assign.js';
 import { publicBaseUrl, schedulingSettings } from '../scheduling/access.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
 import { mostSensitive } from '../scheduling/notify.js';
@@ -117,28 +119,40 @@ export async function saveWhiteboard(ctx: Ctx, id: string, image: Buffer): Promi
 // ----- something for the member to do, on their own screen -----
 /** What waits for this member and can be done without leaving the visit. */
 export async function memberTasks(ctx: Ctx, id: string) {
-  const { visit } = await hostVisit(ctx, id); if (!visit.member_id) return { to_sign: [], owes: null };
+  const { visit } = await hostVisit(ctx, id); if (!visit.member_id) return { to_sign: [], forms: [], more_forms: [], owes: null };
   const to_sign = ctx.can('signature_request.view') ? await query<{ request_id: string; signer_id: string; title: string; signer: string; status: string }>(`select r.id as request_id, s.id as signer_id, r.title, s.name as signer, s.status from o_signature_request r join sig_signer s on s.request_id = r.id
     where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status in ('sent', 'viewed', 'partly_signed') and s.kind <> 'staff' and s.status not in ('signed', 'declined') order by r.created_at desc limit 30`, [ctx.agency.id, visit.member_id]) : [];
+  // Forms already asked of the member and not sent in yet, then every other form that a member may fill in.
+  const asks = ctx.can('forms.assign') && ctx.can('form_assignment.view');
+  const open = asks ? ((await memberAssignments(ctx, visit.member_id)).assignments as unknown as Array<{ id: string; name: string; status: string; items: ItemState[] }>).filter((a) => a.status === 'open' && a.items.some((i) => i.kind === 'form' && (i.state === 'open' || i.state === 'started'))) : [];
+  const waiting = new Set(open.flatMap((a) => a.items.map((i) => i.form_id)));
+  const more_forms = asks ? (await query<{ id: string; name: string }>(`select id, name from o_form_definition where agency_id = $1 and deleted_at is null and status = 'published' and 'member' = any(who_may_fill) order by name`, [ctx.agency.id])).filter((f) => !waiting.has(f.id)) : [];
   let owes: number | null = null;
   const { memberAccount, memberBillingSettings } = await import('../billing/member-billing.js'); const { processorFor } = await import('../billing/processor.js');
   if (ctx.can('billing.post') && memberBillingSettings(ctx).on && processorFor(ctx).connected) { const a = await memberAccount(ctx, visit.member_id); owes = a.balance > 0 ? a.balance : null; }
-  return { to_sign, owes };
+  return { to_sign, forms: open.map((a) => ({ assignment_id: a.id, name: a.name })), more_forms: more_forms.map((f) => ({ form_id: f.id, name: f.name })), owes };
 }
-/** Puts a document to sign or a payment on the member's screen. The member signs or pays; staff only offer it. */
-export async function giveTask(ctx: Ctx, id: string, input: { seat: string; request_id?: string | null; signer_id?: string | null; amount?: number | null }): Promise<{ sent: true }> {
+/** Puts a document to sign, a form or a payment on the member's screen. The member signs, answers or pays; staff only offer it. */
+export async function giveTask(ctx: Ctx, id: string, input: { seat: string; request_id?: string | null; signer_id?: string | null; assignment_id?: string | null; form_id?: string | null; amount?: number | null }): Promise<{ sent: true }> {
   const { visit } = await hostVisit(ctx, id); if (!visit.member_id) throw badRequest('This visit has no member.');
-  const { pushTo, isInside } = await import('./hub.js'); if (!isInside(visit.id, input.seat)) throw conflict('This person is not in the visit.'); let task: { kind: 'sign' | 'pay'; url: string; title: string };
+  const { pushTo, isInside } = await import('./hub.js'); if (!isInside(visit.id, input.seat)) throw conflict('This person is not in the visit.'); let task: { kind: 'sign' | 'form' | 'pay'; url: string; title: string };
   if (input.request_id && input.signer_id) {
     // The signing link leaves by the room, so the person in it must be known first.
     if (!visit.identity_check) throw conflict('Confirm who the member is before you give them a document to sign.');
     const [mine] = await query<{ title: string }>(`select title from o_signature_request where id = $1 and agency_id = $2 and member_id = $3`, [input.request_id, ctx.agency.id, visit.member_id]); if (!mine) throw notFound('Signature request');
     const { startInPerson } = await import('../documents/esign.js'); task = { kind: 'sign', url: (await startInPerson(ctx, input.request_id, input.signer_id, visit.id)).url, title: mine.title };
+  } else if (input.assignment_id || input.form_id) {
+    // A form holds what the member answered before, so it opens only for the member, once staff know it is them.
+    if (!visit.identity_check) throw conflict('Confirm who the member is before you give them a form.');
+    const [seat] = await query<{ role: string }>(`select role from visit_seat where id = $1 and visit_id = $2`, [input.seat, visit.id]); if (seat?.role !== 'member') throw conflict('Only the member can be given a form.');
+    const given = input.assignment_id ? await getRecord(ctx, 'form_assignment', input.assignment_id) : (await assign(ctx, { memberId: visit.member_id, formId: input.form_id, episodeId: visit.episode_id, send: 'visit' })).assignment;
+    if (given.member_id !== visit.member_id) throw notFound('Assigned form'); if (given.status !== 'open') throw conflict('This form is already complete.');
+    task = { kind: 'form', url: await visitFormLink(ctx, { id: given.id, member_id: visit.member_id }), title: String(given.name) };
   } else if (input.amount) {
     const { startPayment } = await import('../billing/processor.js'); task = { kind: 'pay', url: (await startPayment(ctx, { memberId: visit.member_id, amount: input.amount, source: 'staff' })).url, title: `$${input.amount.toFixed(2)}` };
   } else throw fieldError('request_id', 'Select what the member should do.');
   if (!pushTo(visit.id, input.seat, { t: 'task', ...task, from: ctx.user.name })) throw conflict('This person is not in the visit.');
-  await writeLog(visit, { kind: task.kind === 'sign' ? 'document_offered' : 'payment_offered', label: ctx.user.name, userId: ctx.user.id, detail: { title: task.title } });
+  await writeLog(visit, { kind: { sign: 'document_offered', form: 'form_offered', pay: 'payment_offered' }[task.kind], label: ctx.user.name, userId: ctx.user.id, detail: { title: task.title } });
   return { sent: true };
 }
 

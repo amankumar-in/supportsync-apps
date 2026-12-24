@@ -3,6 +3,7 @@ import { needs } from '../../lib/errors.js';
 // way, and until somebody approved opens it nobody reads who it is about or what for. What still has to work is here: who gets it, who hears of it, how a
 // task about it is worded, and the neutral line in the inbox. The database keeps the referral itself closed (db/tags.ts).
 // Precedent: Epic's restricted referral work queues with break-the-glass: the queue shows that there is work, the record asks for a reason.
+import { ableTo } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -47,7 +48,7 @@ const KIND: Record<Early, { table: string; second: string; page: (id: string) =>
   lead: { table: 'o_lead', second: 'null::text', page: (id) => `/o/lead/${id}`, from: 'Open it, and enter a reason.', over: ['converted', 'unqualified', 'lost'], work: 'lead.edit' },
 };
 /** The approved staff who can work on one of these, intake first. */
-const workers = (agencyId: string, kind: Early, may: Set<string>) => query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and (held_permissions(m.agency_id, m.user_id) @> array[$3] or '*' = any(held_permissions(m.agency_id, m.user_id))) order by (coalesce(ro.based_on, ro.key) = 'intake_coordinator') desc, m.created_at`, [agencyId, [...may], KIND[kind].work]);
+const workers = async (agencyId: string, kind: Early, may: Set<string>) => (await ableTo(agencyId, KIND[kind].work, { first: ['intake_coordinator'] })).filter((id) => may.has(id)).map((user_id) => ({ user_id }));
 /** A lead about a program with a tag goes to somebody approved for it: whoever was chosen, or else the first who works leads. In a queue it waits as it would without a tag. */
 export async function ownLead(ctx: HookContext, next: Values, existing: Values | null): Promise<void> {
   if (existing && next.owner_id === undefined) return; const may = await mayWork(ctx, next, existing); if (!may) return; checkOwners(ctx, next, existing, may);

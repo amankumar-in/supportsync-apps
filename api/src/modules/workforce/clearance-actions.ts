@@ -1,4 +1,5 @@
 // The screens' questions about clearance, and the agency's rules for it (clearance.ts).
+import { ableTo } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -38,8 +39,8 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'exclusion_screening' || type === 'deleted') return;
   const key = `exclusion:${record.id}:review`;
   if (record.result !== 'possible_match') return closeTask(ctx, key);
-  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'credentialing.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (coalesce(r.based_on, r.key) = 'agency_admin') desc limit 1`, [ctx.agency.id, record.user_id]);
-  if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who.user_id, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
+  const [who] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: String(record.user_id) });
+  if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
 });
 
 const manages = (ctx: Ctx) => ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr');

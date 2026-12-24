@@ -3,6 +3,7 @@
 //   access is set     Only the roles, teams and people named get in, each with one of three levels. People who manage roles always do.
 //   owner_id is set   The private folder of one person. Nobody else gets in, whatever their role.
 // A folder never shows anybody more than their role: whoever opens a report in it still sees their own records only.
+import { heldKeys } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -31,14 +32,14 @@ export function levelIn(ctx: Ctx, folder: Pick<FolderRow, 'owner_id' | 'access' 
   if (folder.owner_id) return folder.owner_id === ctx.user.id ? 'edit' : null;
   if (ctx.can('setup.roles')) return 'manage';
   const a = folder.access ?? folder.wider; if (!a) return 'manage';
-  return best([a.everyone, a.roles?.[ctx.role.key], a.users?.[ctx.user.id], ctx.membership.team_id ? a.teams?.[ctx.membership.team_id] : undefined]);
+  return best([a.everyone, ...heldKeys(ctx).map((k) => a.roles?.[k]), a.users?.[ctx.user.id], ctx.membership.team_id ? a.teams?.[ctx.membership.team_id] : undefined]);
 }
 
 /** The same question for a list: the item stands in no folder, or in one this person gets into. */
 export function folderOpenSql(ctx: Ctx, params: unknown[], alias: string): string {
-  params.push(ctx.user.id, ctx.role.key, ctx.membership.team_id ?? '', ctx.can('setup.roles')); const n = params.length; const [user, role, team, all] = [`$${n - 3}::text`, `$${n - 2}::text`, `$${n - 1}::text`, `$${n}::boolean`];
+  params.push(ctx.user.id, heldKeys(ctx), ctx.membership.team_id ?? '', ctx.can('setup.roles')); const n = params.length; const [user, role, team, all] = [`$${n - 3}::text`, `$${n - 2}::text[]`, `$${n - 1}::text`, `$${n}::boolean`];
   return `(${alias}.folder_id is null or exists (select 1 from report_folder fo left join report_folder up on up.id = fo.parent_id and up.agency_id = fo.agency_id cross join lateral (select coalesce(fo.access, up.access) as a) x
-     where fo.id = ${alias}.folder_id and fo.agency_id = ${alias}.agency_id and case when fo.owner_id is not null then fo.owner_id = ${user} else ${all} or x.a is null or x.a ? 'everyone' or x.a->'roles' ? ${role} or x.a->'users' ? ${user} or x.a->'teams' ? ${team} end))`;
+     where fo.id = ${alias}.folder_id and fo.agency_id = ${alias}.agency_id and case when fo.owner_id is not null then fo.owner_id = ${user} else ${all} or x.a is null or x.a ? 'everyone' or x.a->'roles' ?| ${role} or x.a->'users' ? ${user} or x.a->'teams' ? ${team} end))`;
 }
 
 const SELECT = `select f.id, f.name, f.parent_id, f.position, f.owner_id, f.access, p.access as wider, f.created_by from report_folder f left join report_folder p on p.id = f.parent_id and p.agency_id = f.agency_id where f.agency_id = $1`;

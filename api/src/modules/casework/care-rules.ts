@@ -58,7 +58,7 @@ export async function outreachGaps(q: Q, agencyId: string, episode: Record<strin
   const rules = await rulesFor(q, agencyId, episode.program_id);
   // One lead and one backup. Where nobody else could stand in, the case shows that instead of stopping.
   if (episode.care_manager_id && !episode.backup_care_manager_id && careManaged(rules) && !(await standInFor(q, agencyId, String(episode.care_manager_id)))) {
-    const others = await q(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and coalesce(r.based_on, r.key) in ('care_manager', 'supervisor') limit 1`, [agencyId, episode.care_manager_id]); if (others.length) gaps.push('name a backup care manager');
+    const others = await q(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and held_role_keys(m.agency_id, m.user_id) && array['care_manager', 'supervisor'] limit 1`, [agencyId, episode.care_manager_id]); if (others.length) gaps.push('name a backup care manager');
   }
   if (!episode.dual_confirmation && (await dualPlan(q, agencyId, String(episode.member_id), episode.program_id))) gaps.push('record who at the plan confirmed ECM');
   if (!(await asksCoverage(q, agencyId, rules, episode.payer_id))) return gaps;

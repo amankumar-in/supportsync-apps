@@ -79,7 +79,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet, b
         {media.hasMic && <progress className="vv-level" max={100} value={media.level} aria-label={t.microphone} />}
       </div>
       <div className="vv-precall-side">
-        {!quiet && <h2>{t.checkTitle}</h2>}
+        {!quiet && <h1>{t.checkTitle}</h1>}
         {children}
         {!started && <Button size="large" loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button>}
         {media.problem === 'unsupported' && <Alert type="error" showIcon title={t.unsupported} />}
@@ -89,7 +89,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet, b
         )}
         {(blocked || media.problem === 'unsupported') && dialIn && <p>{t.byPhone(dialIn.number, dialIn.pin)}</p>}
         {started && media.problem !== 'unsupported' && (
-          <div className="vv-lines-ok" role="list">
+          <div className="vv-lines-ok">
             <Line state={cam[0]} label={t.camera} text={cam[1]} />
             <Line state={mic[0]} label={t.microphone} text={mic[1]} />
             <Line state={speaker[0]} label={t.speaker} text={speaker[1]}>

@@ -15,7 +15,8 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { NEVER_TRAINEE } from '../../platform/default-roles.js';
 import { getRecord } from '../../platform/engine.js';
-import { askerOf, byHand, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
+import { mayOpenTags, rowOpened } from '../../platform/sensitive.js';
+import { askerOf, byHand, captureOf, capturesOf, dueAt, keepRule, openBytes, openJson, sealBytes, sessionTags, sealJson, secondsIn, sessionGate, type Agreed, type CaptureRow } from './capture.js';
 import { startVisitNote } from './care.js';
 import { agencyOf, hostVisit, staffVisit, writeLog, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
@@ -31,11 +32,19 @@ const may = (ctx: Ctx, key: (typeof NEVER_TRAINEE)[number]) => ctx.can(key) && !
 const trail = (ctx: Ctx, visit: Pick<VisitRow, 'event_id'>, action: string, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: `visit.${action}`, object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary, ip: ctx.ip, userAgent: ctx.userAgent });
 
 /** Whether this person may open what the session belongs to: the member, and the note when it is written. */
-async function opens(ctx: Ctx, visit: VisitRow): Promise<boolean> {
+async function opens(ctx: Ctx, visit: VisitRow): Promise<boolean> { return (await opensChart(ctx, visit)) && rowOpened({ sensitive_tags: await sessionTags(visit), member_id: visit.member_id, id: visit.event_id }); }
+async function opensChart(ctx: Ctx, visit: VisitRow): Promise<boolean> {
   const ok = (object: string, id: string | null) => (id ? getRecord(ctx, object, id, { audit: false }).then(() => true).catch(ifMissing(false)) : Promise.resolve(true));
   if (!ctx.can('member.view') || !(await ok('member', visit.member_id))) return false;
   const [n] = visit.note_id ? await query(`select 1 from o_note where id = $1 and agency_id = $2 and deleted_at is null`, [visit.note_id, ctx.agency.id]) : [];
   return n ? ctx.can('note.view') && ok('note', visit.note_id) : true;
+}
+/** A session about a sensitive service: what was recorded opens like the rest of that record, with a reason and only where the record may be read. This says what to open, to somebody who may. */
+const toOpen = async (ctx: Ctx, visit: VisitRow) => { const tags = await sessionTags(visit); return tags.length && visit.member_id && !rowOpened({ sensitive_tags: tags, member_id: visit.member_id, id: visit.event_id }) && await mayOpenTags(ctx, tags) ? { member_id: visit.member_id } : null; };
+/** A visit whose page did not open: the calendar entry to open with a reason, for somebody approved for its tags. Everybody else gets the answer for a visit that does not exist. */
+export async function restrictedVisit(ctx: Ctx, id: string): Promise<{ record_id: string | null }> {
+  const [visit] = await query<VisitRow>(`select * from video_visit where id = $1 and agency_id = $2`, [id, ctx.agency.id]); const tags = visit ? await sessionTags(visit) : [];
+  return { record_id: visit && tags.length && await mayOpenTags(ctx, tags) ? visit.event_id : null };
 }
 /** The recording, for somebody who may hear it: staff of the session, or a colleague it was shared with. Anybody else learns nothing. */
 async function reach(ctx: Ctx, visitId: string, recordingId: string): Promise<{ visit: VisitRow; rec: Recording }> {
@@ -184,7 +193,7 @@ export async function transcriptVersions(ctx: Ctx, id: string, recordingId: stri
 export async function recordings(ctx: Ctx, id: string) {
   const { visit } = await staffVisit(ctx, id); const settings = visitSettings(ctx.agency); const gate = await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id));
   const base = { enabled: settings.features.recording, gate, on_withdraw: settings.capture.onWithdraw, speech: speechStatus(ctx.agency, settings), can: { download: may(ctx, 'recordings.download'), share: may(ctx, 'recordings.share'), export: may(ctx, 'transcripts.export'), correct: ctx.can('note.edit') } };
-  if (!(await opens(ctx, visit))) return { ...base, recordings: [], captures: [] };
+  if (!(await opens(ctx, visit))) return { ...base, recordings: [], captures: [], open_with: await toOpen(ctx, visit) };
   const rows = await query<Recording>(`select ${COLUMNS} from visit_recording r where r.visit_id = $1 and r.deleted_at is null order by r.created_at`, [visit.id]);
   const runs = await capturesOf(visit.id); const facts = await keepFacts(visit); const out = [];
   for (const r of rows) {
@@ -217,7 +226,7 @@ export async function shareRecording(ctx: Ctx, id: string, recordingId: string, 
   if (userId === ctx.user.id) throw fieldError('user_id', 'Select another staff member.');
   const { ctxForUser } = await import('../reports/store.js'); const other = await ctxForUser(ctx.agency.id, userId);
   if (!other) throw fieldError('user_id', 'Select a staff member of this agency.');
-  if (!(await opens(other, visit))) throw fieldError('user_id', `${other.user.name} cannot open this member’s record.`);
+  if (!(await opensChart(other, visit)) || !(await mayOpenTags(other, await sessionTags(visit)))) throw fieldError('user_id', `${other.user.name} cannot open this member’s record.`);
   await query(`insert into visit_recording_share (recording_id, agency_id, user_id, shared_by, reason, shared_at) values ($1,$2,$3,$4,$5,$6) on conflict (recording_id, user_id) do update set shared_by = excluded.shared_by, reason = excluded.reason, shared_at = excluded.shared_at`, [rec.id, ctx.agency.id, userId, ctx.user.id, reason.trim(), now()]);
   await trail(ctx, visit, 'recording_shared', `Shared the session recording with ${other.user.name}: ${reason.trim()}`);
   const { notify } = await import('../messaging/notify.js');

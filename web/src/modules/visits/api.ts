@@ -94,6 +94,7 @@ export interface Rec {
 export interface Recs {
   enabled: boolean; gate: { recording: Stop[]; transcription: Stop[]; notes: Stop[] }; on_withdraw: 'ask' | 'keep' | 'delete'; speech: { connected: boolean; test: boolean; label: string };
   can: { download: boolean; share: boolean; export: boolean; correct: boolean }; recordings: Rec[]; captures: Array<{ id: string; name: string; at: string }>;
+  /** Recordings of a restricted record that this person may open with a reason. */ open_with?: { member_id: string } | null;
 }
 export interface OneRec { visit_id: string; member: { id: string; name: string } | null; id: string; seconds: number | null; started_at: string | null; recorded_by: string | null; has_audio: boolean; transcript: Passage[] | null; transcript_source: string | null; transcript_version: number | null; can: { download: boolean; export: boolean } }
 export const getRecordings = (id: string) => api<Recs>(`/api/visits/${id}/recordings`);
