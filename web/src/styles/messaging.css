@@ -450,7 +450,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   :is(.msg-inbox, .msg-conversation, .msg-compose, .msg-aside) :is(.ant-segmented-item-label, .ant-select, .ant-btn, .dc-tool) { display: inline-flex; align-items: center; }
   .notice-page .ant-btn { min-width: 44px; } .notice-page .notice-title { min-height: 44px; margin-block: -10px; }
   :is(.notice-email-select.ant-select, .notice-from.ant-select, .notice-field :is(.ant-select, .ant-picker)) { min-height: 44px; }
-  .ant-typography-edit:is(.msg-conv-subject *) { position: relative; } .ant-typography-edit:is(.msg-conv-subject *)::after { content: ''; position: absolute; inset: -10px; }
+  .chat-writer textarea { min-height: 44px !important; }
+  .msg-conv-title .ant-typography.msg-conv-subject .ant-typography-edit { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; } .msg-conv-who a { display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; }
   .msg-row-check { padding: 0; } .msg-row-check .ant-checkbox-wrapper { min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
 }
 

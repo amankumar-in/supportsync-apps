@@ -422,7 +422,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-descriptions .ant-descriptions-item-content { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .ant-space-compact:not(:has(input, .ant-select)) { flex-wrap: wrap; }
-  .ss-content .ant-btn:not(.ant-btn-sm, .ant-btn-link, .ant-btn-circle), .ant-drawer .ant-drawer-footer .ant-btn, .ant-modal .ant-modal-footer .ant-btn { min-height: 44px; }
+  .ss-content .ant-btn:not(.ant-btn-sm, .ant-btn-link, .ant-btn-circle), :is(.ant-drawer, .ant-modal) .ant-btn:not(.ant-btn-sm, .ant-btn-link, .ant-btn-circle, .ant-input-search-btn), .ss-content .ant-input-affix-wrapper:not(.ant-input-affix-wrapper-sm, .ant-input-search *) { min-height: 44px; }
   .ss-page-head, .ss-record-head { flex-wrap: wrap; min-height: 0; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
   .ant-tabs-top > .ant-tabs-nav { margin-bottom: var(--ss-16); }
   /* A dialog rises from the bottom of a phone. */

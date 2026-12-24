@@ -41,6 +41,6 @@
 /* Tablet sideways */
 @media (max-width: 1220px) { :root { --ss-menu: 200px; --ss-pad: 28px; --ss-pad-top: 16px; --ss-side: 264px; --ss-col: 32px; --ss-touch: 40px; } }
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
-@media (max-width: 900px) { :root { --ss-menu: 76px; } }
+@media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */
 @media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }

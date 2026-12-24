@@ -13,6 +13,7 @@ import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Drop } from '../../ui/Drop';
 import { Attachments } from './Bits';
 import { type Attachment, dayLabel, encodeMentions, errorText, fileSize, fullWhen, mentionParts, uploadFile } from './data';
+import { announce } from '../../lib/announce';
 import { setPageTitle } from '../../lib/title';
 import '../../styles/messaging.css';
 
@@ -65,13 +66,13 @@ function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: str
   const add = (file: File) => void uploadFile(file, 'chat', channelId).then((a) => setFiles((f) => [...f, a])).catch((e) => message.error(errorText(e)));
   const send = async () => {
     if (empty || busy) return;
-    setBusy(true);
+    setBusy(true); announce('Sending');
     try {
       const text = [encodeMentions(body.trim(), people), ...linked.map((r) => `[[member:${r.id}]]`)].filter(Boolean).join(' ');
       const r = await api<{ warning: string | null }>(`/api/chat/channels/${channelId}/messages`, { json: { body: text, parentId: parentId ?? null, attachments: files } });
       if (r.warning) notification.warning({ title: 'Check what you posted', description: r.warning, duration: 10 });
-      setBody(''); setFiles([]); setLinked([]); onPosted();
-    } catch (e) { message.error(errorText(e, 'Could not post.')); } finally { setBusy(false); }
+      setBody(''); setFiles([]); setLinked([]); announce('Sent'); onPosted();
+    } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
   };
   return (
     // A file dragged in or a picture pasted is attached, as in any chat.
@@ -189,7 +190,7 @@ function Stream({ channel, parentId, around, me, onThread, onLatest }: { channel
         {isLoading ? <Skeleton active className="msg-pad" /> : error ? <Result status="warning" title="Could not load messages" subTitle={errorText(error)} /> : messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
           <>
             {more && <div className="chat-more"><Button type="link" loading={loading} onClick={() => void loadEarlier()}>Show earlier messages</Button></div>}
-            <ol className="chat-list">{days.map((g) => <li key={g.day}><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div><ol className="chat-list">{g.items.map((m) => <MessageRow key={m.id} m={m} me={me} records={records} readOnly={readOnly} found={m.id === around} onChanged={() => { setEarlier(null); void refetch(); }} onThread={onThread} inThread={Boolean(parentId)} />)}</ol></li>)}</ol>
+            <ol className="chat-list" aria-live="polite" aria-relevant="additions">{days.map((g) => <li key={g.day}><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div><ol className="chat-list">{g.items.map((m) => <MessageRow key={m.id} m={m} me={me} records={records} readOnly={readOnly} found={m.id === around} onChanged={() => { setEarlier(null); void refetch(); }} onThread={onThread} inThread={Boolean(parentId)} />)}</ol></li>)}</ol>
             {readBy.length > 0 && <div className="chat-seen msg-quiet">Seen{channel.members.length > 2 ? ` by ${readBy.join(', ')}` : ''}</div>}
             {data?.newer && <div className="chat-more"><Button onClick={onLatest}>Go to the latest messages</Button></div>}
           </>
