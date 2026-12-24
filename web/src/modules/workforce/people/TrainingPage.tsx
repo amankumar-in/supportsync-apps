@@ -111,6 +111,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
               <div className="wf-filters wf-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
                 <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
+                <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=pdf`)}>Download PDF</Button>
               </div>
               <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
             </section>

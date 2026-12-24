@@ -306,7 +306,7 @@ defineObject({
     pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
     num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
-    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { }),
+    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
     pick('status', 'Status', 'wf_course_status', { default: 'active', required: true }), area('description', 'Description'),
     ref('quiz_form_id', 'Quiz', 'form_definition', { }), num('pass_mark', 'Passing score (%)', { min: 0, max: 100 }), num('attempt_limit', 'Attempt limit', { min: 1, max: 20 }),
     text('pack', 'Training pack', { }), text('note', 'Learner note'), json('versions', 'Version history', { readOnly: true }),
@@ -325,7 +325,7 @@ defineObject({
       takeInternal(next);
       if (existing && next.version !== undefined && String(next.version) !== String(existing.version ?? '')) {
         const history = Array.isArray(existing.versions) ? [...(existing.versions as unknown[])] : [];
-        history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName });
+        history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName, material: Boolean(next.material_change ?? existing.material_change) });
         next.versions = history;
       }
     },

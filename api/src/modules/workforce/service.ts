@@ -2,7 +2,7 @@
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
 import { moduleOn } from '../platform-console/holdings.js';
-import { dayOfValue } from '../../lib/agency-date.js';
+import { dayIn, dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -14,7 +14,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
 import { readableDay,
-  addDays, addMonths, neededFirst, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
+  addDays, addMonths, neededFirst, buildOrgTree, credentialState, currentCompletion, type CompletionLike, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
@@ -271,10 +271,19 @@ async function trainingData(agencyId: string): Promise<TrainingData> {
     query<Record<string, unknown>>(`select * from o_training_assignment where agency_id = $1 and deleted_at is null`, [agencyId]),
   ]);
   const activeCourses = new Set(courses.filter((c) => c.status === 'active').map((c) => String(c.id)));
+  // A new version marked as a material change asks for the course again: what was completed before it no longer counts (WORK-078, WORK-089).
+  const changed = new Map(courses.map((c) => {
+    const marks = (Array.isArray(c.versions) ? c.versions : []) as Array<{ until?: string; material?: boolean }>;
+    const last = marks.filter((v) => v.material && v.until).map((v) => dayIn(settings.timezone, new Date(v.until!))).sort().pop();
+    return [String(c.id), last ?? null] as const;
+  }));
   return {
     settings, today: todayIn(settings.timezone), staff, courses, assignments,
     requirements: reqRows.filter((r) => activeCourses.has(String(r.course_id))).map((r) => ({ ...toRequirement(r), raw: r })),
-    completions: completions.map((c) => ({ ...toCompletion(c, settings.timezone), raw: c })),
+    completions: completions.map((c) => {
+      const done = toCompletion(c, settings.timezone); const since = changed.get(done.course_id);
+      return { ...done, stale: Boolean(since && (done.completed_on < since || (c.course_version != null && done.completed_on === since && String(c.course_version) !== String(courses.find((x) => x.id === c.course_id)?.version ?? '')))), raw: c };
+    }),
   };
 }
 
@@ -541,11 +550,15 @@ export async function transcriptRows(ctx: Ctx, userId: string) {
 export async function complianceReport(ctx: Ctx) {
   if (!ctx.can('training.manage') && !ctx.can('workforce.manage')) throw forbidden();
   const matrix = await trainingMatrix(ctx);
-  const lines: string[][] = [['Staff member', 'Role', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until']];
+  const data = await trainingData(ctx.agency.id);
+  const sites = new Map((await query<{ user_id: string; name: string }>(`select p.user_id, s.name from o_staff_profile p join o_site s on s.id = p.site_id and s.agency_id = p.agency_id where p.agency_id = $1 and p.deleted_at is null`, [ctx.agency.id])).map((r) => [r.user_id, r.name]));
+  const lines: string[][] = [['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by']];
   for (const row of matrix.rows) for (const course of matrix.courses) {
     const cell = row.cells[course.id]!;
     if (cell.status === 'not_required') continue;
-    lines.push([row.name, row.role, course.title, String(course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '']);
+    const done = currentCompletion(data.completions.filter((c) => c.user_id === row.user_id), course.id, data.today) as (CompletionLike & { raw?: Record<string, unknown> }) | null;
+    const sources = [...new Set(data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce').map((r) => String(r.raw.source_url ?? r.raw.source ?? '').trim()).filter(Boolean))];
+    lines.push([row.name, row.role, sites.get(row.user_id) ?? '', course.title, String(course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '', String(done?.raw?.proof_type ?? ''), sources.join('; ')]);
   }
   return lines;
 }
@@ -986,6 +999,8 @@ export async function runWorkforceReminders(): Promise<number> {
         await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${p.ends}. Sign-in is turned off after that day unless the placement is extended.`, '/workforce/supervision'); sent += 1;
       }
     }
+    // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
+    await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e.message));
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);
       for (const e of follow) {

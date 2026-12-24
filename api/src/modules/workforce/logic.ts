@@ -171,7 +171,7 @@ export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program
   return true;
 }
 
-export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null }
+export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null; /** Taken before the course's last material change. */ stale?: boolean }
 export type MatrixStatus = 'complete' | 'due' | 'overdue' | 'pending_verification' | 'to_confirm' | 'recommended' | 'not_required';
 export interface MatrixCell { status: MatrixStatus; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null }
 
@@ -181,7 +181,7 @@ export const MATRIX_LABELS: Record<MatrixStatus, string> = {
 
 /** The latest completion that still counts today (passed, not rejected, not expired). */
 export function currentCompletion(completions: CompletionLike[], courseId: string, today: string): CompletionLike | null {
-  const usable = completions.filter((c) => c.course_id === courseId && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
+  const usable = completions.filter((c) => c.course_id === courseId && !c.stale && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
   usable.sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1));
   return usable[0] ?? null;
 }

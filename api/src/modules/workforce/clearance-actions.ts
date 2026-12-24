@@ -11,6 +11,12 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { agencyClearance, clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
 import { saveWorkforceSettings, workforceSettings } from './settings.js';
 
+// A new or changed staff profile (hire, role, site) brings the person's training assignments up to date (WORK-079).
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'staff_profile' || type === 'deleted' || !record.user_id) return;
+  const { syncAssignments } = await import('./service.js'); await syncAssignments(ctx, String(record.user_id));
+});
+
 // A possible match on an exclusion list becomes work for a person; nothing else changes by itself (WORK-043).
 onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'exclusion_screening' || type === 'deleted') return;

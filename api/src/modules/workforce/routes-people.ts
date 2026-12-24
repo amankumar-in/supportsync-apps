@@ -2,6 +2,8 @@
 // supervision assignments, hours entries, emergency contacts, check-in notes, checklist templates) are added and
 // edited through the generic record routes; the routes here carry the overviews and the actions with rules of
 // their own (verifying, screening, completions, hours approval, time off, checklists).
+import { textToPdf } from '../documents/pdf.js';
+import { letterheadOf } from '../setup/brand.js';
 import './handover.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -102,6 +104,12 @@ export async function peopleRoutes(app: FastifyInstance) {
   app.get<{ Params: { userId: string }; Querystring: { format?: string } }>('/api/workforce/training/transcript/:userId', async (request, reply) => {
     const ctx = await requireMember(request);
     const data = await people.transcriptRows(ctx, userParam.parse(request.params).userId);
+    if (request.query.format === 'pdf') {
+      const rows = data.rows.map((x) => `- ${x.title}${x.version ? `, version ${String(x.version)}` : ''}: completed ${x.completed_on}${x.expires_on ? `, valid until ${x.expires_on}` : ''}${x.hours ? `, ${String(x.hours)} hours` : ''}${x.status === 'verified' ? '' : ' (waiting for verification)'}`);
+      const bytes = await textToPdf({ title: 'Training transcript', agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), body: [`# Training transcript`, data.person.name, ...(rows.length ? rows : ['No completed training']), `Total hours: ${data.hours}`].join('\n') });
+      await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.transcript_exported', object: 'staff_profile', recordId: null, recordLabel: data.person.name, summary: 'Exported a training transcript' });
+      return reply.header('content-type', 'application/pdf').header('content-disposition', 'attachment; filename="training-transcript.pdf"').send(Buffer.from(bytes));
+    }
     if (request.query.format !== 'csv') return data;
     const lines = [['Course', 'Version', 'Completion date', 'Proof', 'Status', 'Score', 'Hours', 'Valid until', 'Provider', 'Certificate'], ...data.rows.map((r) => [r.title, String(r.version ?? ''), r.completed_on, String(r.proof_type ?? ''), r.status, r.score ?? '', r.hours ?? '', r.expires_on ?? '', String(r.provider_name ?? ''), String(r.certificate_ref ?? '')])];
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.transcript_exported', object: 'staff_profile', recordId: null, recordLabel: data.person.name, summary: 'Exported a training transcript' });
