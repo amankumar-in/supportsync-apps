@@ -56,6 +56,7 @@ import './session.js';
 import './setup.js';
 import './speech.js';
 import './tasks.js';
+import './developer.js';
 import './time.js';
 import './views.js';
 import './visits.js';

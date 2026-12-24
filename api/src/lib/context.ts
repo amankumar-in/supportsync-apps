@@ -45,6 +45,8 @@ export interface Ctx {
   /** An outside auditor, with what the privacy officer approved (modules/compliance/auditors.ts). */
   auditor?: import('../platform/auditor-scope.js').AuditorScope;
   support?: { id: string; name: string; members: string[] | null; tags: SensitiveTag[]; ends: Date };
+  /** A system that calls the agency's API with a key (modules/developer). It never sees a tagged record or a code that gives one away. */
+  api?: { keyId: string };
   /** The sign-in this request belongs to, when it came from a signed-in person. */
   sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
@@ -165,7 +167,7 @@ export function assertCan(ctx: Ctx, permission: string): void {
 /** For duties by law or contract: the person's role allows it, and only the package or a suspension took it away. An off switch still stops it. */
 export const mayStill = (ctx: Ctx, permission: string): boolean => ctx.can(permission) || ['read_only', 'not_in_package', 'suspended'].includes(ctx.withheld?.get(permission)?.code ?? '');
 /** The person doing this, or nobody when it is the system's own work. */
-export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) ? null : ctx.user.id);
+export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) || ctx.api ? null : ctx.user.id);
 
 export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
   const user = await requireUser(request);

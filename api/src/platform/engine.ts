@@ -610,6 +610,9 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   if (userIds.size) {
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
+    // What a system saved through the API carries the name of its key.
+    const keys = [...userIds].filter((id) => id.startsWith('api:')).map((id) => id.slice(4)).filter(isUuid);
+    if (keys.length) for (const k of await query<{ id: string; name: string }>(`select id, name from api_key where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, keys])) names.set(`api:${k.id}`, `${k.name} (API)`);
   }
   // A program with a sensitive tag is not named beside a member, on an authorization or a charge for example, before that person opened the member's tagged records.
   const programs = lookupIds.get('program'); const quiet = new Map(!system && programs && object.fields.some((f) => f.key === 'member_id') ? (await query<{ id: string; tag: string }>(`select id, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[]) and record_tag is not null`, [ctx.agency.id, [...programs]])).map((r) => [r.id, r.tag] as const) : []);
@@ -645,6 +648,16 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
     query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
   ]);
   return { records: await present(ctx, object, rows, options.system), total: count[0]?.count ?? 0, page, pageSize };
+}
+
+/** The records of a list in the order in which they last changed, from a place on. Two that changed at the same moment are told apart by their ID, so a reader that comes back later misses none (the API, modules/developer). */
+export async function listChanged(ctx: Ctx, key: string, options: Pick<ListOptions, 'q' | 'filters' | 'match'> & { after?: { at: string; id: string } | null; since?: Date | null; limit: number }): Promise<{ records: RecordRow[]; next: { at: string; id: string } | null }> {
+  const whole = await resolveObject(ctx.agency.id, key); const object = fieldsFor(ctx, whole); assertObjectPermission(ctx, object, 'view');
+  const { after, since, limit, ...asked } = options; const sql = new Sql(); const where = [whereSql(ctx, object, await withGroups(ctx, askedOf(ctx, whole, asked), false, key), sql)];
+  if (since) where.push(`t.updated_at >= ${sql.p(since)}`); if (after) where.push(`(t.updated_at, t.id) > (${sql.p(after.at)}::timestamptz, ${sql.p(after.id)}::uuid)`);
+  const rows = await query<Record<string, unknown>>(`select t.*, t.updated_at::text as "=at", ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${tableOf(object.base)} t where ${where.join(' and ')} order by t.updated_at, t.id limit ${limit + 1}`, sql.params);
+  const page = rows.slice(0, limit); const last = page[page.length - 1];
+  return { records: await present(ctx, object, page), next: rows.length > limit && last ? { at: String(last['=at']), id: String(last.id) } : null };
 }
 
 /** The most records that can be chosen at once. */

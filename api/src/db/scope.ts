@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const WAYS = {
   'sign-in': 'Finding the person, their sessions and the agencies they work for, before an agency is chosen',
   public: 'Pages without a sign-in: a link, a form or a booking page finds its agency by its token or address',
-  'connected-app': 'Apps and partner systems on /fhir, until the address names the agency',
+  'connected-app': 'Apps and partner systems on /fhir, and systems with an API key on /api/v1, until the address or the key names the agency',
   'member-website': 'Finding the member website account of a signed-in person, before its agency is known',
   console: 'SupportSync Operators, after their Operator account was checked',
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',

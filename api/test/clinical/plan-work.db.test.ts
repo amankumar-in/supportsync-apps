@@ -24,7 +24,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
   afterAll(async () => { await db?.pool.end().catch(() => undefined); });
 
   it('asks for a core service on every goal of an ECM plan', async () => {
-    await expect(plans.submitCarePlan(ana, planId)).rejects.toThrow(/choose at least one ECM core service/); await engine.updateRecord(ana, 'care_plan_goal', goalId, { core_services: ['coordination'] });
+    await expect(plans.submitCarePlan(ana, planId)).rejects.toThrow(/choose at least one ECM core service/); await engine.updateRecord(ana, 'care_plan_goal', goalId, { core_services: ['coordination'], member_words: 'I want my own place.' });
     expect((await plans.getCarePlan(ana, planId)).problems).toEqual([]);
   });
   it('takes no goal that says there is no need, and repairs drafts that have one', async () => {
@@ -48,7 +48,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
     await plans.taskForAction(ana, staffAction); const again = (await task())!; await engine.updateRecord(ana, 'care_plan_intervention', staffAction, { status: 'done' }); await expect.poll(async () => (await q(`select status from o_task where id = $1`, [again]))[0].status).toBe('done');
   });
   it('finishes a member action when staff have checked the answer', async () => {
-    const [todo] = await q(`select id from portal_todo where agency_id = $1`, [agencyId]); await portal.staffAnswerTodo(ana, todo.id, { choice: 'correct' }); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('planned');
+    const [todo] = await q(`select id from portal_todo where agency_id = $1`, [agencyId]); await portal.staffAnswerTodo(ana, todo.id, { choice: 'correct', method: 'phone' }); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('planned');
     await portal.staffTodoAction(ana, todo.id, 'verify'); expect((await q(`select status from o_care_plan_intervention where id = $1`, [memberAction]))[0].status).toBe('done');
   });
   it('keeps every rating of an objective', async () => {
@@ -72,7 +72,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
   });
   it('pays flexible funds only after another person approved them', async () => {
     const f = await run(ana, 'request_flex_funds', { care_plan_id: planId, goal_id: goalId, category: 'housing', amount: 350, vendor: 'ZZTEST Rentals', purpose: 'Deposit' }); await expect(run(ana, 'pay_flex_funds', { id: f.id, paid_on: '2026-12-01' })).rejects.toThrow(/Only an approved entry/);
-    expect(ana.can('notes.approve_funds')).toBe(false); await expect(run(ana, 'decide_flex_funds', { id: f.id, decision: 'approved' })).rejects.toThrow(/permission/); const own = await run(sup, 'request_flex_funds', { care_plan_id: planId, category: 'food', amount: 40, vendor: 'ZZTEST Market' }); await expect(run(sup, 'decide_flex_funds', { id: own.id, decision: 'approved' })).rejects.toThrow(/Another person/); await expect(engine.updateRecord(ana, 'flex_fund', f.id, { status: 'paid' })).resolves.toMatchObject({ status: 'requested' });
+    expect(ana.can('notes.approve_funds')).toBe(false); await expect(run(ana, 'decide_flex_funds', { id: f.id, decision: 'approved' })).rejects.toThrow(/Your role does not allow this/); const own = await run(sup, 'request_flex_funds', { care_plan_id: planId, category: 'food', amount: 40, vendor: 'ZZTEST Market' }); await expect(run(sup, 'decide_flex_funds', { id: own.id, decision: 'approved' })).rejects.toThrow(/Another person/); await expect(engine.updateRecord(ana, 'flex_fund', f.id, { status: 'paid' })).resolves.toMatchObject({ status: 'requested' });
     await expect(run(sup, 'decide_flex_funds', { id: f.id, decision: 'declined' })).rejects.toThrow(/Say why/); await run(sup, 'decide_flex_funds', { id: f.id, decision: 'approved' }); await expect(engine.updateRecord(ana, 'flex_fund', f.id, { amount: 900 })).rejects.toThrow(/has been decided/); await run(ana, 'pay_flex_funds', { id: f.id, paid_on: '2026-12-01' });
     expect((await plans.getCarePlan(ana, planId)).funds).toMatchObject([{ amount: 40, status: 'requested' }, { amount: 350, status: 'paid', approver_name: 'ZZTEST Sue' }]); await expect(engine.deleteRecord(ana, 'flex_fund', f.id)).rejects.toThrow();
   });

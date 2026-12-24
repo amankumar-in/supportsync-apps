@@ -24,7 +24,7 @@ export const programIdSql = (id: string, member: string, row?: string): string =
 export const caseNameSql = (episode: string, program: string): string => `concat_ws(' · ', ${episode}.number, ${programNameSql(program, `${episode}.member_id`, episode)})`;
 /** What says as much as the name (`withProgram`), read only where the program may be named. Billing reads it always: a claim cannot be made or answered without its codes. */
 export const besideProgramSql = (column: string, id: string, member: string, row?: string): string => `(case when ${id} is null or ${programIdSql(id, member, row)} is not null then ${column} end)`;
-export const seesCodes = (ctx: { can(permission: string): boolean }): boolean => ctx.can('service_line.view');
+export const seesCodes = (ctx: { can(permission: string): boolean; api?: unknown }): boolean => !ctx.api && ctx.can('service_line.view');
 /** For words that others read as well, such as a task, a notice or an email: a tagged program is never named there, whoever is at work. */
 export const programWordSql = (program: string, instead = 'a restricted program'): string => `(case when ${program}.record_tag is null then ${program}.name when ${program}.id is not null then '${instead.replace(/'/g, "''")}' end)`;
 

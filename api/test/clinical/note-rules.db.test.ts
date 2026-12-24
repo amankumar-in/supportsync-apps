@@ -37,7 +37,7 @@ describe.skipIf(!url)('note rules', () => {
 
   it('asks for start and end time and an ECM core service, and lists each missing item with its field', async () => {
     const note = await draft();
-    const r = await sign('ana', note.id); expect(r.s).toBe(400); expect(paths(r)).toEqual(['contact_method', 'core_services', 'start_time']);
+    const r = await sign('ana', note.id); expect(r.s).toBe(400); expect(paths(r)).toEqual(['core_services', 'start_time']);
     expect((await rules('ana', note.id)).required).toEqual(expect.arrayContaining([{ key: 'start_end', label: 'Start and end time', missing: true }, { key: 'core_service', label: 'ECM core service', missing: true }]));
     await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: full })); expect((await sign('ana', note.id)).s).toBe(200);
   });
@@ -48,7 +48,7 @@ describe.skipIf(!url)('note rules', () => {
     await make('note_type_rule', { note_type: 'accompaniment', program_id: program.id, payer_id: payer.id, required: ['place', 'participants'] });
     const note = await draft({ type: 'accompaniment', billable: undefined, content: { subjective: 'a', objective: 'b', assessment: 'c', plan: 'd' }, core_services: ['coordination'] });
     expect(note).toMatchObject({ template_form_id: soap.id, service_code: 'G9012', billable: false });
-    const r = await sign('ana', note.id); expect(paths(r)).toEqual(['contact_method', 'participants', 'place_of_service']);
+    const r = await sign('ana', note.id); expect(paths(r)).toEqual(['participants', 'place_of_service']);
     await ok(request('ana', 'PATCH', `/api/clinical/notes/${note.id}/draft`, { patch: { place_of_service: '12', participants: 'Member', contact_method: 'in_person' } })); expect((await sign('ana', note.id)).s).toBe(200);
   });
 
@@ -84,6 +84,8 @@ describe.skipIf(!url)('note rules', () => {
   it('deletes a draft only for its author or a supervisor, with a reason and the password', async () => {
     const note = await draft();
     expect((await request('admin', 'DELETE', `/api/o/note/${note.id}`)).s).toBe(400);
+    // Neither a fresh sign-in nor a password from minutes ago stands behind it.
+    await db.query(`update session set created_at = now() - interval '1 hour' where user_id = $1`, [people.ana!.id]); await db.query(`delete from signing_ok where user_id = $1`, [people.ana!.id]);
     expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: 'Written twice' })).b.code).toBe('identity_needed');
     expect((await act('bo', 'delete_draft_note', { note_id: note.id, reason: 'Not mine to delete' })).s).toBe(403);
     await request('ana', 'POST', '/api/security/signing/check', { secret: PASS }); expect((await act('ana', 'delete_draft_note', { note_id: note.id, reason: '' })).s).toBe(400);

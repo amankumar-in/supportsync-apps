@@ -194,6 +194,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
       expect((await error(() => forms.attachToReferral(supervisor, started.response.id, referral.id))).message).toMatch(/practice mode. It is not for referral/);
 
+      // Whether the agency may screen is the plan's own rule of the program.
+      await (await import('../../src/platform/actions.js')).runAction(admin, 'set_program_rule', { program_id: program.id, rule_key: 'mh_screening_designated', value: 'yes', confirmed: true, source_document: 'ZZTEST contract' });
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
@@ -322,6 +324,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('a trainee’s note waits for the supervisor’s co-signature; return and co-sign both work', async () => {
+      await expect(notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' })).then((x) => notes.signNote(trainee, x.note.id))).rejects.toThrow(/you are a trainee/);
+      await (await import('../../src/platform/actions.js')).runAction(trainee, 'record_trainee_disclosure', { member_id: member.id, answer: 'accepts', disclosed_on: today });
       const { note } = await notes.createNote(trainee, draft({ narrative: 'Visited the member at home.' }));
       const { note: sent, cosign } = await notes.signNote(trainee, note.id);
       expect(sent.status).toBe('pending_cosign');
@@ -613,7 +617,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => careplans.newVersion(manager, planId, 'Again'))).statusCode).toBe(409);
       const copied = draft.goals[0]!;
       await engine.updateRecord(manager, 'care_plan_goal', String(copied.id), { target_date: rules.addDays(today, 60) });
-      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
+      await engine.createRecord(manager, 'care_plan_goal', { care_plan_id: draft.plan.id, domain: 'food', goal: 'Enough food each month.', member_words: 'I run out of food.', core_services: ['coordination'] }).then((g) => engine.createRecord(manager, 'care_plan_intervention', { goal_id: g.id, description: 'Apply for CalFresh.' }));
       const diff = await careplans.compareCarePlans(manager, draft.plan.id);
       expect(diff.from).toMatchObject({ version: 1 }); expect(diff.to).toMatchObject({ version: 2 });
       expect(diff.diff!.goals.added.map((g) => g.goal)).toEqual(['Enough food each month.']);

@@ -1,6 +1,7 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { publicHttps, resolvesPublicly } from '../../lib/public-address.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -195,11 +196,6 @@ export function taskLinks(object: string, record: Record<string, unknown>): Reco
   return links;
 }
 
-const safeHost = (url: URL) => {
-  const host = url.hostname.toLowerCase();
-  return !(host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '[::1]');
-};
-
 async function webhookSecret(agencyId: string, userId: string): Promise<string> {
   const setup = await agencySetup(agencyId);
   if (setup.settings.webhookSecret) return setup.settings.webhookSecret;
@@ -356,7 +352,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'webhook': {
       const found = await destinationFor(ctx, action, object); if ('why' in found) return fail(found.why, 'destination');
       const url = new URL(found.to.url);
-      if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
+      if (env.NODE_ENV === 'production' && (!publicHttps(found.to.url) || (!dryRun && !(await resolvesPublicly(url.hostname))))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });

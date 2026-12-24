@@ -19,7 +19,7 @@ function useKept(kind: Kind, about: string, was: Waiting | null, start: () => Da
   const first = useRef<{ id: string; data: Data } | null>(null); const [data, setData] = useState<Data>(() => was?.data ?? start()); const [at, setAt] = useState<string | null>(null); const [problem, setProblem] = useState<string | null>(null);
   const live = useRef({ data, dirty: false }); const timer = useRef<number | undefined>(undefined); const free = useRef<(() => void) | null>(null); const flight = useRef<Promise<void>>(Promise.resolve());
   // An entry that was sent already gets a follower: a new one, for the same draft.
-  if (!first.current) { const sent = was && !offlineState().waiting.some((w) => w.id === was.id && !w.sending); first.current = { id: was && !sent ? was.id : crypto.randomUUID(), data: sent ? { after_item: was.id } : {} }; }
+  if (first.current == null) { const sent = was && !offlineState().waiting.some((w) => w.id === was.id && !w.sending); first.current = { id: was && !sent ? was.id : crypto.randomUUID(), data: sent ? { after_item: was.id } : {} }; }
   const store = useCallback(() => {
     window.clearTimeout(timer.current); if (!live.current.dirty) return flight.current; live.current.dirty = false;
     flight.current = flight.current.then(async () => {
