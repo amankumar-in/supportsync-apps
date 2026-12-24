@@ -155,7 +155,10 @@ def checked(commit):
     stop(f'checks: {what}. Correct it, or add --without-checks="reason"')
 
 
-def undoes_keys(now, then): return bool(git('cat-file', '-e', f'{now}:api/src/scripts/go-back.ts', ok=True) is not None and git('cat-file', '-e', f'{then}:api/src/scripts/go-back.ts', ok=True) is None)
+def undoes_keys(now, then):
+    """The running version brings a script that writes everything the way an earlier one reads it. It is needed when the earlier version has none, or another one: then something was encrypted or locked since."""
+    mine, theirs = (git('rev-parse', '--verify', '-q', f'{c}:api/src/scripts/go-back.ts', ok=True) for c in (now, then))
+    return bool(mine and mine != theirs)
 
 
 def commit_of(name):
