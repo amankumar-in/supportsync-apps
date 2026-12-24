@@ -64,7 +64,7 @@ defineObject({
       const months = value('reassess_months');
       if (months === null || months === undefined || months === '') return;
       if (!Number.isInteger(Number(months)) || Number(months) < 1 || Number(months) > 36) throw badRequest('Reassessment (months) is a whole number from 1 to 36.');
-      if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required: say where this schedule comes from.');
+      if (!String(value('source_label') ?? '').trim()) throw badRequest('Schedule source is required.');
       const [program] = await ctx.query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agencyId, value('program_id')]);
       // No annual or other fixed reassessment is required for ECM: it is offered after a change, never scheduled.
       if (isEcmType(program?.type)) throw badRequest('Enhanced Care Management has no scheduled reassessment. Leave the months empty; a reassessment is offered after a change in needs or a transition.');
@@ -105,14 +105,14 @@ defineObject({
 
 defineObject({
   key: 'risk_level', label: 'Risk level', plural: 'Risk levels', group: 'clinical', icon: 'alert', hidden: true, phi: true, dateField: 'computed_on',
-  description: 'A computed risk level with the inputs and formula it came from. It changes nothing by itself.',
+  description: 'A calculated risk level with its inputs and formula. It doesn’t change anything automatically.',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('level', 'Level', { readOnly: true }), num('total', 'Points', { readOnly: true }),
     json('inputs', 'Inputs', { readOnly: true }), text('formula', 'Formula', { readOnly: true }), date('computed_on', 'Date computed', { readOnly: true }), user('computed_by', 'Computed by', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Risk level', columns: 2, fields: ['member_id', 'level', 'total', 'formula', 'computed_on', 'computed_by'] }],
   listColumns: ['member_id', 'level', 'total', 'computed_on'],
-  hooks: workflowOnly('A risk level is computed by the product from its formula.'),
+  hooks: workflowOnly('Risk levels are calculated automatically.'),
 });
 
 definePicklist('measure_channel', 'Reminder method', [c('none', 'Member website only'), c('email', 'Email'), c('sms', 'Text message')], true);

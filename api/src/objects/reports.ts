@@ -28,7 +28,7 @@ defineObject({
   // A request is made, decided and withdrawn in modules/reports/release.ts, which knows who may not approve. Saved from anywhere else it could be approved by the person who asked.
   hooks: {
     beforeSave: (ctx) => { if (!ctx.system) throw forbidden('Decide a report release on its own page.'); },
-    beforeDelete: (ctx) => { if (!ctx.system) throw forbidden('A report release is part of the agency’s records, so it can’t be deleted.'); },
+    beforeDelete: (ctx) => { if (!ctx.system) throw forbidden('You can’t delete a report release.'); },
   },
   fields: [
     text('report_id', 'Report', { readOnly: true }),

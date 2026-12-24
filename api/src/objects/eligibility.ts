@@ -14,7 +14,7 @@ definePicklist('eligibility_result', 'Eligibility result', [
   c('active', 'Active', 'green'), c('inactive', 'Not active', 'red'), c('not_found', 'Member not found', 'orange'), c('rejected', 'Not accepted', 'orange'), c('payer_unavailable', 'No answer', 'orange'), c('error', 'Not finished', 'orange'), c('unmatched', 'Not matched', 'orange'), c('unknown', 'Not confirmed', 'orange'), c('pending', 'Waiting', 'blue'),
 ], true);
 definePicklist('eligibility_method', 'Eligibility check method', [
-  c('simulator', 'Simulator'), c('stedi', 'Stedi clearinghouse'), c('caqh_core', 'Direct to payer'), c('manual', 'By hand'), c('manual_portal', 'By hand, payer portal'), c('manual_phone', 'By hand, phone'), c('manual_state_line', 'By hand, state phone line'), c('manual_letter', 'By hand, letter'), c('manual_plan_file', 'By hand, plan file'), c('manual_other', 'By hand'),
+  c('simulator', 'Simulator'), c('stedi', 'Stedi clearinghouse'), c('caqh_core', 'Direct to payer'), c('manual', 'By hand'), c('manual_portal', 'Payer portal (manual)'), c('manual_phone', 'By hand, phone'), c('manual_state_line', 'By hand, state phone line'), c('manual_letter', 'By hand, letter'), c('manual_plan_file', 'By hand, plan file'), c('manual_other', 'By hand'),
 ], true);
 definePicklist('eligibility_search', 'Details a payer needs to find a member', [
   c('any', 'Whatever is on file'), c('id_dob', 'Member ID and date of birth'), c('id_name', 'Member ID and name'), c('id_name_dob', 'Member ID, name and date of birth'),

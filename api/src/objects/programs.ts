@@ -45,7 +45,7 @@ defineObject({
   nameTemplate: '{service}',
   fields: [
     pick('service', 'Service', 'plan_service', { required: true }), ref('payer_id', 'Health plan or payer', 'payer', { required: true }), multi('counties', 'Counties', 'county_ca', { help: 'Leave empty when the contract names no county.' }), ref('site_id', 'Site', 'site'), pick('product', 'Product line', 'payer_type'),
-    pick('mode', 'How the service is given', 'service_mode', { required: true, default: 'referral_only' }), ref('contract_id', 'Contract', 'payer_contract'), text('contract_evidence', 'Contract evidence', { maxLength: 200, help: 'Document, section or amendment that names this service.' }), text('approval_reference', 'Plan approval reference', { maxLength: 120 }), text('subcontractor', 'Subcontractor', { maxLength: 160 }),
+    pick('mode', 'Service delivery method', 'service_mode', { required: true, default: 'referral_only' }), ref('contract_id', 'Contract', 'payer_contract'), text('contract_evidence', 'Contract evidence', { maxLength: 200, help: 'Document, section or amendment that names this service.' }), text('approval_reference', 'Plan approval reference', { maxLength: 120 }), text('subcontractor', 'Subcontractor', { maxLength: 160 }),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'),
     pick('offer', 'In the plan’s list', 'plan_offer'), text('offer_text', 'As printed', { maxLength: 120 }), text('offer_source', 'List', { maxLength: 240 }), date('offer_date', 'Date of the list'), area('notes', 'Notes'),
   ],

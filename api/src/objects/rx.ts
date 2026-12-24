@@ -22,7 +22,7 @@ const ro = { readOnly: true };
 /** Prescriptions and requests change only through their own steps, so that what the record says happened did happen. */
 const stepsOnly = (what: string): ObjectHooks => ({
   beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest(`${what} cannot be changed here. Open it and choose a step.`); },
-  beforeDelete: () => { throw badRequest(`${what} cannot be deleted. Cancel it, so that the record keeps what happened.`); },
+  beforeDelete: () => { throw badRequest(`You can’t delete a ${what}. Cancel it to keep the history.`); },
 });
 const clinical = { group: 'clinical', phi: true, hidden: true, noClone: true } as const;
 

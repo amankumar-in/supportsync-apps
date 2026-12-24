@@ -55,7 +55,7 @@ defineObject({
   listColumns: ['payer_id', 'provider_type', 'populations', 'effective_from', 'effective_to', 'confirmed_on'],
   hooks: { beforeSave: (_ctx, next, existing) => {
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
-    if (v('confirmed_on') && !v('evidence') && !v('document_id')) throw badRequest('Evidence is required: say where the plan confirmed this arrangement.');
+    if (v('confirmed_on') && !v('evidence') && !v('document_id')) throw badRequest('Evidence is required. Record where the plan confirmed this arrangement.');
     if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw badRequest('Effective to: enter a day on or after it begins.');
   } },
 });

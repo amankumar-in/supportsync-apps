@@ -21,7 +21,7 @@ list('grievance_priority', 'Priority', [c('standard', 'Standard'), c('expedited'
 list('grievance_category', 'Grievance category', ['Quality of care', 'Access to services', 'Staff conduct', 'Privacy', 'Discrimination', 'Language or interpreter', 'Disability access', 'Billing', 'Service denied, reduced or ended', 'Facility', 'Other']);
 list('grievance_outcome', 'Outcome', [c('substantiated', 'Substantiated', 'orange'), c('partly_substantiated', 'Partly substantiated', 'gold'), c('not_substantiated', 'Not substantiated'), c('withdrawn', 'Withdrawn'), c('referred', 'Referred to health plan', 'blue'), c('overturned', 'Appeal granted', 'green'), c('partly_overturned', 'Appeal granted in part', 'gold'), c('dismissed', 'Dismissed'), c('upheld', 'Decision upheld')]);
 // Who decides a complaint that a health plan keeps for itself, and the levels after the plan's own decision (42 CFR 438.402, 438.408 and 422.592).
-list('grievance_filer', 'Filed with the health plan by', [c('member', 'The member, with our help'), c('agency', 'The agency, for the member')], true);
+list('grievance_filer', 'Filed with the health plan by', [c('member', 'The member, with agency help'), c('agency', 'The agency, for the member')], true);
 list('appealed_decision', 'Decision appealed', [c('denied', 'Service denied'), c('reduced', 'Service reduced'), c('ended', 'Service ended'), c('payment', 'Payment denied'), c('other', 'Other')], true);
 list('continue_services', 'Continue services during the appeal', [c('asked', 'Asked for'), c('not_asked', 'Not asked for'), c('continuing', 'Services continue', 'green'), c('refused', 'Refused by the health plan', 'orange')], true);
 list('appeal_level', 'Appeal level', [c('health_plan', 'Health plan'), c('state_hearing', 'State hearing'), c('independent_medical_review', 'Independent medical review'), c('medicare_review', 'Medicare independent review')], true);
@@ -86,17 +86,17 @@ const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, check
     if (existing && !system && closed(existing)) throw badRequest(`This ${label} is closed and can no longer be changed.`);
     for (const key of checked) if (typeof next[key] === 'string') {
       const found = protectedInfoIn(next[key] as string);
-      if (found) throw badRequest(`Remove the ${found}. This register is read by people who may not see member information. Link the member instead.`);
+      if (found) throw badRequest(`Remove the ${found}. People without member access can see this register. Link the member instead.`);
     }
   },
-  beforeDelete: () => { throw badRequest(`A ${label} is kept for the record and cannot be deleted. Close it instead.`); },
+  beforeDelete: () => { throw badRequest(`You can’t delete a ${label}. Close it instead.`); },
 });
 
 /** The legal clocks count from the day of discovery, which follows from the moment in the agency's time zone. */
 const dayOfDiscovery = (hooks: ObjectHooks): ObjectHooks => ({
   ...hooks,
   beforeSave: async (ctx, next, existing) => {
-    if (next.discovered_at) { if (new Date(String(next.discovered_at)) > now()) throw badRequest('Discovered cannot be in the future.'); next.discovered_on = (await ctx.query<{ d: string }>(`select agency_day($1, $2::timestamptz)::text as d`, [ctx.agencyId, next.discovered_at]))[0]!.d; }
+    if (next.discovered_at) { if (new Date(String(next.discovered_at)) > now()) throw badRequest('Discovery date can’t be in the future.'); next.discovered_on = (await ctx.query<{ d: string }>(`select agency_day($1, $2::timestamptz)::text as d`, [ctx.agencyId, next.discovered_at]))[0]!.d; }
     return hooks.beforeSave?.(ctx, next, existing);
   },
 });
@@ -111,7 +111,7 @@ defineObject({
     ref('payer_id', 'Health plan', 'payer', { required: true }), text('source', 'Source document', { required: true }), text('source_edition', 'Edition'), date('effective_from', 'Effective from'), text('contract_reference', 'Contract reference', { help: 'Without one, the terms are shown as not confirmed.' }), user('confirmed_by', 'Confirmed by', { readOnly: true }), date('confirmed_on', 'Confirmed on', { readOnly: true }),
     num('incident_hours', 'Report a privacy incident within (hours)', { min: 1, max: 1440 }), phone('incident_phone', 'Incident phone'), email('incident_email', 'Incident email'), url('incident_web', 'Incident report page'), text('incident_fax', 'Incident fax'), area('incident_address', 'Incident address'), text('incident_source', 'Section'),
     pick('grievances', 'Grievances and appeals decided by', 'grievance_handling', { required: true, default: 'plan' }), phone('grievance_phone', 'Member services phone'), url('grievance_web', 'Grievance page'), area('grievance_address', 'Grievance address'),
-    num('refer_business_days', 'Send a grievance to the plan within (business days)', { min: 1, max: 30, help: 'The agency’s own target. Leave empty when there is none.' }), num('ack_days', 'Acknowledgment (days)', { min: 1, max: 30 }), num('resolution_days', 'Standard decision (days)', { min: 1, max: 90 }), num('expedited_hours', 'Expedited decision (hours)', { min: 1, max: 720 }), num('appeal_days', 'Member appeal (days from the notice)', { min: 1, max: 365 }), num('hearing_days', 'State hearing (days from the appeal decision)', { min: 1, max: 365 }), text('grievance_source', 'Section'),
+    num('refer_business_days', 'Send a grievance to the plan within (business days)', { min: 1, max: 30, help: 'Agency target. Leave blank if none.' }), num('ack_days', 'Acknowledgment (days)', { min: 1, max: 30 }), num('resolution_days', 'Standard decision (days)', { min: 1, max: 90 }), num('expedited_hours', 'Expedited decision (hours)', { min: 1, max: 720 }), num('appeal_days', 'Member appeal (days from the notice)', { min: 1, max: 365 }), num('hearing_days', 'State hearing (days from the appeal decision)', { min: 1, max: 365 }), text('grievance_source', 'Section'),
     email('quality_email', 'Quality issue email'), text('quality_source', 'Section'), num('retention_years', 'Keep records (years)', { min: 1, max: 99 }), text('retention_source', 'Section'),
   ],
   sections: [
@@ -229,19 +229,19 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Request type', 'records_kind', { required: true, default: 'copies' }), pick('requester', 'Requested by', 'records_requester', { required: true, default: 'member' }),
     text('requester_name', 'Requester name', { visibleWhen: { field: 'requester', in: ['representative', 'third_party', 'court'] } }), ref('requester_organization_id', 'Requester organization', 'organization', { visibleWhen: { field: 'requester', in: ['third_party', 'court'] } }), ref('contact_id', 'Representative on file', 'member_contact', { visibleWhen: { field: 'requester', in: ['representative'] } }), phone('requester_phone', 'Phone'), email('requester_email', 'Email'), area('deliver_to', 'Delivery address'),
     date('received_on', 'Received date', { required: true, default: '$today' }), pick('method', 'Method received', 'compliance_method', { required: true }), pick('format', 'Format', 'records_format', { default: 'electronic', visibleWhen: { field: 'kind', in: ['copies'] } }),
-    multi('scope', 'Records requested', 'records_section', { help: 'Leave empty for the whole record.' }), date('from_date', 'From date'), date('to_date', 'To date'), bool('for_benefits', 'For a public benefits claim or appeal', { help: 'The copy is free.', visibleWhen: { field: 'kind', in: ['copies'] } }), pick('benefit_program', 'Benefit program', 'benefit_program', { visibleWhen: { field: 'for_benefits', in: [true] } }), area('request_note', 'Request details', { help: 'For a correction: what is wrong.' }), area('amend_to', 'What it should say', { visibleWhen: { field: 'kind', in: ['amendment'] } }),
+    multi('scope', 'Records requested', 'records_section', { help: 'Leave empty for the whole record.' }), date('from_date', 'From date'), date('to_date', 'To date'), bool('for_benefits', 'For a public benefits claim or appeal', { help: 'The copy is free.', visibleWhen: { field: 'kind', in: ['copies'] } }), pick('benefit_program', 'Benefit program', 'benefit_program', { visibleWhen: { field: 'for_benefits', in: [true] } }), area('request_note', 'Request details', { help: 'What is wrong (for a correction)' }), area('amend_to', 'What it should say', { visibleWhen: { field: 'kind', in: ['amendment'] } }),
     pick('status', 'Status', 'records_status', { required: true, default: 'received', readOnly: true }), user('assigned_to', 'Assigned to', { readOnly: true }), user('subject_user_id', 'Staff member involved', { readOnly: true }),
     date('completed_on', 'Completed date', { readOnly: true }), bool('late', 'Late', { readOnly: true }), date('due_on', 'Due date', { readOnly: true }), date('outer_due_on', 'Legal limit', { readOnly: true }), text('due_basis', 'Deadline source', { readOnly: true }), date('extended_on', 'Extension date', { readOnly: true }), area('extension_reason', 'Extension reason', { readOnly: true }),
     ref('consent_id', 'Signed release', 'consent', { readOnly: true }), text('legal_basis', 'Legal basis', { readOnly: true }), user('basis_by', 'Legal basis recorded by', { readOnly: true }),
     money('fee', 'Fee', { readOnly: true }), text('fee_basis', 'Fee basis', { readOnly: true }), ref('packet_id', 'Records packet', 'document', { readOnly: true }), text('packet_sha256', 'Packet hash', { readOnly: true }), multi('packet_kinds', 'Kinds of information in the packet', 'disclosure_category', { readOnly: true }),
     pick('delivery', 'Delivery method', 'records_delivery', { readOnly: true }), datetime('released_at', 'Released', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }), ref('inspection_id', 'Inspection appointment', 'calendar_event', { readOnly: true }),
     bool('some_withheld', 'Some records withheld', { readOnly: true }), date('second_review_on', 'Second review requested', { readOnly: true }), user('second_reviewer', 'Second reviewer', { readOnly: true }), pick('second_decision', 'Second review decision', 'second_review_decision', { readOnly: true }),
-    pick('amendment_decision', 'Correction decision', 'amendment_decision', { readOnly: true }), area('amendment_reason', 'Decision reason', { readOnly: true }), pick('amendment_ground', 'Ground for denial', 'amendment_ground', { readOnly: true }), json('amend_records', 'Records to correct', { readOnly: true }), json('amend_told', 'Told about the correction', { readOnly: true }), bool('amend_attach', 'Request and denial go with the record', { readOnly: true }), ref('amend_document_id', 'Correction on the chart', 'document', { readOnly: true }),
+    pick('amendment_decision', 'Correction decision', 'amendment_decision', { readOnly: true }), area('amendment_reason', 'Decision reason', { readOnly: true }), pick('amendment_ground', 'Ground for denial', 'amendment_ground', { readOnly: true }), json('amend_records', 'Records to correct', { readOnly: true }), json('amend_told', 'Told about the correction', { readOnly: true }), bool('amend_attach', 'Request and denial are attached to the record', { readOnly: true }), ref('amend_document_id', 'Correction on the chart', 'document', { readOnly: true }),
     area('disagreement', 'Statement of disagreement', { readOnly: true }), date('disagreement_on', 'Statement received', { readOnly: true }), area('rebuttal', 'Our answer to the statement', { readOnly: true }), pick('denial_ground', 'Denial reason', 'records_refusal', { readOnly: true }), area('denial_reason', 'Denial details', { readOnly: true }),
     json('letters', 'Letters', { readOnly: true }), ref('written_request_id', 'Written request', 'document', { readOnly: true }), ref('benefits_proof_id', 'Proof for the benefits claim', 'document', { readOnly: true }), ref('grievance_id', 'For the appeal', 'grievance', { readOnly: true }), text('member_note', 'Note to the member', { readOnly: true }),
     json('accounting_decisions', 'Entries decided', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
     // What a member chose when they asked, on the member website, for records to go to someone else. The release form is filled from these.
-    multi('release_categories', 'Information the member agreed to send', 'disclosure_category', { readOnly: true }), date('release_until', 'Release ends', { readOnly: true }), text('release_purpose', 'Why it is needed', { readOnly: true }), text('release_request_id', 'Release form sent to sign', { readOnly: true }),
+    multi('release_categories', 'Information the member agreed to send', 'disclosure_category', { readOnly: true }), date('release_until', 'Release ends', { readOnly: true }), text('release_purpose', 'Purpose', { readOnly: true }), text('release_request_id', 'Release form sent to sign', { readOnly: true }),
   ],
   sections: [
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'requester_organization_id', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },
@@ -304,7 +304,7 @@ defineObject({
   writePermission: 'compliance.legal_hold', hooks: { ...viaSteps('legal hold', (r) => Boolean(r.released_on)), beforeSave: async (ctx, next, existing) => {
     await viaSteps('legal hold', (r) => Boolean(r.released_on)).beforeSave!(ctx, next, existing); const all = { ...existing, ...next };
     // What a hold covers never shrinks quietly: a new hold is placed, and the old one is released with its reason.
-    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('The records covered cannot be changed. Place a new hold, then release this one.'); return; }
+    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('You can’t change which records a hold covers. Place a new hold, then release this one.'); return; }
     if (all.scope === 'episode') {
       if (!all.episode_id) throw fieldError('episode_id', 'Episode is required.');
       const [e] = await ctx.query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agencyId, all.episode_id]); if (all.member_id && e?.member_id !== all.member_id) throw fieldError('episode_id', 'This Episode belongs to another member.'); next.member_id = e?.member_id ?? null;
@@ -328,7 +328,7 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Retention', columns: 2, fields: ['period', 'counted_from', 'includes', 'minor_age', 'requirement_source', 'audit_open', 'audit_completed_on'] }, { key: 'approval', label: 'Approval', columns: 2, fields: ['approved_by', 'approved_on', 'approval_file_id', 'reviewed_on', 'reviewed_by'] }],
   listColumns: ['record_kind', 'period', 'counted_from', 'requirement_source', 'status', 'reviewed_on'], defaultSort: { field: 'created_at', dir: 'asc' }, writePermission: 'compliance.manage',
-  hooks: { beforeSave: (_ctx, next, existing) => { if (!isSystemWrite(next)) throw badRequest(existing ? 'Change a retention period with its own step, so that the reason is kept.' : 'The retention schedule has one line for each type of record.'); }, beforeDelete: () => { throw badRequest('The retention schedule has one line for each type of record, and they are not deleted.'); } },
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!isSystemWrite(next)) throw badRequest(existing ? 'Use Change retention period so the reason is saved.' : 'The retention schedule has one entry for each record type.'); }, beforeDelete: () => { throw badRequest('Retention schedule entries can’t be deleted.'); } },
 });
 defineObject({
   key: 'access_review', label: 'Access review', plural: 'Access reviews', group: 'compliance', icon: 'audit', numberPrefix: 'AR', hidden: true, noClone: true, dateField: 'started_on',
@@ -344,7 +344,7 @@ defineObject({
 
 // ----- Refused disclosures -----
 defineObject({
-  key: 'disclosure_refusal', label: 'Refused disclosure', plural: 'Refused disclosures', group: 'compliance', icon: 'stop', hidden: true, addOnly: true, kept: true, route: '/compliance/disclosures', phi: true, dateField: 'tried_at', description: 'Tries to share information that the sharing check stopped',
+  key: 'disclosure_refusal', label: 'Refused disclosure', plural: 'Refused disclosures', group: 'compliance', icon: 'stop', hidden: true, addOnly: true, kept: true, route: '/compliance/disclosures', phi: true, dateField: 'tried_at', description: 'Attempts to share information that was blocked',
   nameTemplate: '{place} {recipient_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true, readOnly: true }), text('recipient_name', 'Recipient', { readOnly: true, searchable: true }), multi('categories', 'Information categories', 'disclosure_category', { readOnly: true }), pick('purpose', 'Purpose', 'disclosure_purpose', { readOnly: true }),
@@ -353,5 +353,5 @@ defineObject({
   sections: [{ key: 'main', label: 'Refused disclosure', columns: 2, fields: ['member_id', 'recipient_name', 'categories', 'purpose', 'reason', 'place', 'tried_by', 'tried_at', 'tries'] }],
   listColumns: ['tried_at', 'member_id', 'recipient_name', 'categories', 'reason', 'place', 'tried_by', 'tries'], defaultSort: { field: 'tried_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') ? null : 'false'),
-  hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Refused disclosures are written by the sharing check and cannot be changed.'); }, beforeDelete: () => { throw badRequest('Refused disclosures are kept and cannot be deleted.'); } },
+  hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Refused disclosures are recorded automatically and can’t be changed.'); }, beforeDelete: () => { throw badRequest('Refused disclosures are kept and cannot be deleted.'); } },
 });

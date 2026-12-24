@@ -59,7 +59,7 @@ definePicklist('send_route', 'Submission method', [
 ], true);
 definePicklist('send_status', 'Status', [
   c('sent', 'Sent', 'blue'), c('acknowledged', 'Acknowledged', 'cyan'), c('accepted', 'Accepted', 'green', true),
-  c('rejected', 'Rejected', 'red', true), c('failed', 'Did not go through', 'orange', true),
+  c('rejected', 'Rejected', 'red', true), c('failed', 'Failed', 'orange', true),
 ], true);
 
 defineObject({
@@ -295,7 +295,7 @@ defineObject({
         if (doc.kind === 'form_draft') throw badRequest('This is a draft that nobody has checked yet. Finish the form before sending it.');
         // A member's document leaves only with its disclosure on file (documents/sharing.ts, sendOutside).
         if (doc.member_id && !next.disclosure_id) throw badRequest('This is a member’s document. Record the send from the document with its recipient, purpose, and information shared, so the disclosure is logged.');
-        if (!String(next.destination ?? '').trim()) throw badRequest('Say where it was sent.');
+        if (!String(next.destination ?? '').trim()) throw badRequest('Enter where it was sent.');
         next.file_sha256 = doc.sha256;
         next.document_version = doc.version;
         next.member_id ??= doc.member_id;
@@ -310,7 +310,7 @@ defineObject({
           throw conflict(`This exact file was already sent to ${same.destination} on ${new Date(same.sent_at).toLocaleDateString('en-US')} (${same.number}). To send it again, give a reason.`);
         }
         const failed = earlier.find((row) => normalize(row.destination) === normalize(next.destination));
-        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier try to send this file there did not go through (${failed.number}). Give a reason for sending it again.`);
+        if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier attempt to send this file failed (${failed.number}). Enter a reason to send it again.`);
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
         return;
@@ -319,14 +319,14 @@ defineObject({
       for (const key of ['document_id', 'destination', 'route', 'sent_at', 'sent_by']) {
         if (next[key] !== undefined && normalize(next[key] instanceof Date ? next[key].toISOString() : next[key]) !== normalize(existing[key] instanceof Date ? (existing[key] as Date).toISOString() : existing[key])) {
           if (key === 'sent_at' && new Date(String(next[key])).getTime() === new Date(String(existing[key])).getTime()) continue;
-          throw badRequest('What was sent, where and when cannot be changed after it is recorded. Record a new send instead.');
+          throw badRequest('You can’t edit the details of a recorded send. Record a new one instead.');
         }
       }
       const status = String(next.status ?? existing.status);
       const reference = String((next.ack_reference === undefined ? existing.ack_reference : next.ack_reference) ?? '').trim();
       if (['accepted', 'rejected'].includes(String(existing.status)) && status !== existing.status) throw badRequest('The result of this send is final. If it was recorded wrongly, add a note and tell your supervisor.');
       if ((OUTCOMES.has(status) || status === 'acknowledged') && !reference) throw badRequest('Enter the confirmation number you were given.');
-      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Say why it was rejected or did not go through.');
+      if ((status === 'rejected' || status === 'failed') && !String((next.outcome_reason === undefined ? existing.outcome_reason : next.outcome_reason) ?? '').trim()) throw badRequest('Rejection or failure reason is required.');
       if (next.ack_reference !== undefined && reference && reference !== String(existing.ack_reference ?? '')) {
         next.ack_recorded_by = ctx.userId;
         if (next.ack_date === undefined && !existing.ack_date) next.ack_date = await todayAt(ctx.query, ctx.agencyId);
