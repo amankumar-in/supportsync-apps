@@ -14,6 +14,7 @@ import { registerDdl } from '../../platform/ddl.js';
 registerDdl(
   `create table if not exists guidance_source (id uuid primary key default gen_random_uuid(), key text not null, title text not null, issuer text not null, label text not null, number text, edition text not null, language text not null default 'English', plan text, programs text[] not null default '{}', url text, checked_on date, check_due date, restricted boolean not null default false, status text not null default 'staged', sha256 text not null, pages int not null, notes text, created_by text not null, created_at timestamptz not null, approved_by text, approved_at timestamptz, retired_at timestamptz)`,
   `alter table guidance_source add column if not exists starts_on date`,
+  `alter table guidance_source add column if not exists roles text[] not null default '{}'`,
   `create unique index if not exists guidance_source_one_active on guidance_source (key) where status = 'active'`,
   `create unique index if not exists guidance_source_file on guidance_source (key, sha256) where status <> 'retired'`,
   `create table if not exists guidance_passage (id bigserial primary key, source_id uuid not null references guidance_source(id) on delete cascade, page int not null, seq int not null, content text not null, tsv tsvector not null)`,
@@ -24,8 +25,8 @@ registerDdl(
 /** What kind of rule a source is. The label is shown with every citation. */
 export const LABELS = { law: 'Law', state: 'State policy', plan: 'Health plan', reference: 'Reference' } as const;
 export type Label = keyof typeof LABELS;
-export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null; starts_on: string | null }
-const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at, s.starts_on::text`;
+export interface Source { id: string; key: string; title: string; issuer: string; label: Label; number: string | null; edition: string; language: string; plan: string | null; programs: string[]; /** Who it is meant for; empty means all staff (TELE-142). */ roles: string[]; url: string | null; checked_on: string | null; check_due: string | null; restricted: boolean; status: 'staged' | 'active' | 'retired'; sha256: string; pages: number; notes: string | null; created_at: Date; approved_by: string | null; approved_at: Date | null; starts_on: string | null }
+const SHOWN = `s.id, s.key, s.title, s.issuer, s.label, s.number, s.edition, s.language, s.plan, s.programs, s.roles, s.url, s.checked_on::text, s.check_due::text, s.restricted, s.status, s.pages, s.notes, s.sha256, s.created_at, s.approved_by, s.approved_at, s.starts_on::text`;
 
 /** Splits a page into passages of a few paragraphs, so that a hit points at the right part of it. */
 export function passagesOf(page: string, size = 1500): string[] {
@@ -79,6 +80,9 @@ export const allSources = async (): Promise<Source[]> => (await startDue(), quer
 
 // ---------- Search ----------
 
+/** A Social Security number, a client index number or a date of birth written out. */
+const PERSONAL = /\b\d{3}-\d{2}-\d{4}\b|\b9\d{7}[A-Z]\b|\b(?:DOB|date of birth)\s*:?\s*\d/i;
+
 /** Words the state or a plan renamed: a question in either word finds both (TELE-155). */
 const SAME: Array<[RegExp, string]> = [
   [/presumptive authorization/i, 'streamlined authorization'], [/streamlined authorization/i, 'presumptive authorization'], [/\becm\b/i, 'enhanced care management'], [/enhanced care management/i, 'ecm'], [/\bchw\b/i, 'community health worker'], [/community health worker/i, 'chw'], [/\bpofs?\b/i, 'population of focus'], [/populations? of focus/i, 'pof'],
@@ -113,7 +117,9 @@ export async function searchGuidance(ctx: Ctx, input: { question: string; plan?:
   const renamed = RENAMED.find(([re]) => re.test(input.question))?.[1];
   // Which edition the ECM rules follow, and that the plan's own page still shows the older one (TELE-154).
   const edition = /cencal/i.test(input.plan ?? '') && (input.program === 'ecm' || /\bECM\b|enhanced care/i.test(input.question)) ? { edition_note: 'ECM rules here follow the September 2026 DHCS ECM Policy Guide. CenCal Health’s own page still links the August 2024 edition.' } : {};
-  return { hits: [...shared, ...own.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask, ...gap, ...edition, ...(renamed ? { renamed } : {}) };
+  // An agency policy passage that holds a person's identifier is not used (TELE-157).
+  const clean = own.filter((o) => !PERSONAL.test(o.text ?? ''));
+  return { hits: [...shared, ...clean.map((o): Hit => ({ source_id: o.id, title: o.name, issuer: ctx.agency.name, label: 'Agency policy', edition: `Version ${o.version}`, page: null, text: o.text ?? '', url: null, checked_on: o.effective_on, caution: null, link: `/o/policy/${o.id}` }))], plans: [...new Set(shared.map((h) => rows.find((r) => r.id === h.source_id)!.plan).filter((p): p is string => Boolean(p)))], ...ask, ...gap, ...edition, ...(renamed ? { renamed } : {}) };
 }
 export async function sourcePages(id: string, page: number, count: number, today: string): Promise<{ source: Source & { caution: string | null }; pages: Array<{ page: number; text: string }> }> {
   const [s] = await query<Source & { newer: boolean }>(`select ${SHOWN}, exists (select 1 from guidance_source n where n.key = s.key and n.status = 'staged') as newer from guidance_source s where s.id = $1 and s.status <> 'staged'`, [id]); if (!s) throw notFound('Source');

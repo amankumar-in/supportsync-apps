@@ -2,6 +2,7 @@
 // Sound and words are sealed with the agency's own key (capture.ts) and follow the access rules of the member, the case and the note.
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
+import { logSpeech } from './speech-log.js';
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { query, transaction } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
@@ -124,6 +125,8 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   const [claimed] = await query<{ bytes: Buffer }>(`update visit_recording set transcript_status = 'running', transcript_error = null where id = $1 and coalesce(transcript_status, '') <> 'running' returning bytes`, [rec.id]);
   if (!claimed) throw badRequest('A transcript is already being made.');
   const user = { id: ctx.user.id, name: ctx.user.name };
+  // Each use of a speech model is in the AI activity log and counted by feature, like every other AI call (TELE-252).
+  await logSpeech(ctx.agency.id, user.id, ctx.role.key, 'transcription', adapter.label);
   // A long recording takes minutes on a small GPU, so the work goes on after this answer; the screen asks again.
   const work = (async () => {
     try {
