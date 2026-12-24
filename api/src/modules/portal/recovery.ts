@@ -2,6 +2,8 @@
 // member gives after checking who the person is. The link alone changes nothing. Precedent: account recovery in MyChart, which asks
 // for a code besides the link. Without either, the person goes to the agency. A staff member proves it with their
 // authenticator app or a code of their administrator, who checked who they are (PLAT-066, 090, 091, 093); the same kind of code lets a new person join.
+import { securityMail } from './security-mail.js';
+import { hello, mailIn } from '../messaging/mail.js';
 import { createHash, randomInt } from 'node:crypto';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -100,7 +102,8 @@ export async function staffCode(ctx: Ctx, memberId: string, input: { account_id:
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Gave a one-time sign-in code for the member website after checking identity' });
   await logEvent({ agencyId: ctx.agency.id, memberId, accountId: account.id, actorKind: 'staff', actorName: ctx.user.name, action: 'recovery_code_given', detail: { identity_method: input.identity_method } });
   await tell((await accountsOf(account.user_id)).find((a) => a.id === account.id), { en: 'A sign-in code was given', es: 'Se entregó un código de acceso' },
-    { en: 'Our staff gave a one-time code for your account. If you did not ask for help signing in, call us.', es: 'Nuestro personal generó un código de un solo uso para su cuenta. Si no pidió ayuda para iniciar sesión, llámenos.' });
+    { en: 'Our staff gave a one-time code for your account. If you did not ask for help signing in, please call us.', es: 'Nuestro personal generó un código de un solo uso para su cuenta. Si no pidió ayuda para iniciar sesión, llámenos.' },
+    { en: 'Our staff gave you a one-time code to sign in to your account.', es: 'Nuestro personal le dio un código de un solo uso para entrar a su cuenta.' });
   return { code, minutes: STAFF_MINUTES };
 }
 
@@ -121,8 +124,10 @@ export async function recovered(userId: string, proof: { id: string; channel: st
   const accounts = await accountsOf(userId);
   for (const a of accounts) await inAgency(a.agency_id, () => logEvent({ agencyId: a.agency_id, memberId: a.member_id, accountId: a.id, actorKind: a.kind === 'member' ? 'member' : 'helper', actorName: a.kind === 'member' ? 'Member' : 'Helper', action: 'password_recovered', detail: { proof: proof.channel } }));
   if (ended.length) await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' },
-    { en: 'Your password was changed, and face or fingerprint sign-in was turned off. Set it up again after you sign in. If this was not you, call us.', es: 'Se cambió su contraseña y se desactivó el inicio con rostro o huella. Actívelo otra vez después de iniciar sesión. Si no fue usted, llámenos.' });
-  else await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' }, { en: 'Your password was changed. If this was not you, call us.', es: 'Se cambió su contraseña. Si no fue usted, llámenos.' });
+    { en: 'Your password was changed, and face or fingerprint sign-in was turned off. Set it up again after you sign in. If this was not you, please call us.', es: 'Se cambió su contraseña y se desactivó el inicio con rostro o huella. Actívelo otra vez después de iniciar sesión. Si no fue usted, llámenos.' },
+    { en: 'Your account has a new password. We also turned off face and fingerprint sign-in. You can set it up again after you sign in.', es: 'Su cuenta tiene una contraseña nueva. También desactivamos el inicio de sesión con rostro o huella. Puede activarlo otra vez después de iniciar sesión.' });
+  else await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' }, { en: 'Your password was changed. If this was not you, please call us.', es: 'Se cambió su contraseña. Si no fue usted, llámenos.' },
+    { en: 'Your account has a new password.', es: 'Su cuenta tiene una contraseña nueva.' });
 }
 
 async function staffRecovered(userId: string, channel: 'app' | 'admin'): Promise<void> {
@@ -134,11 +139,12 @@ async function staffRecovered(userId: string, channel: 'app' | 'admin'): Promise
     if (!told) await staffNotice(m.agency_id, user!, 'Your password was changed'); told = true;
   });
 }
+const NEXT: Array<[RegExp, string[]]> = [[/access has ended/, ['You can no longer sign in to SupportSync. If you have questions, please contact your administrator.']], [/stopped working/, ['To protect your account, we turned it off.', 'Please ask your administrator to help you sign in again. If the wrong tries weren’t yours, let them know as well.']]];
 /** Told to the person by email: something about how they sign in changed. It never says what or by whom. */
-export const staffNotice = (agencyId: string, user: { email: string; name: string }, subject: string) => queueOutbox({ agencyId, channel: 'email', to: user.email, kind: 'staff_security', meta: { staff: true }, at: now(), subject, body: [`Hello ${user.name},`, '', `${subject}. If this was you, there is nothing to do.`, '', 'If it was not you, tell your administrator now.'].join('\n') });
+export const staffNotice = (agencyId: string, user: { email: string; name: string }, subject: string) => queueOutbox({ agencyId, channel: 'email', to: user.email, kind: 'staff_security', meta: { staff: true }, at: now(), subject, body: mailIn('en', subject, hello(user.name.split(' ')[0]), ...(NEXT.find(([about]) => about.test(subject))?.[1] ?? ['We’re letting you know to help keep your account safe.', 'If this was you, there is nothing you need to do.', 'If it wasn’t, please contact your administrator right away.'])) });
 
 /** A security notice to the person behind an account, by the messaging rules (safe contact, discreet notifications). */
-export async function tell(account: Account | undefined, subject: { en: string; es: string }, words: { en: string; es: string }): Promise<void> {
+export async function tell(account: Account | undefined, subject: { en: string; es: string }, words: { en: string; es: string }, said = words): Promise<void> {
   const to = account && reach(account);
-  if (to) await inAgency(account!.agency_id, () => sendToPerson({ agencyId: account!.agency_id, userId: null, to, channel: 'either', use: 'security_notice', subject, words })).catch(logFailure('Security notice'));
+  if (to) await inAgency(account!.agency_id, () => sendToPerson({ agencyId: account!.agency_id, userId: null, to, channel: 'either', use: 'security_notice', subject, words, mail: securityMail(subject, said) })).catch(logFailure('Security notice'));
 }

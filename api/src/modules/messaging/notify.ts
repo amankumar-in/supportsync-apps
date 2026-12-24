@@ -2,6 +2,7 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { button, type Mail, type MailBlock, mailIn, mailText } from './mail.js';
 import { scopeNow } from '../../db/scope.js';
 import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
@@ -90,7 +91,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: something needs your attention`, `Something needs your attention in SupportSync.\n\nSign in to review: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -105,10 +106,12 @@ export async function notify(agencyId: string, userId: string | null | undefined
 export const notifyMany = (agencyId: string, userIds: Array<string | null | undefined>, input: NotifyInput) =>
   Promise.all([...new Set(userIds.filter((id): id is string => Boolean(id)))].map((id) => notify(agencyId, id, input)));
 
-async function queueStaffEmail(agencyId: string, userId: string, to: string, subject: string, body: string, kind: string): Promise<void> {
+/** Why the email says so little, and where to choose which emails come. */
+const privately = (): MailBlock => ({ kind: 'link', before: 'To protect privacy, our emails leave out the details.', label: 'Choose which emails you get', url: `${appUrl()}/notifications` });
+async function queueStaffEmail(agencyId: string, userId: string, to: string, subject: string, mail: Mail, kind: string): Promise<void> {
   await query(
     `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,$6,$7,$8)`,
-    [agencyId, to, subject, body, userId, kind, JSON.stringify({ staff: true }), now()]);
+    [agencyId, to, subject, mailText(mail), userId, kind, JSON.stringify({ staff: true, mail }), now()]);
 }
 
 /** At most one text in ten minutes, however much happens: the text only says that something waits. */
@@ -145,13 +148,15 @@ export async function sendDigests(): Promise<number> {
     const lastDay = row.digest_sent_at ? new Date(row.digest_sent_at) : new Date(at.getTime() - 7 * 86400_000); const lastHour = row.hourly_sent_at ? new Date(row.hourly_sent_at) : new Date(at.getTime() - 3600_000);
     const news = await query<{ event: string; created_at: Date }>(`select coalesce(event, 'general') as event, created_at from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3`, [row.agency_id, row.user_id, new Date(Math.min(lastDay.getTime(), lastHour.getTime()))]);
     const count = (key: string, period: string) => news.filter((n) => (n.event === key || (key === 'general' && !catalog.has(n.event))) && new Date(n.created_at) > (period === 'hourly' ? lastHour : lastDay)).length;
-    const lines = byEmail.map((e) => ({ label: e.label, count: count(e.key, prefFor(own, e.key).email) })).filter((l) => l.count > 0);
+    const lines = byEmail.map((e) => ({ group: e.group, count: count(e.key, prefFor(own, e.key).email) })).filter((l) => l.count > 0);
     const texts = byText.some((e) => count(e.key, prefFor(own, e.key).text) > 0);
     if (hourly && (lines.length || texts)) await query(`insert into msg_user_setting (agency_id, user_id, hourly_sent_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set hourly_sent_at = excluded.hourly_sent_at`, [row.agency_id, row.user_id, at]);
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
+    // By area, as the settings group them: which of thirty kinds it was stands in the list that the button opens.
+    const areas = new Map<string, number>(); for (const l of lines) areas.set(l.group, (areas.get(l.group) ?? 0) + l.count);
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      `Waiting for you in SupportSync: ${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')} Open your notifications: ${appUrl()}/notifications Details are left out for privacy.`, 'digest');
+      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: [...areas].map(([text, n]) => ({ side: String(n), text })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
     sent += 1;
   });
   return sent;

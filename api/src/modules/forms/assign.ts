@@ -1,6 +1,7 @@
 // Packets of forms and consents, and what each member was asked to complete: by hand, when an appointment is booked or a case opens, every so many
 // days, or at set months. One assignment lists its items; whether each is done is read from the completed form or the consent, never ticked.
 // Precedent: Phreesia and IntakeQ packets, REDCap's scheduled instruments.
+import { button, mailIn } from '../messaging/mail.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -162,7 +163,8 @@ async function tellMember(ctx: Ctx, memberId: string, assignmentId: string, chan
   const url = path ? `${publicBaseUrl()}${path}` : null;
   return sendToPerson({
     agencyId: ctx.agency.id, userId: isSystem(ctx) ? null : ctx.user.id, to: { memberId }, channel, about: { object: 'form_assignment', id: assignmentId }, key,
-    ...(url ? { use: 'form_request' as const, words: { en: `You have forms to complete: ${url}`, es: `Tiene formularios por completar: ${url}` }, subject: { en: 'Forms to complete', es: 'Formularios por completar' } } : { use: 'member_notice' as const, count: 1 }),
+    ...(url ? { use: 'form_request' as const, words: { en: `You have forms to complete: ${url}`, es: `Tiene formularios por completar: ${url}` }, subject: { en: 'Forms to complete', es: 'Formularios por completar' },
+      mail: { en: mailIn('en', 'You have forms to complete', `${ctx.agency.name} asks you to complete some forms. You can do it on your phone or computer.`, button('Open forms', url, true), 'Need help with them? Please call us.'), es: mailIn('es', 'Tiene formularios por completar', `${ctx.agency.name} le pide completar unos formularios. Puede hacerlo en su teléfono o computadora.`, button('Abrir formularios', url, true), '¿Necesita ayuda? Llámenos.') } } : { use: 'member_notice' as const, count: 1 }),
   });
 }
 

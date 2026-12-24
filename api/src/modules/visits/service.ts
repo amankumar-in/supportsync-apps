@@ -7,6 +7,7 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { button, mailIn } from '../messaging/mail.js';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
@@ -560,7 +561,7 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
   if (!visit.member_id) throw badRequest('This appointment has no member to send the link to. Use a guest link instead.');
   await getRecord(ctx, 'member', visit.member_id);
   const url = joinUrl(visit.room);
-  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
+  const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: visit.member_id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, mail: inviteMail(ctx, url), about: { object: 'calendar_event', id: visit.event_id }, episodeId: visit.episode_id });
   if (!answer.sent) {
     await writeLog(visit, { kind: 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reasons: answer.reasons } });
     throw conflict(`The link was not sent by ${channel === 'sms' ? 'text' : 'email'}. ${answer.reasons.join(' ')}`);
@@ -569,6 +570,11 @@ export async function sendInvite(ctx: Ctx, id: string, channel: 'sms' | 'email')
   return { sent: true, heldUntil: answer.at, reasons: answer.waits ? [answer.waits] : [] };
 }
 
+const inviteMail = (ctx: Ctx, url: string) => ({
+  en: mailIn('en', 'Your video visit', `Here is the link to your video visit with ${ctx.agency.name}. You don’t need to install anything.`, button('Join video visit', url, true), 'Please open it a few minutes before your visit, somewhere quiet and private.'),
+  es: mailIn('es', 'Su visita por video', `Este es el enlace para su visita por video con ${ctx.agency.name}. No tiene que instalar nada.`, button('Entrar a la visita', url, true), 'Ábralo unos minutos antes de su visita, en un lugar tranquilo y privado.'),
+});
+
 /** The link to everybody on the roster, each by their own contact rules. Whoever it does not reach is named to staff with the reason, never to the group. */
 async function inviteGroup(ctx: Ctx, visit: VisitRow, channel: 'sms' | 'email') {
   const [event] = await query<{ member_ids: unknown; roster: unknown }>(`select member_ids, roster from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]); const ids = membersOn({ ...event, member_id: visit.member_id });
@@ -576,7 +582,7 @@ async function inviteGroup(ctx: Ctx, visit: VisitRow, channel: 'sms' | 'email') 
   const allowed = await visibleIds(ctx, 'member', ids); const url = joinUrl(visit.room); const missed: Array<{ name: string; reasons: string[] }> = []; let reached = 0; let heldUntil: Date | null = null;
   for (const m of people) {
     if (!allowed.has(m.id)) { missed.push({ name: 'A member your role can’t open', reasons: [] }); continue; }
-    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: m.id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, about: { object: 'calendar_event', id: visit.event_id } });
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: m.id }, channel, use: 'visit_invite', words: { en: `Your video visit link: ${url}`, es: `Su enlace para la visita por video: ${url}` }, subject: { en: 'Your video visit link', es: 'Su enlace para la visita por video' }, mail: inviteMail(ctx, url), about: { object: 'calendar_event', id: visit.event_id } });
     if (answer.sent) { reached += 1; heldUntil = answer.at ?? heldUntil; } else missed.push({ name: m.name, reasons: answer.reasons });
   }
   await writeLog(visit, { kind: reached ? 'invite_sent' : 'invite_refused', label: ctx.user.name, userId: ctx.user.id, detail: { channel, reached, of: people.length } });

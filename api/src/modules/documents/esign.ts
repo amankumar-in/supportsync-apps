@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
@@ -149,20 +150,20 @@ export async function record(agencyId: string, requestId: string, signerId: stri
 export const OTHER_WAYS = 'They can sign on the member website, in person or on paper.';
 type Delivery = { sent: true } | { sent: false; reasons: string[] };
 /** A message to a signer. Members and their helpers go through the one send function, which checks every sending rule; staff and outside parties are queued as they are. */
-export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy', requestId: string, urgent?: string): Promise<Delivery> {
+export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy', requestId: string, urgent?: string, mail?: Mail): Promise<Delivery> {
   const about = { object: 'signature_request', id: requestId };
   if (signer.kind === 'member' || signer.kind === 'helper') {
     const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
     if (!to) return { sent: false, reasons: [`${signer.name} is not on the member’s record.`] };
     const reach = signer.kind === 'member' && signer.member_id && (await query(`select 1 from o_signature_request where id = $1 and agency_id = $2 and (keys->>'own_part2')::boolean`, [requestId, agencyId])).length ? await (await import('../consents/send.js')).ownContact(agencyId, signer.member_id) : null;
     if (reach?.problem) return { sent: false, reasons: [reach.problem] };
-    const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, subject, about, urgent });
+    const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, ...(mail ? { mail: { en: mail, es: mail } } : {}), subject, about, urgent });
     // Quiet hours only delay a message; they are not why it cannot go.
     if (!answer.sent) return { sent: false, reasons: answer.reasons.filter((r) => !/quiet hours/.test(r)) };
   } else {
     const to = signer.email ?? signer.phone;
     if (!to) return { sent: false, reasons: [`${signer.name} has no email address or phone number.`] };
-    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body, memberId: null, userId: null, kind: use, at: now() });
+    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body: signer.email && mail ? mail : body, memberId: null, userId: null, kind: use, at: now() });
     await query(`update outbox_message set related_object = 'signature_request', related_id = $2 where id = $1`, [id, requestId]);
   }
   await query(`update sig_signer set last_notified_at = $2, not_sent = null where id = $1`, [signer.id, now()]);
@@ -562,7 +563,9 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   const body = spanish
     ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
     : `${ctx.agency.name} asks you to sign a document. Open: ${url} The link is only for you. It expires ${until}.`;
-  const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
+  const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id, undefined,
+    spanish ? mailIn('es', 'Un documento para firmar', reminder ? `Le recordamos que ${ctx.agency.name} le envió un documento para firmar. Puede leerlo y firmarlo en línea.` : `${ctx.agency.name} le envió un documento para firmar. Puede leerlo y firmarlo en línea.`, button('Leer y firmar', url, true), small(`Este enlace es solo para usted. No lo comparta. Vence ${until}.`))
+      : mailIn('en', 'A document to sign', reminder ? `This is a reminder that ${ctx.agency.name} sent you a document to sign. You can read and sign it online.` : `${ctx.agency.name} sent you a document to sign. You can read and sign it online.`, button('Review and sign', url, true), small(`This link is only for you, so please don’t share it. It expires ${until}.`)));
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
@@ -963,7 +966,8 @@ export async function publicSendCode(token: string, ip: string) {
   const code = newCode();
   await query(`insert into sig_code (signer_id, code_hash, expires_at, attempts) values ($1,$2,$3,0) on conflict (signer_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`, [signer.id, hashCode(signer.id, code), new Date(now().getTime() + 10 * 60_000)]);
   const spanish = signer.language === 'es';
-  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_request', request.id, 'The signer asked for a code on the signing page');
+  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_request', request.id, 'The signer asked for a code on the signing page',
+    spanish ? mailIn('es', 'Su código', `Escriba este código para abrir el documento de ${agency.name}.`, { kind: 'code', code }, small('El código vence en 10 minutos. No lo comparta con nadie.')) : mailIn('en', 'Your code', `Enter this code to open your document from ${agency.name}.`, { kind: 'code', code }, small('The code expires in 10 minutes. Please don’t share it with anyone.')));
   if (!answer.sent) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
   await record(agency.id, request.id, signer.id, 'code_sent', { to: maskContact(signer), ip });
   return { sent_to: maskContact(signer) };
@@ -1352,9 +1356,11 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const subject = spanish ? `Su copia firmada de ${agency.name}` : `Your signed copy from ${agency.name}`;
     if (signer.role === 'copy') {
       const url = signingUrl(await issueToken(signer, new Date(completedAt.getTime() + 30 * 86400_000)));
-      await queueMessage(agency.id, signer, subject, spanish ? `Su copia está lista: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `Your copy is ready: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id);
+      await queueMessage(agency.id, signer, subject, spanish ? `Su copia está lista: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `Your copy is ready: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id, undefined,
+        spanish ? mailIn('es', 'Su copia firmada está lista', `Todos firmaron el documento de ${agency.name}.`, button('Abrir su copia', url, true), small('Este enlace es solo para usted y funciona durante 30 días.')) : mailIn('en', 'Your signed copy is ready', `Everyone has signed the document from ${agency.name}.`, button('Open your copy', url, true), small('This link is only for you and works for 30 days.')));
     } else if (signer.token_hash) await queueMessage(agency.id, signer, subject,
-      spanish ? `Todos firmaron. Puede descargar su copia durante 30 días con el mismo enlace privado que usó para firmar.` : `Everyone has signed. You can download your copy for 30 days using the same private link you used to sign.`, 'signed_copy', request.id);
+      spanish ? `Todos firmaron. Puede descargar su copia durante 30 días con el mismo enlace privado que usó para firmar.` : `Everyone has signed. You can download your copy for 30 days using the same private link you used to sign.`, 'signed_copy', request.id, undefined,
+      spanish ? mailIn('es', 'Todos firmaron', `Gracias. Todos firmaron el documento de ${agency.name}.`, 'Durante 30 días puede descargar su copia con el mismo enlace privado que usó para firmar.') : mailIn('en', 'Everyone has signed', `Thank you. Everyone has signed the document from ${agency.name}.`, 'For the next 30 days, you can download your copy with the private link you used to sign.'));
   }
 }
 

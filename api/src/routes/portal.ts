@@ -1,6 +1,8 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { phoneText } from '../lib/words.js';
+import { button, hello, mailIn, small } from '../modules/messaging/mail.js';
 import { discreetFor } from '../modules/messaging/discreet.js';
 import * as security from '../modules/portal/security.js';
 import * as recovery from '../modules/portal/recovery.js';
@@ -336,7 +338,8 @@ export async function portalRoutes(app: FastifyInstance) {
       const quiet = await discreetFor(ctx.agency, member(request), 'email', url, 'en');
       await queueOutbox({
         agencyId: ctx.agency.id, channel: 'email', to: body.email.trim().toLowerCase(), subject: quiet ? quiet.subject : `Set up your account with ${ctx.agency.name}`, kind: 'portal_invite', memberId: member(request), userId: ctx.user.id, at: now(), meta: { staff: true },
-        body: quiet ? quiet.body : `Hello,\n\nYour online account with ${ctx.agency.name} is ready.\n\nChoose your password: ${url}\n\nThis link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you did not expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${ctx.agency.phone}` : ''}. ${ctx.agency.name}`,
+        body: quiet ? quiet.body : mailIn('en', 'Set up your account', hello(null), `Your online account with ${ctx.agency.name} is ready. To start using it, choose a password.`, button('Set up your account', url, true),
+          small(`This link works once and expires on ${made.expires_at.toLocaleDateString('en-US', { timeZone: ctx.agency.timezone, month: 'long', day: 'numeric', year: 'numeric' })}. If you didn’t expect this email, you can ignore it${ctx.agency.phone ? ` or call us at ${phoneText(ctx.agency.phone)}` : ''}.`)),
       });
       emailed = true;
     }

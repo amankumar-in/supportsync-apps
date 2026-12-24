@@ -1,5 +1,6 @@
 // The member's own sign-ins (PORT-032) and asking to stop a service (PORT-043). Precedent: MyChart's Security settings:
 // where you are signed in, and one button that signs out everywhere.
+import { securityMail } from './security-mail.js';
 import { endAllSessions, liveSessions } from '../../auth/sessions.js';
 import { queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -54,10 +55,12 @@ export async function passkeyChanged(userId: string, what: 'added' | 'removed'):
     await inAgency(a.agency_id, () => logEvent({ agencyId: a.agency_id, memberId: a.member_id, accountId: a.id, actorKind: a.kind === 'member' ? 'member' : 'helper', actorName: a.kind === 'member' ? 'Member' : 'Helper', action: `passkey_${what}` }));
     const to = a.kind === 'member' && a.member_id ? { memberId: a.member_id } : a.grant_contact ? { helperId: a.grant_contact } : null;
     if (!to) continue;
+    const subject = what === 'added' ? { en: 'New way to sign in', es: 'Nueva forma de iniciar sesión' } : { en: 'A way to sign in was removed', es: 'Se quitó una forma de iniciar sesión' };
     await inAgency(a.agency_id, () => sendToPerson({ agencyId: a.agency_id, userId: null, to, channel: 'either', use: 'security_notice',
-      subject: what === 'added' ? { en: 'New way to sign in', es: 'Nueva forma de iniciar sesión' } : { en: 'A way to sign in was removed', es: 'Se quitó una forma de iniciar sesión' },
-      words: what === 'added' ? { en: 'A new way to sign in was added to your account. If this was not you, call us.', es: 'Se agregó una nueva forma de iniciar sesión en su cuenta. Si no fue usted, llámenos.' }
-        : { en: 'A way to sign in was removed from your account. If this was not you, call us.', es: 'Se quitó una forma de iniciar sesión de su cuenta. Si no fue usted, llámenos.' } }))
+      subject, words: what === 'added' ? { en: 'A new way to sign in was added to your account. If this was not you, please call us.', es: 'Se agregó una nueva forma de iniciar sesión en su cuenta. Si no fue usted, llámenos.' }
+        : { en: 'A way to sign in was removed from your account. If this was not you, please call us.', es: 'Se quitó una forma de iniciar sesión de su cuenta. Si no fue usted, llámenos.' },
+      mail: securityMail(subject, what === 'added' ? { en: 'Sign-in with face, fingerprint or a passkey was added to your account.', es: 'Se agregó a su cuenta el inicio de sesión con rostro, huella o llave de acceso.' }
+        : { en: 'Sign-in with face, fingerprint or a passkey was removed from your account.', es: 'Se quitó de su cuenta el inicio de sesión con rostro, huella o llave de acceso.' }) }))
       .catch(logFailure('Passkey notice'));
     break;
   }

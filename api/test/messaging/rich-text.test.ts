@@ -1,6 +1,6 @@
 // Formatted email: what is written goes out as the same words with and without formatting, and what arrives is read without letting anything in.
 import { describe, expect, it } from 'vitest';
-import { cleanDoc, docText, emailHtml, isFormatted, readEmailHtml, safeHref, splitQuoted, textDoc } from '../../src/modules/messaging/rich-text.js';
+import { cleanDoc, docHtml, docText, isFormatted, readEmailHtml, safeHref, splitQuoted, textDoc } from '../../src/modules/messaging/rich-text.js';
 
 const p = (...content: unknown[]) => ({ type: 'paragraph', content });
 const t = (text: string, ...marks: unknown[]) => ({ type: 'text', text, ...(marks.length ? { marks } : {}) });
@@ -16,8 +16,8 @@ describe('what staff write', () => {
     expect(isFormatted(doc)).toBe(true); expect(isFormatted(textDoc('Hello\nthere'))).toBe(false);
   });
   it('writes the same words as HTML, escaped', () => {
-    const out = emailHtml(cleanDoc({ type: 'doc', content: [p(t('<b>5 & 6</b>', { type: 'italic' }))] })!, textDoc('Avery\nCare manager'), 'Harbor <Care>');
-    expect(out).toContain('<em>&#60;b&#62;5 &#38; 6&#60;/b&#62;</em>'); expect(out).toContain('Avery<br>Care manager'); expect(out).not.toContain('<Care>');
+    const out = docHtml(cleanDoc({ type: 'doc', content: [p(t('<b>5 & 6</b>', { type: 'italic' }))] })!, textDoc('Avery\nCare manager'));
+    expect(out).toContain('<em>&#60;b&#62;5 &#38; 6&#60;/b&#62;</em>'); expect(out).toContain('Avery<br>Care manager');
   });
   it('refuses nothing but words as an empty document', () => { expect(cleanDoc({ type: 'doc', content: [{ type: 'paragraph' }] })).toBeNull(); expect(cleanDoc('<p>x</p>')).toBeNull(); });
   it('allows only addresses that open a page, mail or phone', () => {

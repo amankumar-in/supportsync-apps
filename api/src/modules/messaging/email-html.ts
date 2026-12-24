@@ -31,6 +31,7 @@ function draw(b: MailBlock, m: Mail, c: { color: string; fill: string; round: nu
   switch (b.kind) {
     case 'text': return `<p style="margin:0 0 16px">${lines(b.text, c.color)}</p>`;
     case 'small': return `<p class="ss-quiet" style="margin:0 0 12px;font-size:14px;line-height:21px;color:${QUIET}">${lines(b.text, c.color)}</p>`;
+    case 'heading': return `<p class="ss-ink" style="margin:24px 0 4px;font-size:18px;line-height:26px;font-weight:700;color:${NAVY}">${esc(b.text)}</p>`;
     case 'code': return table(`<tr><td class="ss-box ss-ink ss-code" align="center" bgcolor="${SOFT}" style="padding:22px 12px 22px 20px;border-radius:12px;background:${SOFT};font-size:38px;line-height:46px;font-weight:700;letter-spacing:8px;color:${NAVY};-webkit-user-select:all;user-select:all">${esc(b.code)}</td></tr>`, FULL, 'margin:8px 0 24px');
     case 'button': return table(`<tr><td class="ss-fill" align="center" bgcolor="${c.fill}" style="border-radius:${c.round}px;background:${c.fill};mso-padding-alt:14px 28px"><a class="ss-btn" href="${esc(b.url)}" style="display:inline-block;padding:14px 28px;font-size:16px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${esc(b.label)}</a></td></tr>`, ' class="ss-wide"', 'margin:8px 0 24px');
     case 'link': return `<p class="ss-quiet" style="margin:0 0 16px;font-size:14px;line-height:22px;color:${QUIET}">${b.before ? `${esc(b.before)} ` : ''}${anchor(b.url, b.label, c.color)}</p>`;

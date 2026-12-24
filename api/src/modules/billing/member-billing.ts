@@ -4,6 +4,7 @@
 // receipt against a charge is made while the member has Medi-Cal on the date of service, or for a Medi-Cal program
 // (W&I Code 14019.4; DHCS). There is no override. Second, member billing is off for an agency until an administrator
 // switches it on, and then only for the financial classes they chose.
+import { mailIn } from '../messaging/mail.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
@@ -383,6 +384,11 @@ const receiptWords = (receipt: Row) => ({
   es: `Recibimos $${n(receipt.amount).toFixed(2)} el ${onDay(receipt.received_on, 'es-US')}. Recibo ${receipt.number}. Gracias.`,
 });
 
+const receiptMail = (receipt: Row) => {
+  const one = (lang: 'en' | 'es', locale: string, title: string, thanks: string, paid: string, on: string, no_: string) => mailIn(lang, title, thanks, { kind: 'amount', label: paid, amount: `$${n(receipt.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }, { kind: 'facts', facts: [{ label: on, value: onDay(receipt.received_on, locale) }, { label: no_, value: String(receipt.number) }] });
+  return { en: one('en', 'en-US', 'Your receipt', 'Thank you for your payment.', 'Amount paid', 'Date', 'Receipt'), es: one('es', 'es-US', 'Su recibo', 'Gracias por su pago.', 'Cantidad pagada', 'Fecha', 'Recibo') };
+};
+
 /** Gives the receipt to the member (print, email or text) and locks it. Each delivery is recorded. */
 export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' | 'text'): Promise<RecordRow & { not_sent?: string }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
@@ -390,7 +396,7 @@ export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' 
   if (receipt.status === 'voided') throw badRequest('A voided receipt can\'t be issued.');
   let messageId: string | null = null; let waits: string | null = null;
   if (how !== 'print') {
-    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
+    const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(receipt.member_id) }, channel: how === 'text' ? 'sms' : 'email', use: 'payment_receipt', words: receiptWords(receipt), mail: receiptMail(receipt), subject: { en: `Your receipt ${receipt.number}`, es: `Su recibo ${receipt.number}` }, about: { object: 'member_receipt', id: String(receipt.id) } });
     if (!answer.sent) throw badRequest(`${notSent(answer)} Print the receipt instead.`);
     messageId = answer.messageId; waits = answer.waits;
   }

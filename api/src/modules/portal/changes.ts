@@ -1,5 +1,6 @@
 // Contact details a member sent and staff have not verified yet. One waits per member; a later change is added to it.
 // Precedent: MyChart, where a demographic change goes to registration staff to accept before the chart carries it.
+import { securityMail } from './security-mail.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -28,12 +29,13 @@ export async function holdChange(view: View, patch: Record<string, string | null
 
 export const shown = (field: string, value: string | null) => (field === 'phone' && value ? value.replace(/^(\+1)?(\d{3})(\d{3})(\d{4})$/, '($2) $3-$4') : value);
 
+const CHANGED = { en: 'Your contact details were changed', es: 'Se cambiaron sus datos de contacto' };
 /** Tells the phone or email on the record, before it is replaced, that it is being changed (PORT-038, COMP-164). Call it while the record still has the old one. The way that changes is told
  *  first; when the rules do not let it, the other one is. */
 export async function warnOldContact(agencyId: string, memberId: string, changed: Array<'phone' | 'email'> = ['phone', 'email'], account = true): Promise<boolean> {
   const tell = (channel: 'sms' | 'email' | 'either') => sendToPerson({ agencyId, userId: null, to: { memberId }, channel, use: account ? 'security_notice' : 'contact_notice', beforeItChanges: true,
-    subject: { en: 'Your contact details were changed', es: 'Se cambiaron sus datos de contacto' },
-    words: { en: 'Your contact details were changed. If this was not you, call us.', es: 'Se cambiaron sus datos de contacto. Si no fue usted, llámenos.' } }).then((r) => r.sent).catch((error: unknown) => { logFailure('Contact change notice')(error); return false; });
+    subject: CHANGED, mail: securityMail(CHANGED, { en: 'The phone number or email address on your account was changed.', es: 'Se cambió el teléfono o el correo electrónico de su cuenta.' }),
+    words: { en: 'Your contact details were changed. If this was not you, please call us.', es: 'Se cambiaron sus datos de contacto. Si no fue usted, llámenos.' } }).then((r) => r.sent).catch((error: unknown) => { logFailure('Contact change notice')(error); return false; });
   if (changed.length > 1) return tell('either');
   return (await tell(changed[0] === 'email' ? 'email' : 'sms')) || (account ? tell('either') : false);
 }

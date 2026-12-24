@@ -1,5 +1,6 @@
 // The secure link of a referral: how it is made and taken back, what the receiving organization sees through it, and what it answers. The page shows this one referral, only while the member's consent, the agreement
 // (or counsel's written answer) and the link are good, and every opening is kept. Precedent: Unite Us (a receiver without an account opens, accepts, declines or sends back a referral).
+import { button, mailIn, small } from '../messaging/mail.js';
 import { z } from 'zod';
 import { env } from '../../env.js';
 import { query } from '../../db/client.js';
@@ -41,7 +42,8 @@ export async function issueLink(ctx: Ctx, r: RecordRow, basis: LinkRow['basis'])
   await query(`update partner_link set revoked_at = $3, revoked_by = $4 where agency_id = $1 and referral_out_id = $2 and revoked_at is null`, [ctx.agency.id, r.id, at, ctx.user.name]);
   await query(`insert into partner_link (agency_id, referral_out_id, organization_id, route_id, to_address, basis, token_hash, expires_at, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [ctx.agency.id, r.id, r.organization_id, route.id, route.value.trim(), basis, hashOf(token), until, ctx.user.name, at]);
   await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: route.value.trim(), kind: 'partner_link', at, subject: `A referral from ${ctx.agency.name}`,
-    body: `${ctx.agency.name} sent your organization a referral (${String(r.number)}).\n\nView the referral:\n${env.WEB_ORIGINS[0] ?? ''}/referral/${token}\n\nWe will email a code to this address to open it. The link works until ${usDay(dayIn(ctx.agency.timezone, until))}.${ctx.agency.phone ? `\n\nQuestions? Call ${ctx.agency.name} at ${phoneText(ctx.agency.phone)}.` : ''}` });
+    body: mailIn('en', `A referral from ${ctx.agency.name}`, `${ctx.agency.name} sent your organization a referral.`, { kind: 'facts', facts: [{ label: 'Referral', value: String(r.number) }, { label: 'Open until', value: usDay(dayIn(ctx.agency.timezone, until)) }] }, button('View referral', `${env.WEB_ORIGINS[0] ?? ''}/referral/${token}`, true),
+      small('To keep the referral private, we’ll email a code to this address when you open it.'), ctx.agency.phone ? small(`Questions? Please call ${ctx.agency.name} at ${phoneText(ctx.agency.phone)}.`) : null) });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'referral_out', recordId: r.id, recordLabel: String(r.number), summary: 'Secure link sent to the receiving organization', ip: ctx.ip });
   return { to: route.value.trim(), expires_at: until.toISOString() };
 }

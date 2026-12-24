@@ -1,5 +1,7 @@
 // The email with the link for a new password, for staff and for members and their helpers. The link works once and for 30 minutes (auth.ts); only the newest one works.
 // The page answers the same whether or not the address is known, and this file never says otherwise: an address without an account gets nothing.
+import { phoneText } from '../lib/words.js';
+import { button, hello, mailIn, mailText, small } from '../modules/messaging/mail.js';
 import { query, queryAs } from '../db/client.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -31,14 +33,13 @@ export async function sendResetEmail(user: Person, url: string, token: string): 
     `select pa.member_id, (coalesce((to_jsonb(m)->>'discreet_notices')::boolean, p.discreet, false) or ${part2ModeSql('pa.agency_id')}) as discreet from portal_account pa left join o_member m on m.id = pa.member_id left join portal_prefs p on p.account_id = pa.id
       where pa.user_id = $1 and pa.agency_id = $2`, [user.id, member.id]))[0] : undefined;
   if (own?.member_id && await (await import('../modules/programs/safe-contact.js')).safeContactProblem(agency.id, own.member_id, dayIn(member!.timezone!), user.email)) return;
-  const es = member?.lang === 'es'; const call = agency.phone ? (es ? ` o llámenos al ${agency.phone}` : ` or call us at ${agency.phone}`) : '';
+  const es = member?.lang === 'es'; const call = agency.phone ? (es ? ` o llamarnos al ${phoneText(agency.phone)}` : ` or call us at ${phoneText(agency.phone)}`) : '';
   // To a member the email says nothing about care, and does not use their name: other people may read the mailbox.
   // With discreet notifications on, the email is the neutral notice and the link, nothing about who it is from.
-  const [subject, body] = own?.discreet
-    ? [es ? 'Notificación nueva' : 'New notification', [String(link)]]
-    : member
-    ? es ? [`Su contraseña de ${agency.name}`, ['Hola:', '', `Alguien pidió una contraseña nueva para su cuenta de ${agency.name}. Si fue usted, abra este enlace en los próximos 30 minutos y elija una:`, '', String(link), '', `Si no fue usted, no haga nada${call}. Su contraseña sigue igual.`, '', agency.name]]
-      : [`Your password for ${agency.name}`, ['Hello,', '', `Someone asked for a new password for your ${agency.name} account. If it was you, open this link within 30 minutes and choose one:`, '', String(link), '', `If it was not you, do nothing${call}. Your password stays the same.`, '', agency.name]]
-    : ['Reset your SupportSync password', [`Hello ${user.name},`, '', `Someone asked to reset the password for your ${agency.name} sign-in. If it was you, open this link within 30 minutes to choose a new password:`, '', String(link), '', 'If it was not you, ignore this email: your password stays the same.', '', '--', 'SupportSync', 'You get this because you have a SupportSync sign-in.']];
-  await query(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, attachments, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,'password_reset','[]',$7,$6)`, [agency.id, user.email, subject, (body as string[]).join('\n'), user.id, at, JSON.stringify(member ? {} : { staff: true, product: true })]);
+  const mail = own?.discreet ? null
+    : es ? mailIn('es', 'Elija una contraseña nueva', hello(null, 'es'), `Recibimos una solicitud de una contraseña nueva para su cuenta de ${agency.name}.`, button('Elegir contraseña', String(link), true), small(`El enlace sirve una sola vez, durante 30 minutos. Si no lo pidió, puede ignorar este correo${call}. Su contraseña sigue igual.`))
+    : mailIn('en', 'Choose a new password', hello(member ? null : user.name.split(' ')[0]), `We received a request for a new password for your ${agency.name} account.`, button('Choose a new password', String(link), true), small(`This link works once, for the next 30 minutes. If you didn’t ask for it, you can ignore this email${member ? call : ''}. Your password stays the same.`));
+  const subject = own?.discreet ? (es ? 'Notificación nueva' : 'New notification') : member ? (es ? `Su contraseña de ${agency.name}` : `Your password for ${agency.name}`) : 'Reset your SupportSync password';
+  const body = mail ? `${mailText(mail)}${member ? '' : '\n\n--\nSupportSync\nYou get this because you have a SupportSync sign-in.'}` : String(link);
+  await query(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, user_id, kind, attachments, meta, created_at) values ($1,'email',$2,$2,$3,$4,'queued',$5,'password_reset','[]',$7,$6)`, [agency.id, user.email, subject, body, user.id, at, JSON.stringify({ ...(member ? {} : { staff: true, product: true }), ...(mail ? { mail } : {}) })]);
 }

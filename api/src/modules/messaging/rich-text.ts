@@ -109,9 +109,9 @@ function html(node: RichNode): string {
     default: return `<p style="${LOOK.p}${alignCss(node)}">${inside() || '&nbsp;'}</p>`;
   }
 }
-/** The whole email for mail programs that show formatting. `after`: the signature. `foot`: the agency's name and how to stop email. */
-export const emailHtml = (doc: RichDoc, after: RichDoc | null, foot: string): string =>
-  `<!doctype html><html><head><meta charset="utf-8"></head><body style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#222222">${doc.content.map(html).join('')}${after ? `<div style="margin-top:16px">${after.content.map(html).join('')}</div>` : ''}${foot ? `<p style="margin-top:24px;padding-top:12px;border-top:1px solid #dddddd;font-size:12px;color:#666666">${lines(foot.trim())}</p>` : ''}</body></html>`;
+/** The words with their formatting, for the page of the email (email-html.ts). `after`: the signature. */
+export const docHtml = (doc: RichDoc, after: RichDoc | null): string =>
+  `${doc.content.map(html).join('')}${after ? `<div style="margin-top:16px">${after.content.map(html).join('')}</div>` : ''}`;
 
 // ---------- Reading an email that arrived ----------
 

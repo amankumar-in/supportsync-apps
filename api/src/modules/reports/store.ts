@@ -1,6 +1,7 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
+import { type Mail, mailText } from '../messaging/mail.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
@@ -375,20 +376,20 @@ export async function ctxForUser(agencyId: string, userId: string): Promise<Ctx 
 
 let outboxColumns: Set<string> | null = null;
 /** Queues an email. Sending is the messaging module's job; this only adds a row with status "queued". */
-export async function queueEmail(input: { agencyId: string; to: string; subject: string; body: string; relatedId?: string | null; createdBy?: string | null; meta?: Record<string, unknown> }): Promise<void> {
+export async function queueEmail(input: { agencyId: string; to: string; subject: string; body: Mail; relatedId?: string | null; createdBy?: string | null; meta?: Record<string, unknown> }): Promise<void> {
   if (!outboxColumns) {
     const rows = await query<{ column_name: string }>(`select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'outbox_message'`);
     outboxColumns = new Set(rows.map((r) => r.column_name));
   }
   const has = (name: string) => outboxColumns!.has(name);
-  const values: Record<string, unknown> = { agency_id: input.agencyId, channel: 'email', subject: input.subject, body: input.body, status: 'queued', created_at: now() };
+  const values: Record<string, unknown> = { agency_id: input.agencyId, channel: 'email', subject: input.subject, body: mailText(input.body), status: 'queued', created_at: now() };
   values[has('to_address') ? 'to_address' : '"to"'] = input.to;
   if (has('to_address') && has('to')) values['"to"'] = input.to;
   if (has('related_object')) values.related_object = 'report_run';
   if (has('related_id')) values.related_id = input.relatedId ?? null;
   if (has('created_by')) values.created_by = input.createdBy ?? null;
   if (has('kind')) values.kind = 'report_delivery';
-  if (has('meta')) values.meta = JSON.stringify(input.meta ?? {});
+  if (has('meta')) values.meta = JSON.stringify({ ...input.meta, mail: input.body });
   const names = Object.keys(values);
   await query(`insert into outbox_message (${names.join(', ')}) values (${names.map((_, i) => `$${i + 1}`).join(', ')})`, Object.values(values));
 }
