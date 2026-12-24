@@ -9,7 +9,7 @@ export function SigningCheck() {
   const { meta } = useMeta(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ secret: string }>(); const done = useRef<((ok: boolean) => void) | null>(null);
   useEffect(() => { answerIdentityWith(() => new Promise((resolve) => { done.current = resolve; setOpen(true); })); return () => answerIdentityWith(null); }, []);
   const finish = (ok: boolean) => { setOpen(false); done.current?.(ok); done.current = null; };
-  const check = async ({ secret }: { secret: string }) => { setBusy(true); try { await api('/api/security/signing/check', { json: { secret } }); finish(true); } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Could not check it.'] }]); } finally { setBusy(false); } };
+  const check = async ({ secret }: { secret: string }) => { setBusy(true); try { await api('/api/security/signing/check', { json: { secret } }); finish(true); } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Couldn’t check your password or PIN.'] }]); } finally { setBusy(false); } };
   return (
     <Modal open={open} title="Confirm your signature" okText="Sign" width={400} zIndex={1200} confirmLoading={busy} onCancel={() => finish(false)} onOk={() => form.submit()} destroyOnHidden afterOpenChange={(o) => { if (o) form.getFieldInstance('secret')?.focus(); }}>
       <Typography.Paragraph>Signing as <strong>{meta.user.name}</strong></Typography.Paragraph>

@@ -26,7 +26,7 @@ import { nextBusinessDay } from '../foster/placements.js';
 import { systemCtx, systemCtxFor } from '../workflow/store.js';
 
 const taggable = () => allObjects().filter((o) => o.fields.some((f) => f.key === 'sensitive_tags'));
-const byAPerson = () => { if (assistantScope()) throw forbidden('Restricted records are opened by a person, never by the assistant.'); };
+const byAPerson = () => { if (assistantScope()) throw forbidden('The assistant can’t open restricted records. Open them yourself.'); };
 const log = (ctx: Ctx, action: string, memberId: string | null, summary: string, reason?: string | null, restricted = false, changes?: Record<string, { from: unknown; to: unknown }>) =>
   audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: memberId ? 'member' : 'agency', recordId: memberId ?? ctx.agency.id, summary, reason, restricted, changes, ip: ctx.ip, userAgent: ctx.userAgent });
 const words = (tags: readonly string[]) => tags.map((t) => SENSITIVE_TAGS[t as SensitiveTag] ?? t).join(', ');
@@ -95,7 +95,7 @@ defineAction({
       const day = def.dateField ?? 'created_at'; const { records } = await listRecords(ctx, def.key, { filters: [{ field: def.memberFrom ?? 'member_id', op: 'eq', value: i.member_id }, { field: 'sensitive_tags', op: 'is_not_empty' }], sort: [{ field: day, dir: 'desc' }], pageSize: 500 });
       for (const r of records) out.push({ object: def.key, kind: def.label, id: r.id, name: String(r._name ?? def.label), on: (r[day] ?? r.created_at) as string | Date, tags: r.sensitive_tags as string[] });
     }
-    await log(ctx, 'view', i.member_id, 'Looked at the list of restricted records', null, true);
+    await log(ctx, 'view', i.member_id, 'Viewed the list of restricted records', null, true);
     return { records: out.sort((a, b) => new Date(b.on).getTime() - new Date(a.on).getTime()) };
   },
 });
@@ -281,8 +281,8 @@ defineAction({
   name: 'decide_tag_approval', title: 'Decide who may open a sensitive tag', effect: 'final', permission: ['privacy.grant_sensitive'], description: 'Approves or ends the access of a role or of one person to one sensitive tag. Nobody decides about themselves.',
   input: z.object({ tag: TAG.describe('The tag.'), role_id: z.uuid().nullish().describe('The role, or leave out.'), user_id: z.string().max(100).nullish().describe('The staff member, or leave out.'), approved: z.boolean().nullable().describe('True: may open it. False: may not, whatever the role says. Empty: no decision of its own.'), ends_on: z.iso.date().nullish().describe('The last day of an approval, or leave out when it has no end.'), note: z.string().trim().max(500).nullish().describe('Comments.') }),
   run: async (ctx, i) => {
-    byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only an approval has an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
-    if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Another person decides about your own access.');
+    byAPerson(); if (i.ends_on && i.approved !== true) throw fieldError('ends_on', 'Only approvals can have an end date.'); if (i.ends_on && i.ends_on < agencyToday(ctx)) throw fieldError('ends_on', 'End date: choose today or a later day.');
+    if (i.tag === 'part2' && i.approved && !(await inUse(ctx)).includes('part2')) throw conflict(PART2_OFF); if (Boolean(i.role_id) === Boolean(i.user_id)) throw badRequest('Choose a role or a staff member.'); if (i.user_id === ctx.user.id) throw forbidden('Someone else must decide your own access.');
     // Their own role is their own access too. Only where nobody else can decide does one person do both, and the audit trail says so.
     const alone = i.role_id === ctx.role.id && i.approved === true ? !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id <> $2 and m.status = 'active' and ('privacy.grant_sensitive' = any(r.permissions) or '*' = any(r.permissions)) limit 1`, [ctx.agency.id, ctx.user.id])).length : false;
     if (i.role_id === ctx.role.id && i.approved === true && !alone) throw forbidden('This is your own role. Another person who may approve access decides about it.');

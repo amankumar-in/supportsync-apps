@@ -69,7 +69,7 @@ export function registerSigning(app: FastifyInstance): void {
     const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each' || release;
     const [ok] = await queryAs<{ at: Date }>('sign-in', each ? `delete from signing_ok where user_id = $1 and session_id = $2 and at >= $3 returning at` : `select at from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [ctx.user.id, session, from]);
     if (ok && each) used.set(request, { userId: ctx.user.id, session: session!, at: ok.at });
-    if (!ok) throw new HttpError(403, 'identity_needed', step ? 'Enter your password or signing PIN to go on.' : release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
+    if (!ok) throw new HttpError(403, 'identity_needed', step ? 'Enter your password or signing PIN to continue.' : release ? 'Enter your password or signing PIN to download this file.' : 'Enter your password or signing PIN to sign.');
   });
   // A signature that was refused gives the check back, so the person fixes the note and does not type twice. Its time stays the same, and a newer check wins.
   app.addHook('onResponse', async (request, reply) => {

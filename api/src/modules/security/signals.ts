@@ -25,7 +25,7 @@ registerDdl(
 );
 
 export const KINDS = {
-  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated wrong identity checks', restricted_matches: 'Several orders tried against restricted information',
+  restricted_opens: 'Many restricted records opened', bulk_export: 'Large export', new_country: 'Sign-in from a new country', wrong_entries: 'Repeated failed identity checks', restricted_matches: 'Repeated order attempts that match restricted information',
 } as const;
 type Kind = keyof typeof KINDS;
 interface Fact { name: string; value: string | number }
@@ -37,7 +37,7 @@ async function raise(agencyId: string, userId: string, kind: Kind, facts: Fact[]
   const [made] = await query<{ fresh: boolean }>(
     `insert into privacy_signal (agency_id, user_id, kind, first_at, last_at, facts) values ($1,$2,$3,$4,$4,$5) on conflict (agency_id, user_id, kind) where reviewed_at is null
      do update set last_at = excluded.last_at, facts = excluded.facts returning (xmax = 0) as fresh`, [agencyId, userId, kind, now(), JSON.stringify(facts)]);
-  if (made?.fresh) await notify(await systemCtx(agencyId), await officerFor(agencyId, [userId]), 'A privacy signal needs your review', 'Open it to see what was noticed.', '/compliance?tab=signals');
+  if (made?.fresh) await notify(await systemCtx(agencyId), await officerFor(agencyId, [userId]), 'A privacy signal needs your review', 'Open it for details.', '/compliance?tab=signals');
 }
 
 const DAYS = 28;
@@ -67,7 +67,7 @@ async function manyExported(agencyId: string, userId: string, whole: boolean): P
 async function manyMatches(agencyId: string, userId: string): Promise<void> {
   const s = await settingsFor(agencyId); const zone = await zoneOf(agencyId);
   const [n] = await query<{ tried: number }>(`select count(*)::int as tried from restricted_match where agency_id = $1 and user_id = $2 and first_at >= ${SINCE} group by member_id order by 1 desc limit 1`, [agencyId, userId, dayIn(zone, now()), zone, 'restricted_matches']);
-  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medications tried for one member today', value: n.tried }]);
+  if (n && n.tried >= s.signal_matches) await raise(agencyId, userId, 'restricted_matches', [{ name: 'Medication attempts for one member today', value: n.tried }]);
 }
 
 watchAudit(async (e) => {

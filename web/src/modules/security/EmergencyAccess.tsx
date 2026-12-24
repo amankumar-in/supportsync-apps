@@ -77,7 +77,7 @@ export function EmergencyBanner({ memberId }: { memberId: string }) {
   const { data } = useUses('open', memberId);
   const mine = data?.uses.find((u) => u.user_id === meta.user.id);
   if (!mine) return null;
-  const end = async () => { try { await act('end_emergency_access', { access_id: mine.id }); void message.success('Emergency access ended'); go('/o/member'); void client.invalidateQueries(); } catch (e) { void message.error(text(e, 'Not ended.')); } };
+  const end = async () => { try { await act('end_emergency_access', { access_id: mine.id }); void message.success('Emergency access ended'); go('/o/member'); void client.invalidateQueries(); } catch (e) { void message.error(text(e, 'Couldn’t end emergency access.')); } };
   return <Alert type="warning" showIcon className="ss-gap-bottom" title={`Emergency access until ${formatDateTime(mine.expires_at)}`} action={<Button size="small" onClick={() => void end()}>End access</Button>} />;
 }
 
