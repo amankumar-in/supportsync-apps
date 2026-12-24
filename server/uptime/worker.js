@@ -20,7 +20,7 @@ export async function look(env, wait = 15_000) {
 }
 
 async function mail(env, subject, text) {
-  const r = await fetch(env.MAIL_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: env.MAIL_TOKEN },
+  const r = await fetch(env.MAIL_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Zoho-enczapikey ${env.MAIL_TOKEN.replace(/^zoho-enczapikey\s+/i, '')}` },
     body: JSON.stringify({ from: { address: env.ALERT_FROM }, to: env.ALERT_TO.split(',').map((address) => ({ email_address: { address: address.trim() } })), subject, textbody: text }) });
   if (!r.ok) throw new Error(`the email was refused with ${r.status}`);
 }
