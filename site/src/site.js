@@ -8,7 +8,7 @@ document.addEventListener('keydown', (e) => {
   if (open) { open.open = false; open.querySelector('summary').focus() }
 })
 
-// The contact form. The web server passes /send on to a lead form of our CRM, which answers with the field that is wrong.
+// The contact form and the demo request. The server answers with the field that is wrong.
 const form = document.querySelector('form[data-contact]')
 if (form) {
   const note = form.querySelector('[role="alert"]')
@@ -27,15 +27,22 @@ if (form) {
     const button = form.querySelector('button')
     button.disabled = true
     try {
-      const given = Object.fromEntries(new FormData(form))
-      const answer = await fetch('/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...given, consent: given.consent === 'on' }) })
+      const data = new FormData(form)
+      const given = { ...Object.fromEntries(data), kind: form.dataset.kind, days: data.getAll('days'), times: data.getAll('times'), consent: data.has('consent') }
+      const answer = await fetch('/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(given) })
       if (answer.ok) {
         const done = document.getElementById('sent')
         form.hidden = true; done.hidden = false; done.focus()
         return
       }
       const problem = await answer.json().catch(() => null)
-      say(answer.status < 500 && problem?.message ? problem.message : 'Your message could not be sent. Please try again in a few minutes.')
+      const field = answer.status === 400 && form.elements[problem?.field]
+      if (field) {
+        field.setAttribute('aria-invalid', 'true')
+        field.focus()
+        return say(problem.message)
+      }
+      say(answer.status === 429 ? 'You have sent several messages. Please try again later.' : 'Your message could not be sent. Please try again in a few minutes.')
     } catch {
       say('Your message could not be sent. Check your internet connection and try again.')
     } finally {

@@ -1,0 +1,112 @@
+// The contact form and the demo request: checked here once more, limited against spam, and sent as one email through ZeptoMail.
+// Nothing is stored, and the log never holds what a visitor wrote.
+import { randomUUID } from 'node:crypto'
+
+const LIMITS = [{ messages: 5, minutes: 10 }, { messages: 15, minutes: 24 * 60 }] // from one visitor
+const ALL = { messages: 200, minutes: 24 * 60 } // from everybody, so that nobody can fill the mailbox
+const MAX_BYTES = 32 * 1024
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
+const TIMES = ['Morning', 'Afternoon']
+const KINDS = { contact: { title: 'Website message', need: 'Message' }, demo: { title: 'Demo request', need: 'Programs' } }
+const FIELDS = [
+  { key: 'first_name', label: 'First name', needed: true }, { key: 'last_name', label: 'Last name', needed: true }, { key: 'email', label: 'Work email', needed: true },
+  { key: 'phone', label: 'Phone' }, { key: 'company', label: 'Agency or company', needed: true }, { key: 'job_title', label: 'Job title' },
+]
+
+const line = (value, most = 200) => (typeof value === 'string' ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, most) : '')
+const words = (value) => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[^\P{Cc}\n\t]/gu, '').trim().slice(0, 4000) : '')
+const chosen = (value, from) => (Array.isArray(value) ? from.filter((one) => value.includes(one)) : [])
+const problem = (field, message) => ({ status: 400, body: { message, field } })
+
+/** What the visitor wrote, or what is wrong with it. */
+export function read(raw) {
+  const kind = Object.hasOwn(KINDS, raw.kind) ? raw.kind : 'contact'; const facts = {}
+  for (const { key, label, needed } of FIELDS) {
+    facts[key] = line(raw[key])
+    if (needed && !facts[key]) return { wrong: problem(key, `${label} is required.`) }
+  }
+  if (!/^[^\s@<>"(),;:]+@[^\s@<>"(),;:.]+(\.[^\s@<>"(),;:.]+)+$/.test(facts.email)) return { wrong: problem('email', 'Enter a valid work email.') }
+  if (facts.phone && !/^\+?[\d\s().-]{7,}(\s*(x|ext\.?)\s*\d+)?$/i.test(facts.phone)) return { wrong: problem('phone', 'Enter a valid phone number.') }
+  facts.need = words(raw.need)
+  if (!facts.need) return { wrong: problem('need', kind === 'demo' ? 'Which programs do you run? is required.' : 'How can we help? is required.') }
+  if (raw.consent !== true) return { wrong: problem('consent', 'Your agreement is required.') }
+  return { kind, facts, days: chosen(raw.days, DAYS), times: chosen(raw.times, TIMES) }
+}
+
+const letter = ({ kind, facts, days, times }) => {
+  const name = `${facts.first_name} ${facts.last_name}`; const { title, need } = KINDS[kind]
+  return {
+    name, subject: `${title}: ${name}, ${facts.company}`.slice(0, 200),
+    text: [
+      `Name: ${name}`, ...FIELDS.slice(2).filter(({ key }) => facts[key]).map(({ key, label }) => `${label}: ${facts[key]}`),
+      ...(kind === 'demo' ? [`Preferred days: ${days.join(', ') || 'Any'}`, `Preferred time: ${times.join(' or ') || 'Any'} (Pacific time)`] : []),
+      '', `${need}:`, facts.need, '', '---', `Sent from the ${kind === 'demo' ? '"Book a demo"' : '"Contact us"'} page. The sender agreed to be contacted. Reply to this email to answer.`,
+    ].join('\n'),
+  }
+}
+
+/** The address of the proxy in front of this server is not the visitor's. */
+const visitorOf = (request) => String(request.headers['cf-connecting-ip'] ?? String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)).trim() || request.socket.remoteAddress || 'unknown'
+/** One person has a whole range of version 6 addresses. */
+const network = (address) => (address.includes(':') && !address.includes('.') ? address.split(':').slice(0, 4).join(':') : address)
+
+const readBody = (request) => new Promise((resolve, reject) => {
+  const parts = []; let size = 0
+  request.on('data', (part) => { size += part.length; if (size <= MAX_BYTES) parts.push(part) })
+  request.on('end', () => (size > MAX_BYTES ? reject(new Error('too large')) : resolve(Buffer.concat(parts).toString('utf8'))))
+  request.on('error', reject)
+})
+
+export function createForms({ env, fetch: post, log }) {
+  const { MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL } = env
+  const missing = Object.entries({ MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL }).filter(([, value]) => !value?.trim()).map(([name]) => name)
+  if (missing.length) log.error(`The forms cannot send email. Missing settings: ${missing.join(', ')}`)
+  const sent = new Map() // visitor → times of the last day
+  let everybody = []
+
+  /** True when this message is one too many. Counts it otherwise. */
+  const tooMany = (visitor) => {
+    const now = Date.now(); const since = (minutes) => (time) => time > now - minutes * 60_000
+    everybody = everybody.filter(since(ALL.minutes))
+    for (const [who, times] of sent) if (!times.some(since(LIMITS.at(-1).minutes))) sent.delete(who)
+    const own = sent.get(visitor) ?? []
+    if (everybody.length >= ALL.messages || LIMITS.some(({ messages, minutes }) => own.filter(since(minutes)).length >= messages)) return true
+    everybody.push(now); sent.set(visitor, [...own, now]); return false
+  }
+
+  const send = async (message) => {
+    const { name, subject, text } = letter(message)
+    const response = await post(ZEPTOMAIL_API_URL.trim(), {
+      method: 'POST', signal: AbortSignal.timeout(15_000),
+      headers: { authorization: `Zoho-enczapikey ${ZEPTOMAIL_TOKEN.trim().replace(/^zoho-enczapikey\s+/i, '')}`, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        from: { address: MAIL_FROM.trim(), name: 'SupportSync website' }, to: [{ email_address: { address: MAIL_TO.trim() } }],
+        reply_to: [{ address: message.facts.email, name }], subject, textbody: text, client_reference: randomUUID(), track_opens: false, track_clicks: false,
+      }),
+    })
+    if (!response.ok) { const said = await response.json().catch(() => null); throw new Error(`The email service answered ${response.status} ${said?.error?.code ?? ''} ${said?.error?.details?.[0]?.code ?? ''}`.trim()) }
+  }
+
+  return async (request, answer) => {
+    try {
+      // Another website cannot send through this form: a browser says where the page came from.
+      const site = request.headers['sec-fetch-site']
+      if (site && site !== 'same-origin') return answer(403, { message: 'Use the form on our website.' })
+      if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return answer(415, { message: 'Use the form on our website.' })
+      let raw
+      try { raw = JSON.parse(await readBody(request)) } catch { return answer(400, { message: 'The message could not be read.' }) }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return answer(400, { message: 'The message could not be read.' })
+      if (raw.website) return answer(200, { ok: true }) // people never see this field, so a robot filled it in
+      const message = read(raw)
+      if (message.wrong) return answer(message.wrong.status, message.wrong.body)
+      if (missing.length) return answer(503, { message: 'The message could not be sent.' })
+      if (tooMany(network(visitorOf(request)))) return answer(429, { message: 'Too many messages.' })
+      await send(message)
+      log.info(`Sent one ${message.kind} message`)
+      return answer(200, { ok: true })
+    } catch (error) {
+      log.error(`A form message was not sent: ${error.name === 'TimeoutError' ? 'the email service did not answer' : error.message}`)
+      return answer(502, { message: 'The message could not be sent.' })
+    }
+  }
+}
