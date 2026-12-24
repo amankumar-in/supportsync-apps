@@ -37,6 +37,9 @@ import { registerHandover } from './modules/documents/handover.js';
 const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/messaging/unsubscribe/', 'public'], ['/api/status', 'public'], ['/api/portal/face', 'public'], ['/api/portal/recovery/', 'sign-in'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
+/** The headers our own pages send. They stand on another address than the server, so the browser asks first whether each is allowed; one that is missing here stops the whole request. */
+export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
+  'x-conversation', 'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-thumbnail-wanted', 'x-visit-ticket'];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
 const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|ok$|error)/;
 
@@ -68,7 +71,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   await app.register(cors, {
     delegator: (request, done) => done(null, (request.url ?? '').startsWith('/fhir/')
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view'], exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
+      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -166,6 +169,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
   // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
   app.addHook('onSend', async function refuseUnrecognized(request, reply) {
+    // The browser's question before a request from our own pages (OPTIONS) carries no sign-in and gets no data.
+    if (request.method === 'OPTIONS') return;
     const scope = scopes.get(request);
     if (reply.statusCode < 400 && request.url.startsWith('/api/') && !openWay(request.url) && !request.staff && !scope?.agency && !scope?.way) { reply.code(401); throw unauthenticated(); }
   });
