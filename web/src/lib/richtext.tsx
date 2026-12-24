@@ -1,6 +1,7 @@
 // Formatted text (bold, italic, underline, lists, links) for descriptions and messages.
 // Stored as a small, safe subset of HTML. Anything outside that subset is removed when shown and
 // again when saved, so pasted text from Word or a web page cannot carry scripts or styles.
+import { API_URL } from '../config';
 import { BoldOutlined, ItalicOutlined, LinkOutlined, OrderedListOutlined, StrikethroughOutlined, UnderlineOutlined, UnorderedListOutlined, ClearOutlined, CheckSquareOutlined, FontSizeOutlined, PictureOutlined, TableOutlined } from '@ant-design/icons';
 import { Button, Input, Popover, Space, Tooltip } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -68,7 +69,7 @@ function fill(root: HTMLElement | null) {
     void findRecords(object, { ids: [id] }).then(({ options }) => { link.textContent = `@${options.find((o) => o.id === id)?.name ?? 'Restricted'}`; }, () => { link.textContent = '@Restricted'; });
   }
   for (const picture of Array.from(root.querySelectorAll<HTMLImageElement>('img[data-doc]:not([src])'))) {
-    void fetch(`/api/documents/${picture.dataset.doc}/content`, { credentials: 'include' }).then(async (r) => { if (r.ok) picture.src = URL.createObjectURL(await r.blob()); else picture.alt = 'Image not available'; });
+    void fetch(`${API_URL}/api/documents/${picture.dataset.doc}/content`, { credentials: 'include' }).then(async (r) => { if (r.ok) picture.src = URL.createObjectURL(await r.blob()); else picture.alt = 'Image not available'; });
   }
 }
 

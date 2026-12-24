@@ -20,7 +20,7 @@ export function wordsOf(node: JSONContent, depth = 0): string {
 const alignClass = (node: JSONContent) => (node.attrs?.textAlign === 'center' || node.attrs?.textAlign === 'right' ? `msg-align-${node.attrs.textAlign as string}` : undefined);
 const styleClass = (attrs: Record<string, unknown> | undefined) => [attrs?.color && `msg-color-${attrs.color as string}`, attrs?.fontFamily && `msg-font-${attrs.fontFamily as string}`, attrs?.fontSize && `msg-size-${attrs.fontSize as string}`].filter(Boolean).join(' ');
 /** The address of a picture that is a file of the message. */
-type PictureOf = (id: string) => string;
+type PictureOf = (id: string) => string | undefined;
 function draw(node: JSONContent, key: number, picture?: PictureOf): ReactNode {
   const inside = (node.content ?? []).map((n, i) => draw(n, i, picture));
   switch (node.type) {
@@ -43,7 +43,7 @@ function draw(node: JSONContent, key: number, picture?: PictureOf): ReactNode {
     case 'listItem': return <li key={key}>{inside}</li>;
     case 'blockquote': return <blockquote key={key}>{inside}</blockquote>;
     case 'horizontalRule': return <hr key={key} />;
-    case 'image': return picture ? <img key={key} className="msg-picture" src={picture(String(node.attrs?.file))} alt={String(node.attrs?.alt ?? '')} /> : <p key={key}>{String(node.attrs?.alt ?? '')}</p>;
+    case 'image': { const src = picture?.(String(node.attrs?.file)); return src ? <img key={key} className="msg-picture" src={src} alt={String(node.attrs?.alt ?? '')} /> : <p key={key}>{String(node.attrs?.alt ?? '')}</p>; }
     case 'table': return <div key={key} className="msg-rich-table"><table><tbody>{inside}</tbody></table></div>;
     case 'tableRow': return <tr key={key}>{inside}</tr>;
     case 'tableCell': return <td key={key}>{inside}</td>;

@@ -1,4 +1,5 @@
 // Adding or changing a part of a dashboard, and the dashboard's own settings.
+import { API_URL } from '../../config';
 import { App, Button, Drawer, Form, Input, InputNumber, Select, Switch, Upload } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -87,7 +88,7 @@ export function WidgetDrawer({ open, initial, onClose, onSave }: { open: boolean
   );
 }
 
-const PictureField = ({ value, id, loading, upload }: { value?: string; id?: string; loading: boolean; upload: (file: File) => Promise<void> }) => <div className="rp-picture">{value && <img src={`/api/dashboards/images/${value}`} alt="" />}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={loading} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button id={id} loading={loading}>{value ? 'Choose another picture' : 'Choose picture'}</Button></Upload></div>;
+const PictureField = ({ value, id, loading, upload }: { value?: string; id?: string; loading: boolean; upload: (file: File) => Promise<void> }) => <div className="rp-picture">{value && <img src={`${API_URL}/api/dashboards/images/${value}`} alt="" />}<Upload accept=".png,.jpg,.jpeg,.webp" showUploadList={false} disabled={loading} beforeUpload={(f) => { void upload(f as unknown as File); return false; }}><Button id={id} loading={loading}>{value ? 'Choose another picture' : 'Choose picture'}</Button></Upload></div>;
 
 /** Whose numbers the dashboard shows. It changes what every reader sees at once, so it is saved by itself. */
 export function ReaderDrawer({ open, dashboard, onClose }: { open: boolean; dashboard: SavedDashboard; onClose: () => void }) {

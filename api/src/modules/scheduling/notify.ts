@@ -2,6 +2,7 @@
 // messages (the outbox) for members and outside guests. Nothing is delivered here; another
 // module sends what is queued. Member messages respect each member's contact permissions and
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
+import { guestRefused } from '../portal/visibility.js';
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
 import { tellInstead } from '../messaging/call-instead.js';
@@ -82,6 +83,11 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
     ...staff.map((s) => ({ email: s.email, name: s.name, outside: false, a: attendees.find((x) => x.user_id === s.id)! })),
     ...attendees.filter((a) => a.type === 'guest' && a.email).map((a) => ({ email: a.email!, name: a.name ?? a.email!, outside: true, a })),
   ];
+  // A helper on file is invited only when the one visibility check lets them hear of it (PORT-057); whoever invited them reads why not.
+  if (what !== 'cancelled') for (const p of people.filter((x) => x.outside)) {
+    const why = await guestRefused(agency.id, [...new Set([row.member_id, ...(row.member_ids ?? [])].filter((x): x is string => Boolean(x)))], p.email, (row.episode_id as string | null | undefined) ?? null); if (!why) continue;
+    people.splice(people.indexOf(p), 1); await notifyUsers(agency.id, [actor.id], { title: 'One guest was not invited', body: why, link: eventLink(row, agency.timezone) });
+  }
   if (!people.length) return 0;
   const tz = row.time_zone || agency.timezone;
   const when = formatWhen(row.start_at, tz, row.all_day === true);

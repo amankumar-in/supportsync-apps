@@ -12,7 +12,8 @@ import { badRequest, ifMissing } from '../../lib/errors.js';
 import { agencyPicklists, getRecord, picklistOptions, resolveObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, RecordRow } from '../../platform/types.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
-import { ageOn, scopeCeiling } from '../portal/access.js';
+import { ageOn, decideContact, type ContactFacts, type DenyReason, type Item as Asked, type MemberFacts } from '../portal/access.js';
+import { count as counted, keepTally, WHY, type Tally } from '../portal/visibility.js';
 import { amendmentPdf, amendmentsOf } from './amendment-text.js';
 import { part2Page } from './disclosures.js';
 import { MINOR_ALONE, MINOR_REASON, MINOR_SELF_REASON, PLACEMENT_REASON, rolledRows, SCOPE_OF, SECTIONS, SOURCES, type Source } from './packet-sources.js';
@@ -77,13 +78,15 @@ export async function listCandidates(ctx: Ctx, r: RecordRow): Promise<Array<{ ob
   return out.sort((a, b) => b.day.localeCompare(a.day)).map(({ day: _d, ...x }) => x);
 }
 
+const PACKET_WHY: Partial<Record<DenyReason, string>> = { minor_consent: 'The member consented to these services alone', outside_scope: 'The contact on file does not allow this part of the record', sensitive: 'Restricted record', outside_episode: 'The access given does not cover this episode' };
 /** Lists every record of the member that the request could cover. Decisions already made on an item are kept. */
 export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; drafts: number }> {
   const member = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const today = agencyToday(ctx);
   const helper = r.requester === 'representative'; const outsider = ['third_party', 'court'].includes(String(r.requester));
   const contact = helper && r.contact_id ? await getRecord(ctx, 'member_contact', String(r.contact_id), { system: true }) : null;
   // A legal guardian stands in the member's place (45 CFR 164.502(g)). Anyone else sees what the contact on file allows, as in the member website.
-  const scopes = contact && !contact.is_guardian ? new Set(scopeCeiling(contact as unknown as Parameters<typeof scopeCeiling>[0])) : null;
+  const facts: MemberFacts = { id: String(member.id), date_of_birth: member.date_of_birth as string | null, safety_hold: member.safety_hold === true, is_minor_consent: member.is_minor_consent === true }; const tally: Tally = new Map();
+  const person = contact ? { ...(contact as unknown as ContactFacts & { outside_safety_hold?: boolean | null }), deleted: false } : null;
   const age = ageOn(member.date_of_birth as string | null, today); const minor = age === null || age < 18;
   const episodes = [...(await sensitiveEpisodes(ctx.agency.id, String(r.member_id))).keys()];
   const [grant] = helper ? await query<{ episodes: string[] }>(`select episodes from portal_grant where agency_id = $1 and contact_id = $2 and member_id = $3 and revoked_at is null and approved_at is not null order by created_at desc limit 1`, [ctx.agency.id, r.contact_id, r.member_id]) : [];
@@ -104,7 +107,10 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
   const holds = new Map((await query<{ note_id: string; reason: keyof typeof HOLD_REASONS }>(`select note_id, reason from portal_note_hold where agency_id = $1 and member_id = $2 and ended_at is null`, [ctx.agency.id, r.member_id])).map((h) => [h.note_id, HOLD_REASONS[h.reason]?.label]));
   for (const s of SOURCES) {
     const def = await resolveObject(ctx.agency.id, s.object).catch(ifMissing(null)); if (!def) continue;
-    const scope = s.scope ?? SCOPE_OF[s.section]; const closed = !helper ? null : member.is_minor_consent ? 'The member consented to these services alone' : scopes && !scopes.has(scope) ? 'The contact on file does not allow this part of the record' : null;
+    const scope = s.scope ?? SCOPE_OF[s.section];
+    // The one visibility check, for a helper who asks (PORT-057); its answers are kept with their reasons.
+    const ask = (item: Partial<Asked> = {}): string | null => { if (!helper) return null; const d = counted(tally, 'records_request', { scope }, decideContact(person, facts, { scope, ...item }, today, { inPlace: contact?.is_guardian === true, episodes: grant?.episodes })); return d.allow ? null : PACKET_WHY[d.reason] ?? WHY[d.reason]; };
+    const closed = helper && person ? (() => { const d = decideContact(person, facts, { scope }, today, { inPlace: contact?.is_guardian === true }); return d.allow ? null : PACKET_WHY[d.reason] ?? WHY[d.reason]; })() : helper && facts.is_minor_consent ? PACKET_WHY.minor_consent! : null;
     if (s.rolled) {
       const rows = await rolledRows(ctx, s, String(r.member_id), { from, to, episodes, own }); if (!rows.length) continue;
       await put(s, { id: String(r.member_id), label: `${s.rolled.title} · ${rows.length}`, day: from ?? today, until: today, sensitive: false, hidden: closed }); continue;
@@ -113,11 +119,12 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
     for (const row of rows) await put(s, {
       // The name of a tagged record is not kept on the request: it is read again when an approved person builds the packet.
       id: row.id, label: row.tags ? `${def.label}, restricted` : row.label, day: row.day, until: row.until, sensitive: row.sensitive || Boolean(row.tags), tags: row.tags,
-      hidden: closed ?? (!helper ? null : row.own_messages ? 'The member’s own messages' : row.sensitive ? 'Restricted record' : grant?.episodes.length && row.episode && !grant.episodes.includes(row.episode) ? 'The access given does not cover this episode' : null),
+      hidden: helper && row.own_messages && !closed ? 'The member’s own messages' : (person ? ask({ sensitive: row.sensitive, episodeId: row.episode }) : closed),
       // A file cannot be searched for the address here, so a person looks.
       note: s.object === 'note' && holds.has(row.id) ? `Held from the member website: ${holds.get(row.id)}` : !own && s.section === 'document' && (member.confidential_address || member.confidential_phone) ? 'Check the file for the member’s confidential address or phone' : null,
     });
   }
+  if (person) await keepTally(ctx.agency.id, String(r.member_id), { key: person.id, name: [contact!.first_name, contact!.last_name].filter(Boolean).join(' ') }, tally);
   // What is no longer on file, or has moved to another item, leaves the list. An answer that was given or released stays.
   await query(`delete from records_request_item where agency_id = $1 and request_id = $2 and not (object || ':' || record_id = any($3::text[])) and not released and state <> 'withheld' and object <> 'grievance'`, [ctx.agency.id, r.id, seen]);
   if ((helper || (own && age !== null)) && minor && !member.is_minor_consent) {

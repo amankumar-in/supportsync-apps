@@ -16,7 +16,7 @@ import { act } from '../cards/data';
 import { fileUrl } from './Bits';
 import { type Attachment, type Copy, errorText, fileSize, type Message, type SendResult, type ThreadDetail } from './data';
 import { EmailEditor } from './EmailEditor';
-import { wordsOf } from './rich';
+import { picturesIn, wordsOf } from './rich';
 import { CopyField, useAfterSend } from './writing';
 import '../../styles/messaging.css';
 
@@ -28,9 +28,12 @@ function OfficeView({ file }: { file: Attachment }) {
   return view.data ? <div className="dx-preview-office" dangerouslySetInnerHTML={{ __html: view.data.html }} /> : <Spin />;
 }
 
+/** The words as they were written, unless something else went out in their place. */
+export const showsDoc = (m: Message) => Boolean(m.doc) && (m.direction === 'in' || !m.outside_body || m.outside_body.includes(m.body));
 export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: boolean; onChanged: () => void }) {
   const { message } = App.useApp(); const navigate = useNavigate(); const [shown, setShown] = useState<Attachment | null>(null); const [busy, setBusy] = useState(false);
-  if (!m.attachments?.length) return null;
+  // A picture that already stands in the words is not listed again.
+  const inWords = showsDoc(m) ? picturesIn(m.doc) : []; const files = (m.attachments ?? []).filter((f) => !inWords.includes(f.id)); if (!files.length) return null;
   const checked = (id: string) => (m.meta?.verified as Record<string, { name: string }> | undefined)?.[id];
   const verify = async (f: Attachment) => { try { await act('verify_message_file', { message_id: m.id, file_id: f.id }); void message.success('Marked as checked'); onChanged(); } catch (e) { void message.error(errorText(e)); } };
   const file = async (f: Attachment) => {
@@ -45,8 +48,8 @@ export function MessageFiles({ m, canSave, onChanged }: { m: Message; canSave: b
   ];
   return (
     <div className="msg-attachments">
-      {m.attachments.length > 1 && <Button size="small" type="link" onClick={() => m.attachments.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = fileUrl(f.id); a.download = f.name; a.click(); }, i * 300))}>Download all</Button>}
-      {m.attachments.map((f) => (
+      {files.length > 1 && <Button size="small" type="link" onClick={() => files.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = fileUrl(f.id); a.download = f.name; a.click(); }, i * 300))}>Download all</Button>}
+      {files.map((f) => (
         <span key={f.id} className="msg-attachment">
           <button type="button" className="msg-attachment-open" onClick={() => { if (viewable(f)) setShown(f); else window.open(fileUrl(f.id), '_blank', 'noreferrer'); }}><Icon name={f.mime?.startsWith('image/') ? 'camera' : 'file'} /><span className="msg-attachment-name">{f.name}</span><span className="msg-quiet">{fileSize(f.size)}</span></button>
           {m.direction === 'in' && (checked(f.id) ? <span className="msg-quiet">{`Checked by ${checked(f.id)!.name}`}</span> : <span className="msg-quiet">Member reported - not verified</span>)}

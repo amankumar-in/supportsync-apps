@@ -334,7 +334,7 @@ export interface SendInput {
   };
   /** The member the message is about (the recipient, or the person a helper acts for). */
   member?: { safetyHold: boolean; deceased?: boolean; /** Set only for a message that belongs to a case and may not go out after it ended. */ caseClosed?: boolean; /** Why a text or email may not use the contact details on file yet. */ unsafeContact?: string | null } | null;
-  helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null } | null;
+  helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null; /** Why the one visibility check keeps this from the helper. */ refused?: string | null } | null;
   sentLastDay: number;
   sentLastWeek: number;
   recipients?: number;
@@ -395,6 +395,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       else if (h.validUntil && h.validUntil.slice(0, 10) < day) fail('helper_scope', 'This helper’s permission has ended.');
       else if (h.validFrom && h.validFrom.slice(0, 10) > day) fail('helper_scope', 'This helper’s permission has not started yet.');
       else if (purpose === 'sensitive') fail('helper_scope', 'Sensitive messages never go to a helper.');
+      else if (h.refused && !input.member?.safetyHold) fail('helper_scope', `This helper may not hear of this. ${h.refused}.`);
     }
 
     // 3. Safety hold: nothing to helpers; outside channels carry only "Please call us" wording.

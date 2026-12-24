@@ -16,7 +16,8 @@ import { discreetWords, NO_NAME } from './discreet.js';
 import { callFacts, tellInstead } from './call-instead.js';
 import { createTask } from '../clinical/common.js';
 import { turnedOff } from './notices.js';
-import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
+import { helperMay, WHY } from '../portal/visibility.js';
+import { caseIsClosed, partOf, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
@@ -620,7 +621,7 @@ export interface DecideInput {
   /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** Tells the person that something waits, or is an announcement: not a message that staff write to this person. */ notice?: NoticeEvent | true; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
-export interface Decided { decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number; /** The words were replaced: no file, formatting, staff or agency name goes along. */ discreet: boolean }
+export interface Decided { /** Keeps what the visibility check said about a helper. */ keepSeen?: () => Promise<void>; decision: SendDecision; outside: { subject: string | null; body: string; html?: string | null } | null; address: string | null; connectionReason: string | null; settings: MessagingSettings; sharedWith: number; /** The words were replaced: no file, formatting, staff or agency name goes along. */ discreet: boolean }
 
 /** Texts without a written agreement have to be free to the person who gets them. Until the contract of the number says so, they stay off. Nothing real leaves a simulator, so nothing can cost anybody there. */
 async function mayCost(agencyId: string, address: string): Promise<string | null> {
@@ -664,6 +665,9 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     if (extra) outside.body = outside.body.replace(/(\s*)(Reply STOP|Responda STOP|$)/, (_m, _s, stop: string) => ` ${extra}${stop ? ` ${stop}` : ''}`);
   }
   const agreement = agreed ? agreementProblem(agreed, topic, settings.givenTopics, outside!.body, onNumber ? await mayCost(agency.id, address!) : null, discreet || Boolean(settings.helpPhone)) : null;
+  // A helper hears only of what the one visibility check lets them hear (PORT-057). Who signs was decided before a document went to them, so its episode is not asked again.
+  const part = person?.kind === 'helper' ? partOf(input.use, typeof input.notice === 'string' ? input.notice : undefined) : null;
+  const seen = part ? await helperMay(agency.id, person!.id, { scope: part, episodeId: input.use === 'signature_request' || input.use === 'form_request' ? null : input.episodeId ?? null }, 'notice') : null;
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, subject: channel === 'email' ? outside?.subject : null, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
     urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason }, postal,
@@ -672,7 +676,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
     },
-    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now()), address) : null } : null, helper: person?.helper ? { ...person.helper, refused: seen && !seen.decision.allow ? WHY[seen.decision.reason] : null } : null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
@@ -684,7 +688,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
     if (check) { check.message = input.wordingNote; decision.reasons = reasonsOf(decision.checks); }
   }
   const connectionReason = outsideChannel && !adapterFor(channel) ? `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. Ask your administrator to connect it in Setup.` : null;
-  return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith, discreet };
+  return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith, discreet, ...(seen ? { keepSeen: seen.keep } : {}) };
 }
 
 export async function logBlocked(entry: { agencyId: string; channel: string; address: string | null; person: Person | null; threadId?: string | null; messageId?: string | null; broadcastId?: string | null; purpose: string; outcome: 'blocked' | 'held'; reasons: string[]; checks: unknown[]; userId: string | null; about?: { object: string; id: string } | null; templateId?: string | null }): Promise<void> {

@@ -59,7 +59,7 @@ export const takeSeat = (id: string, askConsent = false) => api<Seat>(`/api/visi
 export const getQueue = () => api<{ now: string; visits: QueueVisit[] }>('/api/visits/queue');
 export const setLock = (id: string, locked: boolean) => api<{ locked: boolean }>(`/api/visits/${id}/lock`, { json: { locked } });
 export const setPasscode = (id: string, code: string | null) => api<{ hasPasscode: boolean }>(`/api/visits/${id}/passcode`, { json: { code } });
-export const makeGuestLink = (id: string, role: string) => api<{ url: string; role: string }>(`/api/visits/${id}/guest-links`, { json: { role } });
+export const makeGuestLink = (id: string, role: string, helper?: string | null) => api<{ url: string; role: string }>(`/api/visits/${id}/guest-links`, { json: { role, contact_id: helper ?? null } });
 export const saveChecks = (id: string, body: Record<string, unknown>) => api<VisitView>(`/api/visits/${id}/checks`, { json: body });
 export const setModality = (id: string, modality: 'video' | 'audio_only') => api<VisitView>(`/api/visits/${id}/modality`, { json: { modality } });
 export const logFallback = (id: string, what: 'called_callback_number' | 'resent_link' | 'other', note?: string | null) => api<VisitView>(`/api/visits/${id}/fallback`, { json: { what, note: note ?? null } });

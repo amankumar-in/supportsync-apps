@@ -17,6 +17,7 @@ import { dateFormats } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
 import { useSearchParams, Link } from 'react-router';
 import { SharedDocuments } from './SharedDocuments';
+import { AccessChecks } from './AccessChecks';
 import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 import { LookupInput } from '../../platform/FieldInput';
@@ -243,6 +244,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </section>
 
       <SharedDocuments memberId={id} canEdit={editable} />
+      <AccessChecks memberId={id} parts={SCOPES} />
       {can('conversation.view') && d.reads_content && <section className="ps-card" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (

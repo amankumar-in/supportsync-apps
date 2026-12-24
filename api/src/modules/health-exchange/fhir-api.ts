@@ -2,6 +2,7 @@
 //   a member's app: what the member sees in the member app (shared results only); a helper gets no restricted entries;
 //   a staff app: exactly what that staff member's role shows; a partner's system: only what the member's consents allow
 //   for that partner, and each member read is on the disclosure list once a day.
+import { SERVICES } from './smart.js';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -12,8 +13,9 @@ import { audit } from '../../platform/audit.js';
 import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
 import { toDay, type DisclosureCategory } from '../clinical/rules.js';
 import { agencyHas } from '../platform-console/entitlements.js';
-import { effectiveScopes } from '../portal/access.js';
-import { grantsForAccount, loadMember, type AccountRow } from '../portal/service.js';
+import type { Viewer } from '../portal/access.js';
+import { allowed, forMember, grantsForAccount, loadMember, type AccountRow, type View } from '../portal/service.js';
+import { keepTally, type Tally } from '../portal/visibility.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { keepRefusal, part2Statement } from '../compliance/disclosures.js';
@@ -31,7 +33,7 @@ const none = (type: string) => new FhirError(404, 'not-found', `${type} not foun
 const refused = (text = 'This access does not cover that information.') => new FhirError(403, 'forbidden', text);
 
 /** Everything one call needs: whose eyes it reads with, and the one member it is limited to, if any. */
-export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean; /** Set while a partner reads substance use treatment records: goes along with the answer. */ notice?: string; /** Corrections of the records a partner reads. */ corrections?: string }
+export interface Caller { agency: AgencyRow; token: TokenRow; app: AppRow; ctx: Ctx; base: string; onlyMember: string | null; hideSensitive: boolean; forMember: boolean; /** A member's app: whose view it is, for the one visibility check. */ view?: Parameters<typeof allowed>[0]; keep?: () => Promise<void>; /** Set while a partner reads substance use treatment records: goes along with the answer. */ notice?: string; /** Corrections of the records a partner reads. */ corrections?: string }
 
 export async function callerOf(agency: AgencyRow, base: string, found: { token: TokenRow; app: AppRow }): Promise<Caller> {
   const { token, app } = found; const system = systemCtxFor(agency); const ended = () => new FhirError(401, 'login', 'This connection has ended. Sign in again.');
@@ -41,8 +43,12 @@ export async function callerOf(agency: AgencyRow, base: string, found: { token: 
   if (!resolveExchange(agency.settings).member_apps || !agencyHas(agency, 'portal') || !token.member_id || !token.account_id) throw ended();
   const [account] = await query<AccountRow>(`select * from portal_account where agency_id = $1 and id = $2 and status = 'active'`, [agency.id, token.account_id]); if (!account) throw ended();
   const own = account.kind === 'member' && account.member_id === token.member_id;
-  if (!own) { const today = dayIn(agency.timezone, now()); const g = (await grantsForAccount(agency.id, account.id)).find((x) => x.member?.id === token.member_id && x.contact && effectiveScopes(x.grant, x.contact, x.member, today).includes('health')); if (!g) throw ended(); }
-  return { agency, token, app, ctx: { ...system, user: { ...system.user, name: app.name } }, base, onlyMember: token.member_id, hideSensitive: !own, forMember: true };
+  // The one check of the member website, with the reason kept (portal/visibility.ts): the helper's grant, and what the agency shows.
+  const member = await loadMember(agency.id, token.member_id); if (!member) throw ended(); const base_ = { agency: await forMember(agency, member.id), member, today: dayIn(agency.timezone, now()), seen: new Map() as Tally };
+  const viewers: Viewer[] = own ? [{ kind: 'member', memberId: member.id }] : (await grantsForAccount(agency.id, account.id)).filter((x) => x.member?.id === member.id).map((x) => ({ kind: 'helper', accountId: account.id, grant: x.grant, contact: x.contact }));
+  const viewer = viewers.find((v) => allowed({ ...base_, viewer: v }, { scope: 'health' }, 'app').allow); const view = viewer ? { ...base_, viewer } : null;
+  if (!view) { await keepTally(agency.id, member.id, { key: account.id, name: app.name }, base_.seen); throw ended(); }
+  return { agency, token, app, ctx: { ...system, user: { ...system.user, name: app.name } }, base, onlyMember: token.member_id, hideSensitive: !own, forMember: true, view, keep: () => keepTally(agency.id, member.id, { key: account.id, name: app.name }, view.seen) };
 }
 
 async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { return { base: c.base, memberId, sender: senderOf(c.ctx), labels: await labeller(c.agency.id), at: now(), notice: c.notice, corrections: c.corrections }; }
@@ -51,7 +57,8 @@ async function optionsFor(c: Caller, memberId: string): Promise<OutOptions> { re
 async function summaryFor(c: Caller, memberId: string, kinds: Kind[]): Promise<Summary> {
   let member: RecordRow; try { member = await getRecord(c.ctx, 'member', memberId, c.app.kind === 'staff' ? {} : { system: true }); } catch { throw none('Patient'); }
   let s = asMinorConsent(await collect(c.ctx, memberId, { kinds, forMember: c.forMember, sharedResultsOnly: c.forMember }), member.is_minor_consent === true && !c.forMember);
-  if (c.hideSensitive) s = { ...s, entries: s.entries.filter((e) => !e.sensitive && (c.app.kind === 'staff' || ['general_medical', 'health_insurance'].includes(String(e.category)))) };
+  if (c.view) { const view = c.view; s = { ...s, entries: s.entries.filter((e) => allowed(view, { scope: 'health', sensitive: c.hideSensitive && (e.sensitive === true || !['general_medical', 'health_insurance'].includes(String(e.category))) }, 'app').allow) }; await c.keep?.(); }
+  else if (c.hideSensitive) s = { ...s, entries: s.entries.filter((e) => !e.sensitive && (c.app.kind === 'staff' || ['general_medical', 'health_insurance'].includes(String(e.category)))) };
   if (c.app.kind === 'system') s = await withConsent(c, memberId, s);
   return s;
 }
@@ -175,7 +182,7 @@ export async function logRequest(agencyId: string, entry: { appId: string | null
 
 export const smartConfiguration = (base: string) => ({
   issuer: base, authorization_endpoint: `${base}/auth/authorize`, token_endpoint: `${base}/auth/token`, revocation_endpoint: `${base}/auth/revoke`, introspection_endpoint: `${base}/auth/introspect`, grant_types_supported: ['authorization_code', 'client_credentials'], response_types_supported: ['code'], code_challenge_methods_supported: ['S256'],
-  token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post', 'private_key_jwt'], token_endpoint_auth_signing_alg_values_supported: ['RS384', 'ES384'], scopes_supported: ['launch', 'launch/patient', 'offline_access', 'online_access', ...['patient', 'user', 'system'].flatMap((x) => RESOURCES.map((r) => `${x}/${r}.rs`))],
+  token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post', 'private_key_jwt'], token_endpoint_auth_signing_alg_values_supported: ['RS384', 'ES384'], scopes_supported: ['launch', 'launch/patient', 'offline_access', 'online_access', ...SERVICES.map((x) => `member/${x}`), ...['patient', 'user', 'system'].flatMap((x) => RESOURCES.map((r) => `${x}/${r}.rs`))],
   capabilities: ['launch-ehr', 'launch-standalone', 'client-public', 'client-confidential-symmetric', 'client-confidential-asymmetric', 'context-ehr-patient', 'context-standalone-patient', 'permission-offline', 'permission-online', 'permission-patient', 'permission-user', 'permission-v1', 'permission-v2', 'authorize-post'].filter((x) => x !== 'authorize-post'),
 });
 export function capability(agency: AgencyRow, base: string): Resource {
