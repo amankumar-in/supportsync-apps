@@ -39,13 +39,13 @@ export function SettingsPage() {
           <Section title="Vendor contract"><div className="rxd-two">
             <Form.Item name="vendor_name" required label="Vendor"><Input maxLength={160} /></Form.Item><Form.Item name="vendor_certification" required label="Vendor certification"><Input maxLength={300} /></Form.Item>
             <Form.Item name="contract_signed_on" required label="Contract signed"><DateInput /></Form.Item><Form.Item name="contract_ends_on" label="Contract ends"><DateInput /></Form.Item>
-          </div><Form.Item name="contract_reference" label="Where the contract is filed"><Input maxLength={300} /></Form.Item></Section>
+          </div><Form.Item name="contract_reference" label="Contract location"><Input maxLength={300} /></Form.Item></Section>
           <Section title="Business associate agreement"><div className="rxd-two">
             <Form.Item name="baa_signed_on" required label="Agreement signed"><DateInput /></Form.Item><Form.Item name="baa_ends_on" label="Agreement ends"><DateInput /></Form.Item>
-          </div><Form.Item name="baa_reference" label="Where the agreement is filed"><Input maxLength={300} /></Form.Item></Section>
+          </div><Form.Item name="baa_reference" label="Agreement location"><Input maxLength={300} /></Form.Item></Section>
           <Section title="Prescribing rules"><div className="rxd-two">
             <Form.Item name="pdmp_name" label="Monitoring database name"><Input maxLength={80} placeholder="CURES" /></Form.Item><Form.Item name="pdmp_url" label="Monitoring database address"><Input maxLength={300} /></Form.Item>
-            <Form.Item name="weight_days" label="A weight is too old after (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item>
+            <Form.Item name="weight_days" label="Weight expires after (days)"><InputNumber min={1} max={365} className="ss-full" /></Form.Item>
           </div></Section>
         </Form>
       </Columns>

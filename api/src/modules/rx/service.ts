@@ -82,13 +82,13 @@ async function facts(ctx: Ctx, settings: RxSettings, input: RxInput, id: string 
   if (!(input.days_supply >= 1)) throw badRequest('Days’ supply is required.');
   const refill = refillProblem(input.refills, input.controlled_schedule); if (refill) throw badRequest(refill);
   if (input.earliest_fill_on && input.earliest_fill_on < agencyToday(ctx)) throw badRequest('Earliest fill date cannot be before today.');
-  if (input.kind === 'compound' && !input.ingredients?.trim()) throw badRequest('Ingredients is required for a compound.');
+  if (input.kind === 'compound' && !input.ingredients?.trim()) throw badRequest('Ingredients are required for a compound.');
   if (input.as_needed && !input.sig_text?.trim() && !input.prn_reason?.trim()) throw badRequest('As needed for is required.');
   const labels = await labelsFor(ctx.agency.id);
   let dose = input.dose_amount ?? null; let weight: { weight_lb: number; on: string } | null = null;
   if (input.dose_per_kg) {
     if (!['mg', 'mcg'].includes(String(input.dose_unit))) throw badRequest('A dose by weight is written in mg or mcg.');
-    if (settings.weight_days === null) throw badRequest('Dosing by weight needs the age limit for a recorded weight. An administrator sets it in Admin under Prescribing.');
+    if (settings.weight_days === null) throw badRequest('Weight-based dosing needs a maximum age for recorded weights. An administrator sets it under Admin > Prescribing.');
     weight = await latestWeight(ctx.agency.id, member.id);
     if (!weight) throw badRequest('No weight is recorded for this member. Record vital signs first.');
     dose = weightDose(input.dose_per_kg, weight.weight_lb);
@@ -125,7 +125,7 @@ export async function prepareRx(ctx: Ctx, input: RxInput & { send_for_approval?:
 
 /** Schedule II has no refills: several prescriptions are written together, each with the earliest day it may be filled. */
 export async function prepareSeries(ctx: Ctx, input: RxInput, fills: Array<{ days_supply: number; quantity: number; earliest_fill_on: string | null }>): Promise<RecordRow[]> {
-  if (input.controlled_schedule !== '2') throw badRequest('Several prescriptions at once are for Schedule II.');
+  if (input.controlled_schedule !== '2') throw badRequest('Writing several prescriptions at once is only for Schedule II.');
   if (fills.length < 2 || fills.length > 6) throw badRequest('Write from 2 to 6 prescriptions.');
   const problem = seriesProblem(fills, agencyToday(ctx)); if (problem) throw badRequest(problem);
   // All are checked before any is written.
@@ -202,7 +202,7 @@ async function secondFactor(ctx: Ctx, r: RecordRow, code: string | null | undefi
   if (tries!.n >= 5) throw new HttpError(429, 'signing_locked', 'Too many wrong codes. Try again in 15 minutes.');
   if (!(await signing.verifyCode(code.trim()))) {
     await logRx(ctx, { kind: 'second_factor_failed', detail: `Wrong authenticator code for ${r.number}`, prescriber_id: ctx.user.id, prescription_id: r.id, member_id: String(r.member_id), controlled: true, incident: true });
-    throw badRequest('That code is not right. Enter the current code from your authenticator app.');
+    throw badRequest('Incorrect code. Enter the current code from your authenticator app.');
   }
 }
 
@@ -290,7 +290,7 @@ async function dispatch(ctx: Ctx, r: RecordRow): Promise<void> {
 async function failed(ctx: Ctx, r: RecordRow, why: string): Promise<void> {
   await sysUpdate(ctx, RX, r.id, { status: 'error', transmission_error: why.slice(0, 300) });
   await logRx(ctx, { kind: 'send_failed', detail: `${r.number}: ${why.slice(0, 300)}`, prescriber_id: String(r.prescriber_id), prescription_id: r.id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) });
-  await createTask(ctx, { subject: `Send prescription ${r.number} again or another way`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${r.id}:error` });
+  await createTask(ctx, { subject: `Resend prescription ${r.number} or send it another way`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${r.id}:error` });
 }
 
 /** What the network reports about a prescription it took. */
@@ -363,7 +363,7 @@ async function createRequest(ctx: Ctx, input: RequestInput): Promise<RecordRow> 
   if (medication) { const m = await getRecord(ctx, 'medication', medication); if (m.member_id !== input.member_id) throw badRequest('Medication on the list belongs to another member.'); sensitive ||= m.sensitive === true; }
   if (!input.prescription_id && !medication) throw badRequest('Choose the prescription or medication the pharmacy asks about.');
   if (input.received_on > agencyToday(ctx)) throw badRequest('Received cannot be in the future.');
-  if (!input.message.trim()) throw badRequest('What the pharmacy asks is required.');
+  if (!input.message.trim()) throw badRequest('The pharmacy’s question is required.');
   const q = await sysCreate(ctx, REQUEST, { ...input, message: input.message.trim(), medication_id: medication, pharmacy_id: pharmacy, sensitive, status: 'pending', owner_id: input.prescriber_id });
   await createTask(ctx, { subject: `Answer pharmacy request ${q.number}`, member_id: input.member_id, assignee_id: input.prescriber_id, due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${REQUEST}:${q.id}:answer` });
   await notify(ctx, input.prescriber_id, 'A pharmacy request needs your answer', 'Open the prescriptions list to read it.', '/prescriptions?tab=requests');

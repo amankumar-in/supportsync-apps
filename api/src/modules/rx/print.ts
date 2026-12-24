@@ -47,6 +47,6 @@ export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   if (r.pharmacy_note) write(`Note to the pharmacist: ${String(r.pharmacy_note)}`);
   if (pharmacy) { gap(); write(`Pharmacy: ${line([pharmacy.name, pharmacy.street, pharmacy.city, pharmacy.state, pharmacy.zip, pharmacy.phone, pharmacy.fax ? `Fax ${pharmacy.fax}` : null])}`); }
   gap(56); page.drawLine({ start: { x: 48, y: y + 14 }, end: { x: 360, y: y + 14 }, thickness: 0.8, color: rgb(0.1, 0.1, 0.12) });
-  write('Signature of the prescriber, by hand'); write(`${String(r.number)}`, 9);
+  write('Prescriber’s handwritten signature'); write(`${String(r.number)}`, 9);
   return Buffer.from(await doc.save());
 }
