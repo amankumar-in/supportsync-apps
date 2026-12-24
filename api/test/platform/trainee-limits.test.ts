@@ -1,3 +1,4 @@
+import { roleTemplates } from '../../src/platform/default-roles.js';
 // Somebody in training reads on the screen and takes nothing away: no print, download or export, under any address and through any action (WORK-133).
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -37,5 +38,14 @@ describe('a role the agency copied', () => {
     // `role.key === 'trainee'` is false for a copy, so each limit asks isTraineeRole, or coalesce(r.based_on, r.key) in SQL.
     const slips = [...files('src/modules'), ...files('src/routes'), ...files('src/platform'), ...files('src/lib')].flatMap((f) => (/(role\.key|\br\.key|role_key) ?(===?|!==|<>) ?'trainee'/.test(readFileSync(f, 'utf8').replaceAll(/coalesce\(r\.based_on, r\.key\)/g, '')) ? [f] : []));
     expect(slips.filter((f) => !f.endsWith('billing/store.ts'))).toEqual([]);
+  });
+  // A task or a notice for "the privacy officer" reaches whoever holds the agency's own copy of that role too: people are found with holdersOf, in SQL by
+  // coalesce(r.based_on, r.key) or held_role_keys, and a person's own role is asked with hasRole (platform/by-role.ts).
+  it('gets the tasks and notices of the role it is a copy of', () => {
+    const keys = roleTemplates.map((r) => r.key).join('|');
+    const sql = new RegExp(`(\\br\\.key|(?<!held_)role_key) ?(=|<>|in|not in|= any) ?\\(?'(${keys})'`); const code = new RegExp(`(role\\.key|role_key|roleKey|r_key) (===|!==) '(${keys})'|'(${keys})'\\]\\.includes\\((ctx|p|person|who|m)\\.(role\\.key|role_key|roleKey)`);
+    const slips = ['modules', 'routes', 'platform', 'objects', 'lib', 'auth'].flatMap((d) => files(`src/${d}`)).flatMap((f) => readFileSync(f, 'utf8').replaceAll(/coalesce\(\w+\.based_on, \w+\.key\)/g, '').split('\n').flatMap((l, i) => (sql.test(l) || code.test(l) ? [`${f}:${i + 1}`] : [])));
+    // Both read the standard role behind the role already (`role_key` there is coalesce(r.based_on, r.key), and `roleKind` stands beside `roleKey`).
+    expect(slips.filter((s) => !/billing.store\.ts|clinical.rules\.ts/.test(s))).toEqual([]);
   });
 });

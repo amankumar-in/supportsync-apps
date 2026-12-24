@@ -204,11 +204,11 @@ export async function saveAgencySetup(agencyId: string, userId: string, patch: {
 
 // ---------- People ----------
 
-export interface Person { user_id: string; name: string; role_key: string; team_id: string | null; supervisor_user_id: string | null; languages: string[]; preferences: Record<string, unknown> }
+export interface Person { user_id: string; name: string; role_key: string; /** Every role they hold, with the standard role a copy was made from. */ role_keys: string[]; team_id: string | null; supervisor_user_id: string | null; languages: string[]; preferences: Record<string, unknown> }
 
 export async function agencyPeople(agencyId: string): Promise<Person[]> {
   return query<Person>(
-    `select m.user_id, u.name, r.key as role_key, m.team_id, m.supervisor_user_id, m.languages, m.preferences
+    `select m.user_id, u.name, r.key as role_key, held_role_keys(m.agency_id, m.user_id) as role_keys, m.team_id, m.supervisor_user_id, m.languages, m.preferences
        from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id
       where m.agency_id = $1 and m.status = 'active' order by m.user_id`,
     [agencyId],

@@ -1,5 +1,6 @@
 // Web-to-lead forms: what an agency asks on its website, and what a visitor may send. The server reads the form again for every
 // submission, so a question that is not on it, or is hidden by an answer, is never saved. (Precedent: HubSpot and Salesforce web-to-lead.)
+import { hasRole } from '../../platform/by-role.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -113,7 +114,7 @@ const find = async (ctx: Ctx, id: string): Promise<FormRow> => {
   return form;
 };
 /** The page and the action ask the same question. */
-const mayApprove = async (ctx: Ctx) => ctx.can('compliance.manage') && (ctx.role.key === 'privacy_officer' || (await officerFor(ctx.agency.id)) === ctx.user.id);
+const mayApprove = async (ctx: Ctx) => ctx.can('compliance.manage') && (hasRole(ctx, 'privacy_officer') || (await officerFor(ctx.agency.id)) === ctx.user.id);
 
 export async function listForms(ctx: Ctx) {
   const forms = await query<FormRow & { approver: string | null }>(`select f.*, u.name as approver from lead_form f left join "user" u on u.id = f.approved_by where f.agency_id = $1 order by f.created_at desc`, [ctx.agency.id]);

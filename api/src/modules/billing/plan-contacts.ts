@@ -1,5 +1,6 @@
 // What a health plan hears about ECM contacts: the encounters reported per member and month beside the contacts on file (BILL-258), and the monthly
 // comparison of each return file with billing, whose differences become tasks (BILL-256). Contacts are compared with contacts, never with units, and neither side is changed.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { agencySetup } from '../workflow/store.js';
@@ -76,7 +77,7 @@ export async function compareReturnFiles(ctx: Ctx, day = today(ctx)): Promise<{ 
         and (f.status in ('generated', 'sent', 'acknowledged', 'accepted') or (f.status in ('replaced', 'cancelled') and k.file_id is not null and k.differences > 0))`, [ctx.agency.id, day, s.claimTargetDays, DAYS_AFTER]);
   if (!files.length) return out;
   const due = addBusinessDays(day, 5, (await agencySetup(ctx.agency.id)).calendar);
-  const [biller] = s.followUpOwnerId ? [{ user_id: s.followUpOwnerId }] : await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [biller] = s.followUpOwnerId ? [{ user_id: s.followUpOwnerId }] : await holdersOf(ctx.agency.id, 'billing_specialist');
   for (const f of files) {
     // A corrected file is compared in its own right, so the tasks of the one it replaced close.
     const r = ['replaced', 'cancelled'].includes(f.status) ? null : await reconcile(ctx, f.id); const members = r?.members ?? []; const period = `${usDay(f.from)} to ${usDay(f.to)}`; const wanted = new Set<string>();

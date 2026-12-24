@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { hasRole } from '../../platform/by-role.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
 import { overdueDaysSql } from '../casework/caseload-fields.js';
@@ -53,7 +54,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
   if (item.status !== 'pending') throw badRequest('This item was already decided.');
   if (item.requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
-  if (item.reviewer_role_id && !item.reviewer_id && item.reviewer_role_id !== ctx.role.id && ctx.role.key !== 'agency_admin') throw forbidden('This review waits for somebody in the role your agency named for it.');
+  if (item.reviewer_role_id && !item.reviewer_id && item.reviewer_role_id !== ctx.role.id && !hasRole(ctx, 'agency_admin')) throw forbidden('This review waits for somebody in the role your agency named for it.');
   if (decision === 'approved') { await assertSupervises(ctx, item.requested_by as string | null); await assertChecked(ctx, String(item.object), String(item.record_id), String(item.type)); }
   const recordId = String(item.record_id);
   if (item.type === 'cosign') return decision === 'approved' ? cosignNote(ctx, recordId, { comment }) : returnNote(ctx, recordId, comment!);

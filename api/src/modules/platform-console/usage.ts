@@ -1,6 +1,7 @@
 // Seats, limits and use. Every active staff account holds one seat of a type; limits are soft, so nobody is stopped by one: the overage is
 // shown and told. Meters are counts for a month, taken from the records, and name nobody.
 // Precedents: Salesforce company information (licenses used and left), Stripe meters and Atlassian billing (use against the plan).
+import { holdersOf } from '../../platform/by-role.js';
 import { query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -94,7 +95,7 @@ export async function measure(agencyId: string, only: Meter[] | null = null, mon
   if (month) return; for (const l of await query<{ meter: Meter; dim: string; max: string; warn_percent: number }>(`select meter, dim, max, warn_percent from pc_limit where agency_id = $1`, [agencyId])) {
     const [u] = await query<{ n: string }>(`select coalesce(sum(n), 0) as n from pc_usage where agency_id = $1 and meter = $2 and period = $3 and ($4 = '' or dim = $4)`, [agencyId, l.meter, period, l.dim]); const n = Number(u!.n); const max = Number(l.max); const level = n > max ? 'over' : n >= (max * l.warn_percent) / 100 ? 'near' : null; if (!level) continue;
     const made = await query(`insert into pc_usage_notice (agency_id, meter, dim, period, level, n, max, at) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning 1`, [agencyId, l.meter, l.dim, period, level, n, max, now()]); if (!made.length) continue; const what = `${METERS[l.meter][0]}: ${n} of ${max}`;
-    const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [agencyId]); const { notifyMany } = await import('../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title: level === 'over' ? 'Your agency is over a limit' : 'Your agency is close to a limit', body: `${what}. Nothing is stopped.`, link: '/setup/package' });
+    const people = await holdersOf(agencyId, 'agency_admin'); const { notifyMany } = await import('../messaging/notify.js'); await notifyMany(agencyId, people.map((p) => p.user_id), { kind: 'warning', title: level === 'over' ? 'Your agency is over a limit' : 'Your agency is close to a limit', body: `${what}. Nothing is stopped.`, link: '/setup/package' });
     if (level === 'over') await consoleAudit(null, { action: 'limit.over', area: 'usage', agencyId, target: l.meter, summary: `${a.name} is over its limit. ${what}.` });
   }
 }

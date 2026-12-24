@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { holdersOf } from '../../platform/by-role.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { badRequest } from '../../lib/errors.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
@@ -90,7 +91,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
   let saved = await askSignature(ctx, response, def, evaluation);
   const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
   const rules = rulesOf(form);
-  const usersOf = async (w: { user_id?: string; role?: string }) => (w.user_id ? [w.user_id] : (await query<{ user_id: string }>(`select m.user_id from staff_account m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active'`, [ctx.agency.id, w.role ?? ''])).map((r) => r.user_id));
+  const usersOf = async (w: { user_id?: string; role?: string }) => (w.user_id ? [w.user_id] : (await holdersOf(ctx.agency.id, w.role ?? '')).map((r) => r.user_id));
   const scope = { answers: evaluation.values, scores: evaluation.scores, ctx: {}, today: todayOf(ctx) };
   const told: string[] = [];
   for (const rule of rules.notify ?? []) if (testCondition(rule.when, scope)) told.push(...(await usersOf(rule)));

@@ -7,6 +7,7 @@
 //
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
+import { hasRole } from '../../platform/by-role.js';
 import { taskSeenSql } from './sensitive.js';
 import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
@@ -157,7 +158,7 @@ export function installMyTasks(): void {
 // ---------- team queues ----------
 
 const memberOf = (ids: unknown, userId: string) => Array.isArray(ids) && ids.includes(userId);
-export const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup.customize') || ctx.role.key === 'supervisor';
+export const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup.customize') || hasRole(ctx, 'supervisor');
 
 /** The queues I belong to (all of them for supervisors and admins), each with its open count, plus Unassigned. */
 export async function queuesFor(ctx: Ctx) {

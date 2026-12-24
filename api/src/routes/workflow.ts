@@ -1,5 +1,6 @@
 // Workflows, automation rules and approvals: everything the visual builder, the record page's
 // timeline, My Work and the supervisor's view need. The contract is written up in docs/api/workflow.md.
+import { hasRole } from '../platform/by-role.js';
 import '../modules/workflow/seed.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -367,7 +368,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const definition = await getDefinition(ctx.agency.id, body.definitionId);
     canEdit(ctx, definition.subject_object);
     await getRecord(ctx, definition.subject_object, body.recordId);
-    if (body.atStep && !ctx.can('setup.customize') && !(await agencySetup(ctx.agency.id)).settings.overrideRoles.includes(ctx.role.key)) throw forbidden('Only a supervisor can start a workflow part-way through.');
+    if (body.atStep && !ctx.can('setup.customize') && !hasRole(ctx, ...(await agencySetup(ctx.agency.id)).settings.overrideRoles)) throw forbidden('Only a supervisor can start a workflow part-way through.');
     const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started by hand.' });
     if (!result.started) throw badRequest(result.reason ?? 'The workflow could not be started.');
     await idle();

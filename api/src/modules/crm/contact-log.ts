@@ -1,6 +1,7 @@
 // One contact log for leads, contacts, organizations and opportunities (precedent: Salesforce "Log a Call", HubSpot activities).
 // A call says how it went and when to try again, one entry can belong to several records, and the date of the next step becomes the
 // follow-up of the record, which is a task. On a lead the entries are contact attempts, and become the member's when it is converted.
+import { hasRole } from '../../platform/by-role.js';
 import { heldAbout, sayHeld } from '../../platform/holds.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -31,7 +32,7 @@ export interface LogInput { type: string; subject?: string | null; body?: string
 
 /** Partner records, and leads that are organizations, are read by people without care access. */
 const isPartner = (object: string, record: RecordRow) => object !== 'lead' ? CRM_OBJECTS.includes(object) : record.type === 'partner';
-export const mayClear = async (ctx: Ctx) => ctx.can('compliance.manage') && (ctx.role.key === 'privacy_officer' || (await officerFor(ctx.agency.id)) === ctx.user.id);
+export const mayClear = async (ctx: Ctx) => ctx.can('compliance.manage') && (hasRole(ctx, 'privacy_officer') || (await officerFor(ctx.agency.id)) === ctx.user.id);
 const noteKey = (id: string) => `crm_note:${id}`;
 
 /** Before an entry is saved: what it may say, and which records it belongs to. Returns the marks to keep. */

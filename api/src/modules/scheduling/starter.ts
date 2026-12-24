@@ -23,9 +23,9 @@ export const STARTER_TYPES: Array<Record<string, unknown>> = [
 /** Gives every agency that has no appointment type the starter set. Returns how many agencies were set up. */
 export async function ensureStarterAppointmentTypes(): Promise<number> {
   // A starter type that still has its name gets its Spanish one, so that a Spanish reader does not meet English.
-  const named = await query<{ id: string }>(`select a.id from agency a where exists (select 1 from o_appointment_type t where t.agency_id = a.id and t.name = any($1::text[]) and coalesce(t.name_es, '') = '')`, [STARTER.map((t) => t.name)]);
+  const named = await query<{ id: string }>(`select a.id from agency a where exists (select 1 from o_appointment_type t where t.agency_id = a.id and t.name = any($1::text[]) and coalesce(t.name_es, '') = '')`, [STARTER_TYPES.map((t) => t.name)]);
   for (const agency of named) await inAgency(agency.id, async () => {
-    for (const t of STARTER) await query(`update o_appointment_type set name_es = $3 where agency_id = $1 and name = $2 and coalesce(name_es, '') = ''`, [agency.id, t.name, t.name_es]);
+    for (const t of STARTER_TYPES) await query(`update o_appointment_type set name_es = $3 where agency_id = $1 and name = $2 and coalesce(name_es, '') = ''`, [agency.id, t.name, t.name_es]);
   });
   const agencies = await query<{ id: string }>(`select a.id from agency a where a.status <> 'closed' and not exists (select 1 from o_appointment_type t where t.agency_id = a.id)`);
   for (const agency of agencies) await inAgency(agency.id, async () => {

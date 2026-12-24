@@ -1,6 +1,7 @@
 // Correcting a signed note (CLIN-078 to 080). The signed text is never edited. "Correct note" opens a new draft made from it, and the signed one
 // becomes Superseded when the new one is signed. "Entered in error" takes a note out of the chart, its counts and its files; it stays readable.
 // Precedent: Epic's note revision and "delete signed note" with a reason. The charge follows the note it stands on.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -51,7 +52,7 @@ defineAction({
 export async function settleCharge(ctx: Ctx, old: RecordRow, replacement: RecordRow | null, why: string): Promise<{ onClaim: string | null }> {
   const [line] = await query<{ id: string; number: string; claim_id: string | null; status: string }>(`select id, number, claim_id, status from o_service_line where agency_id = $1 and note_id = $2 and deleted_at is null and voided_at is null order by created_at desc limit 1`, [ctx.agency.id, old.id]); if (!line) return { onClaim: null };
   if (!line.claim_id) { const { voidChargeOfNote } = await import('../billing/lines.js'); await voidChargeOfNote(ctx, line.id, replacement ? `Replaced by the corrected note ${String(replacement.number)}` : `Note ${String(old.number)} was entered in error`, why); return { onClaim: null }; }
-  const [claim] = await query<{ number: string }>(`select number from o_claim where id = $1`, [line.claim_id]); const [biller] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'billing_specialist' and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [claim] = await query<{ number: string }>(`select number from o_claim where id = $1`, [line.claim_id]); const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist');
   await createTask(ctx, { subject: replacement ? `Compare claim ${claim?.number ?? ''} with the corrected note` : `Void or correct claim ${claim?.number ?? ''}: its note was entered in error`, assignee_id: biller?.user_id ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: old.member_id as string, episode_id: (old.episode_id as string | null) ?? null, source: 'Notes', source_key: `note:${old.id}:claim`, description: replacement ? `Note ${String(old.number)} was corrected by ${String(replacement.number)}. If the code, units, date or place changed, send a replacement claim.` : `Note ${String(old.number)}, behind charge ${line.number}, was entered in error.` });
   return { onClaim: line.id };
 }
@@ -77,7 +78,7 @@ export async function chargeOfCorrected(ctx: Ctx, note: RecordRow): Promise<stri
 export async function remindLateCosigns(ctx: Ctx, days: number | null): Promise<number> {
   if (!days) return 0;
   const late = await query<{ id: string; number: string; member_id: string; episode_id: string | null; cosigner_id: string | null; age: number }>(`select id, number, member_id, episode_id, cosigner_id, floor(extract(epoch from ($2::timestamptz - signed_at)) / 86400)::int as age from o_note where agency_id = $1 and deleted_at is null and status = 'pending_cosign' and signed_at < $2::timestamptz - make_interval(days => $3)`, [ctx.agency.id, now(), days]);
-  const [admin] = late.length ? await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]) : [];
+  const [admin] = late.length ? await holdersOf(ctx.agency.id, 'agency_admin') : [];
   for (const n of late) {
     const make = (who: string | null, step: string, subject: string) => createTask(ctx, { subject, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', member_id: n.member_id, episode_id: n.episode_id, source: 'Co-signature', source_key: `note:${n.id}:${step}` });
     await make(n.cosigner_id ?? admin?.user_id ?? null, 'cosign_late', `Co-sign note ${n.number}`); if (n.age >= days * 2 && admin) await make(admin.user_id, 'cosign_escalated', `Note ${n.number} has waited ${n.age} days for a co-signature`);
@@ -90,7 +91,7 @@ onRecordEvent(async ({ ctx, object, record, changes }) => { if (object === 'note
 export async function assertTraineeSupervised(ctx: Ctx): Promise<void> {
   if (!isTrainee(ctx)) return;
   const [s] = await query<{ ok: boolean }>(`select exists (select 1 from staff_account a join membership m on m.agency_id = a.agency_id and m.user_id = a.supervisor_user_id and m.status = 'active' where a.agency_id = $1 and a.user_id = $2 and a.supervisor_user_id is not null) as ok`, [ctx.agency.id, ctx.user.id]); if (s?.ok) return;
-  const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
   await createTask(ctx, { subject: `Assign a supervisor to ${ctx.user.name}`, assignee_id: admin?.user_id ?? null, due_date: agencyToday(ctx), priority: 'high', source: 'Supervision', source_key: `staff:${ctx.user.id}:supervisor` });
   throw badRequest('You have no supervisor on file, so you can’t start notes, forms or care plans about members. Your administrator has been asked to assign one.');
 }

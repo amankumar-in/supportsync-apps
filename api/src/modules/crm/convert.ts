@@ -1,5 +1,6 @@
 // Turning a lead into a member with a referral, or into an organization, contact and opportunity (precedent: Salesforce lead conversion).
 // Nothing is typed twice, what the person agreed to goes along, and a person or organization that is already on file is used again.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -110,7 +111,7 @@ async function toPartner(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record
 
 /** A possible duplicate nobody could settle at conversion. The task names the new record only; its page shows the candidates to whoever may see them. */
 export async function askSupervisor(ctx: Ctx, object: 'member' | 'organization', id: string): Promise<void> {
-  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'agency_admin') order by (r.key = 'supervisor') desc, m.created_at limit 1`, [ctx.agency.id]);
+  const [who] = await holdersOf(ctx.agency.id, ['supervisor', 'agency_admin']);
   await createTask(ctx, { subject: `Check a possible duplicate ${object}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
 }
 

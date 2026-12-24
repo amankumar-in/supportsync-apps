@@ -1,6 +1,7 @@
 // Working through charges: what a member's charge starts with, the diagnosis codes on file and where each comes from, steps on many
 // charges at once, services that share time, and the lists that show what is missing or was left out. Precedent: the charge review,
 // missing charge and claim hold worklists of ambulatory billing systems.
+import { holdersOf } from '../../platform/by-role.js';
 import { titleFor } from '../scheduling/access.js';
 import { programName, programNameSql } from '../../platform/program-name.js';
 import { z } from 'zod';
@@ -292,7 +293,7 @@ defineAction({
 export async function escalateHolds(ctx: Ctx): Promise<number> {
   const days = billingSettings(ctx).holdEscalationDays; if (!days) return 0;
   const old = (await rows<Row>(ctx, 'service_line', `t.status = 'held' and t.hold_escalated_at is null and t.held_at is not null and agency_day(t.agency_id, t.held_at) < $2::date`, [addDays(today(ctx), -days)])).filter((l) => calendarDaysBetween(String(l.service_date), today(ctx)) >= 0); if (!old.length) return 0;
-  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [ctx.agency.id]);
+  const people = await holdersOf(ctx.agency.id, 'supervisor');
   for (const p of people) await notify(ctx.agency.id, p.user_id, { title: `${count(old.length, 'charge')} on hold for more than ${count(days, 'day')}`, body: 'Each hold names who fixes it.', link: '/billing/charges?tab=held&sort=held_at', kind: 'action' });
   await query(`update o_service_line set hold_escalated_at = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, old.map((l) => l.id), now()]);
   return old.length;
@@ -307,7 +308,7 @@ export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
   const { codeOn, RELEASE } = await import('../clinical/icd10.js'); const next = `${year}-10-01`;
   const used = await query<{ code: string }>(`select distinct unnest(array[diagnosis_1, diagnosis_2, diagnosis_3, diagnosis_4]) as code from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2::date`, [ctx.agency.id, addDays(day, -180)]);
   const ending: string[] = []; for (const { code } of used) if (code) { const known = await codeOn(code, next); if (known?.valid_to && known.valid_to < next) ending.push(known.code); }
-  const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+  const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
   await createTask(ctx, { subject: `Prepare for the new diagnosis codes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. In place now: ${RELEASE}. ${ending.length ? `Codes in use that end: ${ending.sort().join(', ')}. Choose the code that follows for each.` : 'No code used in the last 180 days ends in the release in place.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
   return true;
 }

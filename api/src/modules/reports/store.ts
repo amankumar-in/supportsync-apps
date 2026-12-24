@@ -1,6 +1,7 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
+import { hasRole } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
@@ -314,15 +315,15 @@ export async function deleteDashboard(ctx: Ctx, id: string): Promise<void> {
 /** The dashboard a person lands on: the one they pinned, else their role's. */
 export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
   const params: unknown[] = [ctx.agency.id];
-  const visible = visibleSql(ctx, params, 'd');
+  const visible = visibleSql(ctx, params, 'd'); params.push([ctx.role.key, ctx.role.based_on].filter(Boolean));
   const rows = await query<DashboardRow & { rank: number }>(
-    `select d.*, case when h.dashboard_id is not null then 0 when $3 = any(d.default_roles) then 1 when d.library_key = 'home_general' then 2 else 3 end as rank
+    `select d.*, case when h.dashboard_id is not null then 0 when d.default_roles && $${params.length}::text[] then 1 when d.library_key = 'home_general' then 2 else 3 end as rank
        from dashboard d left join report_home h on h.agency_id = d.agency_id and h.dashboard_id = d.id and h.user_id = $2
       where d.agency_id = $1 and d.deleted_at is null and d.archived_at is null and ${visible} order by rank, d.created_at limit 1`,
     params,
   );
   // The general overview is nobody's home: roles without a dashboard of their own work from what waits for them (home/waiting.ts), and so does the privacy officer.
-  const board = rows[0]; if (!board || board.rank > 1 || (board.rank === 1 && board.library_key === 'home_executive' && ctx.role.key === 'privacy_officer')) return null;
+  const board = rows[0]; if (!board || board.rank > 1 || (board.rank === 1 && board.library_key === 'home_executive' && hasRole(ctx, 'privacy_officer'))) return null;
   return board;
 }
 
