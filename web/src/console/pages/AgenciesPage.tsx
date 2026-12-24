@@ -40,7 +40,7 @@ export function AgenciesPage() {
                 { title: 'Status', render: (_, a) => <Tag tone={toneOf(STATUS[a.status]?.[1])}>{STATUS[a.status]?.[0] ?? a.status}</Tag> },
                 { title: 'Package', render: (_, a) => options?.packages.find((p) => p.key === a.package)?.name ?? '' },
                 { title: 'Staff', dataIndex: 'staff', align: 'right', sorter: (a, b) => a.staff - b.staff }, { title: 'Members', dataIndex: 'members', align: 'right', sorter: (a, b) => a.members - b.members },
-                { title: 'Live health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
+                { title: 'Active health plans', align: 'right', render: (_, a) => (a.cells ? `${a.live} of ${a.cells}` : '') },
                 { title: 'Ends', render: (_, a) => formatDate(a.ends_on) },
                 { title: 'Last activity', sorter: (a, b) => (a.last_seen ?? '').localeCompare(b.last_seen ?? ''), render: (_, a) => (a.last_seen ? formatDateTime(a.last_seen) : '') },
               ]} />

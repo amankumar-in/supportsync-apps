@@ -150,7 +150,7 @@ function QuestionDrawer({ value, d, onClose }: { value: Question | null; d: Setu
       <Problem error={problem} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={value ? { ...value, options: value.options?.map((o) => o.label) ?? [] } : { section: d.sections[0], type: 'text', required: true, blocksGoLive: false }}>
         <Form.Item name="text" label="Question" rules={[{ required: true, whitespace: true, message: 'Question is required.' }]}><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
-        <Form.Item name="why" label="Why it is asked"><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
+        <Form.Item name="why" label="Reason for asking"><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
         {!standard && <>
           <Form.Item name="section" label="Section" required><Select options={d.sections.map((s) => ({ value: s, label: s }))} /></Form.Item>
           <Form.Item name="type" label="Answer" required><Select options={d.types.filter((t) => t !== 'table').map((t) => ({ value: t, label: TYPES[t] }))} /></Form.Item>
