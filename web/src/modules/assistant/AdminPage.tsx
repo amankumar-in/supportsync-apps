@@ -13,8 +13,8 @@ import { LoadError } from '../clinical/shared';
 import '../../styles/assistant.css';
 
 interface Settings { on: boolean; roles_off: string[]; monthly_tokens: number }
-interface Setup { settings: Settings; problem: string | null; used: number; roles: Array<{ key: string; name: string }>; people: Array<{ name: string | null; tokens: number; requests: number }>; provider: { name: string; model: string; region: string; approvedForMemberData: boolean }; fictional_only: boolean }
-interface Run { id: string; person: string | null; started_at: string; ended_at: string | null; status: string; kind: string | null; model: string | null; tokens: number; steps: Array<{ title: string; effect: string; status: string; at: string }> }
+interface Setup { settings: Settings; problem: string | null; used: number; roles: Array<{ key: string; name: string }>; people: Array<{ name: string | null; tokens: number; requests: number }>; features: Array<{ name: string; tokens: number; requests: number }>; provider: { name: string; model: string; region: string; approvedForMemberData: boolean }; fictional_only: boolean }
+interface Run { id: string; person: string | null; started_at: string; ended_at: string | null; status: string; used_for: string; model: string | null; tokens: number; steps: Array<{ title: string; effect: string; status: string; at: string }> }
 
 const millions = (n: number) => `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} million`;
 const RUN: Record<string, { label: string; color?: string }> = { done: { label: 'Answered' }, asked: { label: 'Asked a question' }, waiting: { label: 'Awaiting confirmation' }, stopped: { label: 'Stopped', color: 'gold' }, failed: { label: 'Failed', color: 'red' }, running: { label: 'Working', color: 'blue' } };
@@ -50,7 +50,8 @@ function SettingsTab() {
         {!data.provider.approvedForMemberData && <Typography.Paragraph type="secondary" className="as-note">Without an agreement, the assistant works only for agencies that hold fictional records.</Typography.Paragraph>}
         <Typography.Paragraph type="secondary" className="as-note">Restricted records and Social Security numbers are never sent.</Typography.Paragraph>
       </Card>
-      {data.people.length > 0 && <Card title="Use this month"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
+      {data.features.length > 0 && <Card title="Use this month by feature" className="ss-gap-bottom"><DataTable opens={null} size="small" rowKey="name" dataSource={data.features} pagination={false} columns={[{ title: 'Feature', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
+      {data.people.length > 0 && <Card title="Use this month by staff"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
     </div>
   );
 }
@@ -78,7 +79,7 @@ function ActivityTab() {
       <DataTable<Run>
         opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.steps.length > 0, expandedRowRender: (r) => <ul className="as-steps">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul> }}
-        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', render: (_, r) => (!r.kind ? 'Chat' : r.kind.startsWith('draft_') ? 'Prepared draft' : r.kind === 'report_text' ? 'Required report' : 'Write with AI') }, { title: 'Result', render: (_, r) => <Tag color={RUN[r.status]?.color} variant="filled">{RUN[r.status]?.label ?? r.status}</Tag> }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }, { title: 'Steps', align: 'right', render: (_, r) => r.steps.length || '' }, { title: 'Model', dataIndex: 'model' }]}
+        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', dataIndex: 'used_for' }, { title: 'Result', render: (_, r) => <Tag color={RUN[r.status]?.color} variant="filled">{RUN[r.status]?.label ?? r.status}</Tag> }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }, { title: 'Steps', align: 'right', render: (_, r) => r.steps.length || '' }, { title: 'Model', dataIndex: 'model' }]}
       />
     </>
   );

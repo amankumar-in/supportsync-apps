@@ -5,6 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 import { agencyToday, addDays } from '../../lib/agency-date.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
+import { pausedMembers } from './gate.js';
 import { listRecords } from '../../platform/engine.js';
 import { closedToAi, generate, readerOf } from './generate.js';
 import { aiSettings } from './settings.js';
@@ -27,7 +28,8 @@ defineAction({
   run: async (ctx, i) => closedToAi(async () => {
     if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.');
     const reader = readerOf(ctx); const who = i.purpose === 'handover' && i.user_id ? i.user_id : ctx.user.id; const today = agencyToday(ctx);
-    const rows = (await tasksDue(reader, who, i.purpose === 'first' ? today : addDays(today, 14))).slice(0, i.purpose === 'first' ? 8 : 30);
+    const due = await tasksDue(reader, who, i.purpose === 'first' ? today : addDays(today, 14)); const paused = await pausedMembers(ctx.agency.id, due.flatMap((t) => (t.member_id ? [String(t.member_id)] : [])), 'writing');
+    const rows = due.filter((t) => !paused.has(String(t.member_id))).slice(0, i.purpose === 'first' ? 8 : 30);
     if (!rows.length) throw badRequest(i.purpose === 'first' ? 'Nothing is late or due today.' : 'No task is late or due in the next two weeks.');
     const data = { today, tasks: rows.map((t, k) => ({ task: `T${k + 1}`, subject: t.subject, due: t.due_date ?? null, late: Boolean(t.due_date) && String(t.due_date).slice(0, 10) < today, priority: t.priority ?? 'normal', waiting: t.status === 'waiting', deadline_rests_on: t.deadline_label ?? null, details: String(t.description ?? '').slice(0, 300) })) };
     const r = await generate(reader, {

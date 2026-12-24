@@ -13,6 +13,7 @@ import { complete, processor, ProviderError, type ChatMessage } from '../assista
 import { CLOSED_TO_ASSISTANT } from '../assistant/scope.js';
 import { assertAssistant } from '../assistant/settings.js';
 import { forModel } from '../assistant/tools.js';
+import { assertAiOn, assertMembersOn, featureOf, noting } from './gate.js';
 import { GENDERED, noDashes } from '../assistant/wording.js';
 
 registerDdl(`alter table assistant_run alter column conversation_id drop not null`, `alter table assistant_run add column if not exists kind text`);
@@ -24,7 +25,7 @@ export function readerOf(ctx: Ctx): Ctx { const permissions = new Set([...ctx.pe
  *  While such records are open on the screen, the words typed or shown there may be theirs, so nothing is sent at all. `generate` refuses to work outside of this. */
 export async function closedToAi<T>(run: () => Promise<T>): Promise<T> {
   if (openedTags()) throw forbidden('Restricted records are open on this screen, and they are never sent to the AI. Close them first, or write this yourself.');
-  return closedTags(run);
+  return noting(() => closedTags(run));
 }
 
 const RULES = `You write for staff of a California community care agency inside their health record system.
@@ -45,13 +46,13 @@ const LIMIT = 60_000;
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
 export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal }): Promise<T> {
   const scope = scopeNow(); if (scope && tagsOf(scope) !== '') throw new Error('An AI place reads its records inside closedToAi()');
-  await assertAssistant(ctx); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
+  await assertAssistant(ctx); const feature = featureOf(i.kind); await assertAiOn(ctx.agency.id, feature); await assertMembersOn(ctx.agency.id, feature); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
   const messages: ChatMessage[] = [{ role: 'system', content: RULES }, { role: 'user', content: `${i.task}\n\nAnswer in this form:\n${i.form}\n\nData from the app:\n${data}` }];
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, kind, started_at) values ($1, null, $2, $3, 'running', $4, $5, $6) returning id`, [ctx.agency.id, ctx.user.id, ctx.role.key, 'ai-1', i.kind, now()]);
   const used = { input: 0, cached: 0, output: 0 }; let model = processor().model; let status = 'failed'; let error: string | null = null;
   try {
     for (let turn = 0; ; turn += 1) {
-      const reply = await complete({ agencyId: ctx.agency.id, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
+      const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
       try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = i.check?.(p.data) ?? []; if (!i.material.pronouns && GENDERED.test(JSON.stringify(p.data))) wrong.push('It has she, her, he, his, Ms. or Mr. The record does not hold the pronouns. Write the name or "they".'); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
       if (!wrong.length && value !== null) { status = 'done'; return value; }
