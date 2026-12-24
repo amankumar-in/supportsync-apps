@@ -2,7 +2,7 @@
 // who has it on, the sign-in history of every attempt, and signing a person out everywhere or resetting
 // their two-step verification.
 import { Stopped } from '../../platform/Stopped';
-import { LogoutOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { LogoutOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { Link, useSearchParams } from 'react-router';

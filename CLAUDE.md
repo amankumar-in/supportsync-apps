@@ -216,6 +216,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 ## Packages, off switches and sending
 - What an agency bought is applied once per request (`platform-console/holdings.ts`): a permission of a module it does not hold is taken out of the person's access. Each new record type, named
   permission and route area belongs to one module there, or to the floor that is never taken away (records requests, incidents, grievances, holds, the audit trail, the export). A test checks each.
+- A demo or trial agency works like any other inside: any name, any file, any import (people show it to customers). What it never does is send anything out (`outside.ts`).
+  An ended module is hidden after the days the contract gives (`graceDays` on the agency); with none recorded it stays readable. The nightly checks read each agency's export back against its records and rerun the tests of stored plan forms (`health.ts`).
 - A module that ends has two states. While work that the agency must finish by law or contract is open (`duty` in `endings.ts`), it can be finished and nothing new starts (`closing`); after that its
   records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
 - Background work is set with `every(…)` or `once(…)` (`lib/jobs.ts`), never with a timer of its own: it starts only when the tables of a new version are done.

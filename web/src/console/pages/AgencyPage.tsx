@@ -1,6 +1,6 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
 import { fetchBytes, saveBytes } from '../../modules/documents/api';
-import { Alert, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Tabs, Typography, Popconfirm } from 'antd';
+import { Alert, Button, Card, Col, Descriptions, Form, Input, InputNumber, Modal, Row, Select, Space, Tabs, Typography, Popconfirm } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, setDisplayTimeZone } from '../../lib/format';
@@ -31,7 +31,7 @@ import { zoneName } from '../../modules/calendar/time';
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
   emailHeld: boolean;
-  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
+  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn' | 'textVendorSignedOn' | 'textRegisteredOn' | 'textReviewedOn' | 'emailVendorSignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; graceDays: number | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
   counts: { staff: number; members: number; claims: number; message_templates: number; document_templates: number };
@@ -135,11 +135,12 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : dialog === 'agreements' ? { baaReference: d.info.baaReference ?? '', ...a } : dialog === 'status' ? { status: d.agency.status } : {}}>
+        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', endsOn: d.info.trialEndsOn ?? '', graceDays: d.info.graceDays } : dialog === 'agreements' ? { baaReference: d.info.baaReference ?? '', ...a } : dialog === 'status' ? { status: d.agency.status } : {}}>
           {dialog === 'edit' && <>
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="kind" label="Type" required><Select options={options?.kinds} /></Form.Item>
             <Form.Item name="orderReference" label="Signed order reference"><Input maxLength={200} /></Form.Item>
+            <Form.Item name="graceDays" label="Days an ended package stays readable" extra="Not confirmed. Use what the contract says. Empty: it stays readable."><InputNumber min={0} max={3650} precision={0} className="ss-full" /></Form.Item>
             <Form.Item name="endsOn" label="End date"><DayInput /></Form.Item>
             <Form.Item name="reason" label="Reason for the change" dependencies={['kind']} rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
           </>}
