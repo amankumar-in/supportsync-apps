@@ -38,6 +38,10 @@ describe('emails made of parts', () => {
     const m = await eachWord(mailIn('en', 'For your member', 'Hello member', { kind: 'facts', facts: [{ label: 'member', value: 'member 7' }] }, false, button('Open member', `${base}/member`)), async (w) => w.replace('member', 'client'));
     expect(m.title).toBe('For your client'); expect(mailText(m)).toBe(`Hello client\n\nclient: member 7\n\nOpen client: ${base}/member`);
   });
+  it('writes the agency’s phone line in the language of the email', () => {
+    const a = agency({ phone: '+18055550123' }); const of = (lang: 'en' | 'es') => { const m = mailIn(lang, 'Hola', 'Hola'); return foot(emailHtml(a, mailText(m), base, { mail: m })); };
+    expect(of('es')).toContain('Teléfono (805)'); expect(of('en')).toContain('Phone (805)');
+  });
   it('puts two calendars on offer without details of the visit', () => {
     const cal = calendarLinks({ title: 'Appointment', start: new Date('2026-12-28T18:00:00Z'), end: new Date('2026-12-28T18:30:00Z'), file: null }); const links = JSON.stringify(cal); expect(links).toContain('calendar.google.com'); expect(links).toContain('outlook'); expect(links).toContain('Appointment');
   });

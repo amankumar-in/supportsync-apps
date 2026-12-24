@@ -156,7 +156,7 @@ export async function sendDigests(): Promise<number> {
     // By area, as the settings group them: which of thirty kinds it was stands in the list that the button opens.
     const areas = new Map<string, number>(); for (const l of lines) areas.set(l.group, (areas.get(l.group) ?? 0) + l.count);
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: [...areas].map(([text, n]) => ({ side: String(n), text })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
+      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: [...areas].sort(([a], [b]) => Number(a === 'Everything else') - Number(b === 'Everything else')).map(([text, n]) => ({ side: String(n), text })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
     sent += 1;
   });
   return sent;
