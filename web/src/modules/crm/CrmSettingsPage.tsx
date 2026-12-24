@@ -1,18 +1,26 @@
 // Admin › CRM settings: how fast leads are answered, when partner agreements are renewed, how long closed leads are kept, and who gets the leads.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
+import { Checkbox, App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { useMeta } from '../../lib/meta';
+import { isCompany, useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
 import '../../styles/crm.css';
 
+/** Kept by SupportSync in the server; no setting reaches them (SCRM-187). */
+const LOCKED_RULES: Array<[rule: string, source: string]> = [
+  ['A number that stands for 1 to 10 people is not shown.', 'DHCS Data De-Identification Guidelines, version 2.2, December 2022'],
+  ['A member’s records leave the agency only with a consent or another legal basis, and each send is logged.', '45 CFR 164.528 and 42 CFR 2.32'],
+  ['Texts without a written agreement: at most 1 a day and 3 a week.', '47 CFR 64.1200(a)(9)(iv)'],
+  ['Campaigns and outreach groups hold leads and contacts, never members.', 'SupportSync'],
+];
+
 interface Rule { source?: string | null; priority?: string | null; hours: number | null }
-interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null; intake_email: string | null }
+interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null; renewal_days?: number | null; referrer_updates?: boolean; intake_email: string | null }
 interface Share { user_id: string; name: string; given: number; open: number }
 
 export function CrmSettingsPage() {
@@ -24,7 +32,7 @@ export function CrmSettingsPage() {
 }
 
 function SettingsForm({ start }: { start: Settings }) {
-  const { picklist } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [s, setS] = useState(start); const [changed, setChanged] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { picklist, meta } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [s, setS] = useState(start); const [changed, setChanged] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const shares = useQuery({ queryKey: ['crm-shares'], queryFn: () => api<{ people: Share[] }>('/api/actions/get_lead_distribution', { json: {} }) });
   const set = (patch: Partial<Settings>) => { setS({ ...s, ...patch }); setChanged(true); }; const options = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const rule = (i: number, patch: Partial<Rule>) => set({ response_rules: s.response_rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
@@ -55,6 +63,16 @@ function SettingsForm({ start }: { start: Settings }) {
             </div>
           </Form.Item>
         </Section>
+        {isCompany(meta) && (
+          <Section title="Renewals">
+            <Form.Item label="Open the renewal this long before a term ends" htmlFor="renewal"><InputNumber id="renewal" min={1} max={365} value={s.renewal_days ?? null} suffix="days" placeholder="At start" onChange={(v) => set({ renewal_days: v })} /></Form.Item>
+          </Section>
+        )}
+        <Section title="Rules that cannot be turned off">
+          <dl className="crm-locked">
+            {LOCKED_RULES.map(([rule, source]) => <div key={rule}><dt>{rule}</dt><dd>{source}</dd></div>)}
+          </dl>
+        </Section>
         <Section title="Leads by email">
           <Form.Item label="Intake email address" htmlFor="intake"><Input id="intake" className="crm-short" type="email" maxLength={120} placeholder="None" value={s.intake_email ?? ''} onChange={(e) => set({ intake_email: e.target.value.trim() || null })} /></Form.Item>
         </Section>
@@ -62,6 +80,7 @@ function SettingsForm({ start }: { start: Settings }) {
           <Form.Item label="Renewal task before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>
         </Section>
         <Section title="Closed leads">
+          <Form.Item><Checkbox checked={Boolean(s.referrer_updates)} onChange={(e) => set({ referrer_updates: e.target.checked })}>Staff can send referrers the status of their referral</Checkbox></Form.Item>
           <Form.Item label="Personal details of people who did not become members"><Choose label="Personal details" value={s.closed_lead_months === null ? 'keep' : 'remove'} onChange={(v) => set({ closed_lead_months: v === 'keep' ? null : 24 })} options={[{ value: 'keep', label: 'Keep' }, { value: 'remove', label: 'Remove after a time' }]} /></Form.Item>
           {s.closed_lead_months !== null && <Form.Item label="Remove after" htmlFor="months"><InputNumber id="months" min={1} max={240} value={s.closed_lead_months} suffix="months" onChange={(v) => set({ closed_lead_months: v ?? 24 })} /></Form.Item>}
         </Section>

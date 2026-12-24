@@ -28,6 +28,22 @@ export async function addDemoStaff(agencyId: string, roles: Record<string, strin
   return ids;
 }
 
+/** Fictional staff with everything clearance asks for on file. Safe to run again. */
+export async function clearDemoStaff(ctx: Ctx, userIds: string[]): Promise<void> {
+  const today = agencyToday(ctx); const system = { system: true, skipHooks: true, incomplete: true };
+  const put = (object: string, data: Record<string, unknown>) => createRecord(ctx, object, data, system);
+  let [course] = await query<{ id: string }>(`select id from o_training_course where agency_id = $1 and category = 'hipaa_privacy_and_security' and deleted_at is null limit 1`, [ctx.agency.id]);
+  course ??= { id: String((await put('training_course', { title: 'ZZTEST HIPAA privacy and security', category: 'hipaa_privacy_and_security', status: 'active' })).id) };
+  for (const userId of userIds) {
+    if ((await query(`select 1 from o_staff_credential where agency_id = $1 and user_id = $2 and type = 'background_check' and deleted_at is null`, [ctx.agency.id, userId])).length) continue;
+    for (const [type, name] of [['background_check', 'Background check'], ['fingerprint_clearance', 'Fingerprint clearance'], ['tb_test', 'TB test'], ['professional_license', 'ZZTEST license'], ['confidentiality_agreement', 'Confidentiality agreement']] as const) {
+      await put('staff_credential', { subject: 'staff', user_id: userId, type, name, verification_status: 'verified', expiry_date: addDays(today, 300), ...(type === 'background_check' ? { cleared_to_start: true } : {}) });
+    }
+    for (const list of ['oig_leie', 'sam', 'medi_cal_suspended']) await put('exclusion_screening', { user_id: userId, list, checked_on: today, result: 'clear' });
+    await put('training_completion', { user_id: userId, course_id: course.id, completed_on: today, status: 'verified' });
+  }
+}
+
 export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Promise<{ members: string[] }> {
   const today = agencyToday(ctx);
   const day = (n: number) => addDays(today, n);
@@ -59,7 +75,7 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
   // Community Supports are given only under a contract that names the service, so the demo program gets one.
   if (housing) {
     const terms = await make('payer_contract', { name: 'CenCal Community Supports (demo terms, not confirmed)', payer_id: cencal.id, program_id: housing.id, billing_provider_id: provider.id, effective_from: yearStart, status: 'active' });
-    await make('program_service', { service: 'housing_navigation', payer_id: cencal.id, mode: 'direct', counties: ['santa_barbara'], contract_id: terms.id, contract_evidence: 'Demo contract, exhibit A (fictional)', effective_from: yearStart });
+    await make('program_service', { service: 'housing_navigation', payer_id: cencal.id, mode: 'direct', counties: ['santa_barbara'], contract_id: terms.id, contract_evidence: 'Demo contract, exhibit A (fictional)', approval_reference: 'Demo approval 1 (fictional)', effective_from: yearStart });
   }
   const rates: Array<[string, string, string | null, string, string, boolean, boolean, number]> = [
     ['G9008', 'U1', null, 'ECM in person, clinical staff', 'clinical', false, false, 0], ['G9008', 'U1', 'GQ', 'ECM phone or telehealth, clinical staff', 'clinical', true, false, 0],

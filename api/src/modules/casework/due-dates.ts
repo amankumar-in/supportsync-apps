@@ -47,8 +47,8 @@ export async function dueDatesFor(ctx: Ctx, episode: RecordRow): Promise<DueDate
   if (!clocks.length) return { dates: {}, why: 'The plan’s workflow has no deadline for this', authorization };
   if (!authorization) return { dates: {}, why: 'No approved services authorization', authorization };
   if (!authorization.decision_on) return { dates: {}, why: `${authorization.number} has no decision date`, authorization };
-  const [{ computeDeadline }, { agencySetup }] = await Promise.all([import('../workflow/deadlines.js'), import('../workflow/store.js')]);
-  const setup = await agencySetup(ctx.agency.id);
+  const [{ computeDeadline }, { planCalendar }] = await Promise.all([import('../workflow/deadlines.js'), import('../clinical/plan-contact.js')]);
+  const setup = await planCalendar(ctx.agency.id, episode.payer_id as string | null);
   const dates: DueDates['dates'] = {};
   for (const c of clocks) {
     const due = computeDeadline({ amount: c.amount, unit: c.unit, direction: c.direction, roll: c.roll ?? 'none' }, authorization.decision_on, setup.calendar, ctx.agency.timezone);
@@ -59,8 +59,8 @@ export async function dueDatesFor(ctx: Ctx, episode: RecordRow): Promise<DueDate
 
 /** When the care plan is due after a renewal, from the plan's own care plan clock. Null when the plan published none. */
 export async function renewedPlanDue(ctx: Ctx, episode: RecordRow, decided: string | null): Promise<string | null> {
-  if (!decided) return null; const clock = (await clocksFor(ctx.agency.id, episode)).find((c) => c.key === 'care_plan_due'); if (!clock) return null; const [{ computeDeadline }, { agencySetup }] = await Promise.all([import('../workflow/deadlines.js'), import('../workflow/store.js')]);
-  return computeDeadline({ amount: clock.amount, unit: clock.unit, direction: clock.direction, roll: clock.roll ?? 'none' }, decided, (await agencySetup(ctx.agency.id)).calendar, ctx.agency.timezone)?.date ?? null;
+  if (!decided) return null; const clock = (await clocksFor(ctx.agency.id, episode)).find((c) => c.key === 'care_plan_due'); if (!clock) return null; const [{ computeDeadline }, { planCalendar }] = await Promise.all([import('../workflow/deadlines.js'), import('../clinical/plan-contact.js')]);
+  return computeDeadline({ amount: clock.amount, unit: clock.unit, direction: clock.direction, roll: clock.roll ?? 'none' }, decided, (await planCalendar(ctx.agency.id, episode.payer_id as string | null)).calendar, ctx.agency.timezone)?.date ?? null;
 }
 /** The source of the two clocks, as the workflow names it, for the label beside each date. */
 export async function clockSources(agencyId: string, episode: RecordRow): Promise<Partial<Record<ClockKey, { label: string; text: string; /** Somebody at the agency wrote down where they confirmed it. */ checked: boolean }>>> { return Object.fromEntries((await clocksFor(agencyId, episode)).map((c) => [c.key, { label: c.label, text: c.text ?? '', checked: Boolean((c as { confirmationNote?: string | null }).confirmationNote?.trim()) }])); }

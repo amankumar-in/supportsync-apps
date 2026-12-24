@@ -80,6 +80,12 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
       const [mine] = await scope.inAgency(B.id, () => db.query<{ n: number }>(`select count(*)::int as n from "${name}" where agency_id is distinct from $1${name === 'plan_form_blank' ? ' and agency_id is not null' : ''}`, [B.id])); expect(mine!.n, name).toBe(0);
       theirs += (await db.query<{ n: number }>(`select count(*)::int as n from "${name}" where agency_id = $1`, [A.id]))[0]!.n;
     }
+    // A publisher's blank form is kept once for everyone: an agency's own request writes it, and every agency reads it.
+    const { storeBlank } = await import('../../src/modules/planforms/blanks.js'); const { createHash } = await import('node:crypto');
+    const bytes = Buffer.from('%PDF-1.7 ZZTEST blank'); const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await scope.inAgency(B.id, () => storeBlank({ key: 'zztest' } as never, { id: 'zztest', sha256, title: 'ZZTEST form', number: '' } as never, bytes, 'ZZTEST'));
+    expect(await scope.inAgency(A.id, () => db.query(`select sha256 from plan_form_blank where form_set = 'zztest'`))).toEqual([{ sha256 }]);
+    await db.query(`delete from plan_form_blank where form_set = 'zztest'`);
     expect(theirs).toBeGreaterThan(50); expect((await scope.inAgency(B.id, () => db.query(`select id from agency`))).map((r) => r.id)).toEqual([B.id]);
   });
   it('refuses to add, change, move or delete a row of another agency', async () => {

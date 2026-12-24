@@ -63,19 +63,19 @@ export interface StayFacts { path: Path; discharge: string | null; contactOn: st
 export function stayClocks(f: StayFacts): Clock[] {
   const lower = f.path === 'lower';
   const contact = lower
-    ? clock('contact', 'Contact with the member', f.discharge, f.agencyContactDays, f.contactOn, f.today, false, 'The agency’s own target')
+    ? clock('contact', 'Contact with the member', f.discharge, f.agencyContactDays, f.contactOn, f.today, false, 'Agency goal')
     : clock('contact', 'Live contact with the member', f.discharge, 7, f.contactOn, f.today);
   const visit = clock('visit', lower ? 'Completed ambulatory visit' : 'Completed provider follow-up visit', f.discharge, lower ? 30 : 7, f.visitOn, f.today);
   const list = [contact, ...(lower ? [clock('checkpoint', 'Visit checkpoint', f.discharge, 14, f.visitOn, f.today, false, 'Encouraged, not required')] : []),
     f.movedTo && !f.visitOn ? { ...visit, state: 'moved' as const, note: `Counts from the later discharge, ${f.movedTo}` } : visit];
-  const support = clock('support', 'Support continues at least until', f.discharge, 30, null, f.today);
+  const support = clock('support', 'Earliest end of support', f.discharge, 30, null, f.today);
   return [...list, { ...support, done: f.closedOn, state: !support.due ? 'waiting' : f.closedOn ? 'met' : 'due' }];
 }
 /** A second high-risk discharge within 7 days: the provider visit counts from the last one. */
 export const movesVisit = (first: string, second: string): boolean => second >= first && daysBetween(first, second) <= 7;
 
 export interface PregnancyFacts { path: Path; identifiedOn: string; dueDate: string | null; endedOn: string | null; contactOn: string | null; closedOn: string | null; laterDischarge: string | null; today: string }
-export interface PregnancyClock { key: 'start' | 'contact' | 'support'; label: string; due: string | null; done: string | null; state: ClockState; required: boolean; note: string | null }
+export interface PregnancyClock { key: 'start' | 'contact' | 'support' | 'plan'; label: string; due: string | null; done: string | null; state: ClockState; required: boolean; note: string | null }
 /** The third trimester starts at 28 weeks: 84 days before the estimated due date (40 weeks). */
 export const thirdTrimester = (dueDate: string): string => addDays(dueDate, -84);
 export function pregnancyClocks(f: PregnancyFacts & { startedOn: string | null }): PregnancyClock[] {
@@ -89,7 +89,7 @@ export function pregnancyClocks(f: PregnancyFacts & { startedOn: string | null }
   return [
     { key: 'start', label: 'Support started', due: startDue, done: f.startedOn, state: as(startDue, f.startedOn), required: true, note: moderate && !f.dueDate && !f.endedOn ? 'Enter the estimated due date' : null },
     { key: 'contact', label: 'Live contact after the pregnancy ended', due: contactDue, done: f.contactOn, state: as(contactDue, f.contactOn), required: true, note: null },
-    { key: 'support', label: 'Support continues at least until', due: support, done: f.closedOn, state: !support ? 'waiting' : f.closedOn ? 'met' : 'due', required: true, note: null },
+    { key: 'support', label: 'Earliest end of support', due: support, done: f.closedOn, state: !support ? 'waiting' : f.closedOn ? 'met' : 'due', required: true, note: null },
   ];
 }
 /** The pregnancy pathway covers the 12 months after the pregnancy ended. */
@@ -109,10 +109,10 @@ export const BIRTH_SUPPORTS: Support[] = [
   { key: 'ecm', label: 'Enhanced Care Management' }, { key: 'community_supports', label: 'Community Supports' }, { key: 'chw', label: 'Community health worker services' }, { key: 'family_leave', label: 'Paid family leave' }, { key: 'home_visiting', label: 'Home visiting', group: 'private' },
   { key: 'parenting', label: 'Parenting support', group: 'private' }, { key: 'infant_coverage', label: 'Infant health coverage', group: 'infant' }, { key: 'infant_wic', label: 'Infant WIC and formula', group: 'infant' }, { key: 'bh', label: 'Behavioral health' }, { key: 'dyadic', label: 'Dyadic services', group: 'private' },
 ];
-export type SupportStatus = 'needed' | 'arranged' | 'received' | 'declined' | 'not_needed';
+export type SupportStatus = 'needed' | 'offered' | 'arranged' | 'received' | 'declined' | 'unavailable' | 'alternative' | 'not_needed';
 export interface SupportLine { key: string; status: SupportStatus; detail: string | null; on: string; by: string; referral_id?: string | null }
 /** Settled means that nobody has to do anything more about it. */
-export const settled = (s?: Pick<SupportLine, 'status'> | null): boolean => Boolean(s && ['received', 'declined', 'not_needed'].includes(s.status));
+export const settled = (s?: Pick<SupportLine, 'status'> | null): boolean => Boolean(s && ['received', 'declined', 'unavailable', 'alternative', 'not_needed'].includes(s.status));
 
 /** What counts as reaching the member. An attempt, a voicemail, a text or a booking never does. */
 export const LIVE = ['member', 'representative'];

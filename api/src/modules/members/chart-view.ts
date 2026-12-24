@@ -1,6 +1,5 @@
-// Search inside one member's chart, and who opened that chart. Precedents: Epic Chart Search (one box over notes, forms and files, with the words around
-// each hit) and the FairWarning access report (a person, a role, a time, what was opened).
-// Both answer only with what the person asking may open. Nothing is counted that is not shown.
+// Search inside one member's chart. Precedent: Epic Chart Search (one box over notes, forms and files, with the words around each hit).
+// It answers only with what the person asking may open. Nothing is counted that is not shown.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -71,31 +70,5 @@ defineAction({
     hits.sort((a, b) => String(b.on ?? '').localeCompare(String(a.on ?? '')));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'member', recordId: i.member_id, summary: 'Searched the chart', ip: ctx.ip, userAgent: ctx.userAgent });
     return { hits: hits.slice(0, 200), more: hits.length > 200 };
-  },
-});
-
-const SEEN = ['view', 'print', 'export', 'emergency_access'];
-defineAction({
-  name: 'list_record_views', title: 'List who opened a chart', effect: 'read', permission: ['audit.view'], description: 'Who opened, printed or exported the record of one member and the records on it: person, role at the time, time, what was opened and the reason given. For the privacy officer.',
-  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), user_id: z.string().max(80).optional().describe('Only this staff member.'), from: day.optional().describe('First day.'), to: day.optional().describe('Last day.'), before: z.string().max(40).optional().describe('Only entries before this moment, to read further back.') }),
-  run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id); if (i.from && i.to && i.from > i.to) throw fieldError('to', 'To must be on or after From.');
-    const params: unknown[] = [ctx.agency.id, i.member_id, SEEN]; const sql = { p: (v: unknown) => `$${params.push(v)}` };
-    // Each kind of record on this member that the person asking may see; a restricted one is left out, and the screen says so.
-    const linked = allObjects().filter((o) => o.key !== 'member' && ctx.can(`${o.key}.view`) && o.fields.some((f) => f.key === 'member_id' && f.ref === 'member'))
-      .map((o) => { const hidden = restrictedSql(ctx, o, sql); return `select '${o.key}'::text as object, t.id::text as id from o_${o.key} t where t.agency_id = $1 and t.member_id = $2::uuid${hidden ? ` and (${hidden})` : ''}`; });
-    const only = [i.user_id ? `a.user_id = ${sql.p(i.user_id)}` : '', i.from ? `agency_day($1, a.at) >= ${sql.p(i.from)}::date` : '', i.to ? `agency_day($1, a.at) <= ${sql.p(i.to)}::date` : ''].filter(Boolean).map((w) => ` and ${w}`).join('');
-    const before = i.before ? ` and a.at < ${sql.p(i.before)}::timestamptz` : '';
-    const from = `from audit_log a join (select 'member'::text as object, $2::text as id${linked.length ? ` union all ${linked.join(' union all ')}` : ''}) r on r.object = a.object and r.id = a.record_id where a.agency_id = $1 and a.action = any($3::text[])${only}`;
-    const rows = await query<{ id: string; at: Date; user_id: string | null; user_name: string | null; role_name: string | null; action: string; object: string; record_id: string; record_label: string | null; summary: string | null; reason: string | null }>(
-      `select a.id::text, a.at, a.user_id, a.user_name, a.role_name, a.action, a.object, a.record_id, a.record_label, a.summary, a.reason ${from}${before} order by a.at desc, a.id desc limit 101`, params);
-    // The people to choose from: everybody in the period, also when one is chosen.
-    const people = i.before ? [] : await query<{ id: string; name: string }>(`select a.user_id as id, max(a.user_name) as name from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text and a.action = any($3::text[]) and a.user_id is not null group by a.user_id order by 2`, [ctx.agency.id, i.member_id, SEEN]);
-    const kinds = new Map<string, string>(); for (const k of new Set(rows.map((r) => r.object))) kinds.set(k, (await resolveObject(ctx.agency.id, k)).label);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'member', recordId: i.member_id, summary: 'Looked up who opened this record', ip: ctx.ip, userAgent: ctx.userAgent });
-    return {
-      people, more: rows.length > 100,
-      views: rows.slice(0, 100).map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), user_id: r.user_id, name: r.user_name ?? 'Automatic step', role: r.role_name, did: r.action === 'print' ? 'Printed' : r.action === 'export' ? 'Exported' : r.action === 'emergency_access' ? 'Emergency access' : 'Opened', object: r.object, record_id: r.record_id, what: kinds.get(r.object) ?? r.object, label: r.object === 'member' ? null : r.record_label, summary: r.summary, reason: r.reason })),
-    };
   },
 });

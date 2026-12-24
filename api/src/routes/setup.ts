@@ -1,10 +1,14 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
-import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
+import { handOverLink } from '../auth/held-link.js';
+import { emailStaysIn } from '../modules/messaging/sender.js';
+import { placesOf } from '../auth/places.js';
+import { assertRoleInUse, traineesOn } from '../modules/clinical/trainees.js';
 import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
+import '../modules/casework/renewal-rules.js';
 import { myWork } from '../modules/casework/my-work.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
@@ -39,7 +43,7 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
@@ -61,7 +65,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
     if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
   });
@@ -93,6 +97,9 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!b.passkey && !(await passwordUnlocks(user.id))) throw badRequest('Unlock with your passkey.');
     await prove(request, b.passkey ? { passkey: b.passkey } : { password: b.password }); await unlockSession(request.staff!.sessionId); return { ok: true };
   });
+
+  /** Where this account may go: the staff app, the member website, the Operator console. Asked after signing in. */
+  app.get('/api/session/places', async (request) => ({ places: await placesOf((await requireUser(request)).id) }));
 
   // ----- People -----
   app.get('/api/setup/users', async (request) => {
@@ -140,10 +147,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const body = z.object({ signOutEverywhere: z.boolean().default(true), identityCheck: z.enum(IDENTITY_CHECKS, { error: 'Record how you checked who this person is.' }) }).parse(request.body ?? {});
     const [target] = await query<{ user_id: string; email: string; name: string; role_id: string }>(`select m.user_id, m.role_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!target) throw notFound('Person'); const given = await recoveryCode(ctx, target, body.identityCheck);
-    await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
+    const link = await emailStaysIn(ctx.agency.id, target.email) ? await handOverLink(target.user_id) : null;
+    if (!link) await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
     if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
-    return { ok: true, email: target.email, ...given };
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `${link ? 'Made a password reset link for' : 'Sent a password reset link to'} ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
+    return { ok: true, email: target.email, ...given, ...(link ? { link } : {}) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/setup/users/:id', async (request) => {
@@ -159,8 +167,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
-      if (!role) throw badRequest('Select a role.'); await assertOneRoleOnly(ctx.agency.id, String(target.user_id), role);
-      if (body.roleId !== target.role_id) await assertRoleInUse(ctx, body.roleId);
+      if (!role) throw badRequest('Select a role.'); await assertOneRoleOnly(ctx.agency.id, String(target.user_id), role); if (body.roleId !== target.role_id) await assertRoleInUse(ctx, body.roleId);
     }
     if (body.teamId && !(await query(`select 1 from team where id = $1 and agency_id = $2`, [body.teamId, ctx.agency.id])).length) throw badRequest('Select a team.');
     if (body.status === 'deactivated' && target.user_id === ctx.user.id) throw badRequest('You cannot deactivate your own access.');
@@ -192,12 +199,12 @@ export async function setupRoutes(app: FastifyInstance) {
   // ----- Roles -----
   app.get('/api/setup/roles', async (request) => {
     const ctx = await requireMember(request);
-    const trainees = await traineesOn(ctx); // A role nobody can be given is still listed, so that its permissions can be read.
     const roles = (await query<{ id: string; key: string; name: string; based_on: string | null; retired: boolean }>(`select r.id, r.key, r.name, r.description, r.permissions, r.record_access, r.system, r.based_on, r.assigned_at is not null as assigned, r.retired_at is not null as retired,
       (select count(distinct x.user_id)::int from (select m.user_id from membership m where m.role_id = r.id and m.status = 'active' union all select s.user_id from staff_role s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' where s.role_id = r.id) x) as people
       from role r where r.agency_id = $1 and (r.retired_at is null or $2) order by r.retired_at is not null, r.system desc, r.name`, [ctx.agency.id, (request.query as { retired?: string }).retired === '1' && ctx.can('setup.roles')]));
     const keys = allPermissionKeys(); const locks = ctx.can('setup.roles') && (request.query as { retired?: string }).retired === '1';
-    return { ...(locks ? { new_locks: locksOf({ key: 'custom_' }, keys) } : {}), roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles.map((r) => ({ ...r, in_use: r.key !== 'trainee' || trainees, ...(locks ? { locks: locksOf(r, keys) } : {}) })) : roles.map((r) => ({ id: r.id, name: r.name })) };
+    const trainees = await traineesOn(ctx); // A role nobody can be given is still listed, so that its permissions can be read.
+    return { ...(locks ? { new_locks: locksOf({ key: 'custom_' }, keys) } : {}), roles: ctx.can('setup.roles') || ctx.can('setup.users') ? roles.map((r) => ({ ...r, in_use: (r.based_on ?? r.key) !== 'trainee' || trainees, ...(locks ? { locks: locksOf(r, keys) } : {}) })) : roles.map((r) => ({ id: r.id, name: r.name })) };
   });
 
   const roleSchema = z.object({ name: z.string().min(2).max(80), description: z.string().max(400).nullable().optional(), permissions: z.array(z.string()), recordAccess: z.enum(['own', 'team', 'all']) });
@@ -258,17 +265,19 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/setup/teams', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ name: z.string().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional(), people: z.array(z.string()).max(500).optional() }).parse(request.body);
     const [row] = await query(`insert into team (agency_id, name, description, lead_user_id, created_at) values ($1,$2,$3,$4,$5) returning id`, [ctx.agency.id, body.name, body.description ?? null, body.leadUserId ?? null, now()]);
+    if (body.people) await setTeamPeople(ctx, String(row!.id), body.people);
     await teamChanged(ctx, String(row!.id), null); reply.code(201);
     return row;
   });
   app.patch<{ Params: { id: string } }>('/api/setup/teams/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const body = z.object({ name: z.string().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional(), people: z.array(z.string()).max(500).optional() }).parse(request.body);
     const before = await teamNow(ctx, request.params.id); if (!before) throw notFound('Team');
-    await query(`update team set name = coalesce($3, name), description = coalesce($4, description), lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null]);
+    await query(`update team set name = coalesce($3, name), description = case when $7 then $4 else description end, lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null, body.description !== undefined]);
+    if (body.people) await setTeamPeople(ctx, request.params.id, body.people);
     await teamChanged(ctx, request.params.id, before); return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/setup/teams/:id', async (request, reply) => {
@@ -283,7 +292,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const key = request.params.key;
-    const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(); const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
+    const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(); const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), icon: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
       outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
       guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
@@ -489,7 +498,7 @@ export async function setupRoutes(app: FastifyInstance) {
       method: z.enum(['in_person', 'phone', 'text', 'email', 'mail', 'video', 'street', 'collateral']), outcome: z.string().min(1).max(60).describe('An outcome from the agency’s list “Outreach outcome”.'),
       tookPlace: z.enum(['in_person', 'phone', 'electronic']).nullable().optional().describe('For a contact through a provider or family: how it took place.'),
       attemptedAt: z.string().datetime({ offset: true }).nullable().optional(), minutes: z.number().int().min(0).max(600).nullable().optional(), contactUsed: z.string().max(200).nullable().optional(),
-      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentBasis: z.string().max(60).nullable().optional(), consentException: z.string().max(2000).nullable().optional(), declinedBy: z.enum(['member', 'representative']).nullable().optional(), declinedContactId: z.uuid().nullable().optional(), wantsOtherPrograms: z.boolean().nullable().optional(), correctsId: z.uuid().nullable().optional(),
+      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), mobileTeam: z.boolean().nullable().optional(), startPrograms: z.array(z.uuid()).max(5).nullable().optional(), startReason: z.string().max(2000).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentBasis: z.string().max(60).nullable().optional(), consentException: z.string().max(2000).nullable().optional(), declinedBy: z.enum(['member', 'representative']).nullable().optional(), declinedContactId: z.uuid().nullable().optional(), wantsOtherPrograms: z.boolean().nullable().optional(), correctsId: z.uuid().nullable().optional(),
     }).parse(request.body);
     reply.code(201);
     return logContact(ctx, z.string().uuid().parse(request.params.id), body);
@@ -507,7 +516,7 @@ export async function setupRoutes(app: FastifyInstance) {
   const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
   app.get<{ Params: { id: string } }>('/api/members/:id/authorization', async (request) => (await import('../modules/casework/authorization.js')).authorizationPanel(await requireMember(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/request', async (request, reply) => {
-    const body = z.object({ planFormId: z.string().uuid().nullable().optional(), route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone', 'mail', 'in_person']), requestedOn: dayString.nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
+    const body = z.object({ planFormId: z.string().uuid().nullable().optional(), route: z.enum(['portal', 'x12_278', 'fax', 'secure_email', 'phone', 'mail', 'in_person']), requestedOn: dayString.nullable().optional(), requestedTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(), expedited: z.boolean().optional(), unitsRequested: z.number().min(0).max(100000).nullable().optional(), startDate: dayString.nullable().optional(), endDate: dayString.nullable().optional(), reference: z.string().max(200).nullable().optional(), overrideReason: z.string().max(1000).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional(), portalUser: z.string().trim().max(120).nullable().optional() }).parse(request.body);
     const auth = await import('../modules/casework/authorization.js'); const ctx = await requireMember(request); auth.requireProof(body);
     reply.code(201);
     return auth.submitRequest(ctx, z.string().uuid().parse(request.params.id), body);

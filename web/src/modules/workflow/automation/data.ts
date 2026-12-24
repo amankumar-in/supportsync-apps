@@ -1,132 +1,57 @@
-// Calls and plain-words helpers for automation rules (docs/api/workflow.md, section 5).
+// Calls and words of automation rules.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import type { ObjectDef } from '../../../lib/types';
+import type { Tone } from '../../../ui/Page';
+import { act } from '../../cards/data';
 import type { Rule, RuleBody, RuleRun, Trigger } from '../types';
 
-export interface RuleVersion { version: number; name: string; body: RuleBody; created_at: string; created_by: string | null }
+export interface RuleVersion { version: number; name: string; body: RuleBody; note: string | null; created_at: string; created_by: string | null }
 export interface RuleMessage { id: string; channel: 'email' | 'sms'; status: string; reason: string | null; template: string | null; object: string | null; record_id: string | null; member_id: string | null; created_at: string; sent_at: string | null; scheduled_at: string | null }
+export interface Destination { id: string; name: string; url: string; organization_id: string | null; organization: string | null; active: boolean; baa: { current: boolean; ends: string | null }; rules: string[] }
+export interface AccessType { object: string; create: boolean; change: boolean; delete: boolean; fields: string[] }
+export interface Access { id: string; name: string; types: AccessType[]; rules: string[] }
+export interface Ready { key: string; name: string; description: string; object: string; object_label: string; rule_id: string | null; enabled: boolean }
+export interface RunFilter { ruleId?: string; status?: string; q?: string; from?: string; to?: string; page: number }
 
 export const useRules = () => useQuery({ queryKey: ['automation', 'rules'], queryFn: () => api<{ rules: Rule[] }>('/api/automation/rules') });
 export const useRule = (id: string | undefined) => useQuery({ queryKey: ['automation', 'rule', id], queryFn: () => api<{ rule: Rule; versions: RuleVersion[] }>(`/api/automation/rules/${id}`), enabled: Boolean(id), staleTime: 0 });
-export function useRuns(params: { ruleId?: string; status?: string; page: number; pageSize: number }) {
-  const search = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
-  if (params.ruleId) search.set('ruleId', params.ruleId);
-  if (params.status) search.set('status', params.status);
-  return useQuery({ queryKey: ['automation', 'runs', params], queryFn: () => api<{ runs: RuleRun[]; total: number }>(`/api/automation/runs?${search.toString()}`), refetchInterval: 30_000 });
-}
+export const useRuns = (f: RunFilter) => useQuery({ queryKey: ['automation', 'runs', f], refetchInterval: 30_000, queryFn: () => api<{ runs: RuleRun[]; total: number }>(`/api/automation/runs?${new URLSearchParams(Object.entries({ ...f, page: String(f.page), pageSize: '25' }).filter((e): e is [string, string] => Boolean(e[1]))).toString()}`) });
 export const useMessages = (status: string | undefined) => useQuery({ queryKey: ['automation', 'messages', status ?? 'all'], queryFn: () => api<{ messages: RuleMessage[] }>(`/api/automation/messages${status ? `?status=${status}` : ''}`) });
-
+export const useReady = () => useQuery({ queryKey: ['automation', 'ready'], queryFn: () => act<{ rules: Ready[] }>('list_ready_rules', {}).then((r) => r.rules) });
+export const useDestinations = () => useQuery({ queryKey: ['automation', 'destinations'], queryFn: () => act<{ destinations: Destination[] }>('list_rule_destinations', {}).then((r) => r.destinations) });
+export const useAccesses = () => useQuery({ queryKey: ['automation', 'accesses'], queryFn: () => act<{ accesses: Access[] }>('list_rule_accesses', {}).then((r) => r.accesses) });
 export function useRefreshAutomation() {
   const client = useQueryClient();
-  return () => { void client.invalidateQueries({ queryKey: ['automation'] }); void client.invalidateQueries({ queryKey: ['workflow', 'builder-options'] }); };
+  return () => Promise.all([client.invalidateQueries({ queryKey: ['automation'] }), client.invalidateQueries({ queryKey: ['workflow', 'builder-options'] })]);
 }
+export const said = (e: unknown, otherwise = 'This could not be saved. Try again.') => (e instanceof Error ? e.message : otherwise);
 
-export const CATEGORIES: Array<{ value: Rule['category']; label: string; color: string; help: string }> = [
-  { value: 'automation', label: 'Automation', color: 'blue', help: 'Routine work' },
-  { value: 'assignment', label: 'Assignment', color: 'green', help: 'Assignment' },
-  { value: 'escalation', label: 'Escalation', color: 'orange', help: 'Late work' },
-];
-
-export const RUN_STATUS: Record<string, { label: string; color: string; help?: string }> = {
-  success: { label: 'Success', color: 'green' }, partial: { label: 'Partial', color: 'orange', help: 'Some actions failed.' }, failed: { label: 'Failed', color: 'red' },
-  waiting: { label: 'Waiting', color: 'blue', help: 'Paused by a wait action. It resumes automatically.' }, stopped_loop: { label: 'Stopped', color: 'volcano', help: 'Stopped by loop protection.' },
-  dry_run: { label: 'Test', color: 'default', help: 'Test run. Nothing was changed.' }, cancelled: { label: 'Canceled', color: 'default' }, no_action: { label: 'No action taken', color: 'orange', help: 'Every action was skipped. Open the row to see why.' }, skipped: { label: 'Skipped', color: 'default' }, conditions_not_met: { label: 'Conditions not met', color: 'default' },
+export const CATEGORIES: Array<{ value: Rule['category']; label: string }> = [{ value: 'automation', label: 'Routine work' }, { value: 'assignment', label: 'Assignment' }, { value: 'escalation', label: 'Escalation' }];
+export const RUN_STATUS: Record<string, { label: string; tone: Tone }> = {
+  success: { label: 'Done', tone: 'good' }, partial: { label: 'Partly failed', tone: 'bad' }, failed: { label: 'Failed', tone: 'bad' }, no_action: { label: 'Nothing to do', tone: 'none' }, waiting: { label: 'Waiting', tone: 'info' }, paused: { label: 'Paused', tone: 'none' },
+  stopped_loop: { label: 'Stopped: repeated itself', tone: 'bad' }, stopped_limit: { label: 'Stopped: limit reached', tone: 'bad' }, cancelled: { label: 'Canceled', tone: 'none' }, dry_run: { label: 'Test', tone: 'none' }, running: { label: 'Running', tone: 'info' },
 };
-export const ACTION_STATUS: Record<string, { label: string; color: string }> = {
-  done: { label: 'Done', color: 'green' }, would_do: { label: 'Would run', color: 'blue' }, skipped: { label: 'Skipped', color: 'default' }, failed: { label: 'Failed', color: 'red' }, waiting: { label: 'Waiting', color: 'blue' },
+export const ACTION_STATUS: Record<string, { label: string; tone: Tone }> = { done: { label: 'Done', tone: 'good' }, would_do: { label: 'Would run', tone: 'info' }, skipped: { label: 'Skipped', tone: 'none' }, failed: { label: 'Failed', tone: 'bad' }, waiting: { label: 'Waiting', tone: 'info' } };
+export const RUN_START: Record<string, string> = {
+  record_created: 'Record created', record_updated: 'Record changed', field_changed: 'Field changed', stage_changed: 'Stage changed', date_reached: 'Date', schedule: 'Schedule', inactivity: 'No changes', record_deleted: 'Record deleted', conditions_met: 'Conditions became true',
+  platform_event: 'Event', comment_added: 'Comment', button: 'Button', incoming_call: 'Another system', rule: 'Another rule', rerun: 'Run again', resume: 'Continued', manual: 'By hand',
 };
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-export const weekdayOptions = WEEKDAYS.map((label, value) => ({ value, label }));
-const clock = (time: string) => { const [h, m] = time.split(':').map(Number); if (h === undefined || m === undefined || Number.isNaN(h)) return time; return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-
-/** "When a referral's stage changes to Accepted" and so on, with the agency's own labels. */
-export function triggerSentence(trigger: Trigger, def: ObjectDef | undefined, optionLabel: (picklist: string | undefined, value: unknown) => string): string {
-  const one = def ? `${/^[aeiou]/i.test(def.label) ? 'an' : 'a'} ${def.label.toLowerCase()}` : 'a record';
-  const field = (key: string) => def?.fields.find((f) => f.key === key) ?? (key === 'owner_id' ? { key, label: 'Owner', type: 'user' as const, picklist: undefined } : key === 'created_at' ? { key, label: 'Created', type: 'datetime' as const, picklist: undefined } : key === 'updated_at' ? { key, label: 'Last modified', type: 'datetime' as const, picklist: undefined } : undefined);
-  const show = (key: string, value: unknown) => { const f = field(key); return f?.type === 'picklist' ? optionLabel(f.picklist, value) : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value); };
-  const given = (value: unknown) => value !== undefined && value !== null && value !== '';
-  switch (trigger.type) {
-    case 'record_created': return `When ${one} is created`;
-    case 'record_updated': return `When ${one} is changed`;
-    case 'field_changed': {
-      const label = field(trigger.field)?.label.toLowerCase() ?? (trigger.field || 'a field');
-      return `When the ${label} of ${one} changes${given(trigger.from) ? ` from ${show(trigger.field, trigger.from)}` : ''}${given(trigger.to) ? ` to ${show(trigger.field, trigger.to)}` : ''}`;
-    }
-    case 'stage_changed': {
-      const stage = def?.stageField ?? '';
-      const label = field(stage)?.label.toLowerCase() ?? 'stage';
-      return `When the ${label} of ${one} changes${trigger.from ? ` from ${show(stage, trigger.from)}` : ''}${trigger.to ? ` to ${show(stage, trigger.to)}` : ''}`;
-    }
-    case 'date_reached': {
-      const label = field(trigger.field)?.label.toLowerCase() ?? (trigger.field || 'a date');
-      const o = trigger.offset;
-      if (!o || !o.amount) return `On the “${label}” date of ${one}`;
-      const unit = { calendar_days: 'day', business_days: 'business day', hours: 'hour' }[o.unit];
-      return `${o.amount} ${unit}${o.amount === 1 ? '' : 's'} ${o.direction} the “${label}” date of ${one}`;
-    }
-    case 'schedule': return trigger.frequency === 'weekly' ? `Every ${WEEKDAYS[trigger.weekday ?? 1]} at ${clock(trigger.time)}, for each ${def?.label.toLowerCase() ?? 'record'} that fits` : `Every day at ${clock(trigger.time)}, for each ${def?.label.toLowerCase() ?? 'record'} that fits`;
-    case 'inactivity': return `When ${one} has not changed for ${trigger.days} day${trigger.days === 1 ? '' : 's'}`;
-    default: return 'When something happens';
-  }
-}
-
-export function triggerProblem(trigger: Trigger, def: ObjectDef | undefined): string | null {
-  switch (trigger.type) {
-    case 'field_changed': return trigger.field ? null : 'Field is required.';
-    case 'stage_changed': return def?.stageField ? null : `${def?.plural ?? 'These records'} don’t have stages. Use a field change trigger.`;
-    case 'date_reached': return trigger.field ? null : 'Date field is required.';
-    case 'schedule': return /^([01]\d|2[0-3]):[0-5]\d$/.test(trigger.time) ? null : 'Time is required.';
-    case 'inactivity': return trigger.days >= 1 ? null : 'Number of days is required.';
+/** What is missing in where a rule starts. */
+export function triggerProblem(t: Trigger, def: ObjectDef | undefined, conditions: boolean): string | null {
+  switch (t.type) {
+    case 'field_changed': return t.field ? null : 'Field is required.';
+    case 'stage_changed': return def?.stageField ? null : `${def?.plural ?? 'These records'} have no stages. Choose another start.`;
+    case 'date_reached': return t.field ? null : 'Date is required.';
+    case 'schedule': return /^([01]\d|2[0-3]):[0-5]\d$/.test(t.time) ? null : 'Time is required.';
+    case 'inactivity': return t.days >= 1 ? null : 'Number of days is required.';
+    case 'platform_event': return t.event ? null : 'Event is required.';
+    case 'button': return t.label.trim() ? null : 'Name of the button is required.';
+    case 'conditions_met': return conditions ? null : 'Add the conditions that have to become true.';
     default: return null;
   }
 }
-
-export interface Recipe { key: string; title: string; description: string; object: string; category: Rule['category']; needs: string[]; body: RuleBody }
-/** Ready-made ideas. Choosing one opens the rule builder filled in; nothing is saved until the person saves it. */
-export const RECIPES: Recipe[] = [
-  {
-    key: 'referral_stage_task', title: 'Referral status change: owner task and supervisor notice', object: 'referral', category: 'automation', needs: ['status'],
-    description: 'When a referral’s status changes, its owner gets a task for the next step and their supervisor gets a notice.',
-    body: { trigger: { type: 'stage_changed' }, actions: [
-      { type: 'create_task', subject: 'Next step for referral {{number}}', description: 'The status of this referral changed. Check what is needed next.', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, priority: 'normal', taskType: 'follow_up' },
-      { type: 'notify', to: { type: 'supervisor_of', of: { type: 'record_owner' } }, title: 'Referral {{number}} changed status' },
-    ] },
-  },
-  {
-    key: 'task_overdue_supervisor', title: 'Task overdue 1 day: notify supervisor', object: 'task', category: 'escalation', needs: ['due_date', 'assignee_id', 'status'],
-    description: 'One day after a task’s due date, if it is still open, the supervisor of the person it is assigned to gets a notice. The one day is your agency’s own setting.',
-    body: { trigger: { type: 'date_reached', field: 'due_date', offset: { amount: 1, unit: 'calendar_days', direction: 'after' } }, conditions: { match: 'all', conditions: [{ field: 'status', op: 'not_in', value: ['done', 'cancelled'] }] }, actions: [
-      { type: 'notify', to: { type: 'supervisor_of', of: { type: 'record_field', field: 'assignee_id' }, fallback: { type: 'least_loaded', pool: { roleKey: 'supervisor' } } }, title: 'A task is overdue', body: 'Open it to reassign it or change the date.' },
-    ] },
-  },
-  {
-    key: 'episode_quiet', title: 'Episode inactive 30 days: check-in task', object: 'episode', category: 'automation', needs: ['stage'],
-    description: 'When nothing on an open episode has changed for 30 days, its owner gets a task to check in. The 30 days is your agency’s own setting, not a plan rule.',
-    body: { trigger: { type: 'inactivity', days: 30 }, conditions: { match: 'all', conditions: [{ field: 'stage', op: 'not_in', value: ['closed'] }] }, actions: [
-      { type: 'create_task', subject: 'Check in on episode {{number}}', description: 'Nothing has changed on this episode for 30 days.', assignTo: { type: 'record_owner' }, dueIn: { amount: 3, unit: 'business_days' }, taskType: 'follow_up' },
-    ] },
-  },
-  {
-    key: 'authorization_ending', title: 'Authorization ending in 30 days: renewal task', object: 'authorization', category: 'automation', needs: ['end_date'],
-    description: 'Thirty days before an authorization’s end date, its owner gets a task. The 30 days is your agency’s own reminder setting, not a plan deadline.',
-    body: { trigger: { type: 'date_reached', field: 'end_date', offset: { amount: 30, unit: 'calendar_days', direction: 'before' } }, actions: [
-      { type: 'create_task', subject: 'Authorization {{number}} ends on {{end_date}}', description: 'Decide whether a new authorization is needed.', assignTo: { type: 'record_owner' }, dueIn: { amount: 5, unit: 'business_days' }, priority: 'high', taskType: 'authorization' },
-    ] },
-  },
-  {
-    key: 'lead_followup', title: 'New lead: follow-up task (2 business days)', object: 'lead', category: 'automation', needs: [],
-    description: 'Every new lead gets a follow-up task for its owner, due in two business days.',
-    body: { trigger: { type: 'record_created' }, actions: [
-      { type: 'create_task', subject: 'Follow up with {{first_name}} {{last_name}}', assignTo: { type: 'record_owner' }, dueIn: { amount: 2, unit: 'business_days' }, taskType: 'follow_up' },
-    ] },
-  },
-];
-
-/** The three rules the server installs as a starter pack (their text lives on the server; this mirrors it for the gallery). */
-export const SERVER_STARTERS: Array<{ seedKey: string; title: string; description: string; startsOn: boolean }> = [
-  { seedKey: 'lead_website_round_robin', title: 'Website lead: round-robin assignment, call within 1 business day', description: 'Each new lead from the website goes to the next intake coordinator in turn, with a task to call within one business day.', startsOn: true },
-  { seedKey: 'referral_not_acknowledged', title: 'Referral not acknowledged in 2 business days: notify supervisor', description: 'Two business days after a referral arrives, if nobody has acknowledged it, the owner’s supervisor is told. The number of days is this agency’s own setting, not a plan rule.', startsOn: true },
-  { seedKey: 'referral_new_review', title: 'New referral: assign to least busy intake coordinator, review task', description: 'Each new incoming referral goes to the intake coordinator with the fewest open tasks, with a task to review it.', startsOn: false },
-];
+/** A person sets it off, so the rule can use that person's access. */
+export const byPerson = (t: Trigger) => !['date_reached', 'schedule', 'inactivity', 'incoming_call'].includes(t.type) && !(t.type === 'platform_event' && t.event === 'message_received');
+export const NEW_KEY = (rule: string) => act<{ key: string; address: string }>('make_rule_call_key', { rule_id: rule });

@@ -71,7 +71,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     if (timed) Object.assign(base, { all_day: false, start_at: startAt.toISOString(), end_at: endAt.toISOString() });
     else Object.assign(base, { all_day: true, start_date: day, end_date: endDay < day ? day : endDay, start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(endDay < day ? day : endDay, 1), 0, tz).toISOString() });
     if (kind === 'appointment') Object.assign(base, { member_id: memberId, appointment_type_id: typeId, staff_id: staffId });
-    else if (['out_of_office', 'focus_time', 'blocked'].includes(kind)) base.staff_id = staffId;
+    else if (['out_of_office', 'focus_time', 'blocked'].includes(kind)) base.staff_id = kind === 'blocked' && draft.room_id ? null : staffId;
     if (draft.room_id) base.room_id = draft.room_id;
     if (draft.calendar_id) base.calendar_id = draft.calendar_id;
     if (kind === 'out_of_office') base.auto_decline = true;
@@ -147,7 +147,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
             />
           </>
         )}
-        {(kind === 'appointment' || kind === 'out_of_office' || kind === 'focus_time' || kind === 'blocked' || kind === 'task') && (boot?.me.is_scheduler || kind === 'task') && (
+        {(kind === 'appointment' || kind === 'out_of_office' || kind === 'focus_time' || kind === 'blocked' || kind === 'task') && (boot?.me.is_scheduler || kind === 'task') && !(kind === 'blocked' && draft.room_id) && (
           <StaffSelect value={staffId} onChange={(v: never) => setStaffId(v)} placeholder={kind === 'task' ? 'Assigned to' : 'Staff'} allowClear={false} />
         )}
         {kind === 'task' && <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />}

@@ -1,6 +1,7 @@
 // What a reviewer needs in front of them: the item, the agency's checklist for this kind of review, and what changed since the last version
 // somebody reviewed. Precedents: "changes since last review" of a GitHub pull request, and the approval detail page of Salesforce.
 // The changes are worked out when asked for, from the versions the records keep themselves. The queue holds no copy of a member's record.
+import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -74,7 +75,7 @@ async function factsOf(ctx: Ctx, item: RecordRow): Promise<ChangeLine[]> {
 const mayRead = async (ctx: Ctx, id: string): Promise<RecordRow> => {
   const item = await getRecord(ctx, 'review_item', id, { system: true });
   const mine = item.requested_by === ctx.user.id || item.reviewer_id === ctx.user.id || (Boolean(item.reviewer_role_id) && item.reviewer_role_id === ctx.role.id);
-  if (!mine && !(ctx.can('notes.cosign') && ctx.role.record_access === 'all')) return getRecord(ctx, 'review_item', id);
+  if (!mine && !(ctx.can('notes.cosign') && reachOf(ctx, 'review_item') === 'all')) return getRecord(ctx, 'review_item', id);
   return item;
 };
 

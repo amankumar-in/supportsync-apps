@@ -14,6 +14,7 @@ export interface Place { field: FieldDef | null; label: string; /** The record t
 export interface Duration { amount: number; unit: 'minutes' | 'hours' | 'calendar_days' | 'business_days' | 'weeks' }
 
 export const GONE = { field: 'A field that no longer exists', choice: 'a choice that no longer exists', person: 'a person who left', type: 'A record type that no longer exists', action: 'A step from an older version' };
+export const SECTIONS = [{ value: 'recent', label: 'Recently assigned' }, { value: 'today', label: 'Today' }, { value: 'upcoming', label: 'Upcoming' }, { value: 'later', label: 'Later' }];
 export const NO_VALUE = new Set<string>(['is_empty', 'is_not_empty', 'changed']);
 const OPS: Record<ConditionOp, string> = {
   eq: 'is', ne: 'is not', contains: 'contains', not_contains: 'does not contain', starts_with: 'starts with', in: 'is any of', not_in: 'is none of', gt: 'is greater than', gte: 'is at least', lt: 'is less than', lte: 'is at most',
@@ -123,7 +124,16 @@ function wordsFrom(s: Sources) {
       case 'create_record': { const said = a.object ? settings(object, str(a.object), a.values) : ''; return a.object ? `Create a ${typeName(str(a.object)).toLowerCase()}${said ? ` and set ${said}` : ''}` : 'Create a record that is not chosen'; }
       case 'start_workflow': return `Start the workflow “${s.options?.workflows.find((w) => w.key === a.definitionKey)?.name ?? (a.definitionKey ? 'that no longer exists' : 'that is not chosen')}”`;
       case 'generate_document': return `Make the document “${s.options?.documentTemplates.find((d) => d.id === a.templateId)?.name ?? 'that is not chosen'}”`;
-      case 'webhook': { let host = 'that is not entered'; try { host = new URL(str(a.url)).host; } catch { /* not complete yet */ } return `Tell the web address ${host}`; }
+      case 'webhook': { const to = s.options?.destinations.find((d) => d.id === a.destinationId)?.name; if (to) return `Call “${to}”`; try { return `Call ${new URL(str(a.url)).host}, which is not a registered destination`; } catch { return a.destinationId ? 'Call a destination that no longer exists' : 'Call a destination that is not chosen'; } }
+      case 'delete_record': return `Delete the ${typeName(object).toLowerCase()}`;
+      case 'start_approval': return `Ask for the approval “${s.options?.approvals.find((p) => p.key === a.processKey)?.name ?? (a.processKey ? 'that no longer exists' : 'that is not chosen')}”`;
+      case 'request_signature': return `Send “${s.options?.signTemplates.find((t) => t.id === a.templateId)?.name ?? (a.templateId ? 'a template that no longer exists' : 'a template that is not chosen')}” to the member to sign`;
+      case 'run_rule': return `Run the rule “${s.options?.rules.find((r) => r.id === a.ruleId)?.name ?? (a.ruleId ? 'that no longer exists' : 'that is not chosen')}”`;
+      case 'add_subtasks': { const all = ((a.subjects ?? []) as string[]).filter(Boolean); return all.length ? `Add the ${all.length === 1 ? 'subtask' : 'subtasks'} ${list(all.map((x) => `“${plain(x)}”`))}` : 'Add subtasks that are not written'; }
+      case 'add_comment': return `Comment “${plain(a.body) || 'without words'}”`;
+      case 'add_follower': return `Add ${assignee(object, a.who as AssigneeRule | undefined)} as a follower`;
+      case 'set_due_date': return a.dueIn ? `Set the due date to ${lengthWords(a.dueIn as Duration)} after ${a.from === 'due_date' ? 'the one it has' : 'this moment'}` : 'Set the due date';
+      case 'move_section': return `Move the task to ${SECTIONS.find((x) => x.value === a.section)?.label ?? 'a section that is not chosen'}`;
       case 'wait': return a.duration ? `Wait ${lengthWords(a.duration as Duration)}` : 'Wait';
       default: return GONE.action;
     }
@@ -145,6 +155,12 @@ function wordsFrom(s: Sources) {
       case 'date_reached': { const at = t.field ? place(object, t.field).label : 'a date'; return t.offset?.amount ? `${lengthWords(t.offset as Duration)} ${t.offset.direction} ${at} of a ${name}` : `On ${at} of a ${name}`; }
       case 'schedule': return `${t.frequency === 'weekly' ? `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][t.weekday ?? 1]!}` : 'Every day'} at ${clock(t.time)}`;
       case 'inactivity': return `When nothing changed on a ${name} for ${t.days} ${t.days === 1 ? 'day' : 'days'}`;
+      case 'record_deleted': return `When a ${name} is deleted`;
+      case 'conditions_met': return `When a ${name} starts to meet the conditions`;
+      case 'platform_event': { const e = s.options?.events.find((x) => x.key === t.event); const form = t.form ? s.options?.forms.find((f) => f.key === t.form)?.name ?? 'a form that no longer exists' : ''; return e ? `${e.label}${form ? `: ${form}` : ''}` : 'When something that is not chosen happens'; }
+      case 'comment_added': return 'When somebody comments on a task';
+      case 'button': return `When somebody presses “${t.label || 'a button without a name'}”`;
+      case 'incoming_call': return `When another system calls about a ${name}`;
       default: return 'When something from an older version happens';
     }
   };

@@ -9,6 +9,7 @@ import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, 
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
+import { assertDisclosed } from '../workforce/disclosure.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -145,7 +146,7 @@ async function withTemplate(ctx: Ctx, patch: Record<string, unknown>, existing: 
 }
 
 export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
-  if (input.member_id) await assertTraineeSupervised(ctx);
+  if (input.member_id) { await assertTraineeSupervised(ctx); await assertDisclosed(ctx, String(input.member_id)); }
   assertCan(ctx, 'note.create');
   if (input.sensitive === true && !ctx.can('phi.sensitive') && !input.restriction_reason) throw badRequest('Say why this note is restricted.');
   const links = await checkGoalLinks(ctx, input.member_id, input.goal_links);
@@ -218,7 +219,7 @@ export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {
   const rows = await query<{ snapshot: Record<string, unknown>; version: number }>(`select snapshot, version from o_note_version where agency_id = $1 and note_id = $2 and id = $3 and deleted_at is null`, [ctx.agency.id, id, versionId]);
   if (!rows[0]) throw notFound('Version');
   await snapshot(ctx, note, 'before restore');
-  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'encounter_status'];
+  const editable = ['narrative', 'member_response', 'plan', 'content', 'shared_section', 'participants', 'member_present', 'core_services', 'goal_links', 'next_steps', 'attached', 'duration_minutes', 'start_time', 'end_time', 'contact_method', 'place_of_service', 'mobile_team', 'encounter_status'];
   const restored = await updateRecord(ctx, 'note', id, Object.fromEntries(editable.map((k) => [k, rows[0]!.snapshot[k] ?? null])));
   await keepWords(ctx, id, Object.entries((rows[0].snapshot.words ?? {}) as Record<string, NotePart['doc']>).map(([field, doc]) => ({ field, doc })));
   await snapshot(ctx, restored, `restored version ${rows[0].version}`);
@@ -422,7 +423,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   });
   // From the day of the service to the author's signature, over the last 90 days. Whoever signs everything still has a line here (CLIN-272).
   const p: unknown[] = [ctx.agency.id, at, ctx.agency.timezone];
-  const whose = scope === 'mine' ? `and n.author_id = $${p.push(ctx.user.id)}` : options.userId ? `and n.author_id = $${p.push(options.userId)}` : scope === 'team' || ctx.role.record_access !== 'all' ? `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${p.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${p.push(ctx.membership.team_id)}` : ''}))` : '';
+  const whose = scope === 'mine' ? `and n.author_id = $${p.push(ctx.user.id)}` : options.userId ? `and n.author_id = $${p.push(options.userId)}` : scope === 'team' || reachOf(ctx, 'note') !== 'all' ? `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${p.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${p.push(ctx.membership.team_id)}` : ''}))` : '';
   const speed = await query<{ author_id: string; author_name: string | null; average_days: number; signed: number }>(`select n.author_id, max(u.name) as author_name, round(avg(greatest(0, (n.signed_at at time zone $3)::date - n.service_date)), 1)::float as average_days, count(*)::int as signed from o_note n left join "user" u on u.id = n.author_id where n.agency_id = $1 and n.deleted_at is null and n.signed_at > $2::timestamptz - interval '90 days' and n.service_date is not null ${whose} group by n.author_id`, p);
   const byAuthor = new Map<string, { author_id: string; author_name: string; drafts: number; overdue: number; pending_cosign: number; oldest_cosign_days: number | null; average_days: number | null; signed: number }>(speed.map((s) => [s.author_id, { author_id: s.author_id, author_name: s.author_name ?? '', drafts: 0, overdue: 0, pending_cosign: 0, oldest_cosign_days: null, average_days: s.average_days, signed: s.signed }]));
   for (const n of notes) {

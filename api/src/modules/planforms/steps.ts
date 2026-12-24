@@ -27,8 +27,10 @@ const key = (id: unknown) => `plan_form:${String(id)}:step`; const save = (ctx: 
 const caseOf = (r: RecordRow) => ({ member_id: (r.member_id as string | null) ?? null, episode_id: (r.episode_id as string | null) ?? null });
 
 /** Who signed the copy that comes back, with the day. Without a name and a day it is not a signed copy. */
-export function whoSigns(ctx: Ctx, electronic: { name: string | null; at: Date | null } | null, given: { name?: string | null; credential?: string | null; on?: string | null }): { name: string; credential: string | null; at: string } {
-  if (electronic?.name && electronic.at) return { name: electronic.name, credential: null, at: new Date(electronic.at).toISOString() }; const name = given.name?.trim(); if (!name) throw fieldError('signerName', 'Signed by is required.'); if (!given.on) throw fieldError('signedOn', 'Date signed is required.'); if (given.on > agencyToday(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
+export function whoSigns(ctx: Ctx, electronic: { name: string | null; at: Date | null } | null, given: { name?: string | null; credential?: string | null; on?: string | null }, staff = false): { name: string; credential: string | null; at: string } {
+  // An assessment is signed by a credentialed staff member (PROG-075).
+  if (staff && !given.credential?.trim()) throw fieldError('signerCredential', 'Credential is required.');
+  if (electronic?.name && electronic.at) return { name: electronic.name, credential: given.credential?.trim() || null, at: new Date(electronic.at).toISOString() }; const name = given.name?.trim(); if (!name) throw fieldError('signerName', 'Signed by is required.'); if (!given.on) throw fieldError('signedOn', 'Date signed is required.'); if (given.on > agencyToday(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
   return { name, credential: given.credential?.trim() || null, at: given.on === agencyToday(ctx) ? now().toISOString() : `${given.on}T20:00:00.000Z` };
 }
 /** Reads every value back out of a copy that was made. A difference is put on record, by box and never by value, and the copy is not given out. */

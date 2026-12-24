@@ -1,5 +1,6 @@
 // Starting a note: member, episode, type, template, date, place and authorization, filled from where it was started and from
 // what the person chose last time. "quick" is the short path for a phone. Precedent: Epic's Haiku quick note.
+import { BookAppointment } from '../../calendar/MemberAppointments';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -40,6 +41,7 @@ export function NewNote() {
   const authorizations = useRecords('authorization', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }, { field: 'status', op: 'in', value: ['approved', 'partial'] }], pageSize: 20 }, Boolean(episodeId) && !quick && can('authorization.view'));
   const settings = useClinicalSettings(); const sites = useRecords('site', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 100 }, !quick && can('site.view')).data?.records ?? [];
   const [busy, setBusy] = useState<'new' | 'copy' | null>(null); const [problem, setProblem] = useState<string | null>(null); const started = useRef(false);
+  const [mustBook, setMustBook] = useState<string | null>(null);
 
   useEffect(() => { if (task.data) form.setFieldsValue({ member_id: (task.data.member_id as string) ?? form.getFieldValue('member_id'), episode_id: (task.data.episode_id as string) ?? undefined }); }, [task.data, form]);
   // The member's open episode is filled in when there is one.
@@ -54,7 +56,7 @@ export function NewNote() {
   }, [templates.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const create = async (values: Values) => {
-    setBusy('new'); setProblem(null);
+    setBusy('new'); setProblem(null); setMustBook(null);
     try {
       const { template_form_id, narrative, ...rest } = values;
       const body: Record<string, unknown> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined && v !== null && v !== ''));
@@ -69,6 +71,7 @@ export function NewNote() {
       navigate(`/notes/${result.note.id}`, { replace: true });
     } catch (e) {
       const field = e instanceof ApiError ? e.fields[0]?.path : undefined;
+      if (e instanceof ApiError && e.code === 'needs_appointment' && can('calendar_event.create')) setMustBook(values.member_id ?? null);
       if (field && field in values) form.setFields([{ name: field as keyof Values, errors: [errorText(e)] }]); else setProblem(errorText(e, 'Could not create the note.'));
     } finally { setBusy(null); }
   };
@@ -109,6 +112,7 @@ export function NewNote() {
         <TraineeWords />
         <p className="nt-provider">Provider: <b>{meta.user.name}</b>{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</p>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
+        {mustBook && <div className="ss-gap-bottom"><BookAppointment memberId={mustBook} /></div>}
         <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]} extra={member.data?.date_of_birth ? `Born ${formatDate(member.data.date_of_birth)}` : undefined}>
           <LookupInput key={member.data?._name ?? ''} object="member" initialLabel={member.data?._name ?? undefined} onPick={() => form.setFieldsValue({ episode_id: undefined })} />
         </Form.Item>

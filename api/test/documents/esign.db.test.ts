@@ -121,6 +121,24 @@ describe.skipIf(!url)('signature requests', () => {
     });
   });
 
+  describe('replacing the file that is out', () => {
+    it('keeps the people, moves them to the new file, and refuses text we wrote or anything signed', async () => {
+      const files = await import('../../src/modules/documents/files.js'); const after = await import('../../src/modules/documents/sign-after.js');
+      const { textToPdf } = await import('../../src/modules/documents/pdf.js'); const m = await person();
+      const file = async (text: string) => files.createDocumentFromBuffer(ana, await textToPdf({ title: text, body: text, agencyName: 'ZZTEST' }), { name: `${text}.pdf`, mime: 'application/pdf', memberId: String(m.id), links: [{ object: 'member', recordId: String(m.id) }] });
+      const first = await file('First'); const second = await file('Second');
+      const r = await esign.createRequest(ana, { documentId: first.id, memberId: m.id as string, signers: [signerOf(m)] });
+      await db.query(`insert into sig_field (agency_id, request_id, signer_id, type, page, x, y, w, h) select agency_id, request_id, id, 'signature', 1, 0.1, 0.8, 0.3, 0.05 from sig_signer where request_id = $1`, [r.id]);
+      await esign.sendRequest(ana, r.id, { quiet: true });
+      await after.replaceDocument(ana, r.id, second.id);
+      const [row] = await db.query<{ document_id: string; source_sha256: string }>(`select document_id, source_sha256 from o_signature_request where id = $1`, [r.id]);
+      expect(row).toEqual({ document_id: second.id, source_sha256: second.sha256 });
+      await expect(after.replaceDocument(ana, r.id, second.id)).rejects.toThrow('already out');
+      await db.query(`update sig_signer set status = 'signed' where request_id = $1`, [r.id]);
+      await expect(after.replaceDocument(ana, r.id, first.id)).rejects.toThrow('has signed');
+      await expect(after.replaceDocument(ana, (await draft(m)).id, first.id)).rejects.toThrow(/waiting for signatures|written by SupportSync/);
+    });
+  });
   describe('who may sign', () => {
     const tryHelper = async (m: any, data: Record<string, unknown>) => { const h = await helperOf(m, data); const r = await draft(m, [h as any]); return esign.sendRequest(ana, r.id, { quiet: true }); };
     it('asks a parent or guardian for a child, and the child only for care they agreed to alone', async () => {

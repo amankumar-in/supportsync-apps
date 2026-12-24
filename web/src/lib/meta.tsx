@@ -64,6 +64,9 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
   return <MetaContext.Provider value={value}>{children}<LoadFailures /></MetaContext.Provider>;
 }
 
+/** For a part that also stands on a page without a sign-in, where there is no agency to ask. */
+export const useAgencyZone = (): string => useContext(MetaContext)?.meta.agency.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function useMeta(): MetaContextValue {
   const value = useContext(MetaContext);
   if (!value) throw new Error('useMeta outside MetaProvider');

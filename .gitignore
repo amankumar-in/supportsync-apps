@@ -19,3 +19,4 @@ web/.vite-cache/
 .probe/
 api/src/scripts/_*
 e2e/_*
+.tools/

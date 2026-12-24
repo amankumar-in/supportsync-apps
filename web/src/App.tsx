@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query';
+import { HOME, places } from './lib/sign-in';
 import { RouteBoundary } from './shell/ErrorBoundary';
 import { OpenLink } from './platform/OpenLink';
 import { App as AntApp, Button, ConfigProvider, Result, Spin, type ConfigProviderProps } from 'antd';
@@ -35,10 +37,13 @@ const VisitJoinPage = lazy(() => import('./modules/visits/JoinPage').then((m) =>
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
+const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPublicPage').then((m) => ({ default: m.CheckInPublicPage })));
+const ReferralStatusPublicPage = lazy(() => import('./modules/intake/public/ReferralStatusPage').then((m) => ({ default: m.ReferralStatusPage })));
+const RsvpPublicPage = lazy(() => import('./modules/calendar/public/RsvpPublicPage').then((m) => ({ default: m.RsvpPublicPage })));
 const FeedbackPublicPage = lazy(() => import('./modules/calendar/public/FeedbackPublicPage').then((m) => ({ default: m.FeedbackPublicPage })));
 const ConnectPage = lazy(() => import('./pages/ConnectPage').then((m) => ({ default: m.ConnectPage })));
 const SharedRecordPage = lazy(() => import('./pages/SharedRecordPage').then((m) => ({ default: m.SharedRecordPage })));
@@ -82,6 +87,17 @@ function Loading() {
   return <div className="ss-center-screen"><Spin size="large" /></div>;
 }
 
+function CannotLoad({ message, retry }: { message: string; retry: () => void }) {
+  return <div className="ss-center-screen"><Result status="warning" title="We could not load your workspace" subTitle={message} extra={<Button type="primary" onClick={retry}>Try again</Button>} /></div>;
+}
+function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
+  const mine = useQuery({ queryKey: ['places'], queryFn: places, retry: false, staleTime: 0 });
+  if (mine.isLoading) return <Loading />;
+  const other = mine.data?.filter((p) => p !== 'staff') ?? [];
+  if (other.length) return <Navigate to={other.length === 1 ? HOME[other[0]!] : '/choose'} replace />;
+  return <CannotLoad message={message} retry={retry} />;
+}
+
 function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void; onBrand: (color: string | undefined) => void }) {
   const location = useLocation();
   const { data, error, isLoading, refetch } = useMetaQuery();
@@ -95,6 +111,8 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
     void refetch();
     return <Loading />;
   }
+  // Signed in, but this account has no staff side (a member or an Operator who came to a staff address): to where it belongs.
+  if (error instanceof ApiError && error.code === 'no_agency') return <Elsewhere message={error.message} retry={() => void refetch()} />;
   // What is on the screen stays there when a later look at the setup finds no server.
   if (!data) return <NotLoaded error={error} again={() => void refetch()} />;
   return (
@@ -129,7 +147,7 @@ export function App() {
 
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   useEffect(() => { void sweep().catch(() => undefined); }, []);
-  const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
+  const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
       <BrandContext value={setBrand}>
@@ -153,6 +171,8 @@ export function App() {
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
             <Route path="/visit/:room" element={<VisitJoinPage />} />
             <Route path="/check-in/:token" element={<CheckInPublicPage />} />
+            <Route path="/referral-status/:token" element={<ReferralStatusPublicPage />} />
+            <Route path="/rsvp/:id/:key" element={<RsvpPublicPage />} />
             <Route path="/feedback/:token" element={<FeedbackPublicPage />} />
             <Route path="/offer/:token" element={<OfferPublicPage />} />
             <Route path="/class/:token" element={<ClassInvitePublicPage />} />
@@ -167,6 +187,7 @@ export function App() {
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />
+            <Route path="/choose" element={<ChoosePage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/welcome" element={<Navigate to="/demo" replace />} />
             <Route path="/demo/*" element={<PublicSite />} />

@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
+import { isTrainee } from '../../platform/staff-roles.js';
 import type { RecordRow } from '../../platform/types.js';
 import { assertMaySee, closeReview, closeTask, createTask, logEvent, sysUpdate } from './common.js';
 import { copyWords } from '../documents/words.js';
@@ -87,7 +88,7 @@ onRecordEvent(async ({ ctx, object, record, changes }) => { if (object === 'note
 
 /** A trainee without an active supervisor starts no new note, form or care plan about a member (CLIN-268). An administrator is asked to assign one. */
 export async function assertTraineeSupervised(ctx: Ctx): Promise<void> {
-  if (ctx.role.key !== 'trainee') return;
+  if (!isTrainee(ctx)) return;
   const [s] = await query<{ ok: boolean }>(`select exists (select 1 from staff_account a join membership m on m.agency_id = a.agency_id and m.user_id = a.supervisor_user_id and m.status = 'active' where a.agency_id = $1 and a.user_id = $2 and a.supervisor_user_id is not null) as ok`, [ctx.agency.id, ctx.user.id]); if (s?.ok) return;
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
   await createTask(ctx, { subject: `Assign a supervisor to ${ctx.user.name}`, assignee_id: admin?.user_id ?? null, due_date: agencyToday(ctx), priority: 'high', source: 'Supervision', source_key: `staff:${ctx.user.id}:supervisor` });

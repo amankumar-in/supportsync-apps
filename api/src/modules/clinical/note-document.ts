@@ -57,7 +57,7 @@ export async function bookedTime(ctx: Ctx, note: RecordRow): Promise<{ start: st
 }
 
 // ----- What billing will make of it -----
-const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
+const PRICED = ['billable', 'service_code', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'place_of_service', 'mobile_team', 'episode_id', 'program_id', 'encounter_status', 'contact_method'];
 export const changesBilling = (patch: Row): boolean => PRICED.some((k) => patch[k] !== undefined);
 /** The code and units this draft would be billed with, by the same choice as its charge, or what would hold it. No amounts: they stay with billing. */
 export async function billingOutlook(ctx: Ctx, note: RecordRow): Promise<{ code: string | null; modifiers: string[]; units: number | null; missing: string | null } | null> {

@@ -7,8 +7,11 @@ import { assertCan, requireMember, type Ctx } from '../../../lib/context.js';
 import { notFound } from '../../../lib/errors.js';
 import { assertAgencyScope, requireOperator, type Operator } from '../access.js';
 import { PLANS, PROGRAMS } from '../registry.js';
+import { toCsv } from '../../workforce/service.js';
+import { cellTerms, setupCells, setupTable } from './plan-terms.js';
 import { cellHistory, decideCellRequest, getCell, listCellRequests, listCells, openCell, requestCell, researchMap, saveResearch, setFact, setStatewideBuilt, statewideState } from './cells.js';
 import { SECTIONS, QUESTION_TYPES, type ChecklistItem } from './defaults.js';
+import { assignItem, itemChecked, openItems } from './assign.js';
 import { approveGoLive, checkItem, checklist, goLiveView, reopenGoLive, saveChecklist, switchProductionOn } from './golive.js';
 import { answerHistory, assignQuestion, createLink, editStandardQuestion, getQuestions, legalPack, linkInfo, loadQuestionnaire, recordLegalApproval, removeExtraQuestion, revokeLink, saveAnswer, saveExtraQuestion, setSelectedPlans, agencyByToken, type Respondent } from './questionnaire.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
@@ -36,6 +39,13 @@ export async function readinessRoutes(app: FastifyInstance) {
     const info = await linkInfo(request.params.id!);
     return { ...(await clientQuestionnaire(request.params.id!)), link: info.token ? `${publicBaseUrl()}/questionnaire/${info.token}` : null, linkCreatedAt: info.createdAt };
   });
+  // The scorecard as a file, with its notice on it (CONS-061).
+  app.get<P>('/api/console/agencies/:id/scorecard.csv', async (request, reply) => {
+    await forAgency(request); const view = await clientQuestionnaire(request.params.id!); const s = view.scorecard;
+    const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""').replace(/^[=+\-@]/, "'$&")}"`;
+    const rows: unknown[][] = [[s.notice], [], ['Section', 'Answered', 'Required'], ...s.sections.map((x) => [x.section, x.answered, x.required]), [], ['Ready for go-live review', s.readyForGoLiveReview ? 'Yes' : 'No'], [], ['Blocker', 'Reason'], ...s.blockers.map((b) => [b.question, b.text]), [], ['Follow-up'], ...s.followUps.map((f) => [f])];
+    return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="scorecard.csv"').send(rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+  });
   app.put<P>('/api/console/agencies/:id/questionnaire/plans', async (request) => { const o = await forAgency(request, 'readiness.manage'); await setSelectedPlans(request.params.id!, z.object({ plans: z.array(z.string()).max(30) }).parse(request.body).plans, asOperator(o)); return { ok: true }; });
   app.put<P>('/api/console/agencies/:id/questionnaire/:question', async (request) => { const o = await forAgency(request, 'readiness.manage'); await saveAnswer(request.params.id!, request.params.question!, answerBody.parse(request.body).value, asOperator(o)); return { ok: true }; });
   app.put<P>('/api/console/agencies/:id/questionnaire/:question/assignee', async (request) => { const o = await forAgency(request, 'readiness.manage'); await assignQuestion(request.params.id!, request.params.question!, z.object({ assignee: person }).parse(request.body).assignee, asOperator(o)); return { ok: true }; });
@@ -50,14 +60,16 @@ export async function readinessRoutes(app: FastifyInstance) {
     const o = await requireOperator(request);
     return { cells: await listCells(o.scopeAgencyId ?? undefined), requests: await listCellRequests(o.scopeAgencyId ? { agencyId: o.scopeAgencyId } : {}), plans: PLANS, programs: PROGRAMS.map((p) => ({ key: p.key, name: p.name })) };
   });
-  app.get<P>('/api/console/agencies/:id/cells', async (request) => { await forAgency(request); return { cells: await listCells(request.params.id!), requests: await listCellRequests({ agencyId: request.params.id! }) }; });
+  app.get<P>('/api/console/agencies/:id/cells', async (request) => { await forAgency(request); return { cells: await setupCells(request.params.id!), requests: await listCellRequests({ agencyId: request.params.id! }) }; });
   app.post<P>('/api/console/agencies/:id/cells', async (request, reply) => { const o = await forAgency(request, 'readiness.manage'); const b = z.object({ planId: z.string(), program: z.string() }).parse(request.body); reply.code(201); return openCell({ agencyId: request.params.id!, ...b, operator: o }); });
-  app.get<P>('/api/console/cells/:cell', async (request) => { const { cell } = await forCell(request, 'readiness.manage'); return { ...(await goLiveView(cell.id)), levels: await cellHistory(cell.id) }; });
+  app.get('/api/console/readiness/open-items', async (request) => { const o = await requireOperator(request, 'readiness.manage'); return openItems(o.scopeAgencyId ?? undefined); });
+  app.put<P>('/api/console/cells/:cell/checks/:item/owner', async (request) => { const { o } = await forCell(request, 'readiness.manage'); const b = z.object({ userId: z.string().max(100), dueOn: z.iso.date() }).parse(request.body); await assignItem(request.params.cell!, request.params.item!, b, o); return { ok: true }; });
+  app.get<P>('/api/console/cells/:cell', async (request) => { const { cell } = await forCell(request, 'readiness.manage'); return { ...(await goLiveView(cell.id)), ...(await cellTerms(cell)), levels: await cellHistory(cell.id) }; });
   const factBody = z.object({ status: z.enum(['unknown', 'confirmed']), documentRef: z.string().max(200).nullish(), note: z.string().max(1000).nullish(), reason: z.string().max(1000).nullish() });
   const factKey = z.enum(['contract', 'route', 'users']);
   app.put<P>('/api/console/cells/:cell/facts/:fact', async (request) => { const { o } = await forCell(request, 'readiness.manage'); await setFact(request.params.cell!, factKey.parse(request.params.fact), factBody.parse(request.body), o); return { ok: true }; });
   const evidence = z.object({ evidenceRef: z.string().max(300) });
-  app.post<P>('/api/console/cells/:cell/checks/:item', async (request) => { const { o } = await forCell(request, 'readiness.manage'); await checkItem(request.params.cell!, request.params.item!, evidence.parse(request.body).evidenceRef, o, null); return { ok: true }; });
+  app.post<P>('/api/console/cells/:cell/checks/:item', async (request) => { const { o } = await forCell(request, 'readiness.manage'); await checkItem(request.params.cell!, request.params.item!, evidence.parse(request.body).evidenceRef, o, null); await itemChecked(request.params.cell!, request.params.item!, (await getCell(request.params.cell!)).agencyId); return { ok: true }; });
   app.post<P>('/api/console/cells/:cell/approve', async (request) => { const { o } = await forCell(request, 'golive.approve'); return approveGoLive(request.params.cell!, 'supportsync', z.object({ name: z.string().max(120) }).parse(request.body).name, o, { agencyId: null }); });
   app.post<P>('/api/console/cells/:cell/production', async (request) => { const { o } = await forCell(request, 'production.switch'); await switchProductionOn(request.params.cell!, z.object({ goAheadRef: z.string().max(300), confirmed: z.boolean() }).parse(request.body), o); return { ok: true }; });
   app.post<P>('/api/console/cells/:cell/reopen', async (request) => { const { o } = await forCell(request, 'readiness.manage'); await reopenGoLive(request.params.cell!, z.object({ reason: z.string().max(1000) }).parse(request.body).reason, o); return { ok: true }; });
@@ -95,12 +107,13 @@ export async function readinessRoutes(app: FastifyInstance) {
   const admin = async (request: FastifyRequest) => { const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); return ctx; };
   app.get('/api/readiness', async (request) => {
     const ctx = await admin(request);
-    return { cells: await listCells(ctx.agency.id), requests: await listCellRequests({ agencyId: ctx.agency.id }), legal: await legalPack(ctx.agency.id), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })) };
+    return { cells: await setupCells(ctx.agency.id), requests: await listCellRequests({ agencyId: ctx.agency.id }), legal: await legalPack(ctx.agency.id), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), programs: PROGRAMS.map((p) => ({ value: p.key, label: p.name })) };
   });
+  app.get('/api/readiness/export', async (request, reply) => { const ctx = await admin(request); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="Health plan setup.csv"').send(`\uFEFF${toCsv(await setupTable(ctx.agency.id))}`); });
   app.post('/api/readiness/requests', async (request, reply) => { const ctx = await admin(request); const b = z.object({ planId: z.string(), program: z.string(), note: z.string().max(1000).nullish() }).parse(request.body); reply.code(201); return requestCell({ agencyId: ctx.agency.id, ...b }, { user: ctx.user, ip: ctx.ip ?? '' }); });
-  app.get<P>('/api/readiness/cells/:cell', async (request) => { const ctx = await admin(request); return { ...(await goLiveView(request.params.cell!, ctx.agency.id)), levels: await cellHistory(request.params.cell!) }; });
+  app.get<P>('/api/readiness/cells/:cell', async (request) => { const ctx = await admin(request); const view = await goLiveView(request.params.cell!, ctx.agency.id); return { ...view, ...(await cellTerms(view.cell)), levels: await cellHistory(request.params.cell!) }; });
   app.put<P>('/api/readiness/cells/:cell/facts/:fact', async (request) => { const ctx = await admin(request); await getCell(request.params.cell!, ctx.agency.id); await setFact(request.params.cell!, factKey.parse(request.params.fact), factBody.parse(request.body), { user: ctx.user, ip: ctx.ip ?? '' }, true); return { ok: true }; });
-  app.post<P>('/api/readiness/cells/:cell/checks/:item', async (request) => { const ctx = await admin(request); await checkItem(request.params.cell!, request.params.item!, evidence.parse(request.body).evidenceRef, { user: ctx.user, ip: ctx.ip ?? '' }, ctx.agency.id); return { ok: true }; });
+  app.post<P>('/api/readiness/cells/:cell/checks/:item', async (request) => { const ctx = await admin(request); await checkItem(request.params.cell!, request.params.item!, evidence.parse(request.body).evidenceRef, { user: ctx.user, ip: ctx.ip ?? '' }, ctx.agency.id); await itemChecked(request.params.cell!, request.params.item!, ctx.agency.id); return { ok: true }; });
   // The named approver may not be an administrator, so this one asks only that the person belongs to the agency.
   app.post<P>('/api/readiness/cells/:cell/approve', async (request) => { const ctx = await requireMember(request); return approveGoLive(request.params.cell!, 'agency', z.object({ name: z.string().max(120) }).parse(request.body).name, { user: ctx.user, ip: ctx.ip ?? '' }, { agencyId: ctx.agency.id, isAdministrator: ctx.can('setup.agency') }); });
   app.post<P>('/api/readiness/legal/:key', async (request) => { const ctx = await admin(request); await recordLegalApproval(ctx.agency.id, request.params.key!, legalBody.parse(request.body), { user: ctx.user, ip: ctx.ip ?? '' }, true); return { ok: true }; });

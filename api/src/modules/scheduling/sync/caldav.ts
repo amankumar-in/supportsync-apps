@@ -37,7 +37,7 @@ function toExternal(e: ParsedIcsEvent, href: string, etag: string | null): Exter
     id: e.recurrenceId ? `${href}#${e.recurrenceId}` : href, etag, status: e.status === 'CANCELLED' ? 'cancelled' : e.status === 'TENTATIVE' ? 'tentative' : 'confirmed',
     title: e.title, description: e.description, location: e.location, start: e.allDay ? { date: e.startDate! } : time(e.start), end: e.allDay ? { date: nextDay(e.endDate ?? e.startDate!) } : time(e.end),
     recurrence: e.rrule ? [`RRULE:${e.rrule}`, ...e.exdates.map((k) => (e.allDay ? `EXDATE;VALUE=DATE:${k.slice(0, 8)}` : `EXDATE;TZID=${zone}:${k}`))] : null,
-    recurringEventId: e.recurrenceId ? href : null,
+    uid: e.uid, recurringEventId: e.recurrenceId ? href : null,
     originalStart: e.recurrenceId ? (e.allDay ? { date: `${e.recurrenceId.slice(0, 4)}-${e.recurrenceId.slice(4, 6)}-${e.recurrenceId.slice(6, 8)}` } : { dateTime: fromLocal(parseLocalKey(e.recurrenceId), zone).toISOString(), timeZone: zone }) : null,
     showAs: e.transparent ? 'free' : 'busy', private: e.private, conferenceUrl: e.url && /^https:/i.test(e.url) ? e.url : null,
     attendees: e.attendees.map((a) => ({ email: a.email, name: a.name, rsvp: a.rsvp, optional: a.optional })),

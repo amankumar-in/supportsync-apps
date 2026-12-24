@@ -10,7 +10,7 @@ export interface TaskRow extends RecordRow {
   member_id: string | null; episode_id: string | null; source: string | null; source_key: string | null; description: string | null; checklist: unknown; labels: string[] | null;
   description_rich?: string | null; due_date_basis?: string | null; parent_task_id: string | null; completed_at: string | null; completed_by: string | null; created_by: string | null; remind_at: string | null; recurrence: string | null;
   backup_assignee_id: string | null; team_queue: string | null; start_date: string | null; estimate_minutes: number | null; blocked_by_id: string | null; watcher_ids: string[] | null;
-  referral_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
+  referral_id: string | null; authorization_id: string | null; claim_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
 }
 
 export function addDaysIso(day: string, n: number): string {

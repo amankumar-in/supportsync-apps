@@ -1,121 +1,49 @@
-// On every record page: a "Submit for approval" button when the record type has an approval process, and a banner showing where a request stands.
-import { AuditOutlined, DownOutlined } from '@ant-design/icons';
+// On every record page: "Submit for approval" when its record type has an approval, and one notice while a request waits or after it was rejected.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Input, Modal, Space, Typography } from 'antd';
+import { Button, Dropdown, Form, Input } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
+import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
+import { Icon } from '../../../ui/Icon';
+import { Notice } from '../../../ui/Page';
+import { Ask } from '../../programs/Ask';
 import type { ApprovalProcess, ApprovalRequest } from '../types';
-import { currentStep, DecisionModal, iCanDecide, SIGNATURE_NOTE, useApprovalsRefresh } from './common';
+import { currentStep, DecideButtons, useApprovalActions, waitingOn } from './common';
 
-/** Approval processes for one record type. Asked once per type and kept; a failure simply means "none". */
-function useProcesses(object: string) {
-  return useQuery({
-    queryKey: ['approvals', 'processes', object],
-    queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)).catch(() => [] as ApprovalProcess[]),
-    staleTime: 10 * 60_000, retry: false,
-  });
-}
-function useRequests(object: string, recordId: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ['approvals', 'record', object, recordId],
-    queryFn: () => api<{ requests: ApprovalRequest[] }>(`/api/approvals/requests?object=${encodeURIComponent(object)}&recordId=${recordId}`).then((r) => r.requests).catch(() => [] as ApprovalRequest[]),
-    enabled, retry: false,
-  });
-}
+const useProcesses = (object: string) => useQuery({ queryKey: ['approvals', 'processes', object], staleTime: 10 * 60_000, queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)) });
+const useRequests = (object: string, recordId: string, enabled: boolean) => useQuery({ queryKey: ['approvals', 'record', object, recordId], enabled, queryFn: () => api<{ requests: ApprovalRequest[] }>(`/api/approvals/requests?object=${encodeURIComponent(object)}&recordId=${recordId}`).then((r) => r.requests) });
 
 export function SubmitForApprovalButton({ object, record }: { object: string; record: RecordRow }) {
-  const { can } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useApprovalsRefresh();
-  const processes = useProcesses(object);
-  const has = Boolean(processes.data?.length);
-  const requests = useRequests(object, record.id, has);
-  const [chosen, setChosen] = useState<ApprovalProcess | null>(null);
-  const [comment, setComment] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { can, field } = useMeta(); const processes = useProcesses(object); const has = Boolean(processes.data?.length); const requests = useRequests(object, record.id, has); const [chosen, setChosen] = useState<ApprovalProcess | null>(null);
   if (!has || !can(`${object}.edit`) || !requests.data) return null;
-  const pending = new Set(requests.data.filter((r) => r.status === 'pending').map((r) => r.process_id));
-  const open = processes.data!.filter((p) => !pending.has(p.id));
-  if (!open.length) return null;
-  const submit = async () => {
-    if (!chosen) return;
-    setBusy(true);
-    try {
-      await api('/api/approvals/requests', { json: { process: chosen.id, recordId: record.id, comment: comment.trim() || null } });
-      message.success('Submitted for approval');
-      setChosen(null); setComment('');
-      refresh();
-    } catch (error) { message.error(error instanceof Error ? error.message : 'Could not submit for approval.'); } finally { setBusy(false); }
-  };
+  const pending = new Set(requests.data.filter((r) => r.status === 'pending').map((r) => r.process_id)); const open = processes.data!.filter((p) => !pending.has(p.id)); if (!open.length) return null;
+  const locks = (p: ApprovalProcess) => { const f = p.locks ?? []; return !f.length ? null : f.includes('*') ? 'The record cannot be changed until it is decided.' : `Until it is decided, these cannot be changed: ${f.map((k) => field(object, k)?.label ?? 'a removed field').join(', ')}.`; };
   return (
     <>
-      {open.length === 1
-        ? <Button icon={<AuditOutlined />} onClick={() => setChosen(open[0]!)}>Submit for approval</Button>
-        : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button icon={<AuditOutlined />}>Submit for approval <DownOutlined /></Button></Dropdown>}
-      <Modal open={Boolean(chosen)} title={chosen ? `Submit for approval: ${chosen.name}` : ''} okText="Submit" onCancel={() => setChosen(null)} onOk={() => void submit()} confirmLoading={busy} destroyOnHidden>
-        {chosen?.description && <Typography.Paragraph>{chosen.description}</Typography.Paragraph>}
-        <Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comments" aria-label="Comments" />
-        <Typography.Paragraph type="secondary" className="wf-approval-note">Fields under review are locked until the request is decided or recalled. {SIGNATURE_NOTE}</Typography.Paragraph>
-      </Modal>
+      {open.length === 1 ? <Button onClick={() => setChosen(open[0]!)}>Submit for approval</Button> : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button>Submit for approval <Icon name="down" size={12} /></Button></Dropdown>}
+      {chosen && <Ask title="Submit for approval" ok="Submit" done="Submitted for approval" onClose={() => setChosen(null)} run={(v) => api('/api/approvals/requests', { json: { process: chosen.id, recordId: record.id, comment: typeof v.comment === 'string' ? v.comment.trim() || null : null } })}>
+        <p className="wfb-say"><b>{chosen.name}</b>{locks(chosen) && <><br />{locks(chosen)}</>}</p>
+        <Form.Item name="comment" label="Comment for the approver"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>
+      </Ask>}
     </>
   );
 }
 
 export function RecordApprovalBanner({ object, record }: { object: string; record: RecordRow }) {
-  const { meta, personName, field } = useMeta();
-  const { message, modal } = App.useApp();
-  const refresh = useApprovalsRefresh();
-  const processes = useProcesses(object);
-  const requests = useRequests(object, record.id, Boolean(processes.data?.length));
-  const [deciding, setDeciding] = useState<{ request: ApprovalRequest; decision: 'approve' | 'reject' } | null>(null);
-  const [hidden, setHidden] = useState<string[]>([]);
-  if (!processes.data?.length || !requests.data?.length) return null;
-  const pending = requests.data.filter((r) => r.status === 'pending');
-  // The latest finished request per process is shown once, until a newer request replaces it.
-  const latestDone = processes.data.map((p) => requests.data!.find((r) => r.process_id === p.id)).filter((r): r is ApprovalRequest => Boolean(r) && r!.status !== 'pending' && r!.status !== 'recalled' && !hidden.includes(r!.id));
-  const recall = (request: ApprovalRequest) => modal.confirm({
-    title: 'Recall request?', content: 'Approvers are no longer asked, and the record can be edited again.', okText: 'Recall',
-    onOk: async () => {
-      try { await api(`/api/approvals/requests/${request.id}/recall`, { json: {} }); message.success('Request recalled'); refresh(); }
-      catch (error) { message.error(error instanceof Error ? error.message : 'Could not recall request.'); }
-    },
-  });
-  const locked = (request: ApprovalRequest) => (request.lock_fields.includes('*') ? 'Record locked' : request.lock_fields.length ? `Locked fields: ${request.lock_fields.map((key) => field(object, key)?.label ?? key).join(', ')}` : '');
-  return (
-    <div className="wf-approval-banners">
-      {pending.map((request) => {
-        const step = currentStep(request);
-        const mine = iCanDecide(request, meta.user.id);
-        return (
-          <Alert
-            key={request.id} type="warning" showIcon icon={<AuditOutlined />}
-            title={`Pending approval: ${request.process_name ?? 'approval'}${request.steps.length > 1 && step ? ` (step ${request.current_step + 1} of ${request.steps.length}: ${step.label})` : ''}`}
-            description={<>Submitted by {request.submitted_by_name} · {formatDateTime(request.submitted_at)}{step?.approverIds.length ? ` · Approvers: ${step.approverIds.map((id) => personName(id)).join(', ')}` : ''}{locked(request) ? ` · ${locked(request)}` : ''} <Link to={`/approvals?request=${request.id}`}>View request</Link></>}
-            action={(
-              <Space wrap>
-                {mine && <Button size="small" type="primary" onClick={() => setDeciding({ request, decision: 'approve' })}>Approve</Button>}
-                {mine && <Button size="small" danger onClick={() => setDeciding({ request, decision: 'reject' })}>Reject</Button>}
-                {request.submitted_by === meta.user.id && <Button size="small" onClick={() => recall(request)}>Recall</Button>}
-              </Space>
-            )}
-          />
-        );
-      })}
-      {latestDone.map((request) => {
-        const last = request.steps.flatMap((s) => s.decisions).at(-1);
-        return (
-          <Alert
-            key={request.id} type={request.status === 'approved' ? 'success' : 'error'} showIcon closable={{ onClose: () => setHidden((ids) => [...ids, request.id]) }}
-            title={`${request.process_name ?? 'Approval'}: ${request.status === 'approved' ? 'Approved' : 'Rejected'}${last ? ` · ${last.byName}` : ''}${request.completed_at ? ` · ${formatDateTime(request.completed_at)}` : ''}`}
-            description={<>{last?.comment ? <span className="ss-longtext">“{last.comment}” </span> : null}{request.status === 'approved' ? SIGNATURE_NOTE : 'Edit the record and resubmit.'} <Link to={`/approvals?request=${request.id}`}>View request</Link></>}
-          />
-        );
-      })}
-      <DecisionModal request={deciding?.request ?? null} decision={deciding?.decision ?? 'approve'} onClose={() => setDeciding(null)} />
-    </div>
-  );
+  const { personName } = useMeta(); const processes = useProcesses(object); const requests = useRequests(object, record.id, Boolean(processes.data?.length)); const actions = useApprovalActions();
+  if (requests.error) return <Notice of={[{ tone: 'warn', title: 'Approvals of this record could not be loaded', action: <Button onClick={() => void requests.refetch()}>Try again</Button> }]} />;
+  if (!requests.data?.length) return null;
+  // The newest request of each approval speaks; an approved one is in the history and needs nothing.
+  const newest = requests.data.filter((r, i, all) => all.findIndex((x) => x.process_id === r.process_id) === i);
+  return <>
+    <Notice of={newest.map((r) => {
+      const last = r.steps.flatMap((s) => s.decisions).at(-1); const details = <Link to={`/approvals?request=${r.id}`}>See request</Link>;
+      if (r.status === 'pending') return { tone: 'info' as const, title: `Waits for approval: ${r.process_name ?? ''}${r.steps.length > 1 ? `, ${currentStep(r)?.label ?? ''}` : ''}`, why: <>{waitingOn(r).map((id) => personName(id)).join(', ')} {waitingOn(r).length === 1 ? 'was' : 'were'} asked by {r.submitted_by_name} on {formatDate(r.submitted_at)}. {details}</>, action: <DecideButtons request={r} actions={actions} /> };
+      return r.status === 'rejected' && { tone: 'warn' as const, title: `Rejected: ${r.process_name ?? ''}`, why: <>{last?.comment ? `${last.byName}: ${last.comment} ` : `${last?.byName ?? ''} `}{details}</> };
+    })} />
+    {actions.element}
+  </>;
 }

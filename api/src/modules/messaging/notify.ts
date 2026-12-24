@@ -35,6 +35,7 @@ registerNotificationEvent({ key: 'template.waiting', group: 'Message templates',
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
 registerNotificationEvent({ key: 'chat.mention', group: 'Staff chat', label: 'Someone mentions me in a channel', defaults: { push: true } });
+registerNotificationEvent({ key: 'chat.reply', group: 'Staff chat', label: 'Someone replies in a chat thread I am part of', defaults: { push: true } });
 registerNotificationEvent({ key: 'broadcast.finished', group: 'Broadcasts', label: 'A broadcast I started finishes' });
 registerNotificationEvent({ key: 'general', group: 'Everything else', label: 'Other notifications (tasks, calendar, approvals)' });
 
@@ -78,12 +79,12 @@ export async function notify(agencyId: string, userId: string | null | undefined
     let id: string | null = null;
     if (pref.in_app) {
       const rows = await query<{ id: string }>(
-        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
-        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null]);
+        `insert into notification (agency_id, user_id, kind, title, body, link, created_at, event, actor_id, severity) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
+        [agencyId, userId, input.kind ?? event.split('.')[0] ?? 'info', input.title.slice(0, 300), input.body?.slice(0, 1000) ?? null, input.link ?? null, at, event, input.actorId ?? scopeNow()?.user ?? null, input.urgent ? 'urgent' : 'normal']);
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, `Something needs your attention in SupportSync.\n\nOpen it: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
+      await queueStaffEmail(agencyId, userId, member[0].email, `${member[0].agency}: something needs your attention`, `Something needs your attention in SupportSync.\n\nSign in to review: ${appUrl()}${input.link ?? '/notifications'}\n\nThis email leaves out the details on purpose. Change which emails you get: ${appUrl()}/notifications`, 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -104,34 +105,39 @@ async function queueStaffEmail(agencyId: string, userId: string, to: string, sub
 }
 
 /**
- * Daily and weekly summaries. Runs from the background loop: once the person's chosen hour has
- * passed (weekly: on Mondays), unread notifications of the kinds they chose are counted and one
- * email is queued. Counts only, no details.
+ * Summaries of what waits. Runs from the background loop. Daily goes once the person's chosen hour has passed (weekly: on Mondays);
+ * hourly goes at most once an hour, and not in quiet hours. Unread notifications of the kinds they chose are counted: counts only, no details.
  */
 export async function sendDigests(): Promise<number> {
   const at = now();
-  const rows = await query<{ agency_id: string; user_id: string; notify: { events?: Record<string, Partial<EventPref>>; digestHour?: number }; digest_sent_at: string | null; email: string; timezone: string; agency: string }>(
-    `select s.agency_id, s.user_id, s.notify, s.digest_sent_at, u.email, a.timezone, a.name as agency
+  const rows = await query<{ agency_id: string; user_id: string; notify: { events?: Record<string, Partial<EventPref>>; digestHour?: number; quietStart?: string | null; quietEnd?: string | null; pausedUntil?: string | null }; digest_sent_at: string | null; hourly_sent_at: string | null; email: string; timezone: string; agency: string }>(
+    `select s.agency_id, s.user_id, s.notify, s.digest_sent_at, s.hourly_sent_at, u.email, a.timezone, a.name as agency
        from msg_user_setting s join membership m on m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active' join "user" u on u.id = s.user_id join agency a on a.id = s.agency_id
-      where s.notify::text like '%"daily"%' or s.notify::text like '%"weekly"%'`);
+      where s.notify::text like '%"hourly"%' or s.notify::text like '%"daily"%' or s.notify::text like '%"weekly"%'`);
   let sent = 0;
   for (const row of rows) await inAgency(row.agency_id, async () => {
-    const local = localParts(at, row.timezone);
-    if (local.hour < (row.notify.digestHour ?? 8)) return;
+    const local = localParts(at, row.timezone); const events = row.notify.events ?? {};
+    const of = (p: EmailPref[]) => notificationEvents().filter((e) => p.includes(prefFor(events, e.key).email));
+    const send = async (wanted: NotificationEvent[], since: Date) => {
+      if (!wanted.length) return;
+      const counts = await query<{ event: string; count: number }>(
+        `select coalesce(event, 'general') as event, count(*)::int as count from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3 group by 1`, [row.agency_id, row.user_id, since]);
+      const lines = wanted.map((e) => ({ label: e.label, count: counts.filter((c) => c.event === e.key || (e.key === 'general' && !notificationEvents().some((k) => k.key === c.event))).reduce((n, c) => n + c.count, 0) })).filter((l) => l.count > 0);
+      if (!lines.length) return;
+      await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
+        `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
+      sent += 1;
+    };
+    const quiet = Boolean(row.notify.pausedUntil && new Date(row.notify.pausedUntil) > at) || quietHours(at, row.timezone, row.notify.quietStart ?? null, row.notify.quietEnd ?? null).quiet;
+    const hourly = row.hourly_sent_at ? new Date(row.hourly_sent_at) : null;
+    if (!quiet && (!hourly || at.getTime() - hourly.getTime() >= 3600_000)) {
+      await query(`update msg_user_setting set hourly_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
+      await send(of(['hourly']), hourly ?? new Date(at.getTime() - 3600_000));
+    }
     const last = row.digest_sent_at ? new Date(row.digest_sent_at) : null;
-    if (last && at.getTime() - last.getTime() < 20 * 3600_000) return;
-    const events = row.notify.events ?? {};
-    const wanted = notificationEvents().filter((e) => { const p = prefFor(events, e.key).email; return p === 'daily' || (p === 'weekly' && local.weekday === 1); });
+    if (local.hour < (row.notify.digestHour ?? 8) || (last && at.getTime() - last.getTime() < 20 * 3600_000)) return;
     await query(`update msg_user_setting set digest_sent_at = $3 where agency_id = $1 and user_id = $2`, [row.agency_id, row.user_id, at]);
-    if (!wanted.length) return;
-    const since = last ?? new Date(at.getTime() - 7 * 86400_000);
-    const counts = await query<{ event: string; count: number }>(
-      `select coalesce(event, 'general') as event, count(*)::int as count from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3 group by 1`, [row.agency_id, row.user_id, since]);
-    const lines = wanted.map((e) => ({ label: e.label, count: counts.filter((c) => c.event === e.key || (e.key === 'general' && !notificationEvents().some((k) => k.key === c.event))).reduce((n, c) => n + c.count, 0) })).filter((l) => l.count > 0);
-    if (!lines.length) return;
-    await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      `Waiting for you in SupportSync:\n\n${lines.map((l) => `- ${l.count} × ${l.label}`).join('\n')}\n\nOpen your notifications: ${appUrl()}/notifications\n\nThis summary leaves out the details on purpose.`, 'digest');
-    sent += 1;
+    await send(of(local.weekday === 1 ? ['daily', 'weekly'] : ['daily']), last ?? new Date(at.getTime() - 7 * 86400_000));
   });
   return sent;
 }

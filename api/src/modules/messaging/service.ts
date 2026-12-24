@@ -2,6 +2,9 @@
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
 import { reachOf } from '../../platform/staff-roles.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import { detailsAllowed } from './text-details.js';
+import { addressLine, contactOf } from '../setup/brand.js';
 import { memberContentSql } from './member-content.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
@@ -125,10 +128,11 @@ async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void>
 const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose; folder: string; shortcut: string; subject?: string; body: string; es?: string; approved: boolean }> = [
   { name: 'Please call us', channel: 'sms', purpose: 'operational', folder: 'follow_up', shortcut: 'call', approved: true, body: 'Hi {{person.preferred_name|there}}, please call us at {{agency.phone}} when you have a moment.', es: 'Hola {{person.preferred_name|}}, por favor llámenos al {{agency.phone}} cuando pueda.' },
   { name: 'We tried to reach you', channel: 'sms', purpose: 'operational', folder: 'outreach', shortcut: 'tried', approved: true, body: 'Hi {{person.preferred_name|there}}, we tried to reach you today. Call us at {{agency.phone}}.', es: 'Hola {{person.preferred_name|}}, hoy intentamos comunicarnos con usted. Llámenos al {{agency.phone}}.' },
-  { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}' },
-  { name: 'Something to review', channel: 'sms', purpose: 'action_prompt', folder: 'documents', shortcut: 'review', approved: true, body: 'You have 1 item to review {{link.secure}}' },
-  { name: 'Thanks, we got it', channel: 'secure', purpose: 'operational', folder: 'general', shortcut: 'thanks', approved: false, body: 'Thank you, {{person.preferred_name|}}. We received your message and {{me.first_name}} will get back to you.' },
-  { name: 'Partner follow-up', channel: 'email', purpose: 'operational', folder: 'partners', shortcut: 'partner', approved: true, subject: 'Following up from {{agency.name}}', body: 'Hello {{person.first_name|}},\n\nThank you for speaking with us. Please reply to this email or call {{agency.phone}} if we can help with anything.\n\n{{me.name}}\n{{me.title}}' },
+  { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}', es: 'Tiene un nuevo mensaje seguro {{link.secure}}' },
+  { name: 'Something to review', channel: 'sms', purpose: 'action_prompt', folder: 'documents', shortcut: 'review', approved: true, body: 'You have 1 item to review {{link.secure}}', es: 'Tiene 1 elemento por revisar {{link.secure}}' },
+  { name: 'Thanks, we got it', channel: 'secure', purpose: 'operational', folder: 'general', shortcut: 'thanks', approved: false, body: 'Thank you, {{person.preferred_name|}}. We received your message and {{me.first_name}} will get back to you.', es: 'Gracias, {{person.preferred_name|}}. Recibimos su mensaje y {{me.first_name}} le responderá.' },
+  { name: 'Partner follow-up', channel: 'email', purpose: 'operational', folder: 'partners', shortcut: 'partner', approved: true, subject: 'Following up from {{agency.name}}', body: 'Hello {{person.first_name|}},\n\nThank you for speaking with us. Please reply to this email or call {{agency.phone}} if we can help with anything.\n\n{{me.name}}\n{{me.title}}', es: 'Hola {{person.first_name|}},\n\nGracias por hablar con nosotros. Responda a este correo o llame al {{agency.phone}} si podemos ayudarle en algo.\n\n{{me.name}}\n{{me.title}}' },
+  { name: 'Please call us (private matter)', channel: 'sms', purpose: 'sensitive', folder: 'general', shortcut: 'private', approved: true, body: 'Please call us at {{agency.phone}}.', es: 'Por favor llámenos al {{agency.phone}}.' },
 ];
 
 /** Gives a new agency a general team inbox, starter templates and one assignment rule, once. */
@@ -422,6 +426,8 @@ export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id
       const cover = setting.out_of_office.coverUserId ?? null;
       if (cover && cover !== assigneeId && !isAway((await userSetting(agencyId, cover)).out_of_office, at)) { awayNote = `${awayName ?? 'The assignee'} is away, so this went to their cover person.`; assigneeId = cover; }
       else { awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`; assigneeId = null; queueId = setting.out_of_office.coverQueueId ?? queueId; }
+      // What the person wrote for colleagues goes with the line that says they are away (COMM-055).
+      if (awayNote && setting.out_of_office.note) awayNote = `${awayNote} Their note: ${setting.out_of_office.note}`;
     }
   }
   if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId, thread.member_id ?? null);
@@ -444,9 +450,17 @@ export async function assignRules(agencyId: string): Promise<AssignRule[]> {
   return query<AssignRule>(`select id, name, active, position, "when", "then" from msg_rule where agency_id = $1 order by position, created_at`, [agencyId]);
 }
 
+async function typedTextProblem(agency: AgencyRow, person: Person): Promise<string[]> {
+  if (person.kind === 'member') return (await detailsAllowed(agency, person.id)) ? [] : [`Before a text in your own words, ${person.firstName} has to hear that texts are not encrypted and still want them. Record it under Details and permissions, or use an approved template.`];
+  const told = await query(`select 1 from msg_agreement where agency_id = $1 and person_object = 'member_contact' and person_id = $2 and channel = 'sms' and ended_at is null and how in ('told', 'paper', 'consent_form', 'website') limit 1`, [agency.id, person.id]);
+  return told.length ? [] : [`Before a text in your own words, record that ${person.firstName} agreed to texts that are not encrypted.`];
+}
+
 /** Runs the agency's rules on a conversation that has no owner yet. */
 export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; language?: string | null; careManagerId?: string | null; from?: string | null; person?: Person | null }): Promise<void> {
-  const rule = matchAssignRule(await assignRules(agencyId), { channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, from: facts.from, subject: thread.subject, officeOpen: await (await import('./rules-run.js')).officeOpenAt(agencyId, thread.queue_id), hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
+  const run = await import('./rules-run.js');
+  const zone = (await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]))[0]!.timezone;
+  const rule = matchAssignRule(await assignRules(agencyId), { tags: thread.tags ?? [], kind: facts.person?.kind, time: run.timeAt(zone), channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, from: facts.from, subject: thread.subject, officeOpen: await (await import('./rules-run.js')).officeOpenAt(agencyId, thread.queue_id), hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
   let assigneeId: string | null = null; let queueId: string | null = thread.queue_id;
   if (rule) {
     const then = rule.then;
@@ -464,12 +478,13 @@ export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { c
   }
   await assignThread(agencyId, thread, { ...(assigneeId ? { assigneeId } : {}), queueId }, null, rule ? `rule: ${rule.name}` : undefined);
   await refreshDue(agencyId, thread.id);
+  if (rule?.then.replyMinutes) await run.setReplyTarget(agencyId, thread.id, rule.then.replyMinutes);
 }
 
 /** Sets when the reply is due from the team inbox's target (or the agency's default target). */
 export async function refreshDue(agencyId: string, threadId: string): Promise<void> {
   const [row] = await query<{ waiting_since: Date | null; target: number | null; hours: unknown; id: string; timezone: string; settings: Record<string, unknown>; name: string; phone: string | null }>(
-    `select t.waiting_since, case when t.first_responded_at is null then q.first_response_minutes else coalesce(q.next_response_minutes, q.first_response_minutes) end as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
+    `select t.waiting_since, coalesce((t.custom->>'target_minutes')::int, case when t.first_responded_at is null then q.first_response_minutes else coalesce(q.next_response_minutes, q.first_response_minutes) end) as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
   if (!row) return;
   const target = row.target ? Number(row.target) : messagingSettings(row).responseTargetMinutes;
   // The target counts only while the office is open. Somebody who no longer waits is no longer escalated.
@@ -592,7 +607,7 @@ export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replac
 
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
-  fromApprovedTemplate: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
+  fromApprovedTemplate: boolean; /** A person wrote these words for this message. Only such words may go by text without an approved template, when the agency allows it: a template nobody approved never does. */ typed?: boolean; /** An announcement to many people: its email carries a way to unsubscribe. */ bulk?: boolean; /** The words are not in the person's language. */ otherLanguage?: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
   /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** Tells the person that something waits, or is an announcement: not a message that staff write to this person. */ notice?: NoticeEvent | true; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
@@ -620,23 +635,30 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
   // Staff-assisted members get no notices, and each member may turn kinds of notices off. What the person asked for a moment ago, and what staff write to them, is neither.
   const asked = input.notice ?? (!use && purpose === 'secure_prompt' ? 'message' : undefined); const notifies = person?.kind === 'member' && (use ? !use.answers : Boolean(asked)); const event = !notifies ? null : typeof asked === 'string' ? asked : use?.event ?? null;
-  const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
+  const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && input.bulk && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = [settings.emailNotice, settings.languageNotice].filter(Boolean).join('\n\n') || null;
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
   const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
   const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
-  const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
-    agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl,
-  }) : null;
-  if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
-    outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice));
+  const mailing = contactOf(agency).mailing; const postal = channel === 'email' && (input.recipients ?? 1) > 1 ? addressLine(mailing?.street ? mailing : (agency as { address?: Record<string, string> | null }).address) || null : null;
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
   const topic = use?.topic ?? input.topic ?? topicOf(purpose); const agreed = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper') ? await agreementFacts(agency.id, person, channel, address) : null; const onNumber = agreed !== null && restsOnNumber(agreed, topic);
+  const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
+    agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl, postal,
+  }) : null;
+  if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
+    outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice, postal));
+  // A text that rests on the number given for care carries a number to call (COMM-149); a message that fell back to English says where to call in Spanish (COMM-260).
+  if (outside && !discreet && channel === 'sms' && settings.helpPhone && purpose !== 'sensitive') {
+    const digits = settings.helpPhone.replace(/\D/g, ''); const has = outside.body.replace(/\D/g, '').includes(digits);
+    const extra = input.otherLanguage && lang === 'es' ? `Para hablar en español llame al ${settings.helpPhone}.` : onNumber && !has && purpose !== 'secure_prompt' ? `${lang === 'es' ? 'Llame al' : 'Call'} ${settings.helpPhone}.` : null;
+    if (extra) outside.body = outside.body.replace(/(\s*)(Reply STOP|Responda STOP|$)/, (_m, _s, stop: string) => ` ${extra}${stop ? ` ${stop}` : ''}`);
+  }
   const agreement = agreed ? agreementProblem(agreed, topic, settings.givenTopics, outside!.body, onNumber ? await mayCost(agency.id, address!) : null) : null;
   const decision = evaluateSend({
     channel, purpose, body: input.body, outsideBody: outside?.body, subject: channel === 'email' ? outside?.subject : null, fromApprovedTemplate: input.fromApprovedTemplate, now: at,
-    urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason },
-    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
+    urgent: input.urgentReason === undefined || input.urgentReason === null ? null : { reason: input.urgentReason }, postal,
+    agency: { name: settings.displayName, timeZone: agency.timezone, quietStart: settings.quietStart, quietEnd: settings.quietEnd, caps: { perDay: settings.capPerDay, perWeek: settings.capPerWeek }, freeTextAllowed: settings.freeTextSms && input.typed === true, maxSmsLength: settings.maxSmsLength, requireVerified: settings.requireVerified && use?.confirmed !== false && (!person || person.kind === 'member' || person.kind === 'helper') },
     recipient: {
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, restsOnNumber: onNumber, unsafeToText: person?.unsafeToText === true, staffAssisted: notifies && person!.staffAssisted === true, turnedOff: event && (channel === 'sms' || channel === 'email') ? turnedOff(person!.noticesOff, event, channel) : null, discreet: discreet ? { problem: lost } : null, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false, doNotContact: person?.doNotContact, noBulk: person?.noBulk,
@@ -726,7 +748,7 @@ const dropDraft = (ctx: Ctx, id: string) => query(`delete from msg_draft where i
 
 /** Says in plain words which merge fields have no value and where to fill them in. */
 export function missingText(missing: string[]): string {
-  if (missing.some((key) => key.startsWith('appointment.') || key === 'link.appointment')) return 'This template is for messages about an appointment, which are sent from the calendar. Choose another template.';
+  if (missing.some((key) => key.startsWith('appointment.') || key === 'link.appointment' || key === 'link.video')) return 'This template is for messages about an appointment, which are sent from the calendar. Choose another template.';
   const labels = missing.map((key) => MERGE_FIELDS.find((f) => f.key === key)?.label.toLowerCase() ?? key);
   const agency = missing.some((key) => key.startsWith('agency.') || key.startsWith('link.'));
   const personal = missing.some((key) => !key.startsWith('agency.') && !key.startsWith('link.'));
@@ -758,7 +780,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   let doc = input.channel === 'email' && input.doc ? cleanDoc(input.doc) : null;
   let body = doc ? docText(doc).trim() : (input.body ?? '').trim();
   let subject = input.subject?.trim() || null;
-  let fromApprovedTemplate = false; let missing: string[] = []; let usedFallbackLanguage = false; let templateId: string | null = null; let wordingNote: string | null = null;
+  let typed = !input.templateId; let fromApprovedTemplate = false; let missing: string[] = []; let usedFallbackLanguage = false; let templateId: string | null = null; let wordingNote: string | null = null;
   let purpose: Purpose = input.purpose ?? (thread.sensitive ? 'sensitive' : 'operational');
   if (input.templateId) {
     const rendered = await renderFor(ctx.agency, await templatesFor(ctx.agency.id, ctx.user.id), input.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
@@ -769,6 +791,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (locked || !body) { body = rendered.body; doc = null; }
     if (!subject) subject = rendered.subject;
     fromApprovedTemplate = rendered.template.approved === true && (locked || body === rendered.body);
+    typed = body !== rendered.body; // changed by the person: their words
     if (rendered.template.approved !== true) wordingNote = `The ${rendered.template.language && rendered.template.language !== 'english' ? `${rendered.template.language.replace(/_/g, ' ')} version of the ` : ''}template “${rendered.template.name}” is not approved for texts yet. Someone who can customize the product approves it under Message templates.`;
     else if (!fromApprovedTemplate) wordingNote = 'The template’s wording was changed, so it no longer counts as approved. Send the template as written, or send a secure message.';
     if (!input.purpose) purpose = rendered.template.purpose;
@@ -821,9 +844,19 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);
   // An answer without a subject keeps the one of the email it answers, so that it stays in the other person's thread too.
   if (input.channel === 'email' && !subject && purpose === 'operational') subject = answerSubject((await query<{ subject: string }>(`select subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null and status <> 'cancelled' and deleted_at is null order by created_at desc limit 1`, [threadId]))[0]?.subject);
-  const made = secure ? newSecureEmail(secure, messagingSettings(ctx.agency).displayName, ctx.agency.timezone, at) : null;
-  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
-  const copyReasons = [...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
+  if (secure && env.NODE_ENV === 'production' && !publicBaseUrl().startsWith('https://')) throw badRequest('A secure email needs the site’s real https address. Your administrator sets it for the server (PUBLIC_WEB_URL).');
+  const made = secure ? newSecureEmail(secure, { name: messagingSettings(ctx.agency).displayName, phone: messagingSettings(ctx.agency).helpPhone || ctx.agency.phone, lang: langOf(person?.language) }, ctx.agency.timezone, at) : null;
+  const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, typed, otherLanguage: usedFallbackLanguage, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
+  // Words a person typed go by text to a member or helper only after they agreed to texts that are not encrypted, and never from a sensitive conversation (COMM-110).
+  const typedText = input.channel === 'sms' && typed && !fromApprovedTemplate && purpose !== 'secure_prompt' && purpose !== 'sensitive' && (person?.kind === 'member' || person?.kind === 'helper');
+  const typedReasons = !typedText || !messagingSettings(ctx.agency).freeTextSms ? [] : thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length ? ['A text with your own words is not sent from a sensitive conversation. Call, or send a secure message.']
+    : await typedTextProblem(ctx.agency, person!);
+  // Ordinary email is not encrypted: words of our own, or files, go by it only after the person heard that and still wanted it. A secure email keeps both on our page.
+  const plainMail = input.channel === 'email' && !secure && (typed || files.length > 0) && (person?.kind === 'member' || person?.kind === 'helper') && built.address
+    ? await query(`select 1 from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = 'email' and address = $4 and ended_at is null and how in ('told', 'paper', 'consent_form') limit 1`, [ctx.agency.id, person.object, person.id, built.address])
+    : null;
+  if (plainMail && !plainMail.length) typedReasons.push(`Ordinary email is not encrypted. Before ${person!.firstName} gets your own words or files by it, tell them that and record that they still want it, under Details and permissions. Or send a secure email or a secure message.`);
+  const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
@@ -844,14 +877,14 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
        values ($1,$2,'out',$3,'staff',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) returning *`,
       [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, made ? subject : built.outside?.subject ?? subject, body, made ? null : built.outside?.body ?? null, status, purpose,
         built.decision.urgentOverride ? input.urgentReason : null, JSON.stringify(reasons), JSON.stringify(files), templateId,
-        JSON.stringify({ ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
+        JSON.stringify({ checks: built.decision.checks.map((c) => ({ code: c.code, passed: c.passed, effect: c.effect })), ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
         JSON.stringify(cc.copies), JSON.stringify(bcc.copies), doc ? JSON.stringify(doc) : null]);
     if (outsideChannel && !blocked) {
       const [outbox] = await q<{ id: string }>(
         `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at, cc, bcc, html)
          values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$11,$8,$12,$13,$14,$15) returning id`,
         [ctx.agency.id, input.channel, built.address, built.outside!.subject, built.outside!.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
-          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
+          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, ...(typed ? { typed: true } : {}), staff_body: body, staff_subject: subject, from_template: fromApprovedTemplate,
             urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length && !made ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
           JSON.stringify(cc.copies), JSON.stringify(bcc.copies), built.outside!.html ?? null]);
       await q(`update msg_message set outbox_id = $2 where id = $1`, [row!.id, outbox!.id]);
@@ -888,6 +921,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   }
   const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', to leave later' : ''}` });
+  if (!blocked) await eventRulesOf(ctx.agency.id, threadId, 'sent').catch(logFailure('A rule after sending'));
   return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, undoUntil, simulated, missing, usedFallbackLanguage, prompt, noNotice };
 }
 
@@ -957,6 +991,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.assigneeId !== undefined && patch.assigneeId !== thread.assignee_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'conversation', recordId: id, summary: patch.assigneeId ? 'Changed who the conversation is assigned to' : 'Unassigned the conversation' });
   if (patch.spam !== undefined || patch.trash !== undefined || patch.blockSender) await moveFolder(ctx, thread, patch);
   const sets: string[] = []; const params: unknown[] = [id];
+  let addedTags: string[] = []; const after: Array<() => Promise<void>> = [];
   const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
   if (patch.status && patch.status !== thread.status) {
     set('status', patch.status); set('closed_at', patch.status === 'closed' ? at : null);
@@ -973,7 +1008,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     const clean = (list: string[] | undefined) => (list ?? []).map((t) => t.trim()).filter(Boolean).map((t) => t.slice(0, 40));
     let tags = patch.tags ? clean(patch.tags) : [...(thread.tags ?? [])];
     tags = [...new Set([...tags, ...clean(patch.addTags)])].filter((t) => !clean(patch.removeTags).includes(t));
-    set('tags', tags);
+    set('tags', tags); addedTags = tags.filter((x) => !(thread.tags ?? []).includes(x));
   }
   if (patch.snoozedUntil !== undefined) {
     const until = patch.snoozedUntil ? new Date(patch.snoozedUntil) : null;
@@ -981,6 +1016,8 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     set('snoozed_until', until);
     await addEvent(ctx.agency.id, id, until ? `${ctx.user.name} snoozed this until ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(until)}.` : `${ctx.user.name} ended the snooze.`, actor);
   }
+  if (addedTags.length) after.push(() => eventRulesOf(ctx.agency.id, id, 'tagged', addedTags));
+  if (patch.assigneeId || patch.queueId) after.push(() => eventRulesOf(ctx.agency.id, id, 'assigned'));
   if (patch.custom) { params.push(JSON.stringify(patch.custom)); sets.push(`custom = coalesce(custom, '{}'::jsonb) || $${params.length}::jsonb`); }
   if (sets.length) { set('updated_at', at); set('updated_by', ctx.user.id); await query(`update ${T} set ${sets.join(', ')} where id = $1`, params); }
   if (patch.assigneeId !== undefined || patch.queueId !== undefined) {
@@ -990,7 +1027,10 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     await assignThread(ctx.agency.id, thread, { ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}), ...(patch.queueId !== undefined ? { queueId: patch.queueId } : {}) }, actor);
     await refreshDue(ctx.agency.id, id);
   }
+  for (const run of after) await run().catch(logFailure('A rule after a change'));
 }
+
+const eventRulesOf = async (agencyId: string, id: string, trigger: 'sent' | 'assigned' | 'tagged', added: string[] = []) => (await import('./rules-run.js')).eventRules(agencyId, id, trigger, added);
 
 export async function bulkUpdate(ctx: Ctx, ids: string[], patch: ThreadPatch & { read?: boolean }): Promise<{ changed: number; failed: Array<{ id: string; message: string }> }> {
   let changed = 0; const failed: Array<{ id: string; message: string }> = [];

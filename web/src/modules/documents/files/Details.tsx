@@ -6,7 +6,8 @@ import { App, Button, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select,
 import { DatePicker } from '../../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { correctForm } from '../../planforms/api';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -46,6 +47,8 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   const [sending, setSending] = useState<'record' | 'fax' | null>(null);
   const [pages, setPages] = useState<PageMode | null>(null);
   const [locking, setLocking] = useState(false);
+  const navigate = useNavigate();
+  const [correcting, setCorrecting] = useState(false);
   const [hours, setHours] = useState<number | null>(8);
   const activity = useQuery({ queryKey: [...documentsKey, 'activity', id], queryFn: () => api<{ activity: ActivityRow[] }>(`/api/documents/${id}/activity`).then((r) => r.activity), enabled: tab === 'activity' });
   const [form] = Form.useForm();
@@ -96,6 +99,17 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     modal[same ? 'success' : 'error']({ title: same ? `Nothing has changed since it was ${d?.kind === 'signed' ? 'signed' : 'added'}` : 'Something has changed. Do not rely on this document, and tell your administrator.', content: same ? undefined : r.ok ? 'Technical details: the signing record does not match.' : `Technical details: the stored file of version ${r.versions.filter((v) => !v.ok).map((v) => v.version).join(', ')} no longer matches its fingerprint.` });
   }, (error: unknown) => void message.error(errorText(error)));
   const setLock = (kind: 'lock' | 'checkout', forHours: number | null) => run(() => act('lock_document', { document_id: id, kind, hours: forHours }), kind === 'lock' ? 'Document locked' : 'Checked out').then((ok) => { if (ok) setLocking(false); });
+  // A plan form's final copy is never changed: a correction is a new version of the form, made from here or from the form.
+  const planForm = q.data?.planForm;
+  const correctable = planForm && can('plan_form.edit') && ['finalized', 'sent', 'acknowledged', 'rejected'].includes(planForm.status);
+  const correct = async ({ reason }: { reason: string }) => {
+    setBusy(true); setProblem(null);
+    try {
+      const made = planForm!.by_hand ? await act<{ id: string }>('correct_plan_form_by_hand', { form_id: planForm!.id, reason }) : await correctForm(planForm!.id, reason);
+      setCorrecting(false); navigate(`/plan-forms/${made.id}`);
+    } catch (error) { setProblem(errorText(error)); setCorrecting(false); }
+    finally { setBusy(false); }
+  };
   const isPdf = d?.mime === 'application/pdf';
   const sensitive = useSensitiveTags('document', d && !d.deleted_at ? { id, memberId: d.member_id, tags: d.sensitive_tags } : null);
   const tools = !d || d.deleted_at ? [] : [
@@ -112,6 +126,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     <>
       {sensitive.dialog}
       <Notice of={[
+        planForm && { tone: 'info', title: `Final copy of a plan form, version ${planForm.version}`, why: planForm.edition ? `Edition ${planForm.edition}` : undefined, action: <><Button size="small" onClick={() => navigate(`/plan-forms/${planForm.id}`)}>Open form</Button>{correctable && <Button size="small" onClick={() => setCorrecting(true)}>Correct this form</Button>}</> },
         q.data!.newer && { tone: 'info', title: `Replaced by ${q.data!.newer.name}`, action: <Button size="small" onClick={() => onMade?.(q.data!.newer!.id)}>Open</Button> },
         d.mismatch && { tone: 'bad', title: 'This file no longer matches its hash', why: 'Stop and tell your administrator before using it.' },
         d.deleted_at && { tone: 'warn', title: `In trash since ${formatDate(d.deleted_at)}` },
@@ -245,6 +260,11 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>
         <label className="dx-field">Ends after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>
+      </Modal>
+      <Modal open={correcting} title="Correct this form" okText="Start correction" confirmLoading={busy} onCancel={() => setCorrecting(false)} okButtonProps={{ htmlType: 'submit', form: 'dx-correct' }} destroyOnHidden>
+        <Form id="dx-correct" layout="vertical" requiredMark={false} onFinish={(values: { reason: string }) => void correct(values)}>
+          <Form.Item name="reason" label="What is being corrected, and why" extra="The final copy stays as it is. The correction is a new version." rules={[{ required: true, whitespace: true, message: 'Say what is being corrected and why.' }]}><Input.TextArea autoFocus maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
+        </Form>
       </Modal>
       {reasonDialog}
     </Drawer>

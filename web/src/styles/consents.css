@@ -39,7 +39,7 @@
 .cn-waiting-actions { display: flex; gap: 8px; }
 
 /* Who is asked for what: one line for each program, plan or county. */
-.cn-narrow { max-width: 640px; }
+.cn-narrow { max-width: 40rem; }
 .cn-rules { display: grid; gap: var(--ss-8); }
 .cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; }
 .cn-rules > div > .ant-btn { margin-bottom: var(--ss-24); justify-self: start; }

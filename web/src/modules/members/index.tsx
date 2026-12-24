@@ -1,4 +1,5 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
+import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
 import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
@@ -17,6 +18,10 @@ import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
 import '../../styles/relationships.css';
 import { CoverageAuthorizations } from './CoverageAuthorizations';
+import { EligibilityMarker } from '../eligibility/Marker';
+import { registerSectionAction } from '../registry';
+import { RenewalRules } from './RenewalRules';
+import { CopyFromMember } from './CopyFromMember';
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [
@@ -26,7 +31,6 @@ registerModule({ routes: [
   { path: '/member-groups/:id', element: lazy(() => import('./GroupsPage').then((m) => ({ default: m.GroupPage }))) },
   { path: '/o/member/:id/face-sheet', element: lazy(() => import('./FaceSheetPage').then((m) => ({ default: m.FaceSheetPage }))) },
   { path: '/o/member/:id/search', element: lazy(() => import('./ChartSearchPage').then((m) => ({ default: m.ChartSearchPage }))) },
-  { path: '/o/member/:id/opened', element: lazy(() => import('./OpenedPage').then((m) => ({ default: m.OpenedPage }))) },
   { path: '/o/member/:id/notes-report', element: lazy(() => import('./NotesReportPage').then((m) => ({ default: m.NotesReportPage }))) },
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('../programs/closing/ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
@@ -45,7 +49,9 @@ registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={r
 registerRecordExtras('coverage', (record, _def, can) => ({ tabs: can('authorization.view') && record.member_id && record.payer_id ? [{ key: 'authorizations', label: 'Authorizations', children: <CoverageAuthorizations coverage={record} /> }] : [] }));
 registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
+registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs: [{ key: 'renewal', label: 'Renewal packet', ownWork: true, children: <RenewalRules payer={record} /> }] } : {}));
+registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
+registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { RecordRow } from '../../src/platform/types.js';
+import { allowSending } from '../sending.js';
 import { mifRow } from './samples.js';
 
 const url = process.env.TEST_DATABASE_URL; const TYPE = 'ECM Member Record: New/Continuing/Returned/Termed (final report)';
@@ -24,7 +25,7 @@ describe.skipIf(!url)('receiving plan files', () => {
 
   beforeAll(async () => {
     uploads = mkdtempSync(path.join(tmpdir(), 'zztest-receiving-')); Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', UPLOAD_DIR: uploads, EXCHANGE_SFTP_ZZTEST: 'zztest-not-a-real-secret' });
-    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); inbound = await import('../../src/modules/exchange/inbound.js'); profiles = await import('../../src/modules/exchange/profiles.js');
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); (await import('../../src/env.js')).env.UPLOAD_DIR = uploads; inbound = await import('../../src/modules/exchange/inbound.js'); profiles = await import('../../src/modules/exchange/profiles.js');
     packaging = await import('../../src/modules/exchange/packaging.js'); sftp = await import('../../src/modules/exchange/sftp.js'); pickup = await import('../../src/modules/exchange/pickup.js'); settings = await import('../../src/modules/exchange/settings.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const slug = `zztest-recv-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Receiving', slug, legalName: 'ZZTEST Receiving', npi: '1234567893' }); const pw = 'violet-Harbor-lamp-1!';
@@ -72,7 +73,7 @@ describe.skipIf(!url)('receiving plan files', () => {
   });
 
   it('a corrected file is linked to the first one, and answers the rows that waited there', async () => {
-    const wrong = await receive([mifRow(1, { [TYPE]: 'Continuing' }), mifRow(4, { 'Member Primary Phone Number': '12' })], 'MIF_9.csv'); const held = (await rowsOf(wrong.id))[1]!; expect(held).toMatchObject({ match_status: 'review', fits: 'new' }); expect(held.match_reason).toContain('1 value on this row is missing or wrong'); await apply(wrong.id); expect(await member(4)).toBeUndefined();
+    const wrong = await receive([mifRow(1, { [TYPE]: 'Continuing' }), mifRow(4, { 'Member Primary Phone Number': '12' })], 'MIF_9.csv'); const held = (await rowsOf(wrong.id))[1]!; expect(held).toMatchObject({ match_status: 'review', fits: 'new' }); expect(held.match_reason).toContain('1 value missing or invalid'); await apply(wrong.id); expect(await member(4)).toBeUndefined();
     const right = await receive([mifRow(1, { [TYPE]: 'Continuing' }), mifRow(4)], 'MIF_9_corrected.csv'); expect(right.previous_file_id).toBe(wrong.id); await apply(right.id); expect(await member(4)).toBeTruthy(); expect((await rowsOf(wrong.id))[1]).toMatchObject({ match_status: 'skipped', match_reason: expect.stringContaining(String(right.number)) });
     expect((await tasks(`exchange_file:${wrong.id}:rows:%`)).every((t) => t.status === 'done')).toBe(true); expect(await act('set_corrected_plan_file', { file_id: right.id, earlier_id: null })).toEqual({ file_id: right.id, corrects: null });
   });
@@ -84,7 +85,7 @@ describe.skipIf(!url)('receiving plan files', () => {
 
   it('collects files by itself only after a test that worked, takes known names, and names the rest', async () => {
     // A real agency on record for this test only: a demo one never opens a connection to a plan. The folder is made up.
-    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(ctx.agency.id, { kind: 'production', baaReference: 'ZZTEST BAA' });
+    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await allowSending(ctx.agency.id);
     const known = 'MIF_1234567893_ZZTEST_M_122026_12012026080000.csv'; const remote = new Map<string, Buffer>([[`/in/${known}`, await data([mifRow(7)])], ['/in/Agenda.csv', Buffer.from('a,b\n1,2\n')]]); let down = false;
     sftp.setSftpConnector(async () => { if (down) throw new Error('connect ECONNREFUSED'); return { list: async (f: string) => [...remote].filter(([k]) => k.startsWith(`${f}/`)).map(([k, v]) => ({ name: k.slice(f.length + 1), size: v.length, modifiedAt: 1 })), get: async (p: string) => remote.get(p)!, put: async () => undefined, exists: async () => false, close: async () => undefined } as never; });
     const c = await make('exchange_connection', { name: 'ZZTEST folder', payer_id: payer.id, host: 'sftp.example.invalid', username: 'zztest', secret_name: 'EXCHANGE_SFTP_ZZTEST', inbound_folder: '/in', host_fingerprint: 'SHA256:zztest' });

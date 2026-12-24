@@ -11,7 +11,7 @@ import { Nothing, Status, type Tone } from '../../ui/Page';
 import { count, errorText, FormDialog, Loaded, required } from '../billing/shared';
 import { act } from '../cards/data';
 import { useExchangeRefresh, useSends } from './data';
-import { FILE_ROUTES, Fingerprint, paths } from './shared';
+import { FILE_ROUTES, paths } from './shared';
 import type { Options, Send } from './types';
 
 const TONE: Record<Send['state'], Tone> = { sending: 'info', waiting: 'warn', unsure: 'warn', failed: 'bad', sent: 'good', simulated: 'none', lost: 'bad', cancelled: 'none' };
@@ -62,7 +62,7 @@ export function FileSends({ fileId, options }: { fileId: string; options: Option
     <ul className="exch-lines">
       {sends.map((s) => <li key={s.id}><span className="bl-row"><SendState send={s} /><SendMenu items={steps.items(s)} name={FILE_ROUTES[s.route]} /></span><span>{s.destination ?? FILE_ROUTES[s.route]}{s.by_hand ? ', manually' : ''}{s.encrypted ? ', encrypted' : ''}</span>
         <span className="ss-quiet">{[s.sent_at && formatDateTime(s.sent_at), s.by, s.reference && `Confirmation ${s.reference}`, s.tries > 1 && count(s.tries, 'try', 'tries'), s.next_try_at && `next try ${formatDateTime(s.next_try_at)}`].filter(Boolean).join(', ')}</span>
-        {s.problem && s.state !== 'sent' && <span className="bl-attention">{s.problem}</span>}<span className="ss-quiet">Delivery key <Fingerprint value={s.key} /></span></li>)}
+        {s.problem && s.state !== 'sent' && <span className="bl-attention">{s.problem}</span>}</li>)}
       {approvals.map((a) => <li key={a.at}><span>{FILE_ROUTES[a.route]} approved</span><span className="ss-quiet">{a.by_name}, {formatDateTime(a.at)}: {a.reason}</span></li>)}
     </ul>
     {steps.dialogs}

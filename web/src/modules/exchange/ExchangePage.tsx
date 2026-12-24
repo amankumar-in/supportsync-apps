@@ -17,7 +17,7 @@ import '../../styles/exchange.css';
 import { useLog, useOptions, useOverview } from './data';
 import { DeliveryList } from './Deliveries';
 import { ReviewList } from './Review';
-import { FileStatus, nameOf, paths, period, SourceWords } from './shared';
+import { FileStatus, nameOf, paths, period } from './shared';
 import { PrepareFile, ReceiveFile, RecordByHand, type Start } from './start';
 import type { CalendarItem, FileRow, Options, Overview } from './types';
 
@@ -82,7 +82,7 @@ function Due({ data, options, open }: { data: Overview; options: Options; open: 
       columns={[
         { title: 'File', key: 'f', render: (_, i) => <><b>{i.kindName}</b><span className="bl-under">{i.direction === 'inbound' ? 'From the plan' : 'To the plan'}{i.file ? `, ${i.file.number}` : ''}</span></> },
         { title: 'Health plan', key: 'p', render: (_, i) => i.payerName },
-        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap">{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && <span className="bl-under">Not confirmed with the plan{i.source ? <>. <SourceWords source={i.source} /></> : i.basis ? `. ${i.basis}` : ''}</span>}</> },
+        { title: 'Due', key: 'd', render: (_, i) => <><span className="bl-nowrap">{i.windowStart && i.windowStart !== i.due ? `${formatDate(i.windowStart)} – ` : ''}{formatDate(i.due)}</span>{!i.timingConfirmed && <span className="bl-under">Not confirmed with the plan</span>}</> },
         { title: 'Period', key: 'r', render: (_, i) => <span className="bl-nowrap">{period(i.periodStart, i.periodEnd)}</span> },
         { title: 'Status', key: 's', render: (_, i) => stageTag(i) },
       ]} />

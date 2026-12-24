@@ -29,7 +29,7 @@ export function PhraseArea({ value, onChange, autoSize = { minRows: 3, maxRows: 
   return (
     <Mentions
       onKeyDownCapture={onTab as unknown as KeyboardEventHandler<HTMLTextAreaElement>}
-      {...rest} prefix="." split=" " autoSize={autoSize} value={value} onChange={(v) => onChange(expand(value, v, phrases))}
+      {...rest} prefix={['.', '#']} split=" " autoSize={autoSize} value={value} onChange={(v) => onChange(expand(value, v, phrases))}
       validateSearch={(text) => /^[a-z0-9_-]{0,30}$/i.test(text)} filterOption={(text, o) => String(o.value).startsWith(text.toLowerCase())} notFoundContent={null}
       options={phrases.map((p) => ({ value: p.shortcut, label: <span className="cln-phrase"><strong>.{p.shortcut}</strong><span>{p.text}</span></span> }))}
     />

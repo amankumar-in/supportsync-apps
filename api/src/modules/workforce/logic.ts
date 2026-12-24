@@ -60,7 +60,8 @@ export function expiryStatus(expiry: string | null | undefined, today: string, l
 export function normalizeLeadDays(leadDays: number[] | null | undefined): [number, number, number] {
   const clean = [...new Set((leadDays ?? []).map((n) => Math.trunc(Number(n))).filter((n) => Number.isFinite(n) && n > 0 && n <= 730))].sort((a, b) => b - a);
   const list = clean.length ? clean : DEFAULT_LEAD_DAYS;
-  return [list[0]!, list[1] ?? list[0]!, list[list.length - 1]!];
+  // The register shows three buckets: the three longest lead times. A shorter one, such as 7 days, only adds a reminder.
+  return [list[0]!, list[1] ?? list[0]!, list[Math.min(2, list.length - 1)]!];
 }
 
 /** Which reminder (if any) is owed today: the smallest lead time the item has entered and not yet been reminded for. */
@@ -170,7 +171,7 @@ export function requirementApplies(req: Pick<RequirementLike, 'roles' | 'program
   return true;
 }
 
-export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null }
+export interface CompletionLike { id?: string; course_id: string; completed_on: string; status?: string | null; expires_on?: string | null; passed?: boolean | null; created_at?: string | null; /** Taken before the course's last material change. */ stale?: boolean }
 export type MatrixStatus = 'complete' | 'due' | 'overdue' | 'pending_verification' | 'to_confirm' | 'recommended' | 'not_required';
 export interface MatrixCell { status: MatrixStatus; label: string; dueDate: string | null; completedOn: string | null; expiresOn: string | null }
 
@@ -180,7 +181,7 @@ export const MATRIX_LABELS: Record<MatrixStatus, string> = {
 
 /** The latest completion that still counts today (passed, not rejected, not expired). */
 export function currentCompletion(completions: CompletionLike[], courseId: string, today: string): CompletionLike | null {
-  const usable = completions.filter((c) => c.course_id === courseId && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
+  const usable = completions.filter((c) => c.course_id === courseId && !c.stale && c.status !== 'rejected' && c.status !== 'superseded' && c.passed !== false && (!c.expires_on || c.expires_on >= today));
   usable.sort((a, b) => (a.completed_on < b.completed_on ? 1 : -1));
   return usable[0] ?? null;
 }

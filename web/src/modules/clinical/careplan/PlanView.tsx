@@ -136,7 +136,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Approver’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
       <PenNotice pen={pen} me={meta.user.id} />
-      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span>{mayVersion && !proposals.accepted && <Button type="text" size="small" loading={busy} onClick={() => void newVersion()}>New version</Button>}</p>}
+      {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       {failed && <Alert className="ss-gap-bottom" type="warning" showIcon title={s.error ?? (s.problems.length === 1 ? '1 change is not saved' : `${s.problems.length} changes are not saved`)} description={s.problems.length ? <ul className="pl-todo">{s.problems.map((p) => <li key={p.key}><b>{nameOfPart(p.key)}:</b> {p.message}</li>)}</ul> : 'Your words are still on this page.'} action={<span className="dc-do">{s.problems.some((p) => p.stale) ? <Button size="small" onClick={() => kept(words.unsaved(), words.forget)}>Show saved version</Button> : <Button size="small" onClick={() => void words.flush()}>Try again</Button>}</span>} />}
 
       <PlanToolsContext value={tools}>
@@ -167,14 +167,14 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
       <ProgressModal goal={progressGoal} onClose={() => setProgressGoal(null)} onSaved={done} />
       {askSign && <AskSignature object="care_plan" recordId={plan.id} signers={signature.state?.signers ?? []} onClose={() => setAskSign(false)} />}
-      <SignatureModal open={signOpen} onClose={() => setSignOpen(false)} onSaved={done} planId={plan.id} />
+      <SignatureModal open={signOpen} onClose={() => setSignOpen(false)} onSaved={done} planId={plan.id} member={view.head.member} />
       <CompareDrawer open={compareOpen} onClose={() => setCompareOpen(false)} planId={plan.id} versions={view.versions} />
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
       <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} run={run} />
       <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ loading: busy }} onOk={() => void submit()} destroyOnHidden>
         <div className="cl-stack-sm">
           <label htmlFor="clp-reviewer" className="cl-ask-label">Approver (optional)</label>
-          <UserInput id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
+          <UserInput reviewers id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
           <span className="pl-none">If empty, the episode supervisor approves.</span>
           
         </div>

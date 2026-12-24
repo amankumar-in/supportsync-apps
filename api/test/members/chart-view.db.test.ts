@@ -10,7 +10,7 @@ describe.skipIf(!url)('search in a chart and who opened it', () => {
   const act = async (ctx: Ctx, name: string, input: unknown) => (await actions.runAction(ctx, name, input)) as any;
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/clinical/health.js');
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/clinical/health.js'); await import('../../src/modules/security/audit-log.js');
     await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-chart-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Chart Agency', slug, timezone: 'America/Los_Angeles' }); const [a] = await db.query<any>(`select * from agency where id = $1`, [agency.id]);
     const staff = async (name: string, key: string): Promise<Ctx> => {
@@ -38,11 +38,12 @@ describe.skipIf(!url)('search in a chart and who opened it', () => {
     expect((await act(officer, 'search_chart', { member_id: member, q: 'shelter' })).hits.map((h: any) => h.id)).toEqual([closed]);
   });
   it('lists who opened the chart with the role of that day, only for roles that see the audit trail', async () => {
-    await engine.getRecord(cm, 'member', member, { audit: true }); await engine.getRecord(cm, 'note', open, { audit: true }); await engine.getRecord(officer, 'note', closed, { audit: true });
-    await expect(act(cm, 'list_record_views', { member_id: member })).rejects.toThrow();
-    const seen = await act(officer, 'list_record_views', { member_id: member, user_id: cm.user.id });
-    expect(seen.views.some((v: any) => v.object === 'note' && v.record_id === open && v.role === cm.role.name)).toBe(true); expect(seen.views.every((v: any) => v.user_id === cm.user.id)).toBe(true); expect(seen.people.map((p: any) => p.name)).toContain('Ana Ortiz');
-    const blind = { ...officer, permissions: new Set([...officer.permissions].filter((p) => p !== 'phi.sensitive')), can(p: string) { return this.permissions.has(p); } } as any as Ctx;
-    expect(JSON.stringify(await act(blind, 'list_record_views', { member_id: member }))).not.toContain(closed);
+    // As in a request: the scope names the person at work with their role.
+    const { runScope, requestScope, enterAgency } = await import('../../src/db/scope.js'); await runScope(requestScope(null), async () => { enterAgency(cm.agency.id, cm.user.id, { role: cm.role.name, session: null }); await engine.getRecord(cm, 'member', member, { audit: true }); await engine.getRecord(cm, 'note', open, { audit: true }); }); await engine.getRecord(officer, 'note', closed, { audit: true });
+    await expect(act(cm, 'list_record_openings', { object: 'member', id: member })).rejects.toThrow();
+    const seen = await act(officer, 'list_record_openings', { object: 'member', id: member, user_id: cm.user.id });
+    expect(seen.openings.length).toBeGreaterThan(1); expect([...new Set(seen.openings.slice(0, 2).map((v: any) => `${v.user_name}, ${v.role}`))]).toEqual([`Ana Ortiz, ${cm.role.name}`]); expect(seen.staff.map((p: any) => p.name)).toContain('Ana Ortiz');
+    expect((await act(officer, 'list_record_openings', { object: 'member', id: member, to: '2001-01-01' })).total).toBe(0);
+    await expect(act(officer, 'list_record_openings', { object: 'member', id: member, from: '2026-02-02', to: '2026-02-01' })).rejects.toThrow(/last day/);
   });
 });

@@ -100,7 +100,7 @@ defineObject({
     num('correction_months', 'Corrected claim limit (months)', { min: 1, max: 36 }),
     num('dispute_months', 'Dispute limit (months)', { min: 1, max: 36 }), num('appeal_days', 'Provider appeal (days from the decision)', { min: 1, max: 730 }),
     num('dispute_ack_business_days', 'Acknowledgment time (business days)', { min: 1, max: 120 }), num('dispute_decision_business_days', 'Decision time (business days)', { min: 1, max: 365 }),
-    bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
+    pick('eligibility_window', 'An eligibility check covers', 'eligibility_window', { help: 'Empty: the agency’s billing setting.' }), bool('hold_other_coverage', 'Hold when the member has other coverage', { default: false, help: 'Plan rule not confirmed. Off: the charge only warns.' }), bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
     pick('filing_rule', 'Filing rule', 'filing_rule'), num('filing_months', 'Filing limit (months)', { min: 1, max: 36 }),
     json('reduction_tiers', 'Late filing reductions'),
     pick('claim_grouping', 'Claim grouping', 'claim_grouping', { default: 'member_month' }), pick('same_day_lines', 'Same service twice in a day', 'same_day_lines', { default: 'separate' }), num('max_lines_per_claim', 'Maximum lines per claim', { min: 1, max: 999 }), json('invoice_format', 'County invoice format', { readOnly: true }), json('facility_defaults', 'Institutional claim defaults'),
@@ -356,14 +356,14 @@ defineObject({
   nameTemplate: '{code} {modifier_1} {modifier_2}',
   fields: [
     text('code', 'Procedure code', { format: 'hcpcs', required: true, searchable: true }), text('revenue_code', 'Revenue code', { maxLength: 4 }), text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }),
-    text('name', 'Service', { required: true, searchable: true }), text('description', 'Official code description', { maxLength: 400 }), text('member_name', 'Name for members', { maxLength: 80 }), text('member_name_es', 'Name for members, Spanish', { maxLength: 80 }), pick('program_type', 'Program type', 'program_type'),
+    text('name', 'Service', { required: true, searchable: true }), text('description', 'Official code description', { maxLength: 400 }), text('member_name', 'Name for members', { maxLength: 80 }), text('member_name_es', 'Name for members, Spanish', { maxLength: 80 }), pick('program_type', 'Program type', 'program_type'), pick('service_key', 'Only for the service', 'plan_service'), pick('family_work', 'Only for notes of type', 'family_work'),
     text('unit_basis', 'Published unit'), pick('unit_rule', 'Unit rule', 'unit_rule'), pick('staff_classification', 'Staff classification', 'staff_classification'),
     bool('telehealth', 'Telehealth (GQ)'), bool('outreach', 'Outreach attempt'), bool('amount_required', 'Amount required'), bool('auto_select', 'Auto-select from note'),
     text('source', 'Source'), num('source_page', 'Page'), date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }), bool('standard', 'Published standard', { readOnly: true }),
     ref('variation_payer_id', 'Variation payer', 'payer'),
     text('variation_confirmation', 'Confirmation reference', { maxLength: 300 }), date('variation_confirmed_on', 'Confirmation date'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Service code', columns: 3, fields: ['code', 'modifier_1', 'modifier_2', 'revenue_code', 'name', 'description', 'member_name', 'member_name_es', 'program_type', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'source_page', 'effective_from', 'effective_to', 'status', 'standard', 'notes'] },
+  sections: [{ key: 'main', label: 'Service code', columns: 3, fields: ['code', 'modifier_1', 'modifier_2', 'revenue_code', 'name', 'description', 'member_name', 'member_name_es', 'program_type', 'service_key', 'family_work', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'source_page', 'effective_from', 'effective_to', 'status', 'standard', 'notes'] },
     { key: 'variation', label: 'A plan’s own variation', columns: 3, fields: ['variation_payer_id', 'variation_confirmation', 'variation_confirmed_on'] }],
   listColumns: ['code', 'modifier_1', 'modifier_2', 'name', 'program_type', 'unit_basis', 'staff_classification', 'telehealth', 'outreach', 'status'],
   defaultSort: { field: 'code', dir: 'asc' },
@@ -567,6 +567,8 @@ defineObject({
 definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)'), o('plan_forms', 'Plan forms')], true);
 definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('printed_form', 'Claim printed by software', [o('not_confirmed', 'Not confirmed', 'orange'), o('accepted', 'Accepted'), o('original_only', 'Original red form only')], true);
+// The way of a route to its first real use (PROG-256). It is worked out from what is recorded and kept with its dates; only an activated route sends.
+definePicklist('route_stage', 'Step', [o('research', 'Research', 'default'), o('evidence', 'Evidence review', 'blue'), o('mapping', 'Mapping', 'blue'), o('test', 'Test with made-up data', 'blue'), o('acceptance', 'Payer acceptance', 'gold'), o('active', 'Activated', 'green')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
   key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',
@@ -581,6 +583,9 @@ defineObject({
     text('acceptance_evidence', 'Plan’s written confirmation', { maxLength: 500, help: 'Where the plan’s letter or email is kept that says it accepts invoices from this agency for this program.' }), json('invoice_template', 'Plan invoice template', { readOnly: true }),
     pick('printed_form', 'Claim printed by software', 'printed_form', { default: 'not_confirmed' }), text('signature_wording', 'Wording in the signature boxes', { maxLength: 60 }),
     text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    pick('stage', 'Step', 'route_stage', { default: 'research', readOnly: true }), json('stage_log', 'Steps so far', { readOnly: true }),
+    pick('enrollment_state', 'Medicare enrollment', 'enrollment_state'), text('registered_npis', 'NPIs registered for Medicare', { maxLength: 500, help: 'Ten digits each, separated by commas. A Medicare check for any other NPI is not sent.' }),
+    date('agreement_renews_on', 'Agreement renews on'), bool('data_use_accepted', 'Medicare data-use rule accepted'),
     json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],

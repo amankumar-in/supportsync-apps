@@ -2,7 +2,7 @@
 // it is due. Operators change it in the console; a change applies to agencies started afterwards. No database here.
 
 export type Side = 'client' | 'supportsync';
-export type AutoKey = 'baa' | 'questionnaire' | 'legal' | 'identity' | 'site' | 'staff' | 'two_factor' | 'program' | 'contract' | 'billing_provider' | 'plan_level3' | 'members' | 'golive_approved' | 'production_on' | 'admin_joined';
+export type AutoKey = 'baa' | 'questionnaire' | 'legal' | 'identity' | 'site' | 'staff' | 'two_factor' | 'program' | 'contract' | 'billing_provider' | 'plan_level3' | 'members' | 'golive_approved' | 'production_on' | 'admin_joined' | 'clearance';
 export interface TemplateTask { key: string; title: string; side: Side; day: number; description?: string | null; auto?: AutoKey | null; link?: string | null; required?: boolean }
 export interface TemplateStage { key: string; name: string; tasks: TemplateTask[] }
 
@@ -19,6 +19,7 @@ export const DEFAULT_TEMPLATE: TemplateStage[] = [
   ] },
   { key: 'people', name: 'People and access', tasks: [
     t('staff', 'Add staff and send invitations', 'client', 8, { auto: 'staff', link: '/workforce/staff', description: 'Enter the staff classification of everyone who writes billable notes. Charges are held without it.' }), t('sensitive', 'Approve who can see sensitive records', 'client', 10, { link: '/setup/roles' }),
+    t('clearance', 'Staff clearance: confirm what each role needs, and clear the staff who will see members', 'client', 14, { auto: 'clearance', link: '/workforce/settings' }),
     t('two_factor', 'Turn on two-step verification for every staff account', 'client', 12, { auto: 'two_factor', link: '/admin/security' }),
   ] },
   { key: 'plans', name: 'Health plans and billing', tasks: [

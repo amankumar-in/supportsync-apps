@@ -119,7 +119,6 @@ function Folded({ member }: { member: RecordRow }) {
       {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.enrolled_on ? 'Graduation review' : 'Close case'}</Button></Link>}
       {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
       <AddStickyNote memberId={member.id} />
-      {can('audit.view') && <Link to={`/o/member/${member.id}/opened`}><Button icon={<Icon name="view" />}>Who opened this record</Button></Link>}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );

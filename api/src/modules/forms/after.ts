@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { isTrainee } from '../../platform/staff-roles.js';
 import { badRequest } from '../../lib/errors.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { query } from '../../db/client.js';
@@ -76,7 +77,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
   // Notices carry no name and no answer: the form is opened after signing in.
   await notifyUsers(ctx.agency.id, [...new Set(told)].filter((u) => u !== ctx.user.id), { kind: 'action', title: 'A form was sent in', body: 'Open it to see the answers.', link: `/forms/responses/${response.id}` });
   // Every form a trainee completes waits for the supervisor of record, whoever approves this form otherwise.
-  const trainee = ctx.role.key === 'trainee';
+  const trainee = isTrainee(ctx);
   if (rules.approver || trainee) {
     const reviewer = trainee ? null : (await usersOf(rules.approver ?? {})).find((u) => u !== ctx.user.id);
     if (reviewer || trainee) {

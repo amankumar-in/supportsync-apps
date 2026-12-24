@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { reachOf } from '../../platform/staff-roles.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from '../casework/standing.js';
 import { overdueDaysSql } from '../casework/caseload-fields.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
@@ -31,7 +32,7 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
   const params: unknown[] = [ctx.agency.id, options.status ?? 'pending'];
   const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and (r.reviewer_role_id is null or r.reviewer_role_id = $${params.push(ctx.role.id)}))) and r.requested_by <> $${params.length - 1}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
   const type = options.type ? `and r.type = $${params.push(options.type)}` : '';
-  const open = ctx.role.record_access === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and r.reviewer_role_id = $${params.push(ctx.role.id)}) or r.requested_by = $${params.length - 1} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length - 1}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
+  const open = reachOf(ctx, 'review_item') === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and r.reviewer_role_id = $${params.push(ctx.role.id)}) or r.requested_by = $${params.length - 1} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length - 1}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
     `select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, coalesce(vu.name, (select name from role where id::text = r.reviewer_role_id)) as reviewer_name, r.due_date,
             r.decided_at, r.comment, r.member_id, m.first_name, m.last_name, r.episode_id, r.history

@@ -65,7 +65,7 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
         </div>
         <Form.Item name="problem" label="Problem"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
         <Form.Item name="goal" label="Goal" rules={[{ required: true, whitespace: true, message: 'Goal is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
-        <Form.Item name="member_words" label="Member’s words"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} autoComplete="off" /></Form.Item>
+        <Form.Item name="member_words" label="Member’s words" rules={ecm ? [{ required: true, whitespace: true, message: 'Member’s words are required.' }] : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} autoComplete="off" /></Form.Item>
         <div className="clp-form-grid">
           <Form.Item name="start_date" label="Start"><DateInput /></Form.Item>
           <Form.Item name="target_date" label="Target date"><DateInput /></Form.Item>
@@ -74,7 +74,7 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }
         </div>
         {(ecm || (goal?.core_services ?? []).length > 0) && <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>}
         <div className="clp-form-grid"><Form.Item name="owner_id" label="Responsible for the goal"><UserInput /></Form.Item><Form.Item name="need_status" label="Need status"><PicklistInput picklist="need_status" /></Form.Item></div>
-        {findings.data && findings.data.length > 0 && <Form.Item name="found_in" label="Found in the assessment" getValueProps={(v: Finding[] | null) => ({ value: (v ?? []).map((f) => f.label) })} getValueFromEvent={(v: string[]) => v.map((l) => findings.data!.find((f) => f.label === l) ?? (goal?.found_in ?? []).find((f) => f.label === l)).filter(Boolean)}><Select mode="multiple" allowClear placeholder="Select" showSearch={searchBox(findings.data.length)} options={findings.data.map((f) => ({ value: f.label, label: f.label }))} /></Form.Item>}
+        {findings.data && findings.data.length > 0 && <Form.Item name="found_in" label="Found in the assessment" rules={ecm ? [{ required: true, message: 'Found in the assessment is required.' }] : []} getValueProps={(v: Finding[] | null) => ({ value: (v ?? []).map((f) => f.label) })} getValueFromEvent={(v: string[]) => v.map((l) => findings.data!.find((f) => f.label === l) ?? (goal?.found_in ?? []).find((f) => f.label === l)).filter(Boolean)}><Select mode="multiple" allowClear placeholder="Select" showSearch={searchBox(findings.data.length)} options={findings.data.map((f) => ({ value: f.label, label: f.label }))} /></Form.Item>}
         <Form.Item name="diagnosis_id" label="Diagnosis">
           <Select allowClear loading={diagnoses.isLoading} placeholder="Select diagnosis" showSearch={{ optionFilterProp: 'label' }} options={(diagnoses.data ?? []).map((d) => ({ value: d.id, label: String(d._name ?? d.description ?? '') }))} />
         </Form.Item>
@@ -276,7 +276,7 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
 }
 
 // ----- Member signature -----
-export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps & { planId: string }) {
+export function SignatureModal({ open, onClose, onSaved, planId, member }: DrawerProps & { planId: string; member: string | null }) {
   const [form] = Form.useForm();
   const declined = Form.useWatch('declined', form);
   const { saving, run } = useSaver(() => { onSaved(); onClose(); });
@@ -287,7 +287,7 @@ export function SignatureModal({ open, onClose, onSaved, planId }: DrawerProps &
   }, 'Recorded');
   return (
     <Modal open={open} onCancel={onClose} title="Record paper or spoken signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false }}>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ declined: false, signerName: member ?? undefined }}>
         <Form.Item name="declined" valuePropName="checked"><Checkbox>The member does not sign</Checkbox></Form.Item>
         {declined && <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><PicklistInput picklist="signature_decline_reason" /></Form.Item>}
         {!declined && (

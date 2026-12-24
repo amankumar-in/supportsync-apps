@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { usersOf } from '../modules/partners/users.js';
 import { agencyOfPage, endSession, linkByToken, masked, sendCode, sessionOf, startSession, useCode, userByEmail } from '../modules/partners/access.js';
 import { answerInput, answerReferral, receivedBy, showReferral } from '../modules/partners/links.js';
+import { programsForPartners, sendInput, sendingWords, sendReferral, sentBy } from '../modules/partners/incoming.js';
+import { picklistOptions } from '../platform/engine.js';
 import type { AgencyRow } from '../lib/context.js';
 
 const face = (a: AgencyRow) => ({ name: a.name, phone: a.phone ?? null, branding: { logoUrl: a.branding.logoUrl ?? null, logoNamed: a.branding.logoNamed === true } });
@@ -25,7 +27,9 @@ export async function partnerRoutes(app: FastifyInstance): Promise<void> {
     const agency = await page(r); const b = z.object({ email, code }).parse(r.body); const user = await userByEmail(agency.id, b.email); await useCode(agency.id, `user:${user?.id ?? 'nobody'}`, b.code);
     return { token: await startSession(agency, { user: user!, name: user!.name, email: user!.email }, r.ip) };
   });
-  app.get('/api/public/partner/home', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return { agency: face(agency), me: await usersOf(agency.id, session), received: await receivedBy(agency, session) }; });
+  app.get('/api/public/partner/home', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return { agency: face(agency), me: await usersOf(agency.id, session), received: await receivedBy(agency, session), sent: await sentBy(agency, session), takes: session.partner_user_id !== null && (await programsForPartners(agency)).length > 0 }; });
+  app.get('/api/public/partner/new', async (r) => { const { agency } = await sessionOf(tokenOf(r)); return { programs: await programsForPartners(agency), languages: (await picklistOptions(agency.id, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })), consent: sendingWords(agency) }; });
+  app.post('/api/public/partner/referrals', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return sendReferral(agency, session, sendInput.parse(r.body), { ip: r.ip, userAgent: r.headers['user-agent'] }); });
   app.get('/api/public/partner/referrals/:id', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return { agency: face(agency), referral: await showReferral(agency, session, idOf(r), r.ip) }; });
   app.post('/api/public/partner/referrals/:id/answer', async (r) => { const { session, agency } = await sessionOf(tokenOf(r)); return answerReferral(agency, session, idOf(r), answerInput.parse(r.body)); });
   app.post('/api/public/partner/leave', async (r) => { await endSession(tokenOf(r)); return { ok: true }; });

@@ -8,7 +8,7 @@ import { query, rehearsing } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, picklistOptions, resolveObject, updateRecord } from '../../platform/engine.js';
 import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -16,9 +16,16 @@ import { isAway, type OutOfOffice } from '../messaging/rules.js';
 import type { BusinessCalendar } from './calendar.js';
 import { evaluate, leastLoaded, nextInRotation, readPath, render, renderValues, type EvalOptions, type Scope } from './conditions.js';
 import { addDuration } from './deadlines.js';
-import { agencyPeople, agencySetup, notify, openTaskLoad, rotate, saveAgencySetup, type Person } from './store.js';
-import type { Action, AssigneeRule, Pool } from './types.js';
+import { agencyPeople, agencySetup, openTaskLoad, rotate, saveAgencySetup, SYSTEM_USER_ID, type Person } from './store.js';
+import { onFailOf, type Action, type AssigneeRule, type Pool } from './types.js';
+import { destinationFor } from './destinations.js';
+import { accessRefusal, type NamedAccess } from './rule-access.js';
+import { forbiddenIn, keepsRecords, noticeFields } from './rule-safety.js';
+import { notify as notifyPerson, registerNotificationEvent } from '../messaging/notify.js';
+import { ifMissing, HttpError } from '../../lib/errors.js';
 import { fieldName, lengthWords, valueName, workflowName } from './words.js';
+
+registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'An automation rule or workflow tells me something', defaults: { push: true } });
 
 export interface ActionEnv {
   ctx: Ctx;
@@ -35,10 +42,22 @@ export interface ActionEnv {
   /** Aliases of related records that update_fields may write to. */
   relatedObjects?: Record<string, { object: string; id: string } | undefined>;
   resolveResponsibility?: (role: string) => Promise<{ userId: string | null; note?: string }>;
+  /** Of a rule: `person` means `ctx` is somebody whose own access decides; a named access lists what may be written. Left out, every record type and field. */
+  access?: 'person' | NamedAccess;
+  /** How often an outside call is tried, and which try this is. */
+  tries?: number; attempt?: number;
+  /** Texts and emails the rule may still send today. */
+  messagesLeft?: number;
+  /** Actions that were done before, when a failed run is run again. */
+  skip?: Set<number>;
+  /** The record is deleted: nothing new links to it. */
+  gone?: boolean;
 }
 
-export interface ActionResult { index: number; type: string; status: 'done' | 'skipped' | 'failed' | 'waiting' | 'would_do'; detail: string; error?: string; data?: Record<string, unknown> }
-export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt: Date; nextIndex: number }; failed: boolean }
+export interface ActionResult { index: number; type: string; status: 'done' | 'skipped' | 'failed' | 'waiting' | 'would_do'; detail: string; error?: string; data?: Record<string, unknown>; /** An outside system did not answer: it is worth another try. */ retry?: true; /** One of the actions that run after a failure. */ after?: true }
+export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt: Date; nextIndex: number; attempt?: number }; failed: boolean }
+/** How long to wait before the next try of an outside call, in minutes. */
+export const TRY_AGAIN = [5, 30, 120, 360, 720];
 
 // ---------- What no rule may do ----------
 
@@ -46,6 +65,9 @@ export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt:
 export async function lockedForRules(agencyId: string, object: string, id: string, values: Record<string, unknown>): Promise<string | null> {
   const keys = Object.keys(values);
   if (keys.some((k) => /^(signed|cosigned|co_signed|attested|verified)(_|$)|_(signed|attested|verified)_(at|by|on)$/.test(k))) return 'A rule cannot sign, attest or mark something as verified. A person does that.';
+  // What the product fills in is read-only for everybody, a rule included (SCRM-165).
+  const def = await resolveObject(agencyId, object); const filled = keys.find((k) => def.fieldMap.get(k)?.readOnly);
+  if (filled) return `A rule cannot change ${def.fieldMap.get(filled)!.label}. The product fills it in.`;
   if (['claim', 'remittance'].includes(object) && keys.includes('status')) return 'A rule cannot release or send a claim. A person does that.';
   if (object === 'task' && keys.includes('due_date')) {
     const [step] = await query<{ label: string | null; confirmed: boolean | null }>(`select deadline->>'label' as label, (deadline->>'confirmed')::boolean as confirmed from wf_step where agency_id = $1 and task_id = $2`, [agencyId, id]);
@@ -53,6 +75,17 @@ export async function lockedForRules(agencyId: string, object: string, id: strin
   }
   return null;
 }
+/** Everything a rule may not write, whichever action writes it: a change, a new record or a stage. */
+async function refused(env: ActionEnv, op: 'create' | 'change' | 'delete', object: string, id: string | null, values: Record<string, unknown>): Promise<string | null> {
+  const agencyId = env.ctx.agency.id; const automation = env.source.kind === 'automation';
+  // An approval sets the status that its approvers decided, and a workflow step the one that its person did.
+  const no = (automation ? forbiddenIn(object, values) : null) ?? (id ? await lockedForRules(agencyId, object, id, values) : null) ?? (op === 'delete' ? keepsRecords(object) : null); if (no) return no;
+  if (!env.access) return null; if (env.access !== 'person') return accessRefusal(agencyId, env.access, op, object, Object.keys(values));
+  if (!env.ctx.can(`${object}.${op === 'change' ? 'edit' : op}`)) return `The person who set this off may not ${op} ${getObject(object)?.plural.toLowerCase() ?? 'these records'}.`;
+  return id && !(await getRecord(env.ctx, object, id).catch(ifMissing(null))) ? 'The person who set this off may not open this record.' : null;
+}
+/** Writes of a person's own access go past the engine's checks for that person. */
+const how = (env: ActionEnv) => (env.access === 'person' ? {} : { system: true });
 
 // ---------- Assignment ----------
 
@@ -207,6 +240,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
   if (action.type !== 'wait' && action.onlyIf && !evaluate(action.onlyIf, scope, options)) return { ...base, status: 'skipped', detail: 'Its condition was not met.' };
   const rotationKey = `${actionEnv.source.key}:${index}`;
   const done = (detail: string, data?: Record<string, unknown>): ActionResult => ({ ...base, status: dryRun ? 'would_do' : 'done', detail, data });
+  const fail = (detail: string, error: string): ActionResult => ({ ...base, status: 'failed', detail, error }); const recordId = String(record.id);
 
   switch (action.type) {
     case 'create_task': {
@@ -217,10 +251,13 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         subject, description: action.description ? render(action.description, scope, options) : null, assignee_id: who.userId, owner_id: who.userId, due_date: due?.date ?? null,
         priority: action.priority ?? 'normal', type: action.taskType ?? 'to_do', source: actionEnv.source.kind, source_key: actionEnv.source.key, ...taskLinks(object, record),
       };
+      if (actionEnv.gone) for (const [key, value] of Object.entries(values)) if (value === record.id) delete values[key];
+      const no = await refused(actionEnv, 'create', 'task', null, { subject, assignee_id: who.userId, due_date: due?.date ?? null }); if (no) return fail(no, 'not_allowed');
       if (due && action.dueIn && (action.dueIn.unit === 'hours' || action.dueIn.unit === 'minutes')) values.due_time = new Intl.DateTimeFormat('en-GB', { timeZone: actionEnv.timezone, hour: '2-digit', minute: '2-digit', hour12: false }).format(due.at);
-      if (dryRun) return done(`Would create the task "${subject}"${who.userId ? '' : ' with nobody assigned'}${due ? `, due ${due.date}` : ''}.`, { assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
+      if (dryRun) return done(`Would create the task “${subject}”${who.userId ? '' : ' with nobody assigned'}${due ? `, due ${due.date}` : ''}.`, { assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
       const task = await createRecord(ctx, 'task', values, { system: true });
-      return done(`Created the task "${subject}".`, { task_id: task.id, assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
+      // The words of the task can name somebody, so the log keeps only that it was made.
+      return done(`Created the task “${action.subject.replace(/\{\{[^}]+\}\}/g, '…')}”.`, { task_id: task.id, assignee_id: who.userId, due_date: due?.date ?? null, note: who.note });
     }
     case 'update_fields':
     case 'change_stage': {
@@ -243,17 +280,16 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         for (const [key, value] of Object.entries(action.values)) if (typeof value === 'string' && /^\{\{.*\}\}$/.test(value) && (values[key] === null || values[key] === '')) delete values[key];
         if (!Object.keys(values).length) return { ...base, status: 'skipped', detail: 'There was nothing to fill in.' };
       }
-      const locked = await lockedForRules(agencyId, targetObject, targetId, values);
-      if (locked) return { ...base, status: 'failed', detail: locked, error: 'locked_field' };
+      const locked = await refused(actionEnv, 'change', targetObject, targetId, values); if (locked) return fail(locked, 'locked_field');
       const said = await settingWords(agencyId, targetObject, values);
       if (dryRun) return done(`Would set ${said}.`, { values });
-      await updateRecord(ctx, targetObject, targetId, values, { system: true, reason: actionEnv.source.label });
+      await updateRecord(ctx, targetObject, targetId, values, { ...how(actionEnv), reason: actionEnv.source.label });
       return done(`Set ${said}.`, { values });
     }
     case 'assign_owner': {
       const who = await resolveAssignee(action.rule, actionEnv, rotationKey);
       if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'Nobody could be chosen.' };
-      const field = action.field ?? 'owner_id';
+      const field = action.field ?? 'owner_id'; const no = await refused(actionEnv, 'change', object, recordId, { [field]: who.userId }); if (no) return fail(no, 'not_allowed');
       if (dryRun) return done(`Would assign to the chosen person.`, { [field]: who.userId, note: who.note });
       const saved = { [field]: who.userId, ...ruleNamed(object, actionEnv) };
       await updateRecord(ctx, object, String(record.id), saved, { system: true, reason: actionEnv.source.label });
@@ -265,6 +301,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const [queue] = await query<{ name: string }>(`select name from o_task_queue where agency_id = $1 and id = $2 and deleted_at is null and coalesce(active, true)`, [agencyId, action.queueId]);
       if (!queue) return { ...base, status: 'failed', detail: 'This queue no longer exists or is off.', error: 'queue_missing' };
       if (!getObject(object)?.fields.some((f) => f.key === 'queue_id')) return { ...base, status: 'failed', detail: 'This record type has no queues.', error: 'no_queue_field' };
+      const no = await refused(actionEnv, 'change', object, recordId, { queue_id: action.queueId, owner_id: null }); if (no) return fail(no, 'not_allowed');
       if (dryRun) return done(`Would put it in ${queue.name}.`);
       const values = { queue_id: action.queueId, owner_id: null, ...ruleNamed(object, actionEnv) };
       await updateRecord(ctx, object, String(record.id), values, { system: true, reason: actionEnv.source.label });
@@ -273,23 +310,27 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     }
     case 'notify': {
       const who = await resolveAssignee(action.to, actionEnv, rotationKey);
-      const title = render(action.title, scope, options);
+      // Words of an older rule that tell who a member is or something about their health do not leave with the notice: it says which rule asks to look, and the record says the rest.
+      const shut = noticeFields([action.title, action.body], object).length > 0; const title = shut ? `${actionEnv.source.label}: look at this ${getObject(object)?.label.toLowerCase() ?? 'record'}` : render(action.title, scope, options);
       if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'There was nobody to tell.' };
       if (dryRun) return done(`Would notify one person: "${title}".`, { user_id: who.userId });
-      const sent = await notify(agencyId, who.userId, { title, body: action.body ? render(action.body, scope, options) : null, link: `/o/${object}/${String(record.id)}`, kind: 'automation' });
-      return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
+      if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, who.userId])).length) return { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
+      // Each person chooses whether it also comes by email or as an alert on the phone; those never hold the words.
+      await notifyPerson(agencyId, who.userId, { event: 'automation.notice', title, body: action.body && !shut ? render(action.body, scope, options) : null, link: actionEnv.gone ? null : `/o/${object}/${recordId}`, kind: 'automation' });
+      return done(`Notified one person: “${action.title.replace(/\{\{[^}]+\}\}/g, '…')}”.`, { user_id: who.userId });
     }
     case 'queue_message': {
       // A message to a colleague is a notification: it reaches them the way they chose, and no address is needed.
       if (action.to === 'owner') return { ...base, status: 'failed', detail: 'Use a notification to tell a colleague.', error: 'use_notify' };
-      const { sendWorkflowMessage } = await import('./messages.js'); const answer = await sendWorkflowMessage(action, actionEnv);
+      if (!dryRun && actionEnv.messagesLeft !== undefined && actionEnv.messagesLeft <= 0) return fail('This rule reached the number of messages it may send in a day, so nothing was sent.', 'message_limit');
+      const { sendWorkflowMessage } = await import('./messages.js'); const answer = await sendWorkflowMessage(action, actionEnv); if (!dryRun && actionEnv.messagesLeft !== undefined && answer.data?.sent) actionEnv.messagesLeft -= 1;
       return { ...base, ...answer, ...(answer.status === 'done' && dryRun ? { status: 'would_do' as const } : {}) };
     }
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
-      const values = renderValues(action.values, scope, options);
+      const values = renderValues(action.values, scope, options); const no = await refused(actionEnv, 'create', action.object, null, values); if (no) return fail(no, 'locked_field');
       if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
-      const created = await createRecord(ctx, action.object, values, { system: true });
+      const created = await createRecord(ctx, action.object, values, how(actionEnv));
       return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
     }
     case 'start_workflow': {
@@ -313,8 +354,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       return done(`Made the document “${template.name}”.${missing.length ? ` Not on file yet: ${missing.join(', ')}.` : ''}`, { document_id: document.id });
     }
     case 'webhook': {
-      let url: URL;
-      try { url = new URL(action.url); } catch { return { ...base, status: 'failed', detail: 'The web address is not valid.', error: 'bad_url' }; }
+      const found = await destinationFor(ctx, action, object); if ('why' in found) return fail(found.why, 'destination');
+      const url = new URL(found.to.url);
       if (env.NODE_ENV === 'production' && (url.protocol !== 'https:' || !safeHost(url))) return { ...base, status: 'failed', detail: 'Webhooks must go to a public https address.', error: 'unsafe_url' };
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
@@ -323,11 +364,73 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const signature = signPayload(await webhookSecret(agencyId, ctx.user.id), payload, now());
       try {
         const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signature }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' });
-        if (!response.ok) return { ...base, status: 'failed', detail: `${url.host} answered with status ${response.status}.`, error: `http_${response.status}` };
-        return done(`Called ${url.host}.`, { status: response.status });
+        if (!response.ok) return { ...fail(response.status >= 500 ? `${found.to.name} had a fault of its own and did not take the call.` : response.status === 429 ? `${found.to.name} was too busy to take the call.` : [401, 403].includes(response.status) ? `${found.to.name} refused the call. Its access has to be set up again.` : response.status === 404 ? `${found.to.name} has nothing at this address any more.` : `${found.to.name} refused the call (status ${response.status}).`, `http_${response.status}`), ...(response.status >= 500 || response.status === 429 || response.status === 408 ? { retry: true as const } : {}) };
+        return done(`Called ${found.to.name}.`, { status: response.status });
       } catch (error) {
-        return { ...base, status: 'failed', detail: `${url.host} could not be reached.`, error: error instanceof Error ? error.message : String(error) };
+        return { ...fail(`${found.to.name} could not be reached.`, error instanceof Error ? error.name : 'network'), retry: true };
       }
+    }
+    case 'delete_record': {
+      const no = await refused(actionEnv, 'delete', object, recordId, {}); if (no) return fail(no, 'not_allowed');
+      const label = getObject(object)!.label.toLowerCase(); if (dryRun) return done(`Would delete the ${label}.`);
+      await deleteRecord(ctx, object, recordId, { ...how(actionEnv), reason: actionEnv.source.label }); actionEnv.gone = true; return done(`Deleted the ${label}. It can be restored.`);
+    }
+    case 'start_approval': {
+      const [process] = await query<{ name: string; object: string; enabled: boolean }>(`select name, object, enabled from approval_process where agency_id = $1 and (key = $2 or id::text = $2)`, [agencyId, action.processKey]);
+      if (!process || process.object !== object) return fail('The approval this starts no longer exists. Choose it again.', 'approval_missing');
+      if (!process.enabled) return fail(`The approval “${process.name}” is off.`, 'approval_off');
+      // Somebody asks for it by name, so that they cannot approve it themselves: who set the rule off, or else the record's owner.
+      const { ctxForUser } = await import('../reports/store.js'); const asker = actionEnv.triggeringUserId ?? stringOrNull(record.owner_id); const as = asker && asker !== SYSTEM_USER_ID ? await ctxForUser(agencyId, asker) : null;
+      if (!as) return fail('An approval is asked for by a person. Nobody set this off and the record has no owner.', 'nobody');
+      if (dryRun) return done(`Would ask for the approval “${process.name}”.`);
+      const { submitForApproval } = await import('./approvals.js');
+      try { const made = await submitForApproval(as, action.processKey, recordId, action.comment ? render(action.comment, scope, options) : null); return done(`Asked for the approval “${process.name}”.`, { request_id: made.id }); }
+      catch (error) { if (error instanceof HttpError && error.statusCode === 409) return { ...base, status: 'skipped', detail: 'The record already waits for this approval.' }; throw error; }
+    }
+    case 'request_signature': {
+      const memberId = object === 'member' ? recordId : stringOrNull(record.member_id); if (!memberId) return { ...base, status: 'skipped', detail: 'There is no member on the record to sign.' };
+      const [template] = await query<{ name: string; status: string | null; kind: string | null }>(`select name, status, kind from o_document_template where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, action.templateId]);
+      if (!template || template.status === 'retired' || template.kind !== 'signable') return fail('The template this sends for signature is no longer in use. Choose it again.', 'template_missing');
+      const member = await getRecord(ctx, 'member', memberId, how(actionEnv)).catch(ifMissing(null)); if (!member) return { ...base, status: 'skipped', detail: 'The member’s record is not open to this rule.' };
+      if (dryRun) return done(`Would send “${template.name}” to the member to sign.`);
+      const { createRequest, sendRequest } = await import('../documents/esign.js');
+      const made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });
+      await sendRequest(ctx, made.id); return done(`Sent “${template.name}” to the member to sign.`, { request_id: made.id });
+    }
+    case 'run_rule': {
+      const { runRuleOn } = await import('./automation.js'); const ran = await runRuleOn(agencyId, action.ruleId, object, recordId, actionEnv.triggeringUserId ?? null, Boolean(dryRun));
+      return ran.ok ? done(ran.detail) : { ...base, status: ran.failed ? 'failed' : 'skipped', detail: ran.detail, ...(ran.failed ? { error: 'rule_failed' } : {}) };
+    }
+    case 'add_subtasks': {
+      const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'create', 'task', null, { subject: '', parent_task_id: recordId }); if (no) return fail(no, 'not_allowed');
+      const who = await resolveAssignee(action.assignTo, actionEnv, rotationKey); const n = action.subjects.length; const words = `${n} ${n === 1 ? 'subtask' : 'subtasks'}`; if (dryRun) return done(`Would add ${words}.`);
+      const has = new Set((await query<{ subject: string }>(`select subject from o_task where agency_id = $1 and parent_task_id = $2 and deleted_at is null`, [agencyId, recordId])).map((t) => t.subject)); let made = 0;
+      for (const one of action.subjects) { const subject = render(one, scope, options).slice(0, 255); if (!subject || has.has(subject)) continue; await createRecord(ctx, 'task', { subject, parent_task_id: recordId, assignee_id: who.userId, owner_id: who.userId, priority: 'normal', type: 'to_do', source: actionEnv.source.kind, source_key: actionEnv.source.key, ...taskLinks(object, record) }, { system: true }); made += 1; }
+      return made ? done(`Added ${made} ${made === 1 ? 'subtask' : 'subtasks'}.`) : { ...base, status: 'skipped', detail: 'The task already has these subtasks.' };
+    }
+    case 'add_comment': {
+      const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'change', 'task', recordId, {}); if (no) return fail(no, 'not_allowed'); if (dryRun) return done('Would add a comment.');
+      const { addComment } = await import('../tasks/service.js'); await addComment(ctx, recordId, render(action.body, scope, options)); return done('Added a comment.');
+    }
+    case 'add_follower': {
+      const who = await resolveAssignee(action.who, actionEnv, rotationKey); if (!who.userId) return { ...base, status: 'skipped', detail: who.note ?? 'Nobody could be chosen.' };
+      const now_ = Array.isArray(record.watcher_ids) ? record.watcher_ids.map(String) : []; if (now_.includes(who.userId)) return { ...base, status: 'skipped', detail: 'This person already follows the task.' };
+      const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'change', 'task', recordId, { watcher_ids: [] }); if (no) return fail(no, 'not_allowed'); if (dryRun) return done('Would add a follower.');
+      record.watcher_ids = [...now_, who.userId]; await updateRecord(ctx, 'task', recordId, { watcher_ids: record.watcher_ids }, { system: true, reason: actionEnv.source.label }); return done('Added a follower.', { user_id: who.userId });
+    }
+    case 'set_due_date': {
+      const from = action.from === 'due_date' ? stringOrNull(record.due_date) : null; if (action.from === 'due_date' && !from) return { ...base, status: 'skipped', detail: 'The task has no due date to count from.' };
+      const due = addDuration(from ? new Date(`${from}T20:00:00Z`) : now(), action.dueIn, actionEnv.calendar, actionEnv.timezone).date;
+      const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'change', 'task', recordId, { due_date: due }); if (no) return fail(no, 'locked_field'); if (dryRun) return done(`Would set the due date to ${await valueName(agencyId, 'task', 'due_date', due)}.`);
+      await updateRecord(ctx, 'task', recordId, { due_date: due }, { ...how(actionEnv), reason: actionEnv.source.label }); record.due_date = due; return done(`Set the due date to ${await valueName(agencyId, 'task', 'due_date', due)}.`);
+    }
+    case 'move_section': {
+      const no = object !== 'task' ? 'This action works on tasks only.' : await refused(actionEnv, 'change', 'task', recordId, {}); if (no) return fail(no, 'not_allowed');
+      const assignee = stringOrNull(record.assignee_id); if (!assignee) return { ...base, status: 'skipped', detail: 'The task is not assigned, so it is in nobody’s list.' };
+      const { BUILTIN, placeTask, sectionsOf } = await import('../tasks/my.js'); const { ctxForUser } = await import('../reports/store.js'); const name = BUILTIN.find((b) => b.key === action.section)!.name; if (dryRun) return done(`Would move it to ${name}.`);
+      // Sections are the list of the person who has the task, so it moves there and for nobody else.
+      const theirs = await ctxForUser(agencyId, assignee); const section = theirs && (await sectionsOf(theirs)).find((s) => s.builtin === action.section); if (!theirs || !section) return { ...base, status: 'skipped', detail: 'The person who has the task is no longer active.' };
+      await placeTask(theirs, { taskId: recordId, sectionId: section.id }); return done(`Moved to ${name}.`);
     }
     case 'wait':
       return { ...base, status: 'waiting', detail: `Waits ${lengthWords(action.duration.amount, action.duration.unit)}, then continues.` };
@@ -339,17 +442,30 @@ export async function executeActions(actions: Action[], given: ActionEnv, startI
   // In a rehearsal nothing may leave the database, so every action only says what it would do.
   const actionEnv: ActionEnv = rehearsing() ? { ...given, dryRun: true } : given;
   const results: ActionResult[] = [];
-  let failed = false;
+  let failed = false; const tries = actionEnv.tries ?? 1;
   for (let index = startIndex; index < actions.length; index++) {
-    const action = actions[index]!;
-    let result: ActionResult;
+    const action = actions[index]!; if (actionEnv.skip?.has(index)) continue;
+    let result: ActionResult; const attempt = index === startIndex ? actionEnv.attempt ?? 1 : 1;
     try {
       result = await runOne(action, index, actionEnv);
     } catch (error) {
       result = { index, type: action.type, status: 'failed', detail: error instanceof Error ? error.message : 'Something went wrong.', error: error instanceof Error ? error.message : String(error) };
     }
+    if (result.status === 'failed' && result.retry && attempt < tries && !actionEnv.dryRun) {
+      const minutes = TRY_AGAIN[attempt - 1] ?? TRY_AGAIN.at(-1)!; const { retry: _retry, ...said } = result;
+      results.push({ ...said, status: 'waiting', detail: `${result.detail} Try ${attempt} of ${tries}. The next one is in ${minutes < 60 ? `${minutes} minutes` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`}.` });
+      return { results, failed, waiting: { resumeAt: new Date(now().getTime() + minutes * 60_000), nextIndex: index, attempt: attempt + 1 } };
+    }
+    if (result.retry) { delete result.retry; if (tries > 1) result.detail = `${result.detail} It was tried ${tries} times.`; }
     results.push(result);
-    if (result.status === 'failed') failed = true;
+    if (result.status === 'failed') {
+      failed = true; const next = onFailOf(action);
+      if (next.do === 'actions') for (const one of next.actions ?? []) {
+        let said: ActionResult; try { said = await runOne(one, index, actionEnv); } catch (error) { said = { index, type: one.type, status: 'failed', detail: error instanceof Error ? error.message : 'Something went wrong.', error: 'failed' }; }
+        delete said.retry; results.push({ ...said, after: true });
+      }
+      if (next.do !== 'continue') return { results, failed };
+    }
     if (result.status === 'waiting' && action.type === 'wait') {
       if (actionEnv.dryRun) { result.status = 'would_do'; result.detail = `Would wait ${lengthWords(action.duration.amount, action.duration.unit)}, then continue.`; continue; }
       return { results, failed, waiting: { resumeAt: addDuration(now(), action.duration, actionEnv.calendar, actionEnv.timezone).at, nextIndex: index + 1 } };

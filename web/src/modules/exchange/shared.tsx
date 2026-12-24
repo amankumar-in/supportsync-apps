@@ -4,13 +4,20 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
-import { Status, type Tone } from '../../ui/Page';
+import { Facts, Status, type Tone } from '../../ui/Page';
 import { PickTag } from '../billing/shared';
 import type { FileKind, FileRow, Fix, Options, Problem, ProfileStatus, PublicSource, SendRoute } from './types';
 
 export const paths = { list: '/exchange', tab: (t: string) => `/exchange?tab=${t}`, file: (id: string) => `/exchange/files/${id}`, setup: '/exchange/setup', setupTab: (t: string) => `/exchange/setup?tab=${t}`, plan: (id: string) => `/exchange/setup/${id}`, connection: (id: string) => `/exchange/connections/${id}` };
 export const FILE_ROUTES: Record<SendRoute, string> = { sftp: 'Secure file transfer (SFTP)', portal: 'Plan’s portal', secure_email: 'Secure email' };
 export const routeWord = (r: string | null | undefined) => (r ? ({ ...FILE_ROUTES, not_set: 'Not set', upload: 'Uploaded', download: 'Downloaded' } as Record<string, string>)[r] ?? r : '');
+
+type Fact = [ReactNode, ReactNode] | false | null | undefined;
+/** Facts that are on file. An empty one is left out. */
+export function Known({ items, none }: { items: Fact[]; /** Said when nothing is on file. */ none?: string }) {
+  const kept = items.filter((x): x is [ReactNode, ReactNode] => Boolean(x) && ![null, undefined, '', false].includes((x as [ReactNode, ReactNode])[1] as never));
+  return kept.length ? <Facts items={kept} /> : none ? <p className="ss-quiet">{none}</p> : null;
+}
 
 export function FileStatus({ file: f }: { file: Pick<FileRow, 'status' | 'practice'> }) {
   return <><PickTag list="exchange_file_status" value={f.status} />{f.practice && <> <Status tone="warn">Practice</Status></>}</>;

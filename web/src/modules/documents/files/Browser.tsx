@@ -247,7 +247,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   ) : (
     <div className="dx-name-cell">
       <button type="button" className="dx-name" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
-        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}
+        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
       </button>
       {((!compact && signing(row)) || phone) && <span className="dx-line">{!compact && signing(row) && <Status tone={signing(row)!.tone}>{signing(row)!.label}</Status>}{phone && <small>{[row.member_name, row.category && (option('document_category', row.category)?.label ?? row.category), formatDate(trash ? row.deleted_at : row.updated_at)].filter(Boolean).join(' · ')}</small>}</span>}
       {snippet(row)}

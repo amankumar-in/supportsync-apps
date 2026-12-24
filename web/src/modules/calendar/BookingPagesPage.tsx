@@ -6,7 +6,7 @@ import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmbedDialog } from './EmbedDialog';
 import { useMeta } from '../../lib/meta';
@@ -86,7 +86,9 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const [reminders, setReminders] = useState<GuestReminder[] | null>(null);
   const [spanish, setSpanish] = useState<SpanishWords | null>(null); const languages = Form.useWatch('languages', form) as string[] | undefined;
   const typeIds = Form.useWatch('appointment_type_ids', form) as string[] | undefined;
-  const staffIds = Form.useWatch('staff_ids', form) as string[] | undefined; const assignment = Form.useWatch('assignment', form) as string | undefined;
+  const staffIds = Form.useWatch('staff_ids', form) as string[] | undefined; const mode = Form.useWatch('mode', form) as string | undefined;
+  // Confirming right away needs a proven email or phone, so the box is ticked and stays so.
+  useEffect(() => { if (mode === 'instant') form.setFieldValue('verify_contact', true); }, [mode, form]); const assignment = Form.useWatch('assignment', form) as string | undefined;
   const [weights, setWeights] = useState<Record<string, number> | null>(null);
   const [memberRules, setMemberRules] = useState<MemberRules | null>(null);
   const loaded = id ? record.data : {};
@@ -165,7 +167,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Form.Item name="ask_date_of_birth" valuePropName="checked" noStyle><Checkbox>Ask for date of birth</Checkbox></Form.Item>
           <Form.Item name="ask_medi_cal_id" valuePropName="checked" noStyle><Checkbox>Ask for the Medi-Cal ID (CIN)</Checkbox></Form.Item>
           <Form.Item name="ask_health_plan" valuePropName="checked" noStyle><Checkbox>Ask for the health plan</Checkbox></Form.Item>
-          <Form.Item name="verify_contact" valuePropName="checked" noStyle><Checkbox>Send a code to confirm the email or phone</Checkbox></Form.Item>
+          <Form.Item name="verify_contact" valuePropName="checked" noStyle><Checkbox disabled={mode === 'instant'}>Send a code to confirm the email or phone</Checkbox></Form.Item>
           <Form.Item name="require_phone" valuePropName="checked" noStyle><Checkbox>Require phone number</Checkbox></Form.Item>
           <Form.Item name="ask_organization" valuePropName="checked" noStyle><Checkbox>Ask for the organization</Checkbox></Form.Item>
           <Form.Item name="offer_text_consent" valuePropName="checked" noStyle><Checkbox>Offer “OK to text” option</Checkbox></Form.Item>

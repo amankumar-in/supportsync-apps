@@ -8,6 +8,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { onRecordEvent } from '../../platform/engine.js';
+import { heldIds } from '../../platform/staff-roles.js';
 import { objectsRead, totalsProblem } from './audience.js';
 import { addDays, bucketLabel, bucketStart, todayIn, type Grain } from './period.js';
 import { dashboardField, loadObjects, resolveDateRange, runReport } from './run.js';
@@ -34,7 +35,7 @@ onRecordEvent(({ ctx, object }) => { saved.set(`${ctx.agency.id}:${object}`, Dat
 /** Everything that decides what a person sees. Null: this answer is not kept. */
 function keyFor(ctx: Ctx, of: unknown): string | null {
   if (openedTags()) return null;
-  return createHash('sha256').update(JSON.stringify([ctx.agency.id, ctx.user.id, ctx.role.id, ctx.role.record_access, ctx.membership.team_id, [...ctx.permissions].sort(), todayIn(ctx.agency.timezone, now()), of])).digest('base64');
+  return createHash('sha256').update(JSON.stringify([ctx.agency.id, ctx.user.id, heldIds(ctx), ctx.role.record_access, ctx.membership.team_id, [...ctx.permissions].sort(), todayIn(ctx.agency.timezone, now()), of])).digest('base64');
 }
 function recall(key: string): WidgetAnswer | null {
   const hit = kept.get(key); if (!hit) return null;

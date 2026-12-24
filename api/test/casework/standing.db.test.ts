@@ -51,6 +51,8 @@ describe.skipIf(!url)('where cases stand', () => {
 
     const { myWork } = await import('../../src/modules/casework/my-work.js'); const mine = await myWork(manager); expect(mine.sections.noContact.map((r) => [r.stage, r.last_contact_on])).toEqual(expect.arrayContaining([['enrolled', '2026-05-28'], ['outreach', null]])); expect(mine.sections.noContact).toHaveLength(2);
     expect(mine.sections.authorizations.map((r) => r.end_date)).toEqual(['2026-07-01', '2026-07-05', '2026-07-20']);
+    // One average across the enrolled ECM members of the caseload (TASK-228).
+    expect(mine.encounters).toEqual({ members: 4, average: 0.8 });
 
     expect(sum(await report('members_without_contact'))).toBe(2); const ending = await report('authorizations_expiring'); expect([counted(ending, '0–30 days'), counted(ending, '31–60 days')]).toEqual([4, 1]);
     const per = await report('service_intensity'); const at = per.details!.columns.findIndex((c) => c.field === 'contacts_this_month'); const cell = (r: any) => { const c = (r.cells ?? r.values)[at]; return Number(c?.v ?? c); }; expect(per.details!.rows.map(cell).sort()).toEqual([0, 0, 1, 1, 1, 1, 1]);

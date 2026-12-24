@@ -9,14 +9,18 @@ import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { RecordSelect } from '../calendar/shared';
 import { Icon } from '../../ui/Icon';
-import { Notice, Nothing, Section, Status } from '../../ui/Page';
+import { Facts, Notice, Nothing, Section } from '../../ui/Page';
 import { count, errorText, FormDialog, FormError, Loaded, ReasonField, required } from '../billing/shared';
 import { act } from '../cards/data';
 import { decideRow, useExchangeRefresh, useReview } from './data';
 import { nameOf, paths, Problems } from './shared';
 import type { Options, ReviewQueue, ReviewRow } from './types';
 
-const why = (r: ReviewRow) => (r.match_status === 'invalid' || r.fits ? r.problems.find((p) => p.level === 'error')?.message ?? r.match_reason : r.match_reason ?? r.problems[0]?.message) ?? '';
+/** Values are wrong: the first one by name, and how many more. Otherwise why the person is not clear. */
+const why = (r: ReviewRow) => {
+  const wrong = r.problems.filter((p) => p.level === 'error'); const first = r.match_status === 'invalid' || r.fits ? wrong[0] : r.match_reason ? undefined : r.problems[0];
+  return first ? { text: `${first.label && first.label !== first.message ? `${first.label}: ` : ''}${first.message}`, more: Math.max(0, wrong.length - 1) } : { text: r.match_reason ?? '', more: 0 };
+};
 /** Rows whose person is clear: only values are wrong, and the row can be taken in without them. */
 const canTake = (r: ReviewRow) => Boolean(r.fits);
 
@@ -36,7 +40,7 @@ export function ReviewList({ options, fileId }: { options: Options; fileId?: str
         rowSelection={queue.canDecide ? { selectedRowKeys: picked, onChange: (k) => setPicked(k as string[]), getCheckboxProps: (r) => ({ 'aria-label': `Select row ${r.row_index + 1} of ${r.file_number}` }) as unknown as Record<string, unknown> } : undefined}
         columns={[
           { title: 'Member in the file', key: 'm', render: (_, r) => <><b>{r.member_label ?? `Row ${r.row_index + 1}`}</b>{r.fromPlan.dateOfBirth && <span className="bl-under">Born {r.fromPlan.dateOfBirth}</span>}</> },
-          { title: 'Reason', key: 'w', render: (_, r) => <><span className="bl-needs">{why(r)}</span>{r.asked_on && <span className="bl-under">Plan asked {formatDate(r.asked_on)}: {r.asked_note}</span>}</> },
+          { title: 'Reason', key: 'w', render: (_, r) => <><span className="bl-needs">{why(r).text}</span>{why(r).more > 0 && <span className="bl-under">and {why(r).more} more</span>}{r.asked_on && <span className="bl-under">Plan asked {formatDate(r.asked_on)}: {r.asked_note}</span>}</> },
           ...(fileId ? [{ title: 'Row', key: 'n', align: 'right' as const, render: (_: unknown, r: ReviewRow) => r.row_index + 1 }] : [{ title: 'File', key: 'f', render: (_: unknown, r: ReviewRow) => <><Link to={paths.file(r.file_id)}>{r.file_number}</Link>, row {r.row_index + 1}<span className="bl-under">{r.payer_name}</span></> }, { title: 'Received', key: 'd', render: (_: unknown, r: ReviewRow) => <span className="bl-nowrap">{formatDate(r.received_at)}</span> }]),
           { title: 'Owner', key: 'o', render: (_, r) => r.owner_name ?? 'Unassigned' },
         ]} />
@@ -75,7 +79,7 @@ function Decide({ row, queue, options, onClose, onTake }: { row: ReviewRow; queu
         {row.candidates.length > known.length && <p className="ss-quiet">{count(row.candidates.length - known.length, 'possible match', 'possible matches')} your role can’t open.</p>}
       </Section>
       {row.problems.length > 0 && <Section title="Issues" count={row.problems.length}><Problems of={row.problems} /></Section>}
-      <Section title="Source"><p><Link to={paths.file(row.file_id)}>{row.file_number}</Link>, {row.payer_name}, received {formatDate(row.received_at)} <Status tone="none">{row.owner_name ?? 'Unassigned'}</Status></p></Section>
+      <Section title="Details"><Facts items={[['File', <Link key="f" to={paths.file(row.file_id)}>{row.file_number}</Link>], ['Health plan', row.payer_name], ['Received', formatDate(row.received_at)], ['Owner', row.owner_name ?? 'Unassigned']]} /></Section>
       <FormError>{error}</FormError>
       {ask === 'skip' && <FormDialog<{ reason: string }> title="Skip row" ok="Skip" about="The row is not taken in. It stays readable in the file." onClose={() => setAsk(null)} onSave={(v) => decide({ decision: 'skip', reason: v.reason }, 'Row skipped')}><ReasonField /></FormDialog>}
       {ask === 'ask' && <FormDialog<{ note: string }> title="Record a question to the plan" ok="Record" initial={{ note: row.asked_note ?? undefined }} onClose={() => setAsk(null)} onSave={(v) => decide({ decision: 'ask_plan', note: v.note }, 'Question recorded')}><Form.Item name="note" label="Question" extra="Who was asked, and what." rules={[required('Question')]}><Input.TextArea autoSize={{ minRows: 3 }} maxLength={500} /></Form.Item></FormDialog>}

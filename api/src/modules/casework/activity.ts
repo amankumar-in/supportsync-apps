@@ -2,6 +2,7 @@
 // eligibility checks, tasks, authorizations, referrals, signatures, forms, plans, stays, visits and assignments) in
 // one list, newest first, each line opening the record it came from. Every source is read only by someone whose role
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
@@ -34,9 +35,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error instanceof Error ? error.message : error); return [] as T[]; }) : []);
 
   if (object === 'episode') {
-    for (const r of await read<Found & { method: string; outcome: string; minutes: number | null }>('outreach_attempt.view',
-      `select t.id, t.attempted_at as at, u.name as by, t.method, t.outcome, t.duration_minutes as minutes from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.attempted_at desc limit 200`))
-      push('outreach_attempt', 'logged a contact', r, `${label('outreach_method', r.method)}: ${label('outreach_outcome', r.outcome)}${r.minutes ? `, ${r.minutes} min` : ''}`, `/o/member/${memberId}`);
+    for (const r of await read<Found & { method: string; outcome: string; outcome_own: string | null; minutes: number | null }>('outreach_attempt.view',
+      `select t.id, t.attempted_at as at, u.name as by, t.method, t.outcome, t.outcome_own, t.duration_minutes as minutes from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.attempted_at desc limit 200`))
+      push('outreach_attempt', 'logged a contact', r, `${label('outreach_method', r.method)}: ${label('outreach_outcome', r.outcome_own ?? r.outcome)}${r.minutes ? `, ${r.minutes} min` : ''}`, `/o/member/${memberId}`);
     // Who the case was given to, from the record's own change log.
     for (const r of await query<Found & { changes: Record<string, { from: unknown; to: unknown }> | null }>(
       `select a.id, a.at, a.user_name as by, a.changes from audit_log a where a.agency_id = $1 and a.object = 'episode' and a.record_id = $2 and a.action = 'update' and (a.changes ? 'care_manager_id' or a.changes ? 'backup_care_manager_id' or a.changes ? 'supervisor_id') order by a.at desc limit 50`, [agency, id])) {
@@ -56,8 +57,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; headline: string | null; status: string }>('eligibility_check.view',
     `select e.id, coalesce(e.run_at, e.created_at) as at, u.name as by, e.number, e.headline, e.status from o_eligibility_check e left join "user" u on u.id = e.run_by where e.agency_id = $1 and e.deleted_at is null and ${scope('e', false)} order by 2 desc limit 100`))
     push('eligibility_check', r.by ? 'checked eligibility' : 'Eligibility was checked', r, `${r.number}${r.headline ? `: ${r.headline}` : ''}`, `/o/eligibility_check/${r.id}`);
+  const taskArgs = args(); const taskSeen = taskSeenSql(ctx, 't', (v) => `$${taskArgs.push(v)}`);
   for (const r of await read<Found & { subject: string; done_at: Date | null; done_by: string | null; status: string; source: string | null }>('task.view',
-    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 200`)) {
+    `select t.id, t.created_at as at, u.name as by, t.source, t.subject, t.completed_at as done_at, d.name as done_by, t.status from o_task t left join "user" u on u.id = t.created_by left join "user" d on d.id = t.completed_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} and ${taskSeen} order by t.created_at desc limit 200`, taskArgs)) {
     // A to-do a person wrote is news; the to-dos a workflow or a rule makes for each step are not (the step's own record is already in this list). Finishing one is shown when a person did it and it was not a workflow step's own to-do.
     if (r.by && !r.source && r.by !== 'SupportSync automation') push('task', 'added a task', r, r.subject, `/o/task/${r.id}`);
     if (r.done_at && r.done_by && r.source !== 'workflow') push('task', 'finished a task', { id: r.id, at: r.done_at, by: r.done_by }, r.subject, `/o/task/${r.id}`);

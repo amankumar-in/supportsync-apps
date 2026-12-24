@@ -1,7 +1,7 @@
 // The pages of a receiving organization, without a staff account: one referral behind a secure link, and the partner page with the referrals of the organization. A code by email opens both.
 // Precedents: Unite Us (receiver without an account), DocuSign (one task on the page, the answer at its foot). Nothing about a member stands here before the code.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Result, Skeleton, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, Result, Select, Skeleton, Tabs } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -12,7 +12,8 @@ import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Nothing, Notice, Section, Status } from '../../../ui/Page';
 import { PublicFrame } from '../../calendar/public/PublicFrame';
-import { FormDialog, required } from '../../billing/shared';
+import { FormDialog, FormError, placeError, required } from '../../billing/shared';
+import { searchBox } from '../../../ui/Choose';
 import '../../../styles/partners.css';
 import '../../../styles/billing.css';
 
@@ -22,7 +23,10 @@ interface Referral {
   id: string; number: string; sent_on: string; state: State; can: Array<'accept' | 'decline' | 'forward' | 'outcome'>; outcome: string | null; shown: boolean; service?: string | null; service_detail?: string | null; priority?: string | null; reason?: string; screening?: string | null; sent_with?: string | null;
   person?: { name: string; date_of_birth: string | null; phone: string | null; language: string | null }; call_agency?: boolean; notice?: string | null; answers?: Array<{ status: string | null; on: string; by: string; note: string | null }>;
 }
-interface Home { agency: Agency; me: { name: string; organization: string }; received: Array<{ id: string; number: string; sent_on: string; state: State; service: string | null; person: string | null }> }
+interface Home { agency: Agency; me: { name: string; organization: string }; received: Array<{ id: string; number: string; sent_on: string; state: State; service: string | null; person: string | null }>; sent: Sent[]; takes: boolean }
+type SentState = 'received' | 'in_review' | 'accepted' | 'declined' | 'closed';
+interface Sent { id: string; number: string | null; person: string | null; sent_on: string; by: string; state: SentState; call: boolean }
+const SENT: Record<SentState, { tone: 'info' | 'good' | 'warn' | 'none'; words: string }> = { received: { tone: 'info', words: 'Received' }, in_review: { tone: 'info', words: 'In review' }, accepted: { tone: 'good', words: 'Accepted' }, declined: { tone: 'warn', words: 'Declined' }, closed: { tone: 'none', words: 'Closed' } };
 const STATE: Record<State, { tone: 'info' | 'good' | 'warn' | 'none'; words: string }> = { new: { tone: 'info', words: 'New' }, accepted: { tone: 'good', words: 'Accepted' }, declined: { tone: 'warn', words: 'Declined' }, returned: { tone: 'warn', words: 'Sent back' }, closed: { tone: 'none', words: 'Closed' } };
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 // Kept for this browser tab only, so that a reload does not ask for a code again.
@@ -106,16 +110,54 @@ function SitePage({ slug }: { slug: string }) {
   const leave = () => { const s = session; over(); void ask('leave', s, {}).catch(() => undefined); };
   return <Frame agency={place.data?.agency} tools={session ? <Button type="text" onClick={leave}>Sign out</Button> : undefined}>{place.isPending ? <Skeleton active /> : !place.data ? <Result status="warning" title="Page not found" /> : !session
     ? <CodeForm title="Referrals for partners" send={(email) => ask(`site/${encodeURIComponent(slug)}/code`, null, { email })} open={async (v) => { const r = await ask<{ token: string }>(`site/${encodeURIComponent(slug)}/open`, null, { email: v.email, code: v.code }); keep(key, r.token); setSession(r.token); }} />
-    : id ? <ReferralView session={session} id={id} onOver={over} back={() => void navigate(`/partner/${slug}`)} /> : <PartnerHome session={session} onOver={over} onOpen={(x) => void navigate(`/partner/${slug}?referral=${x}`)} />}</Frame>;
+    : params.has('new') ? <NewReferral session={session} agency={place.data.agency} onOver={over} back={(sent) => void navigate(`/partner/${slug}${sent ? '?tab=sent' : ''}`)} /> : id ? <ReferralView session={session} id={id} onOver={over} back={() => void navigate(`/partner/${slug}`)} /> : <PartnerHome session={session} onOver={over} onOpen={(x) => void navigate(`/partner/${slug}?referral=${x}`)} onNew={() => void navigate(`/partner/${slug}?new=1`)} />}</Frame>;
 }
-function PartnerHome({ session, onOver, onOpen }: { session: string; onOver: () => void; onOpen: (id: string) => void }) {
-  const [picked, setTab] = useState<string | null>(null); const q = useQuery({ queryKey: ['partner', 'home', session], queryFn: () => ask<Home>('home', session), retry: false, refetchOnWindowFocus: false });
+function PartnerHome({ session, onOver, onOpen, onNew }: { session: string; onOver: () => void; onOpen: (id: string) => void; onNew: () => void }) {
+  const [params, setParams] = useSearchParams(); const picked = params.get('tab'); const setTab = (k: string) => setParams({ tab: k }, { replace: true }); const q = useQuery({ queryKey: ['partner', 'home', session], queryFn: () => ask<Home>('home', session), retry: false, refetchOnWindowFocus: false });
   if (q.isPending) return <Skeleton active />; if (!q.data) return q.error instanceof ApiError && q.error.status === 401 ? <Over onOver={onOver} /> : <Gone e={q.error} />;
-  const parts = { open: q.data.received.filter((r) => r.state === 'new'), accepted: q.data.received.filter((r) => r.state === 'accepted'), done: q.data.received.filter((r) => !['new', 'accepted'].includes(r.state)) }; const tab = (picked ?? (parts.open.length === 0 && parts.accepted.length > 0 ? 'accepted' : 'open')) as keyof typeof parts; const rows = parts[tab];
+  const { sent, takes } = q.data; const parts = { open: q.data.received.filter((r) => r.state === 'new'), accepted: q.data.received.filter((r) => r.state === 'accepted'), done: q.data.received.filter((r) => !['new', 'accepted'].includes(r.state)) }; const outgoing = takes || sent.length > 0;
+  const known = [...Object.keys(parts), ...(outgoing ? ['sent'] : [])]; const tab = picked && known.includes(picked) ? picked : parts.open.length > 0 ? 'open' : parts.accepted.length > 0 ? 'accepted' : outgoing ? 'sent' : 'open'; const rows = parts[tab as keyof typeof parts] ?? [];
   return (
-    <div className="pn-home"><header><div><h1>{q.data.me.organization}</h1><p>{q.data.me.name}</p></div></header>
-      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'open', label: `New (${parts.open.length})` }, { key: 'accepted', label: `Accepted (${parts.accepted.length})` }, { key: 'done', label: `Finished (${parts.done.length})` }]} />
-      {rows.length === 0 ? <Nothing title="No referrals" /> : <DataTable rowKey="id" pagination={false} dataSource={rows} opens={{ run: (r) => onOpen(r.id) }} cards={['s', 'd']} columns={[{ title: 'Person', key: 'p', render: (_, r) => <b>{r.person ?? `Referral ${r.number}`}</b> }, { title: 'Service', key: 's', render: (_, r) => r.service ?? 'Not shown' }, { title: 'Referral', key: 'n', render: (_, r) => r.number }, { title: 'Sent', key: 'd', render: (_, r) => formatDate(r.sent_on) }, { title: 'Status', key: 't', render: (_, r) => <Status tone={STATE[r.state].tone}>{STATE[r.state].words}</Status> }]} />}
+    <div className="pn-home"><header><div><h1>{q.data.me.organization}</h1><p>{q.data.me.name}</p></div>{takes && <Button type="primary" onClick={onNew}>New referral</Button>}</header>
+      <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'open', label: `New (${parts.open.length})` }, { key: 'accepted', label: `Accepted (${parts.accepted.length})` }, { key: 'done', label: `Finished (${parts.done.length})` }, ...(outgoing ? [{ key: 'sent', label: `Sent (${sent.length})` }] : [])]} />
+      {tab === 'sent' ? sent.length === 0 ? <Nothing title="No referrals sent" /> : <DataTable<Sent> rowKey="id" pagination={false} dataSource={sent} opens={null} cards={['d', 't']} columns={[{ title: 'Person', key: 'p', render: (_, r) => <b>{r.person ?? `Referral ${r.number ?? ''}`}</b> }, { title: 'Referral', key: 'n', render: (_, r) => r.number }, { title: 'Sent', key: 'd', render: (_, r) => formatDate(r.sent_on) }, { title: 'Sent by', key: 'b', render: (_, r) => r.by }, { title: 'Status', key: 't', render: (_, r) => <><Status tone={SENT[r.state].tone}>{SENT[r.state].words}</Status>{r.call && <span className="pn-sub">Call {q.data.agency.name} for updates</span>}</> }]} />
+        : rows.length === 0 ? <Nothing title="No referrals" /> : <DataTable rowKey="id" pagination={false} dataSource={rows} opens={{ run: (r) => onOpen(r.id) }} cards={['s', 'd']} columns={[{ title: 'Person', key: 'p', render: (_, r) => <b>{r.person ?? `Referral ${r.number}`}</b> }, { title: 'Service', key: 's', render: (_, r) => r.service ?? 'Not shown' }, { title: 'Referral', key: 'n', render: (_, r) => r.number }, { title: 'Sent', key: 'd', render: (_, r) => formatDate(r.sent_on) }, { title: 'Status', key: 't', render: (_, r) => <Status tone={STATE[r.state].tone}>{STATE[r.state].words}</Status> }]} />}
+    </div>
+  );
+}
+
+interface NewForm { person_first_name: string; person_last_name: string; person_dob: string; person_cin?: string; person_phone?: string; person_language?: string; member_aware: string; program_id: string; reason: string; referrer_phone: string; consent: boolean }
+/** One page, the questions of the referral inbox. Precedent: a county "no wrong door" referral form: who needs help, what for, who asks. */
+function NewReferral({ session, agency, onOver, back }: { session: string; agency: Agency; onOver: () => void; back: (sent: boolean) => void }) {
+  const client = useQueryClient(); const { message, modal } = App.useApp(); const [form] = Form.useForm<NewForm>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['partner', 'new', session], queryFn: () => ask<{ programs: Array<{ id: string; name: string }>; languages: Array<{ value: string; label: string }>; consent: string }>('new', session), retry: false, refetchOnWindowFocus: false });
+  if (q.isPending) return <Skeleton active />; if (!q.data) return q.error instanceof ApiError && q.error.status === 401 ? <Over onOver={onOver} /> : <Gone e={q.error} />;
+  const leave = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard this referral?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => back(false) }); else back(false); }; const { programs, languages, consent } = q.data;
+  const send = async (v: NewForm) => {
+    setBusy(true); setError(null);
+    try { const r = await ask<{ reference: string | null }>('referrals', session, v); await client.invalidateQueries({ queryKey: ['partner', 'home'] }); message.success(r.reference ? `Referral ${r.reference} sent` : 'Referral sent'); back(true); }
+    catch (e) { if (e instanceof ApiError && e.status === 401) onOver(); else setError(placeError(form as never, e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="pn-home pn-new">
+      <Button type="text" icon={<Icon name="back" />} className="pn-back" onClick={leave}>All referrals</Button>
+      <header><div><h1>New referral</h1><p>To {agency.name}</p></div></header>
+      <Form<NewForm> form={form} layout="vertical" initialValues={{ program_id: programs.length === 1 ? programs[0]!.id : undefined }} onFinish={(v) => void send(v)} scrollToFirstError>
+        <Section title="Person">
+          <div className="bl-form-row"><Form.Item name="person_first_name" label="First name" rules={[required('First name')]}><Input maxLength={100} autoComplete="off" /></Form.Item><Form.Item name="person_last_name" label="Last name" rules={[required('Last name')]}><Input maxLength={100} autoComplete="off" /></Form.Item></div>
+          <div className="bl-form-row"><Form.Item name="person_dob" label="Date of birth" rules={[required('Date of birth')]}><DayInput /></Form.Item><Form.Item name="person_cin" label="Medi-Cal ID (CIN)"><Input maxLength={20} autoComplete="off" /></Form.Item></div>
+          <div className="bl-form-row"><Form.Item name="person_phone" label="Phone"><Input type="tel" maxLength={40} autoComplete="off" /></Form.Item><Form.Item name="person_language" label="Preferred language"><Select allowClear placeholder="Select" showSearch={searchBox(languages.length)} options={languages} /></Form.Item></div>
+          <Form.Item name="member_aware" label="Does the person know about this referral?" rules={[{ required: true, message: 'Answer this question.' }]}><Choose options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></Form.Item>
+        </Section>
+        <Section title="Request">
+          <Form.Item name="program_id" label="Program" rules={[required('Program')]}><Select placeholder="Select" showSearch={searchBox(programs.length)} options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
+          <Form.Item name="reason" label="Reason for referral" rules={[required('Reason for referral')]}><Input.TextArea autoSize={{ minRows: 4, maxRows: 12 }} maxLength={4000} /></Form.Item>
+          <Form.Item name="referrer_phone" label="Your phone" rules={[required('Your phone')]}><Input type="tel" autoComplete="tel" maxLength={40} /></Form.Item>
+        </Section>
+        <Form.Item name="consent" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm this before you send the referral.'))) }]}><Checkbox>{consent}</Checkbox></Form.Item>
+        <FormError>{error}</FormError>
+        <div className="pn-send"><Button onClick={leave}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Send referral</Button></div>
+      </Form>
     </div>
   );
 }

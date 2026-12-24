@@ -25,12 +25,14 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
 /* Ant Design draws focus with a pale tint that fails 3:1; every focus ring uses the strong focus color instead. */
 *:focus-visible { outline-color: var(--ss-focus) !important; }
-.ss-auth-panel :focus-visible { outline-color: var(--ss-focus-on-dark) !important; }
 
-/* Sign-in: form on the left, a contour map of the Central Coast on the right. The map stacks away on narrow screens. */
+/* Sign-in: the form on the left, the coast picture on the right. On a narrow screen the picture is a band above the form. */
 .ss-auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 9fr) minmax(0, 11fr); background: var(--ant-color-bg-container); }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
-.ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
+.ss-auth-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ss-12); width: 100%; max-width: var(--ss-auth-wide); }
+.ss-auth-logo { display: inline-flex; height: 40px; }
+.ss-auth-place.ant-btn { display: flex; flex-direction: column; align-items: flex-start; height: auto; margin-bottom: var(--ss-12); padding: var(--ss-12) var(--ss-16); text-align: start; white-space: normal; }
+.ss-auth-place span span, .ss-auth-place > span + span { color: var(--ant-color-text-secondary); }
 .ss-auth-logo-img { height: 100%; }
 .ss-auth-agency { margin-bottom: var(--ss-24); font-size: var(--ss-text-section); }
 .ss-auth-agency img { display: block; max-width: 100%; height: 56px; object-fit: contain; object-position: left; }
@@ -39,7 +41,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-own-face > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ss-own-logo { display: inline-flex; flex: none; height: 100%; box-sizing: border-box; }
 :root[data-theme='dark'] .ss-own-logo { padding: var(--ss-4) var(--ss-8); border-radius: var(--ant-border-radius); background: var(--ss-ink); }
-.ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
+.ss-auth-form-wrap { width: 100%; max-width: var(--ss-auth-wide); margin: auto 0; }
 .ss-auth-title.ss-auth-title { margin: 0 0 var(--ss-24); font-weight: 650; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }
 .ss-auth-form .ant-form-item-label > label { font-weight: 500; }
@@ -53,45 +55,36 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-footer p { margin: 0; }
 .ss-auth-links { display: flex; gap: 16px; }
 .ss-auth-links a { font-weight: 500; }
-.ss-auth-panel { position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 48px 56px 28px; background: var(--ss-navy); color: #fff; }
-.ss-auth-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 70% 30%; pointer-events: none; user-select: none; }
-.ss-auth-statement { position: relative; max-width: 500px; margin: 0 0 8vh -56px; padding: 28px 36px 30px 56px; background: var(--ss-navy); border-radius: 0 10px 10px 0; }
-.ss-auth-eyebrow { margin: 0 0 14px; font-size: 12px; font-weight: 600; color: var(--ss-accent-on-dark); }
-.ss-auth-headline { margin: 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.08; letter-spacing: -0.025em; color: #fff; }
-.ss-auth-sub { margin: 18px 0 0; max-width: 44ch; font-size: 16px; line-height: 1.55; color: rgba(255, 255, 255, 0.78); }
-.ss-auth-caption { position: relative; align-self: flex-start; margin: 0 0 0 -56px; padding: 8px 16px 8px 56px; font-size: var(--ss-text-tag); color: rgba(255, 255, 255, 0.7); background: var(--ss-navy); border-radius: 0 6px 6px 0; }
+.ss-auth-panel { position: relative; overflow: hidden; background: var(--ant-color-primary-bg); }
+.ss-auth-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; pointer-events: none; user-select: none; }
+/* The words stand in the open sky of the picture, which is light in both themes. */
+.ss-auth-greeting { position: relative; max-width: 11em; margin: 0; padding: var(--ss-48) var(--ss-48) 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.1; letter-spacing: -0.025em; color: var(--ss-navy); text-wrap: balance; }
+:root[data-theme='dark'] .ss-auth-art { filter: brightness(0.86); }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
   .ss-auth-main { padding: 32px 40px 24px; }
-  .ss-auth-panel { padding: 40px 36px 24px; }
-  /* Narrower panel: keep the statement in the open ocean below Point Conception. */
-  .ss-auth-map { object-position: 18% 22%; }
-  .ss-auth-statement { margin: 0 0 2vh -36px; padding-left: 36px; }
-  .ss-auth-caption { margin-left: -36px; padding-left: 36px; }
-  .ss-auth-headline { font-size: 32px; }
-  .ss-auth-sub { font-size: 14px; }
+  .ss-auth-greeting { font-size: 32px; padding: var(--ss-32) var(--ss-32) 0; }
 }
-/* Tablet: the map becomes a banner across the top and the form is centred below it. */
+/* Tablet: the picture becomes a band across the top and the form is centred below it. */
 @media (max-width: 900px) {
   .ss-auth { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
-  .ss-auth-panel { order: -1; min-height: 300px; padding: 28px 40px 24px; justify-content: flex-end; }
-  .ss-auth-map { object-position: 30% 62%; }
-  .ss-auth-statement { max-width: 600px; margin: 0 0 0 -40px; padding: 20px 28px 22px 40px; }
-  .ss-auth-headline { font-size: 34px; }
-  .ss-auth-sub, .ss-auth-caption { display: none; }
+  .ss-auth-panel { order: -1; min-height: 320px; }
+  .ss-auth-greeting { max-width: 70%; font-size: 32px; padding: var(--ss-24) var(--ss-24) 0; }
   .ss-auth-main { align-items: center; padding: 40px 40px 24px; }
-  .ss-auth-main > .ss-auth-logo { align-self: center; height: 36px; }
-  .ss-auth-form-wrap { max-width: 440px; margin: 0 auto auto; }
-  .ss-auth-footer { align-items: center; text-align: center; margin-top: 40px; }
+  .ss-auth-top { max-width: var(--ss-auth-stacked); }
+  .ss-auth-logo { height: 36px; }
+  .ss-auth-form-wrap { max-width: var(--ss-auth-stacked); margin: 0 auto auto; }
+  .ss-auth-footer { width: 100%; max-width: var(--ss-auth-stacked); margin: 40px auto 0; }
 }
-/* Phone: the form only, logo on top. */
+/* Phone: a low band of the picture, then the form. */
 @media (max-width: 600px) {
-  .ss-auth { grid-template-rows: 1fr; }
-  .ss-auth-panel { display: none; }
-  .ss-auth-main { align-items: stretch; min-height: 100vh; padding: 24px 20px 20px; }
-  .ss-auth-main > .ss-auth-logo { align-self: flex-start; height: 34px; }
-  .ss-auth-form-wrap { max-width: none; margin: 6vh 0 auto; }
-  .ss-auth-footer { align-items: flex-start; text-align: start; margin-top: 0; }
+  .ss-auth-panel { min-height: 200px; }
+  .ss-auth-greeting { max-width: 62%; font-size: 22px; padding: var(--ss-16) var(--ss-16) 0; }
+  .ss-auth-main { align-items: stretch; padding: 24px 20px 20px; }
+  .ss-auth-top { max-width: none; }
+  .ss-auth-logo { height: 34px; }
+  .ss-auth-form-wrap { max-width: none; margin: 0 0 auto; }
+  .ss-auth-footer { max-width: none; margin-top: 0; }
 }
 
 /* Logo that follows light and dark mode */
@@ -115,7 +108,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 /* Public forms */
 .ss-public-card { width: 100%; max-width: 560px; box-shadow: var(--ant-box-shadow-tertiary); }
 .ss-honeypot { position: absolute; left: -9999px; height: 0; overflow: hidden; }
-.ss-check-column.ant-checkbox-group { display: grid; gap: 6px; }
+.ss-check-column.ant-checkbox-group, .ss-check-column.ant-radio-group { display: grid; gap: 6px; }
 
 /* Shell: the frame itself is styles/frame.css */
 .ss-toolbar-spacer { flex: 1; }
@@ -728,3 +721,4 @@ td .pg-nothing p { margin-inline: auto; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-active { flex: 1; min-width: 0; }
   .ant-steps.ant-steps-horizontal .ant-steps-item-title { white-space: normal; overflow-wrap: normal; }
 }
+.ai-optional { color: var(--ant-color-text-secondary); }

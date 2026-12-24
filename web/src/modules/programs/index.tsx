@@ -3,17 +3,19 @@
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Status } from '../../ui/Page';
-import { registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerListAction, registerRecordExtras, registerRecordLayout } from '../registry';
 import { Capacity } from './Capacity';
 import { CaseStatuses } from './CaseStatuses';
 import { CaseWork } from './case/CaseWork';
 import { CloseAfterDenial } from './case/Decisions';
 import { Rules } from './Rules';
 import { Services } from './Services';
+import { StarterPrograms } from './StarterPrograms';
 import '../../styles/programs.css';
 
 function Standing({ program }: { program: RecordRow }) { const { field, option } = useMeta(); const o = option(field('program', 'status')?.picklist ?? '', program.status); return o ? <Status tone={program.status === 'active' ? 'good' : 'none'}>{o.label}</Status> : null; }
 
+registerListAction('program', () => <StarterPrograms />);
 registerRecordExtras('episode', (record) => ({ tabs: [{ key: 'program', label: 'Program', ownWork: true, children: <CaseWork episodeId={record.id} /> }] }));
 registerRecordExtras('authorization', (record) => ({ actions: <CloseAfterDenial authorization={record} /> }));
 registerRecordExtras('program', (record, _def, can) => ({ head: { status: <Standing program={record} />, shown: ['capacity'] }, tabs: [

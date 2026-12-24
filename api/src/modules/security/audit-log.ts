@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { HttpError, notFound } from '../../lib/errors.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { verifyAuditChain } from '../../platform/audit-chain.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
@@ -93,15 +93,17 @@ defineAction({
 defineAction({
   name: 'list_record_openings', title: 'List who opened a record', effect: 'read', permission: ['audit.view'],
   description: 'Everybody who opened a record, or anything of a member, with their role, the time and the reason they gave. Restricted records of the member are not listed.',
-  input: z.object({ object: z.string().describe('Record type, such as member.'), id: z.uuid().describe('The record.'), page: z.number().int().min(1).default(1).describe('Page of 50 entries.') }),
+  input: z.object({ object: z.string().describe('Record type, such as member.'), id: z.uuid().describe('The record.'), user_id: z.string().max(80).nullish().describe('Only this staff member.'), from: z.iso.date().nullish().describe('First day.'), to: z.iso.date().nullish().describe('Last day.'), page: z.number().int().min(1).default(1).describe('Page of 50 entries.') }),
   run: async (ctx, i) => {
-    await assertAuditOpen(ctx); const def = getObject(i.object); if (!def || !tableOf(def)) throw notFound('Record'); await getRecord(ctx, i.object, i.id, { audit: false });
+    await assertAuditOpen(ctx); if (i.from && i.to && i.from > i.to) throw fieldError('to', 'Choose a last day on or after the first day.'); const def = getObject(i.object); if (!def || !tableOf(def)) throw notFound('Record'); await getRecord(ctx, i.object, i.id, { audit: false });
     const of = i.object === 'member' ? `(member_id = $2::uuid or (object = 'member' and record_id = $2::text)) and restricted is not true` : `object = '${def.key}' and record_id = $2::text`;
-    const where = `agency_id = $1 and ${of} and (action in ('view', 'export', 'print', 'download', 'disclose', 'disclosure', 'refused') or action ~ '(opened|downloaded)$')`; const params = [ctx.agency.id, i.id];
+    const params: unknown[] = [ctx.agency.id, i.id]; const where = `agency_id = $1 and ${of} and (action in ('view', 'export', 'print', 'download', 'disclose', 'disclosure', 'refused') or action ~ '(opened|downloaded)$')${i.user_id ? ` and user_id = $${params.push(i.user_id)}` : ''}${i.from ? ` and agency_day($1, at) >= $${params.push(i.from)}::date` : ''}${i.to ? ` and agency_day($1, at) <= $${params.push(i.to)}::date` : ''}`;
+    // The people to choose from: everybody on the list, also while one of them is chosen.
+    const staff = i.page > 1 ? [] : await query<{ id: string; name: string }>(`select user_id as id, max(user_name) as name from audit_log where agency_id = $1 and ${of} and (action in ('view', 'export', 'print', 'download', 'disclose', 'disclosure', 'refused') or action ~ '(opened|downloaded)$') and user_id is not null group by user_id order by 2`, [ctx.agency.id, i.id]);
     const [rows, [n], [people]] = await Promise.all([
       query<Entry>(`select ${COLUMNS} from audit_log where ${where} order by at desc, id desc limit 50 offset ${(i.page - 1) * 50}`, params), query<{ n: number }>(`select count(*)::int as n from audit_log where ${where}`, params),
       query<{ n: number }>(`select count(distinct user_id)::int as n from audit_log where ${where} and outcome is distinct from 'refused'`, params)]);
     // A reason typed when tagged records were opened stands on an entry of its own.
-    return { total: n!.n, people: people!.n, openings: rows.map((r) => ({ id: r.id, at: r.at, user_name: r.user_name ?? 'System', role: r.role_name, what: r.object === i.object ? def.label : (r.object ? getObject(r.object)?.label ?? null : null), record: r.record_label, action: r.action, refused: r.outcome === 'refused', emergency: Boolean(r.grant_id), reason: r.reason })) };
+    return { total: n!.n, people: people!.n, staff, openings: rows.map((r) => ({ id: r.id, at: r.at, user_name: r.user_name ?? 'System', role: r.role_name, what: r.object === i.object ? def.label : (r.object ? getObject(r.object)?.label ?? null : null), record: r.record_label, action: r.action, refused: r.outcome === 'refused', emergency: Boolean(r.grant_id), reason: r.reason })) };
   },
 });

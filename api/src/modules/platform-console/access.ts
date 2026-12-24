@@ -1,6 +1,7 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { secondStepLacks } from './two-step.js';
 import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
@@ -9,7 +10,7 @@ import { query, transaction } from '../../db/client.js';
 import { across, enterWay } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { requirePlatformAdmin, type SessionUser } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 
@@ -48,9 +49,17 @@ export const OPERATOR_KEYS: Record<string, string> = {
 export interface Operator { user: SessionUser; role: string; title: string | null; keys: Set<string>; scopeAgencyId: string | null; /** The agency's written request or order that a change follows. */ reference?: string; ip: string; userAgent: string; can: (key: string) => boolean }
 
 /** Signed-in SupportSync staff. Pass a key to require it; the refusal names the missing key in plain words. */
-export async function requireOperator(request: FastifyRequest, key?: string): Promise<Operator> {
+export async function requireOperator(request: FastifyRequest, key?: string, options: { beforeTwoStep?: boolean } = {}): Promise<Operator> {
+  // With CONSOLE_HOST set, the console answers only the pages of its own address, never those of the agency app (CONS-001).
+  const own = process.env.CONSOLE_HOST?.trim().toLowerCase();
+  if (own) {
+    const from = String(request.headers.origin ?? request.headers.referer ?? ''); const host = URL.canParse(from) ? new URL(from).host.toLowerCase() : '';
+    if (host !== own) throw notFound('Page');
+  }
   const operator = await across('sign-in', () => operatorOf(request, key));
   enterWay('console');
+  // Only the page that sets the second step up is answered without it.
+  const lacks = options.beforeTwoStep ? null : await across('sign-in', () => secondStepLacks(operator.user.id, request.staff?.sessionId)); if (lacks) throw forbidden(lacks);
   return operator;
 }
 const referenceOf = (request: FastifyRequest): string | undefined => { const h = request.headers['x-request-reference']; if (typeof h !== 'string') return undefined; try { return decodeURIComponent(h).trim().slice(0, 120) || undefined; } catch { return undefined; } };
