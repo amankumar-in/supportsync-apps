@@ -10,11 +10,13 @@ import { api, ApiError } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { CodeOnce, InvitationLink, useAccessRefresh, useRoles } from './access';
+import { LookupInput } from '../../../platform/FieldInput';
+import { ListInput } from '../../../platform/ListInput';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Values {
   name: string; email: string; roleId: string; teamId?: string; external?: boolean; external_organization?: string; job_title?: string; department?: string; employment_type?: string; supervisor_id?: string;
-  start_date?: Dayjs; work_phone?: string; credential_suffix?: string; npi?: string; staff_classification?: 'clinical' | 'non_clinical'; site_id?: string;
+  start_date?: Dayjs; work_phone?: string; credential_suffix?: string; npi?: string; staff_classification?: 'clinical' | 'non_clinical'; site_id?: string | null; programIds?: string[] | null;
 }
 interface Added { user_id: string; token: string; code: string | null; expires_at: string }
 
@@ -33,9 +35,9 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
   const save = async (values: Values) => {
     setBusy(true);
     try {
-      const { name, email, roleId, teamId, external: outside, start_date, ...details } = values;
-      const profile = Object.fromEntries(Object.entries({ ...details, start_date: start_date?.format('YYYY-MM-DD'), is_external: outside === true }).filter(([, v]) => v !== undefined && v !== ''));
-      const result = await api<Added>('/api/workforce/staff', { json: { name, email, roleId, teamId, profile } });
+      const { name, email, roleId, teamId, programIds, external: outside, start_date, ...details } = values;
+      const profile = Object.fromEntries(Object.entries({ ...details, start_date: start_date?.format('YYYY-MM-DD'), is_external: outside === true }).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+      const result = await api<Added>('/api/workforce/staff', { json: { name, email, roleId, teamId, ...(programIds?.length ? { programIds } : {}), profile } });
       setAdded({ ...result, name });
       await refresh();
     } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not add staff member.'); } finally { setBusy(false); }
@@ -64,6 +66,8 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
         <div className="wf-form-grid">
           <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           <Form.Item name="teamId" label="Team"><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} notFoundContent="No teams" /></Form.Item>
+          <Form.Item name="site_id" label="Site"><LookupInput object="site" /></Form.Item>
+          <Form.Item name="programIds" label="Programs"><ListInput listOf="program" placeholder="None" /></Form.Item>
         </div>
         <Typography.Title level={5}>Job</Typography.Title>
         <div className="wf-form-grid">

@@ -25,7 +25,7 @@ export function SetupPage() {
       <Route path="agency" element={<Guard permission="setup.agency"><AgencySetup /></Guard>} />
       <Route path="users" element={<Navigate to="/workforce/staff" replace />} />
       <Route path="teams" element={<Guard permission="setup.users"><TeamsSetup /></Guard>} />
-      <Route path="roles" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
+      <Route path="roles/*" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
       <Route path="names" element={<Guard permission="setup.customize"><NamesSetup /></Guard>} />
       <Route path="objects" element={<Guard permission="setup.customize"><ObjectsSetup /></Guard>} />
       <Route path="objects/:object" element={<Guard permission="setup.customize"><ObjectSetup /></Guard>} />

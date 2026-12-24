@@ -83,7 +83,7 @@ function ReportPage({ id }: { id: string }) {
   const chartFirst = !isPack && (isChart(definition.chart.type) || definition.chart.type === 'metric' || definition.chart.type === 'gauge');
   const grouped = (result?.rowGroups.length ?? 0) + (result?.colGroups.length ?? 0) > 0; const groups = result?.rows.filter((r) => r.level === 1 && !r.total).length ?? 0;
   const things = result ? (result.recordCount === 1 ? result.objectLabel : result.objectPlural).toLowerCase() : '';
-  const schedule = can('reports.build') && can('data.export') && !outside;
+  const mayExport = can('data.export') && (isPack || can(`${definition.object}.export`)); const schedule = can('reports.build') && mayExport && !outside;
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 
   return (
@@ -97,8 +97,8 @@ function ReportPage({ id }: { id: string }) {
           {schedule && <Button icon={<Icon name="clock" />} onClick={() => setPanel('schedule')}>Schedule</Button>}
         </MoreActions>
         {isPack ? <PackActions report={report} period={period ?? definition.period ?? 'last_month'} onPeriod={setPeriod} />
-          : outside ? can('data.export') && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
-            : can('data.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }, { key: 'pdf', label: 'PDF' }, { type: 'divider' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => (key === 'print' ? window.print() : doExport(key)) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
+          : outside ? mayExport && <Button type="primary" onClick={() => setPanel('release')}>Ask for approval to share</Button>
+            : mayExport && <Dropdown trigger={['click']} menu={{ items: [{ key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }, { key: 'pdf', label: 'PDF' }, { type: 'divider' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => (key === 'print' ? window.print() : doExport(key)) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
       </>} />
       <Notice of={[
         report.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },

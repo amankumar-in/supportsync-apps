@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { assertExport } from './record-rights.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
@@ -135,7 +136,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'data.export');
+    assertExport(ctx, request.params.object);
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx', 'pdf']).optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
     if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);

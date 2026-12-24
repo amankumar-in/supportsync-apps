@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
@@ -650,6 +651,7 @@ export async function reportRoutes(app: FastifyInstance) {
     try { await stat(run.file_path); } catch { throw notFound('File'); }
     // A copy from last month is closed too when the person's role has changed since.
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
+    if (run.target_kind === 'report') { const report = await getReport(ctx, run.target_id); if (report.kind === 'report') assertExport(ctx, report.definition.object); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
   });

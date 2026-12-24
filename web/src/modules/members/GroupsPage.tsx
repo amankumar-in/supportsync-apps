@@ -97,7 +97,7 @@ export function GroupPage() {
   const items = [
     ...(people && can('task.create') ? [{ key: 'tasks', label: 'Create tasks', onClick: () => setOpen('tasks') }] : []), ...(people && can('document.create') ? [{ key: 'letters', label: 'Create letters', onClick: () => setOpen('letters') }] : []),
     ...(people && can('broadcast.create') ? [{ key: 'message', label: 'Send a message', onClick: () => go(`/messages/broadcasts?group=${id}`) }] : []),
-    ...(can('data.export') ? [{ key: 'export', label: 'Export CSV', onClick: () => void download(`/api/o/${of}/export`, { filters: filter, sort }).catch((e: unknown) => message.error(errorText(e))) }] : []),
+    ...(can(`data.export&${of}.export`) ? [{ key: 'export', label: 'Export CSV', onClick: () => void download(`/api/o/${of}/export`, { filters: filter, sort }).catch((e: unknown) => message.error(errorText(e))) }] : []),
     { key: 'copy', label: 'Copy', onClick: () => setOpen('copy') },
     ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => modal.confirm({ title: `Delete ${String(g.name)}?`, content: `The ${words(of)} stay.`, okText: 'Delete group', okButtonProps: { danger: true }, onOk: async () => { await act('delete_member_group', { group_id: id }); void client.invalidateQueries({ queryKey: ['member-groups'] }); go('/member-groups'); } }) }] : []),
   ];

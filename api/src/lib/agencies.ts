@@ -30,6 +30,8 @@ export async function createAgency(input: { name: string; slug: string; timezone
   );
   const roles: Record<string, string> = {};
   for (const template of roleTemplates) roles[template.key] = await addRole(agency!.id, template);
+  // Its roles were made with the rights of today, so the step that adds them to older roles must not run for it.
+  await query(`insert into startup_step (key, agency_id) values ('record_rights', $1) on conflict do nothing`, [agency!.id]);
   // A holiday list to start from, so closed days are not offered for booking before anyone sets them up.
   await seedFederalHolidays(agency!.id, at.getUTCFullYear()).catch(() => 0);
   return { id: agency!.id, roles };

@@ -1,5 +1,6 @@
 // Plan data files: the standard files a plan and an ECM or Community Supports provider trade.
 // The contract for screens is in docs/api/exchange.md.
+import { assertExport } from '../platform/record-rights.js';
 import { moduleOpen } from '../modules/platform-console/holdings.js';
 import { count } from '../lib/words.js';
 import { now } from '../lib/clock.js';
@@ -530,6 +531,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     const { record, mapping } = await mappingOf(ctx, z.object({ mappingId: uuid('a column map') }).parse(request.body).mappingId);
     if (mapping.direction !== 'export') throw badRequest('This column map is for bringing records in. Choose one for sending records out.');
+    assertExport(ctx, mapping.object);
     const out = await runExport(ctx, mapping);
     const kept = await keepFile(ctx.agency.id, out.buffer);
     const fileName = `${String(record.name).replace(/[^A-Za-z0-9]+/g, '_')}_${todayIn(ctx.agency.timezone).replaceAll('-', '')}.${out.extension}`;

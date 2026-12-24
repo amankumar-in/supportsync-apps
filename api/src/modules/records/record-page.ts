@@ -1,4 +1,5 @@
 // What every record page can do beside its own fields: show what a person opened last, give a record and its open work to somebody else, print it, and bring back what was deleted.
+import { assertPrint } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -76,8 +77,8 @@ defineAction({
 
 // ----- Print -----
 defineAction({
-  name: 'record_print', title: 'Record that a record was printed', effect: 'change', permission: ['data.export'], description: 'Keeps in the audit log that the details of a record were printed or saved as a PDF.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
-  run: async (ctx, i) => { const record = await getRecord(ctx, i.object, i.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.id, recordLabel: String(record._name ?? ''), summary: 'Printed the record', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true }; },
+  name: 'record_print', title: 'Record that a record was printed', effect: 'change', permission: [], description: 'Keeps in the audit log that the details of a record were printed or saved as a PDF.', input: z.object({ object: objectKey.describe('Record type'), id: recordId }),
+  run: async (ctx, i) => { assertPrint(ctx, i.object); const record = await getRecord(ctx, i.object, i.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: i.object, recordId: i.id, recordLabel: String(record._name ?? ''), summary: 'Printed the record', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true }; },
 });
 
 // ----- Deleted records -----

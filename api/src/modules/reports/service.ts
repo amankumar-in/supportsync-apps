@@ -1,5 +1,6 @@
 // What the report routes and the scheduler share: running saved reports, the outside-sharing
 // approval rule, exports, report packs, and the ECM provider summary.
+import { assertExport, mayExport } from '../../platform/record-rights.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -124,6 +125,7 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   if (report.kind === 'pack') return exportPack(ctx, report, options.dashboard?.date ?? null);
   if (report.audience === 'outside') throw forbidden('This report is for readers outside the agency, so only an approved copy of it can be downloaded. Ask for approval first.');
+  assertExport(ctx, report.definition.object);
   const settings = await getSettings(ctx.agency.id); const name = fullName(report); const dashboard = options.dashboard ?? report.preset;
   const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
@@ -141,6 +143,7 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
 /** An unsaved report (the builder's "export what I see"). Never allowed for outside sharing, which needs a saved, approved report. */
 export async function exportDefinition(ctx: Ctx, name: string, definition: ReportDefinition, format: ExportFormat, options: RunOptions = {}): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
+  assertExport(ctx, definition.object);
   const settings = await getSettings(ctx.agency.id);
   const result = await runReport(ctx, definition, { ...options, fiscalStart: settings.fiscalStart, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
@@ -168,6 +171,7 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
     if (report.kind !== 'report') continue;
     if (report.audience === 'outside') continue;
     try {
+      assertExport(ctx, report.definition.object);
       const result = await runSaved(ctx, report, { dashboard: { ...report.preset, date }, details: false });
       const meta = await metaFor(ctx, fullName(report), report.description, report.definition, result, null, report.preset ?? null); phi ||= Boolean(meta.phi);
       sections.push({ title: fullName(report), description: report.description, filters: meta.filters, notes: meta.notes, result, def: report.definition });
@@ -189,7 +193,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   const settings = await getSettings(ctx.agency.id);
   const applied = filters ?? board.definition.filters ?? {};
-  const sections = []; let phi = false;
+  const sections = []; let phi = false; const notExported: string[] = [];
   for (const widget of board.definition.widgets ?? []) {
     if (widget.kind === 'text' || widget.kind === 'tasks') continue;
     try {
@@ -205,14 +209,15 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
         description = report.description;
       }
       if (!definition) continue;
+      if (!mayExport(ctx, definition.object)) { notExported.push(title ?? 'Widget'); continue; }
       const result = saved ? await runSaved(ctx, saved, { dashboard: applied, details: false }) : await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, details: false });
       const about = await metaFor(ctx, title ?? 'Widget', description, definition, result, null, applied); phi ||= Boolean(about.phi);
       sections.push({ title: title ?? 'Widget', description, filters: about.filters, notes: about.notes, result, def: definition });
     } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }
-  if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');
+  if (!sections.length) throw notExported.length ? forbidden('Your role does not allow you to export the records of this dashboard.') : badRequest('This dashboard has nothing to export yet.');
   const meta = await metaFor(ctx, board.name, board.description, null, null, null);
-  const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined });
+  const buffer = await toPdf(sections, meta, { title: board.name, subtitle: board.description ?? undefined, period: periodText(ctx, applied.date, settings.fiscalStart) ?? undefined, ...(notExported.length ? { lines: [`Not included, because the role of ${ctx.user.name} does not allow exporting them: ${notExported.join(', ')}.`] } : {}) });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: sections.reduce((n, s) => n + s.result.rows.length, 0), object: 'dashboard', recordId: board.id, recordLabel: board.name, summary: `Exported dashboard "${board.name}" as PDF (${sections.length} widgets)`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { buffer, fileName: `${slugName(board.name)}${phi ? '-PHI' : ''}-${todayIn(ctx.agency.timezone, now())}.pdf`, contentType: CONTENT_TYPES.pdf, rowCount: sections.length, format: 'pdf' };
 }
@@ -278,7 +283,7 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
 
 export async function exportEcmSummary(ctx: Ctx, input: EcmSummaryInput, format: 'pdf' | 'xlsx'): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
-  const summary = await ecmSummary(ctx, input);
+  const summary = await ecmSummary(ctx, input); assertExport(ctx, ...new Set(summary.definitions.map((d) => d.object)));
   const meta = await metaFor(ctx, 'ECM provider summary', null, null, null, summary.period.text, null, [summary.label]);
   const usable = summary.sections.map((s, i) => ({ ...s, def: summary.definitions[i]! })).filter((s) => s.result);
   let buffer: Buffer;

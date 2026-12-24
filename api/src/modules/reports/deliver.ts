@@ -1,5 +1,6 @@
 // Scheduled delivery. Every recipient gets a copy that is made with their own role, caseload and hidden fields, so a schedule never shows anybody more than they
 // could open themselves. Precedent: Salesforce report subscriptions ("run report as recipient") and Looker schedules.
+import { mayExport } from '../../platform/record-rights.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '../../db/client.js';
@@ -78,7 +79,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
     }
   }
   let file: ExportedFile | undefined; let filePath: string | undefined;
-  if (person.can('data.export')) {
+  if (person.can('data.export') && (target.kind === 'dashboard' || target.row.kind === 'pack' || mayExport(person, target.row.definition.object))) {
     file = target.kind === 'dashboard' ? await exportDashboard(person, target.row, schedule.filters) : await exportReport(person, target.row, target.row.kind === 'pack' ? 'pdf' : schedule.format, { dashboard: schedule.filters, scheduled: true });
     // The file is kept on disk, outside the database, under the agency's own folder.
     const dir = path.resolve(env.UPLOAD_DIR, 'reports', schedule.agency_id); await mkdir(dir, { recursive: true });

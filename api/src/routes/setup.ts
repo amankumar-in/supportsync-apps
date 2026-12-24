@@ -38,7 +38,7 @@ import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/eng
 import { allPermissionKeys } from '../platform/permissions.js';
 import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { accessDiff, accessNow, applyAgency, checkRole, roleChanged, roleDiff, roleNow, setTeamPeople, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
@@ -154,7 +154,7 @@ export async function setupRoutes(app: FastifyInstance) {
       phone: z.string().max(30).nullable().optional(), languages: z.array(z.string()).optional(), staffClassification: z.enum(['clinical', 'non_clinical']).nullable().optional(),
     }).parse(request.body);
     const [target] = await query<{ id: string; user_id: string; email: string; role_id: string; status: string; team_id: string | null; npi: string | null }>(`select m.id, m.user_id, u.email, m.role_id, m.status, m.team_id, m.npi from staff_account m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!target) throw notFound('Staff member');
+    if (!target) throw notFound('Staff member'); const was = await accessNow(ctx, target.user_id);
     if (body.roleId) {
       assertCan(ctx, 'setup.roles');
       const [role] = await query<{ key: string; based_on: string | null }>(`select key, based_on from role where id = $1 and agency_id = $2 and retired_at is null`, [body.roleId, ctx.agency.id]);
@@ -183,7 +183,8 @@ export async function setupRoutes(app: FastifyInstance) {
     }
     // Charges held only because this person's staff type was missing are checked again now that it is known.
     if (body.staffClassification !== undefined || (body.npi !== undefined && body.npi !== target.npi)) await recheckWhere(ctx, "t.rendering_user_id = $2 and t.status = 'held'", [target.user_id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, summary: `Changed a person’s access: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
+    const changes = accessDiff(was, await accessNow(ctx, target.user_id));
+    if (Object.keys(changes).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: target.user_id, recordLabel: was.Name ?? undefined, summary: `Changed a person’s access: ${Object.keys(changes).map((k) => k.toLowerCase()).join(', ')}`, changes, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true };
   });
 
@@ -235,7 +236,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!role) throw notFound('Role');
     if (role.system) throw badRequest('Standard roles cannot be deleted. You can change what they allow.');
     const used = await query(`select 1 from membership where role_id = $1 union all select 1 from staff_role where role_id = $1 limit 1`, [request.params.id]);
-    if (used.length) throw badRequest('People still have this role. Move them to another role first.');
+    if (used.length) { const [h] = await query<{ names: string }>(`select string_agg(distinct u.name, ', ') as names from "user" u where u.id in (select user_id from membership where role_id = $1 union select user_id from staff_role where role_id = $1)`, [request.params.id]); throw new HttpError(409, 'role_in_use', `These people still have this role: ${h!.names}. Move them to another role first.`); }
     await query(`delete from invitation where role_id = $1`, [request.params.id]);
     const before = await roleNow(ctx, request.params.id);
     // Somebody had it once: it is put away and keeps its name in the history.

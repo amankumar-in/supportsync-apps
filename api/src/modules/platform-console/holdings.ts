@@ -58,7 +58,8 @@ export function holding(agency: AgencyLike, module: string): Holding { const a =
 export const openFor = (agency: AgencyLike, module: string, day: string): boolean => { const h = holding(agency, module); return h === 'held' || (h === 'closing' && day <= String(entitlementsOf(agency)?.modules[module]?.to ?? '')); };
 
 export interface Why { code: 'read_only' | 'not_in_package' | 'suspended' | 'switched_off'; message: string }
-const READS = /\.view$/;
+/** An ended module's records can still be read, exported and printed. */
+const READS = /\.(view|export|print)$/;
 /** What stays possible whatever is off: seeing sensitive records with the right to, consent and records requests, holds, the audit trail and the agency's own export. */
 const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || p === 'data.export';
 const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };

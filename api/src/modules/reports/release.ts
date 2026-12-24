@@ -1,6 +1,7 @@
 // A report for somebody outside the agency. Asking for approval makes a sealed copy: the PDF and the data file exactly as the reader will get them, with their
 // fingerprints, the definitions they were counted with and the agency's own list of what was left out. A second person decides on that copy, and only that copy
 // leaves. It never changes: corrected data makes a new copy beside it. The state's rule for small numbers is in suppress.ts.
+import { assertExport } from '../../platform/record-rights.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -83,7 +84,7 @@ const howLines = (how: HowCounted): string[] => [
 
 export async function requestRelease(ctx: Ctx, report: ReportRow, input: { recipient: string; purpose: string; date?: string | [string | null, string | null] | null }) {
   if (report.audience !== 'outside') throw badRequest('Only reports for readers outside the agency need an approval.');
-  if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
+  assertExport(ctx, report.definition.object);
   const pending = await query(`select 1 from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 and report_version = $3 and status = 'requested' and recipient = $4`, [ctx.agency.id, report.id, report.version, input.recipient]);
   if (pending.length) throw badRequest('This version of the report is already waiting for approval for this recipient.');
   const personal = await identifiersIn(ctx.agency.id, `${input.recipient} \n ${input.purpose}`); if (personal.length) throw badRequest(`The request holds ${personal.join(' and ')}. Take that out first.`);
