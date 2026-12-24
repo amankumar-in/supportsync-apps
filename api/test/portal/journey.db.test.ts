@@ -438,6 +438,15 @@ describe.skipIf(!url)('member app journey', () => {
     const video = await make({ start_at: iso(5), end_at: iso(35), location_type: 'telehealth' });
     const list = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; can_check_in: boolean; video_here: boolean; arrived: boolean }>;
     const of = (id: string) => list.find((a) => a.id === id)!;
+    // The address is shown only after the person showed recently that it is them; signing in counts (SCHD-225).
+    await db.query(`update o_calendar_event set address = '1 ZZTEST Way' where id = $1`, [soon]);
+    const place = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; where: string | null; place_locked?: boolean }>).find((a) => a.id === soon)!;
+    expect(await place()).toMatchObject({ where: '1 ZZTEST Way' });
+    const aged = (by: string) => db.query(`update session set created_at = created_at ${by} interval '2 hours' where user_id in (select user_id from portal_account where member_id = $1)`, [memberId]);
+    await aged('-'); await db.query(`delete from portal_step_up`);
+    expect(await place()).toMatchObject({ where: null, place_locked: true });
+    expect((await call('POST', '/api/portal/appointments/unlock', member, {})).statusCode).toBe(403);
+    await aged('+');
     // "I'm here" is offered only for an in-person visit that starts within the hour.
     expect([of(soon).can_check_in, of(later).can_check_in, of(video).can_check_in]).toEqual([true, false, false]);
     expect((await call('POST', `/api/portal/appointments/${later}/arrive`, member, {})).json().message).toMatch(/one hour before/);
