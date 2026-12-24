@@ -111,3 +111,8 @@
 .cl-match { display: flex; width: 100%; align-items: flex-start; margin: 0; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cl-match small { display: block; color: var(--ant-color-text-secondary); }
 @media (max-width: 600px) { .cl-got-rows > div { grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); } }
+
+/* The questions to place on the agency's own PDF. */
+.clb-places { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-4); }
+.clb-place.ant-btn { display: flex; justify-content: space-between; gap: var(--ss-8); height: auto; padding: var(--ss-8); text-align: start; white-space: normal; }
+.clb-place.ant-btn small { flex: none; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }

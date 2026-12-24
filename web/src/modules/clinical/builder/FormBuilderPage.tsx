@@ -16,6 +16,7 @@ import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../../ui/Pa
 import { useSize } from '../../../ui/size';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 import { OpenToAll } from './OpenToAll';
+import { PdfPanel } from './PdfPanel';
 import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal } from './Extras';
 import { ImportModal } from './Import';
 import { checkDefinition, pendingWording, type FormDefinition } from '../forms-eval';
@@ -239,6 +240,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
           { key: 'scoring', label: `Scoring and alerts${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0) ? ` (${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0)})` : ''}`, children: <ScoringPanel def={def} mutate={mutate} disabled={readOnly} /> },
           { key: 'preview', label: 'Preview', children: <PreviewPanel def={def} formId={formId} canUseServer={manage} /> },
           { key: 'translations', label: `Translations${def.languages.length > 1 ? ` (${def.languages.length - 1})` : ''}`, children: <TranslationsPanel detail={detail} def={def} mutate={mutate} disabled={readOnly} mayReview={mayPublish && !writer.reading} saveNow={save} onDone={accept} /> },
+          { key: 'pdf', label: 'PDF', children: <PdfPanel form={form} def={def} disabled={!manage || writer.reading} onSaved={accept} /> },
           { key: 'settings', label: 'Settings', children: <><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} def={def} disabled={!manage} onSaved={accept} /><OpenToAll form={form} disabled={!mayPublish} /></> },
           { key: 'versions', label: `Versions (${detail.versions.length})`, children: <VersionsPanel detail={detail} def={def} saveNow={save} disabled={readOnly} onRestore={(definition) => mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...definition, key: form.key }); })} /> },
         ]}

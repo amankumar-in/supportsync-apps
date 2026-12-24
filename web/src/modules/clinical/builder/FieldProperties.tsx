@@ -179,7 +179,7 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
 }
 
 /** A PDF from Documents that is the agency's own: not from a member's record and not restricted. */
-const useAgencyFiles = (types: string[]) => {
+export const useAgencyFiles = (types: string[]) => {
   const files = useQuery({ queryKey: ['clinical', 'agency-files'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
   return { loading: files.isLoading, usable: (files.data?.documents ?? []).filter((d) => types.includes(d.mime) && !d.member_id && !d.sensitive) };
 };

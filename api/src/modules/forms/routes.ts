@@ -13,7 +13,7 @@ import { badRequest, HttpError, ifRefused, notFound } from '../../lib/errors.js'
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
-import { getForm, byToken, formFor, openVersion, ownFacts, saveFor, type FillRow } from '../clinical/forms.js';
+import { publishedForm, getForm, byToken, formFor, openVersion, ownFacts, saveFor, type FillRow } from '../clinical/forms.js';
 import { languageName, languages, missingTranslations, type Answers, type FormDefinition, type Lang } from '../clinical/forms-eval.js';
 import { count } from '../../lib/words.js';
 import { suggestAddresses } from '../scheduling/drive-time.js';
@@ -29,7 +29,8 @@ import { listEntries, openDefinition, openState, sendOpen, showEntry, showOpen, 
 import { qrCode, readCode, storeAnswerFile } from './files.js';
 import { ACCENTS, BACKGROUNDS, CHART_PLACES, reviewRecord, saveFormSettings, settingsNow, themeOf } from './governance.js';
 import { exportDictionary, listBlocks, proposeFromPdf, readDictionary, removeBlock, saveBlock } from './library.js';
-import { blankPdf, responsePdf } from './pdf.js';
+import { checkMap, samplePdf } from './own-pdf.js';
+import { blankPdf, printSample, responsePdf } from './pdf.js';
 import { addComment, comments, correctResponse, deleteResponse, exportResults, formResults, formSummary } from './results.js';
 import { rulesInput, rulesOf } from './rules.js';
 import { scheduleGrid } from './schedule.js';
@@ -63,12 +64,13 @@ defineAction({
   input: z.object({ response_id: responseId, signer: z.enum(['member', 'helper']).default('member').describe('Who is signing.') }),
   run: async (ctx, i) => { const r = await getRecord(ctx, 'form_response', i.response_id); if (!r.signature_request_id) throw badRequest('This form is not waiting for a signature.'); return { url: await signNow(ctx, String(r.signature_request_id), i.signer) }; },
 });
+const ownPdfInput = z.object({ documentId: uuid, fields: z.array(z.object({ field: z.string().max(60), control: z.string().max(300).optional(), page: z.number().int().min(1).max(200).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional(), w: z.number().min(0).max(1).optional(), h: z.number().min(0).max(1).optional(), option: z.string().max(200).optional(), size: z.number().min(6).max(24).optional() })).max(1500) });
 defineAction({
   name: 'save_form_rules', title: 'Save a form’s limits, notices and schedule', effect: 'change', permission: ['forms.build'], description: 'Sets who may still send a form in, who is told, who approves, the link check, the look, time points and the agency’s own PDF.',
-  input: z.object({ form_id: uuid.describe('The form.'), rules: rulesInput.describe('Only the settings given are changed.'), pdf: z.object({ documentId: uuid, fields: z.array(z.object({ field: z.string().max(60), control: z.string().max(300).optional(), page: z.number().int().min(1).max(200).optional(), x: z.number().min(0).max(1).optional(), y: z.number().min(0).max(1).optional(), w: z.number().min(0).max(1).optional(), h: z.number().min(0).max(1).optional() })).max(600) }).nullable().optional().describe('The agency’s own PDF and where each answer goes.') }),
+  input: z.object({ form_id: uuid.describe('The form.'), rules: rulesInput.describe('Only the settings given are changed.'), pdf: ownPdfInput.nullable().optional().describe('The agency’s own PDF and where each answer goes.') }),
   run: async (ctx, i) => {
     const form = await getRecord(ctx, 'form_definition', i.form_id);
-    if (i.pdf) await getRecord(ctx, 'document', i.pdf.documentId);
+    if (i.pdf) await checkMap(ctx, i.pdf, [form.draft as FormDefinition | null, form.published_version ? (await publishedForm(ctx, i.form_id)).definition : null]);
     await updateRecord(ctx, 'form_definition', i.form_id, { rules: { ...rulesOf(form), ...i.rules, ...(i.pdf === undefined ? {} : { pdf: i.pdf }) } });
     return getForm(ctx, i.form_id);
   },
@@ -186,6 +188,13 @@ export async function formsRoutes(app: FastifyInstance) {
   // Addresses that start like what was typed. Only the typed words go to the address finder, never whose address it is.
   app.get('/api/forms/addresses', async (r) => { const ctx = await requireMember(r); return { found: await suggestAddresses(addressQuery.parse(r.query).q) }; });
   app.get('/api/forms/:id/blank-pdf', async (r, reply) => send(reply, await blankPdf(await requireMember(r), idParam(r), z.object({ lang: langInput.default('en') }).parse(r.query).lang)));
+  const printed = z.object({ print: rulesInput.shape.print });
+  app.post('/api/forms/:id/print-sample', async (r, reply) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return reply.type('application/pdf').header('Cache-Control', 'no-store').send(Buffer.from(await printSample(ctx, idParam(r), printed.parse(r.body).print))); });
+  app.post('/api/forms/:id/pdf-sample', async (r, reply) => {
+    const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); const form = await getRecord(ctx, 'form_definition', idParam(r));
+    const def = (form.draft ?? (await publishedForm(ctx, form.id)).definition) as FormDefinition;
+    return reply.type('application/pdf').header('Cache-Control', 'no-store').send(Buffer.from(await samplePdf(ctx, ownPdfInput.parse(r.body), def)));
+  });
   app.get('/api/forms/responses/:id/pdf', async (r, reply) => send(reply, await responsePdf(await requireMember(r), idParam(r))));
   app.get('/api/forms/responses/:id/comments', async (r) => comments(await requireMember(r), idParam(r)));
   app.get('/api/forms/blocks', async (r) => listBlocks(await requireMember(r), z.object({ kind: z.enum(['field', 'section', 'form']).optional() }).parse(r.query).kind));
