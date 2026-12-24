@@ -8,7 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { ifRefused, logFailure } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang, isEmpty } from '../clinical/forms-eval.js';
+import { allFields, asLang, buildPrintPayload, formWords, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang, isEmpty } from '../clinical/forms-eval.js';
 import { createTask, openReview, sysUpdate, todayOf } from '../clinical/common.js';
 import { createRequest, placeHelp, requestDetail, saveSetup, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -23,21 +23,21 @@ const signedBy = (def: FormDefinition, evaluation: FormEvaluation) => [...new Se
 const initialled = (def: FormDefinition, evaluation: FormEvaluation) => allFields(def).filter((f) => f.type === 'initials' && evaluation.visible[f.key] && f.signer !== 'staff');
 /** What stands on the page beside that box. The box is found by these words, so they are one short line of their own. */
 const INITIALS = { en: 'Initials', es: 'Iniciales' } as const;
-const mark = (lang: Lang, n: number) => `${INITIALS[lang]} (${n}):`;
+const mark = (lang: Lang, n: number) => `${INITIALS[lang === 'es' ? 'es' : 'en']} (${n}):`;
 
 /** The page the signer reads and signs: every question shown with its answer. */
 function signingText(def: FormDefinition, response: RecordRow, evaluation: FormEvaluation): string {
-  const lang = (response.language === 'es' ? 'es' : 'en') as Lang;
+  const lang = asLang(response.language);
   const p = buildPrintPayload(def, evaluation, { lang });
   const marks = initialled(def, evaluation).map((f) => f.key);
-  return p.pages.flatMap((page) => [...(page.title ? [`## ${page.title}`] : []), ...page.sections.flatMap((s) => [...(s.title ? [`**${s.title}**`] : []), ...(s.description ? [s.description] : []), ...s.rows.filter((r) => marks.includes(r.key) || !['signature', 'initials', 'image', 'divider'].includes(r.kind)).map((r) => (marks.includes(r.key) ? `${r.label}\n\n${mark(lang, marks.indexOf(r.key) + 1)}\n` : ['heading', 'instructions'].includes(r.kind) ? r.label : `${r.label}: ${r.value || (lang === 'es' ? 'Sin respuesta' : 'Not answered')}`))])]).join('\n\n');
+  return p.pages.flatMap((page) => [...(page.title ? [`## ${page.title}`] : []), ...page.sections.flatMap((s) => [...(s.title ? [`**${s.title}**`] : []), ...(s.description ? [s.description] : []), ...s.rows.filter((r) => marks.includes(r.key) || !['signature', 'initials', 'image', 'divider'].includes(r.kind)).map((r) => (marks.includes(r.key) ? `${r.label}\n\n${mark(lang, marks.indexOf(r.key) + 1)}\n` : ['heading', 'instructions'].includes(r.kind) ? r.label : `${r.label}: ${r.value || formWords(def, lang).notAnswered}`))])]).join('\n\n');
 }
 
 /** Initials are asked as initials: a box of that kind beside each such question, for the person who is to give them, next to the signature lines. */
 async function placeInitials(ctx: Ctx, requestId: string, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation): Promise<void> {
   const questions = initialled(def, evaluation);
   if (!questions.length) return;
-  const lang = (response.language === 'es' ? 'es' : 'en') as Lang;
+  const lang = asLang(response.language);
   const { signers, fields } = await requestDetail(ctx, requestId);
   const boxes = await Promise.all(questions.map(async (field, i) => {
     const at = (await placeHelp(ctx, requestId, mark(lang, i + 1))).boxes[0];
@@ -54,8 +54,8 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
   const signers = wanted.map((kind) => may.find((s) => s.kind === kind)).filter(Boolean) as unknown as SignerInput[];
   const made = signers.length !== wanted.length ? null : await createRequest(ctx, {
     // The signer reads this among their to-dos, in the language of the page they sign.
-    title: (response.language === 'es' && tr(def.title, 'es')) || String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
-    text: { title: (response.language === 'es' && tr(def.title, 'es')) || String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
+    title: tr(def.title, asLang(response.language)) || String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
+    text: { title: tr(def.title, asLang(response.language)) || String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
   }).catch((e) => ifRefused(null)(e));
   if (made) await placeInitials(ctx, made.id, response, def, evaluation);
   // The page to be signed holds every answer. One marked restricted makes the file restricted, and the signed copy takes that from it.

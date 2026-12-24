@@ -179,12 +179,29 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
 }
 
 /** A PDF from Documents that is the agency's own: not from a member's record and not restricted. */
+const useAgencyFiles = (types: string[]) => {
+  const files = useQuery({ queryKey: ['clinical', 'agency-files'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
+  return { loading: files.isLoading, usable: (files.data?.documents ?? []).filter((d) => types.includes(d.mime) && !d.member_id && !d.sensitive) };
+};
+/** A video from Documents, with captions for people who cannot hear it. It plays from here: no other company's player is loaded. */
+function VideoChoice({ field, disabled, set }: { field: FormField; disabled?: boolean; set: (change: (f: FormField) => void) => void }) {
+  const videos = useAgencyFiles(['video/mp4', 'video/webm']); const captions = useAgencyFiles(['text/vtt']);
+  return (
+    <>
+      <Row label="Video in Documents" help="MP4. Anyone filling the form can watch it.">
+        <Select aria-label="Video in Documents" disabled={disabled} loading={videos.loading} notFoundContent="No videos in Documents" showSearch={{ optionFilterProp: 'label' }} value={field.video?.id} options={videos.usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.video = { ...f.video, id, name: videos.usable.find((d) => d.id === id)?.name ?? '' }; })} />
+      </Row>
+      <Row label="Captions" help="A WebVTT file (.vtt) in Documents">
+        <Select aria-label="Captions" allowClear disabled={disabled || !field.video} loading={captions.loading} notFoundContent="No caption files in Documents" showSearch={{ optionFilterProp: 'label' }} value={field.video?.captions?.id} options={captions.usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id?: string) => set((f) => { if (f.video) f.video = { ...f.video, captions: id ? { id, name: captions.usable.find((d) => d.id === id)?.name ?? '' } : undefined }; })} />
+      </Row>
+    </>
+  );
+}
 function PdfChoice({ field, disabled, set }: { field: FormField; disabled?: boolean; set: (change: (f: FormField) => void) => void }) {
-  const files = useQuery({ queryKey: ['clinical', 'agency-pdfs'], queryFn: () => api<{ documents: Array<{ id: string; name: string; mime: string; member_id?: string | null; sensitive?: boolean | null }> }>('/api/documents?pageSize=200') });
-  const usable = (files.data?.documents ?? []).filter((d) => d.mime === 'application/pdf' && !d.member_id && !d.sensitive);
+  const { loading, usable } = useAgencyFiles(['application/pdf']);
   return (
     <Row label="PDF in Documents" help="Anyone filling the form can read it.">
-      <Select aria-label="PDF in Documents" disabled={disabled} loading={files.isLoading} showSearch={{ optionFilterProp: 'label' }} value={field.document?.id} options={usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.document = { id, name: usable.find((d) => d.id === id)?.name ?? '' }; })} />
+      <Select aria-label="PDF in Documents" disabled={disabled} loading={loading} showSearch={{ optionFilterProp: 'label' }} value={field.document?.id} options={usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id: string) => set((f) => { f.document = { id, name: usable.find((d) => d.id === id)?.name ?? '' }; })} />
     </Row>
   );
 }
@@ -196,7 +213,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
   const spanish = hasSpanish(def);
   const set = (change: (f: FormField, draft: FormDefinition) => void) => mutate((draft) => { const found = findField(draft, fieldKey); if (found) change(found.field, draft); });
   const isChoice = CHOICE_TYPES.includes(field.type);
-  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf'].includes(field.type);
+  const isStatic = ['heading', 'instructions', 'image', 'divider', 'pdf', 'video'].includes(field.type);
   const isResult = field.type === 'calculated' || field.type === 'score';
   const prefill = def.prefill?.find((m) => m.field === field.key);
   const writeback = def.writeback?.find((m) => m.field === field.key);
@@ -211,6 +228,8 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
     if (type === 'calculated') f.formula = f.formula ?? '0'; else delete f.formula;
     if (type === 'score') f.score = fresh.score; else delete f.score;
     if (type === 'lookup') f.lookup = f.lookup ?? fresh.lookup; else delete f.lookup;
+    if (type !== 'pdf') delete f.document;
+    if (type !== 'video') delete f.video;
     delete f.validation;
   });
   const scored = (def.scoring ?? []).filter((s) => s.items?.some((i) => i === field.key || i.startsWith(`${field.key}.`)));
@@ -236,6 +255,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
           {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
           {field.type === 'date' && <Checkbox disabled={disabled} checked={Boolean(field.showAge)} onChange={(e) => set((f) => { f.showAge = e.target.checked || undefined; })}>Show the age beside it (a date of birth)</Checkbox>}
           {field.type === 'pdf' && <PdfChoice field={field} disabled={disabled} set={set} />}
+          {field.type === 'video' && <VideoChoice field={field} disabled={disabled} set={set} />}
           {field.type === 'file' && <Row label="Taken with" htmlFor={id('capture')}><Select id={id('capture')} disabled={disabled} value={field.capture ?? 'file'} onChange={(v) => set((f) => { f.capture = v === 'file' ? undefined : (v as FormField['capture']); })} options={[{ value: 'file', label: 'Any file' }, { value: 'photo', label: 'Camera' }, { value: 'audio', label: 'Audio recording' }, { value: 'video', label: 'Video recording' }]} /></Row>}
           {field.type === 'rating' && <div className="clb-grid2"><Row label="Shown as" htmlFor={id('icon')}><Select id={id('icon')} disabled={disabled} value={field.icon ?? 'stars'} onChange={(v) => set((f) => { f.icon = v; f.scale = { min: 1, max: 5 }; })} options={[{ value: 'stars', label: 'Stars' }, { value: 'smileys', label: 'Faces' }]} /></Row>{field.icon !== 'smileys' && <Row label="Most" htmlFor={id('most')}><InputNumber id={id('most')} disabled={disabled} min={3} max={10} value={field.scale?.max ?? 5} onChange={(v) => set((f) => { f.scale = { min: 1, max: v ?? 5 }; })} /></Row>}</div>}
           {field.type === 'slider' && <div className="clb-grid2"><Row label="Lowest" htmlFor={id('lo')}><InputNumber id={id('lo')} disabled={disabled} value={field.scale?.min ?? 0} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), min: v ?? 0 }; })} /></Row><Row label="Highest" htmlFor={id('hi')}><InputNumber id={id('hi')} disabled={disabled} value={field.scale?.max ?? 100} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), max: v ?? 100 }; })} /></Row></div>}

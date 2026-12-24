@@ -1,11 +1,12 @@
 // Helpers for editing a form definition in the builder: names for things, new fields, moving and renaming,
 // and turning rules into plain sentences.
-import { allFields, conditionFields, tr, type Condition, type ConditionOp, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection, type LText } from '../forms-eval';
+import { allFields, conditionFields, tr, withText, type Condition, type ConditionOp, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection, type LText } from '../forms-eval';
 
 export interface TypeInfo { type: FormFieldType; label: string; hint: string; group: 'Text and numbers' | 'Choices' | 'Dates' | 'Files and signatures' | 'Special' | 'Layout and results' }
 export const FIELD_TYPES: TypeInfo[] = [
   { type: 'short_text', label: 'Short answer', hint: 'Single line', group: 'Text and numbers' },
   { type: 'long_text', label: 'Long answer', hint: 'Multiple lines', group: 'Text and numbers' },
+  { type: 'rich_text', label: 'Formatted answer', hint: 'Bold, italic, and lists', group: 'Text and numbers' },
   { type: 'number', label: 'Number', hint: 'Number', group: 'Text and numbers' },
   { type: 'phone', label: 'Phone', hint: 'US phone', group: 'Text and numbers' },
   { type: 'email', label: 'Email', hint: 'Email', group: 'Text and numbers' },
@@ -43,6 +44,7 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
   { type: 'image', label: 'Picture', hint: 'Shown, not answered', group: 'Layout and results' },
   { type: 'pdf', label: 'PDF', hint: 'A file from Documents', group: 'Layout and results' },
+  { type: 'video', label: 'Video', hint: 'A file from Documents', group: 'Layout and results' },
   { type: 'divider', label: 'Divider', hint: 'A line', group: 'Layout and results' },
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
@@ -82,11 +84,10 @@ export const FORMULA_FUNCTIONS: Array<[string, string]> = [
 
 export const text = (value: LText | undefined | null) => tr(value, 'en');
 export const hasSpanish = (def: FormDefinition) => def.languages.includes('es');
-export function setLText(current: LText | undefined, lang: 'en' | 'es', value: string, spanish: boolean): LText | undefined {
-  const en = lang === 'en' ? value : tr(current, 'en');
-  const es = lang === 'es' ? value : typeof current === 'object' && current ? current.es ?? '' : '';
-  if (!spanish || !es) return en === '' && !es ? undefined : es ? { en, es } : en;
-  return { en, es };
+export function setLText(current: LText | undefined, lang: 'en' | 'es', value: string): LText | undefined {
+  // The other languages of the text stay with it.
+  const next = withText(current, lang, value);
+  return next === '' ? undefined : next;
 }
 export const esText = (value: LText | undefined) => (typeof value === 'object' && value ? value.es ?? '' : '');
 
@@ -131,6 +132,7 @@ export function newField(type: FormFieldType, def: FormDefinition): FormField {
   if (type === 'image') { field.label = 'Picture'; field.image = BLANK_PICTURE; }
   if (type === 'body_map') field.label = 'Mark where it hurts';
   if (type === 'pdf') field.label = 'Please read';
+  if (type === 'video') field.label = 'Please watch';
   return field;
 }
 
@@ -290,6 +292,6 @@ export function downloadJson(name: string, data: unknown) {
 const WHAT: Record<string, string> = {
   type: 'kind of question', label: 'wording', help: 'help text', note: 'printed note', required: 'required', requiredIf: 'required-when rule', showIf: 'show-when rule', options: 'choices or points', validation: 'checks',
   formula: 'formula', rows: 'lines', columns: 'columns', scale: 'scale', scoreMap: 'points', sensitive: 'restricted setting', title: 'title', scoring: 'scoring', alerts: 'alerts', stops: 'stop rules', skips: 'skip rules',
-  validations: 'checks across answers', prefill: 'prefill', writeback: 'save to record', settings: 'settings', languages: 'languages', order: 'order of questions',
+  validations: 'checks across answers', prefill: 'prefill', writeback: 'save to record', settings: 'settings', languages: 'languages', words: 'button and message texts', video: 'video', document: 'PDF', image: 'picture', order: 'order of questions',
 };
 export const changeWord = (prop: string) => WHAT[prop] ?? prop;

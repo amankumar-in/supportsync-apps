@@ -8,7 +8,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, errorText, type FormCompare, type FormDetail, type FormRow, type FormVersionRow } from '../api';
 import { FormRenderer } from '../FormRenderer';
-import { allFields, diffDefinitions, displayValue, fieldMap, missingTranslations, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
+import { allFields, diffDefinitions, displayValue, fieldMap, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
 import { uniqueKey } from './defs';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
@@ -29,7 +29,6 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
   const [record, setRecord] = useState({ category: form.category, note_types: form.note_types ?? [], min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
   const [saving, setSaving] = useState(false);
   const recordDirty = JSON.stringify(record) !== JSON.stringify({ category: form.category, note_types: form.note_types ?? [], min_age: form.min_age, max_age: form.max_age, description: form.description ?? '' });
-  const missing = spanish ? missingTranslations(def, 'es') : [];
   const saveRecord = async () => {
     setSaving(true);
     try { await api(`/api/o/form_definition/${form.id}`, { method: 'PATCH', json: { ...record, note_types: record.category === 'note_template' ? record.note_types : [] } }); message.success('Saved.'); onRecordSaved(); }
@@ -60,15 +59,8 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           </div>
         ))}
       </Section>
-      <Section title="Languages and respondents">
+      <Section title="Respondents">
         <div className="clb-props">
-          <Row label="Languages">
-            <div className="clb-switches">
-              <Checkbox checked disabled>English</Checkbox>
-              <Checkbox disabled={disabled} checked={spanish} onChange={(e) => mutate((draft) => { draft.languages = e.target.checked ? ['en', 'es'] : ['en']; })}>Spanish</Checkbox>
-            </div>
-          </Row>
-          {spanish && missing.length > 0 && <p className="clb-missing">{missing.length} piece{missing.length === 1 ? '' : 's'} of text have no Spanish: {missing.slice(0, 6).join(', ')}{missing.length > 6 ? ', and more' : ''}</p>}
           <Row label="Completed by">
             <Checkbox.Group disabled={disabled} value={settings.whoMayFill ?? ['staff']} onChange={(v) => setSettings({ whoMayFill: (v.length ? v : ['staff']) as Array<'staff' | 'member'> })} options={[{ value: 'staff', label: 'Staff' }, { value: 'member', label: 'Member' }]} />
           </Row>

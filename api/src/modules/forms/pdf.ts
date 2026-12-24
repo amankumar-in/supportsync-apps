@@ -3,9 +3,10 @@
 import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFDropdown, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { drawLine, linesFor, simplified } from '../../lib/any-script.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
-import { allFields, isSignature, tr, type FormDefinition, type FormField, type PrintPayload } from '../clinical/forms-eval.js';
+import { allFields, formWords, isSignature, tr, type Lang, type FormDefinition, type FormField, type PrintPayload } from '../clinical/forms-eval.js';
 import { assertLicensed, printResponse, publishedForm } from '../clinical/forms.js';
 import { getDocument } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
@@ -15,23 +16,9 @@ import { rulesOf, type PdfMap } from './rules.js';
 const ACCENT: Record<FormTheme['accent'], [number, number, number]> = { blue: [0.1, 0.3, 0.6], teal: [0.05, 0.4, 0.42], green: [0.13, 0.4, 0.2], plum: [0.42, 0.16, 0.4], slate: [0.22, 0.27, 0.34] };
 const WIDTH = 612; const HEIGHT = 792; const EDGE = 54;
 /** The built-in PDF fonts write Latin text only. */
-export const plain = (s: string) => s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...').replace(/[^\n\x20-\x7e¡-ÿ]/g, '?');
+export const plain = (s: string) => simplified(s).replace(/[^\n\x20-\x7e¡-ÿ“”‘’–—…•]/g, '?');
 
-export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
-  const lines: string[] = [];
-  for (const paragraph of plain(text).split('\n')) {
-    let line = '';
-    for (const word of paragraph.split(/\s+/)) {
-      const next = line ? `${line} ${word}` : word;
-      if (font.widthOfTextAtSize(next, size) <= width) { line = next; continue; }
-      if (line) lines.push(line);
-      line = word;
-      while (font.widthOfTextAtSize(line, size) > width) { let cut = line.length - 1; while (cut > 1 && font.widthOfTextAtSize(line.slice(0, cut), size) > width) cut--; lines.push(line.slice(0, cut)); line = line.slice(cut); }
-    }
-    lines.push(line);
-  }
-  return lines;
-}
+export const wrap = (text: string, font: PDFFont, size: number, width: number): string[] => linesFor(text, font, size, width);
 
 /** Writes down the pages, starting a new one when the last is full, then adds the header and "Page n of m" to each. */
 async function writer(agencyName: string, title: string, theme: FormTheme) {
@@ -45,7 +32,7 @@ async function writer(agencyName: string, title: string, theme: FormTheme) {
   const room = (need: number) => { if (y - need < 60) add(); };
   const text = (value: string, o: { size?: number; bold?: boolean; accent?: boolean; indent?: number; gap?: number } = {}) => {
     const size = o.size ?? 10; const face = o.bold ? bold : font;
-    for (const line of wrap(value, face, size, WIDTH - 2 * EDGE - (o.indent ?? 0))) { room(size + 4); page.drawText(line, { x: EDGE + (o.indent ?? 0), y: y - size, size, font: face, color: o.accent ? accent : rgb(0.1, 0.1, 0.12) }); y -= size + 4; }
+    for (const line of wrap(value, face, size, WIDTH - 2 * EDGE - (o.indent ?? 0))) { room(size + 4); drawLine(page, line, { x: EDGE + (o.indent ?? 0), y: y - size, size, font: face, bold: o.bold, color: o.accent ? accent : rgb(0.1, 0.1, 0.12), width: WIDTH - 2 * EDGE - (o.indent ?? 0) }); y -= size + 4; }
     y -= o.gap ?? 2;
   };
   const finish = async () => {
@@ -53,8 +40,8 @@ async function writer(agencyName: string, title: string, theme: FormTheme) {
     pages.forEach((p, i) => {
       let x = EDGE;
       if (logo) { const s = logo.scaleToFit(96, 30); p.drawImage(logo, { x, y: HEIGHT - 62, width: s.width, height: s.height }); x += s.width + 10; }
-      p.drawText(plain(agencyName), { x, y: HEIGHT - 44, size: 9, font: bold, color: accent });
-      p.drawText(plain(title).slice(0, 90), { x, y: HEIGHT - 56, size: 9, font });
+      drawLine(p, agencyName, { x, y: HEIGHT - 44, size: 9, font: bold, color: accent });
+      drawLine(p, title.slice(0, 90), { x, y: HEIGHT - 56, size: 9, font });
       p.drawLine({ start: { x: EDGE, y: HEIGHT - 72 }, end: { x: WIDTH - EDGE, y: HEIGHT - 72 }, thickness: 1, color: accent });
       p.drawText(`Page ${i + 1} of ${pages.length}`, { x: WIDTH - EDGE - 60, y: 32, size: 8, font });
     });
@@ -116,7 +103,7 @@ async function ownPdf(ctx: Ctx, map: PdfMap, responseId: string, payload: PrintP
     } else if (to.page !== undefined) {
       const page = doc.getPages()[to.page - 1]; if (!page) continue;
       const { width, height } = page.getSize();
-      wrap(row.value, font, 10, (to.w ?? 0.4) * width).slice(0, Math.max(1, Math.floor(((to.h ?? 0.03) * height) / 12))).forEach((line, i) => page.drawText(line, { x: (to.x ?? 0) * width, y: height - (to.y ?? 0) * height - 10 - i * 12, size: 10, font }));
+      wrap(row.value, font, 10, (to.w ?? 0.4) * width).slice(0, Math.max(1, Math.floor(((to.h ?? 0.03) * height) / 12))).forEach((line, i) => drawLine(page, line, { x: (to.x ?? 0) * width, y: height - (to.y ?? 0) * height - 10 - i * 12, size: 10, font, width: (to.w ?? 0.4) * width }));
     }
   }
   return doc.save();
@@ -124,12 +111,12 @@ async function ownPdf(ctx: Ctx, map: PdfMap, responseId: string, payload: PrintP
 
 const tall = (f: FormField) => (['long_text', 'table', 'matrix', 'grid', 'address'].includes(f.type) ? 60 : 18);
 /** A blank copy to fill in by hand or on screen, with a box for every question of the published version. */
-export async function blankPdf(ctx: Ctx, formId: string, lang: 'en' | 'es' = 'en'): Promise<{ name: string; bytes: Buffer }> {
+export async function blankPdf(ctx: Ctx, formId: string, lang: Lang = 'en'): Promise<{ name: string; bytes: Buffer }> {
   const form = await getRecord(ctx, 'form_definition', formId);
   assertLicensed(form, 'print');
   const { definition: def }: { definition: FormDefinition } = await publishedForm(ctx, formId);
   const w = await writer(ctx.agency.name, tr(def.title, lang), themeOf(await settingsNow(ctx.agency.id), rulesOf(form)));
-  const boxes = w.doc.getForm();
+  const boxes = w.doc.getForm(); const t = formWords(def, lang);
   w.text(tr(def.title, lang), { size: 15, bold: true, accent: true, gap: 6 });
   w.text(lang === 'es' ? 'Nombre: ______________________   Fecha de nacimiento: ______________' : 'Name: ______________________   Date of birth: ______________', { gap: 10 });
   if (def.instructions) w.text(tr(def.instructions, lang), { gap: 8 });
@@ -142,7 +129,7 @@ export async function blankPdf(ctx: Ctx, formId: string, lang: 'en' | 'es' = 'en
       if (f.type === 'heading' || f.type === 'instructions') continue;
       if (f.type === 'terms') w.text(tr(f.help, lang), { size: 9 });
       if (isSignature(f)) { w.move(20); w.text('______________________________     ____________', { gap: 0 }); w.text(lang === 'es' ? 'Firma                                                     Fecha' : 'Signature                                                Date', { size: 8, gap: 8 }); continue; }
-      const choices = f.type === 'yes_no' ? [{ value: 'yes', label: { en: 'Yes', es: 'Sí' } }, { value: 'no', label: 'No' }] : ['single_choice', 'multi_choice', 'dropdown'].includes(f.type) ? f.options ?? [] : f.type === 'terms' ? [{ value: 'accepted', label: { en: 'I accept', es: 'Acepto' } }] : null;
+      const choices = f.type === 'yes_no' ? [{ value: 'yes', label: t.yes! }, { value: 'no', label: t.no! }] : ['single_choice', 'multi_choice', 'dropdown'].includes(f.type) ? f.options ?? [] : f.type === 'terms' ? [{ value: 'accepted', label: t.accept! }] : null;
       if (choices) {
         for (const o of choices) { w.room(16); const { page: p, y } = w.at(); boxes.createCheckBox(`${f.key}.${o.value}`).addToPage(p, { x: EDGE + 6, y: y - 11, width: 10, height: 10 }); w.text(tr(o.label, lang), { indent: 24, gap: 0 }); }
         w.move(6);

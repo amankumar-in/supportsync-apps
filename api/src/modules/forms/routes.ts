@@ -14,7 +14,10 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { getForm, byToken, formFor, openVersion, ownFacts, saveFor, type FillRow } from '../clinical/forms.js';
-import type { Answers, FormDefinition } from '../clinical/forms-eval.js';
+import { languageName, languages, missingTranslations, type Answers, type FormDefinition, type Lang } from '../clinical/forms-eval.js';
+import { count } from '../../lib/words.js';
+import { suggestAddresses } from '../scheduling/drive-time.js';
+import { knownWords, readTranslation, translationFile } from './translate.js';
 import { lockHandedOver } from '../documents/handover.js';
 import { discard, receive } from '../documents/storage.js';
 import { allowed, episodeRules, requireView, type View } from '../portal/service.js';
@@ -31,6 +34,7 @@ import { rulesInput, rulesOf } from './rules.js';
 import { scheduleGrid } from './schedule.js';
 
 const uuid = z.uuid();
+const langInput = z.enum(languages.map((l) => l.code) as [Lang, ...Lang[]]);
 const idParam = (r: FastifyRequest) => uuid.parse((r.params as { id: string }).id);
 const resultsQuery = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional(), programId: uuid.optional(), status: z.enum(['draft', 'completed', 'signed', 'amended']).optional() });
 const answersInput = z.record(z.string().max(120), z.unknown()).refine((a) => JSON.stringify(a).length < 1_500_000, 'These answers are too large.');
@@ -43,7 +47,7 @@ defineAction({
   name: 'assign_forms', title: 'Assign forms to a member', effect: 'final', permission: ['forms.assign'], description: 'Asks a member to complete a form or a packet, and sends it the chosen way. Sending reaches the member.',
   input: z.object({
     member_id: uuid.describe('The member.'), packet_id: uuid.nullish().describe('The packet, or leave out and give form_id.'), form_id: uuid.nullish().describe('One form.'), episode_id: uuid.nullish().describe('The case.'),
-    due_date: z.iso.date().nullish().describe('Due date.'), reminder_days: z.number().int().min(1).max(90).nullish().describe('Days between reminders.'), language: z.enum(['en', 'es']).nullish().describe('Language.'),
+    due_date: z.iso.date().nullish().describe('Due date.'), reminder_days: z.number().int().min(1).max(90).nullish().describe('Days between reminders.'), language: langInput.nullish().describe('Language of the form. Left out: the member’s written language.'),
     send: z.enum(['none', 'portal', 'link', 'email', 'text', 'kiosk']).default('none').describe('none, portal (member website), link to copy, email, text, or kiosk (hand over this device).'),
   }),
   run: (ctx, i) => assign(ctx, { memberId: i.member_id, packetId: i.packet_id, formId: i.form_id, episodeId: i.episode_id, dueDate: i.due_date, reminderDays: i.reminder_days, language: i.language, send: i.send }),
@@ -79,13 +83,15 @@ defineAction({
   run: async (ctx, i) => { const next = await saveFormSettings(ctx, i); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: 'Changed form settings', ip: ctx.ip, userAgent: ctx.userAgent }); return next; },
 });
 defineAction({
-  name: 'record_translator_review', title: 'Record a translator’s review', effect: 'final', permission: ['forms.publish'], description: 'Records who checked the Spanish wording of a form. It holds only for the wording as it is now.',
-  input: z.object({ form_id: uuid.describe('The form.'), reviewer: z.string().trim().min(3, 'Reviewer name is required.').max(200).describe('Name of the qualified translator who reviewed the Spanish.') }),
+  name: 'record_translator_review', title: 'Record a translator’s review', effect: 'final', permission: ['forms.publish'], description: 'Records who checked the wording of a form in one language. It holds only for the wording as it is now.',
+  input: z.object({ form_id: uuid.describe('The form.'), language: langInput.default('es').describe('The language that was reviewed.'), reviewer: z.string().trim().min(3, 'Reviewer name is required.').max(200).describe('Name of the qualified translator who reviewed it.') }),
   run: async (ctx, i) => {
     const form = await getRecord(ctx, 'form_definition', i.form_id);
     const def = form.draft as FormDefinition;
-    if (!def.languages.includes('es')) throw fieldError('form_id', 'This form has no Spanish.');
-    await updateRecord(ctx, 'form_definition', i.form_id, { translation_reviews: { es: reviewRecord(ctx, def, 'es', i.reviewer) } }, { system: true });
+    if (i.language === 'en' || !def.languages.includes(i.language)) throw fieldError('language', `This form has no ${languageName(i.language)}.`);
+    const missing = missingTranslations(def, i.language).length;
+    if (missing) throw badRequest(`${count(missing, 'text')} ${missing === 1 ? 'has' : 'have'} no ${languageName(i.language)} yet.`);
+    await updateRecord(ctx, 'form_definition', i.form_id, { translation_reviews: { ...((form.translation_reviews ?? {}) as Record<string, unknown>), [i.language]: reviewRecord(ctx, def, i.language, i.reviewer) } }, { system: true });
     return getForm(ctx, i.form_id);
   },
 });
@@ -140,11 +146,19 @@ function limit(request: FastifyRequest, max: number) {
 }
 
 /** A PDF shown inside the page that asked for it. */
-const inline = (reply: FastifyReply, file: { name: string; bytes: Buffer }) => reply.removeHeader('x-frame-options').header('content-security-policy', `frame-ancestors 'self' ${env.WEB_ORIGINS.join(' ')}`).header('content-type', 'application/pdf').header('content-disposition', `inline; filename="${file.name.replace(/[^\w. -]/g, '_')}"`).header('cache-control', 'private, no-store').send(file.bytes);
+const inline = (reply: FastifyReply, file: { name: string; mime: string; bytes: Buffer }, range?: string) => {
+  // A video is asked for in parts, so that it starts at once and can be moved through.
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(range ?? ''); const size = file.bytes.length;
+  let from = 0; let to = size - 1; if (asked && (asked[1] || asked[2])) { from = asked[1] ? Number(asked[1]) : Math.max(0, size - Number(asked[2])); to = asked[1] && asked[2] ? Math.min(Number(asked[2]), size - 1) : size - 1; }
+  if (asked && from > to) return reply.code(416).header('content-range', `bytes */${size}`).send();
+  if (asked) reply.code(206).header('content-range', `bytes ${from}-${to}/${size}`);
+  return reply.removeHeader('x-frame-options').header('content-security-policy', `frame-ancestors 'self' ${env.WEB_ORIGINS.join(' ')}`).header('accept-ranges', 'bytes').header('content-type', file.mime).header('content-disposition', `inline; filename="${file.name.replace(/[^\w. -]/g, '_')}"`).header('cache-control', 'private, no-store').send(file.bytes.subarray(from, to + 1));
+};
 
+const addressQuery = z.object({ q: z.string().max(200).default('') });
 export async function formsRoutes(app: FastifyInstance) {
   lookupRoutes(app);
-  app.get('/api/forms/documents/:id', async (r, reply) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return inline(reply, await staffFile(ctx, idParam(r))); });
+  app.get('/api/forms/documents/:id', async (r, reply) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return inline(reply, await staffFile(ctx, idParam(r)), r.headers.range); });
   app.get('/api/forms/settings', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return settingsNow(ctx.agency.id); });
   app.get('/api/forms/packets', async (r) => {
     const ctx = await requireMember(r); assertCan(ctx, 'form_packet.view');
@@ -165,7 +179,12 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/:id/export', async (r, reply) => send(reply, await exportResults(await requireMember(r), idParam(r), resultsQuery.extend({ format: z.enum(['csv', 'xlsx', 'pdf']), values: z.enum(['labels', 'codes']).default('labels') }).parse(r.query))));
   app.get('/api/forms/:id/questions-file', async (r, reply) => send(reply, await exportDictionary(await requireMember(r), idParam(r), z.object({ format: z.enum(['csv', 'xlsx']).default('csv') }).parse(r.query).format)));
   app.post('/api/forms/questions-file', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return oneFile(r, async (name, received) => readDictionary(await (await import('node:fs/promises')).readFile(received.tmpPath), name)); });
-  app.get('/api/forms/:id/blank-pdf', async (r, reply) => send(reply, await blankPdf(await requireMember(r), idParam(r), z.object({ lang: z.enum(['en', 'es']).default('en') }).parse(r.query).lang)));
+  app.get('/api/forms/:id/translation-file', async (r, reply) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return send(reply, await translationFile(ctx, idParam(r), z.object({ lang: langInput }).parse(r.query).lang)); });
+  app.post('/api/forms/translation-file', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return oneFile(r, async (_name, received) => readTranslation(await (await import('node:fs/promises')).readFile(received.tmpPath))); });
+  app.get('/api/forms/words', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return { words: await knownWords(ctx, z.object({ lang: langInput }).parse(r.query).lang) }; });
+  // Addresses that start like what was typed. Only the typed words go to the address finder, never whose address it is.
+  app.get('/api/forms/addresses', async (r) => { const ctx = await requireMember(r); return { found: await suggestAddresses(addressQuery.parse(r.query).q) }; });
+  app.get('/api/forms/:id/blank-pdf', async (r, reply) => send(reply, await blankPdf(await requireMember(r), idParam(r), z.object({ lang: langInput.default('en') }).parse(r.query).lang)));
   app.get('/api/forms/responses/:id/pdf', async (r, reply) => send(reply, await responsePdf(await requireMember(r), idParam(r))));
   app.get('/api/forms/responses/:id/comments', async (r) => comments(await requireMember(r), idParam(r)));
   app.get('/api/forms/blocks', async (r) => listBlocks(await requireMember(r), z.object({ kind: z.enum(['field', 'section', 'form']).optional() }).parse(r.query).kind));
@@ -216,8 +235,10 @@ export async function formsRoutes(app: FastifyInstance) {
     return { ok: true };
   });
   app.post('/api/public/forms/:token/identity', async (r) => { limit(r, 30); return proveIdentity(tokenOf(r), z.object({ date_of_birth: z.string().max(10).optional(), code: z.string().max(12).optional() }).parse(r.body)); });
+  const partOf = (r: FastifyRequest) => z.object({ part: z.literal('captions').optional() }).parse(r.query).part;
   const fieldOf = (r: FastifyRequest) => z.string().max(60).parse((r.params as { field: string }).field);
-  app.get('/api/public/forms/:token/pdf/:field', async (r, reply) => { limit(r, 120); const token = tokenOf(r); await gate(token, proofOf(r) ?? z.object({ proof: z.string().max(80).optional() }).parse(r.query).proof); const { row, def } = await byToken(token); return inline(reply, await fileFor(row.agency_id, def, fieldOf(r))); });
+  app.get('/api/public/forms/:token/pdf/:field', async (r, reply) => { limit(r, 120); const token = tokenOf(r); await gate(token, proofOf(r) ?? z.object({ proof: z.string().max(80).optional() }).parse(r.query).proof); const { row, def } = await byToken(token); return inline(reply, await fileFor(row.agency_id, def, fieldOf(r), partOf(r)), r.headers.range); });
+  app.get('/api/public/forms/:token/addresses', async (r) => { limit(r, 400); const { row } = await byToken(await gated(r)); return { found: await suggestAddresses(addressQuery.parse(r.query).q) }; });
   app.post('/api/public/forms/:token/files/:field', async (r) => {
     limit(r, 60);
     const { row, def } = await byToken(await gated(r));
@@ -234,6 +255,7 @@ export async function formsRoutes(app: FastifyInstance) {
     const facts = view.self ? await ownFacts(row, def) : {};
     return { ...formFor(row, def, view.self, facts), packet: await packetPlace(view, row.id), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
   });
+  app.get('/api/portal/forms/addresses', async (r) => { const view = await requireView(r); memberMay(view, false); return { found: await suggestAddresses(addressQuery.parse(r.query).q) }; });
   app.post('/api/portal/forms/:id', async (r) => {
     const view = await requireView(r); memberMay(view, true);
     const body = fillInput.parse(r.body);
@@ -243,7 +265,7 @@ export async function formsRoutes(app: FastifyInstance) {
     if (view.self && request) sent.sign = await openRequest(view, request).then((o) => o.path).catch(ifRefused(null));
     return sent;
   });
-  app.get('/api/portal/forms/:id/pdf/:field', async (r, reply) => { const view = await requireView(r); memberMay(view, false); const { def } = await memberRow(view, idParam(r)); return inline(reply, await fileFor(view.agency.id, def, fieldOf(r))); });
+  app.get('/api/portal/forms/:id/pdf/:field', async (r, reply) => { const view = await requireView(r); memberMay(view, false); const { def } = await memberRow(view, idParam(r)); return inline(reply, await fileFor(view.agency.id, def, fieldOf(r), partOf(r))); });
   app.post('/api/portal/forms/:id/files/:field', async (r) => {
     const view = await requireView(r); memberMay(view, true);
     const { row, def } = await memberRow(view, idParam(r));
