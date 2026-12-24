@@ -22,7 +22,7 @@ export async function saveFoster(ctx: Ctx, patch: Partial<FosterSettings>): Prom
   admin(ctx);
   const before = await fosterSettings(ctx.agency.id); const next = { ...before, ...patch };
   const problem = settingsProblem(next); if (problem) throw badRequest(problem);
-  if (next.supervisor_id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'foster.manage' = any(r.permissions)`, [ctx.agency.id, next.supervisor_id])).length) throw badRequest('Choose a supervisor whose role can supervise foster care.');
+  if (next.supervisor_id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'foster.manage' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, next.supervisor_id])).length) throw badRequest('Choose a supervisor whose role can supervise foster care.');
   await write(ctx.agency.id, next);
   await log(ctx, 'Foster care settings changed', Object.fromEntries((Object.keys(next) as Array<keyof FosterSettings>).filter((k) => next[k] !== before[k]).map((k) => [k, { from: before[k], to: next[k] }])));
   return next;
@@ -52,6 +52,6 @@ export async function turnOff(ctx: Ctx): Promise<FosterSettings> {
 /** Who supervises foster care: the person named in settings, else the first person whose role can, never the person excluded. */
 export async function supervisorFor(agencyId: string, not?: unknown): Promise<string | null> {
   const s = await fosterSettings(agencyId);
-  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'foster.manage' = any(r.permissions) order by (m.user_id = $2) desc, (r.key = 'supervisor') desc, m.created_at`, [agencyId, s.supervisor_id]);
+  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'foster.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (m.user_id = $2) desc, (r.key = 'supervisor') desc, m.created_at`, [agencyId, s.supervisor_id]);
   return people.find((p) => p.user_id !== not)?.user_id ?? null;
 }

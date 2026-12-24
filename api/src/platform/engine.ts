@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { reachOf } from './staff-roles.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
@@ -420,13 +421,12 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
 }
 
 function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
-  if (ctx.role.record_access === 'all') {
-    // A trainee stays away from a member with a safety hold also where the agency lets trainees open every member.
-    return ctx.role.key === 'trainee' && def && careTeamClause(def, 't', '$0', 'select null') !== null ? traineeHoldClause(def, 't', sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
-  }
+  const sees = def ? reachOf(ctx, def.key) : ctx.role.record_access; if (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
+  // A trainee stays away from a member with a safety hold also where the agency lets trainees open every member.
+  if (sees === 'all') return ctx.role.key === 'trainee' && def && careTeamClause(def, 't', '$0', 'select null') !== null ? traineeHoldClause(def, 't', sql.p(ctx.agency.id), sql.p(ctx.user.id)) : null;
+  if (ctx.support) { const f = def?.key === 'member' ? 'id' : def?.fields.some((x) => x.key === 'member_id' && x.type === 'lookup' && x.ref === 'member' && !x.custom) ? 'member_id' : null; return f ? `t.${f} = any(${sql.p(ctx.support.members ?? [])}::uuid[])` : 'false'; }
   const me = sql.p(ctx.user.id);
-  const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
+  const team = sees === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
   // database refuse the whole query (record types with no member link, for a person with own or team access).
   const linked = def ? careTeamClause(def, 't', '$0', 'select null') !== null : false;
@@ -980,7 +980,7 @@ const GIVES_ACCESS = new Set(['care_team_member', 'episode']);
 /** A member can be put on a record only by someone who may open that member, may choose one from outside the caseload for this kind of record, or was given work with them:
  *  an appointment they staff, or an open task somebody else gave them. Otherwise a guessed or old ID would give access. */
 export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q: typeof query = query): Promise<string[]> {
-  const member = getObject('member'); if (ctx.role.record_access === 'all' || !member || !ids.length) return [];
+  const member = getObject('member'); if (reachOf(ctx, 'member') === 'all' || !member || !ids.length) return [];
   const sql = new Sql(); const open = accessSql(ctx, sql, member); if (!open) return [];
   const agency = sql.p(ctx.agency.id); const list = sql.p([...new Set(ids)]); const me = GIVES_ACCESS.has(object) ? null : sql.p(ctx.user.id);
   const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))

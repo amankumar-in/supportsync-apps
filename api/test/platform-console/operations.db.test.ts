@@ -1,4 +1,5 @@
 // System health, alerts, incidents, the public status page, release notes and the auditor's evidence, on a real database.
+import { pastTheRules } from '../past-the-rules.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -24,7 +25,7 @@ describe.skipIf(!url)('operations', () => {
   });
 
   it('recomputes the chains every day and raises the alarm at one changed entry', async () => {
-    await health.dailyChecks(); const ok = async (name: string) => (await db.query<{ ok: boolean }>(`select ok from pc_check where name = $1 and agency_id is not distinct from $2`, [name, name === 'signature_chain' ? agency.id : null]))[0]?.ok; expect(await ok('signature_chain')).toBe(true); const was = await ok('audit_chain'); const [last] = await db.query<{ id: string; summary: string }>(`select id, summary from pc_audit order by id desc limit 1`); await db.query(`alter table pc_audit disable trigger user`).catch(() => undefined); await db.query(`update pc_audit set summary = 'changed' where id = $1`, [last!.id]); await health.dailyChecks(); expect(await ok('audit_chain')).toBe(false); await health.evaluateAlerts(); expect((await alerts('check:audit_chain')).some((a) => a.state === 'open' && a.severity === 1)).toBe(true); await db.query(`update pc_audit set summary = $2 where id = $1`, [last!.id, last!.summary]); await db.query(`alter table pc_audit enable trigger user`).catch(() => undefined); await health.dailyChecks(); expect(await ok('audit_chain')).toBe(was); await health.evaluateAlerts();
+    await health.dailyChecks(); const ok = async (name: string) => (await db.query<{ ok: boolean }>(`select ok from pc_check where name = $1 and agency_id is not distinct from $2`, [name, name === 'signature_chain' ? agency.id : null]))[0]?.ok; expect(await ok('signature_chain')).toBe(true); const was = await ok('audit_chain'); const [last] = await db.query<{ id: string; summary: string }>(`select id, summary from pc_audit order by id desc limit 1`); await pastTheRules(`update pc_audit set summary = 'changed' where id = $1`, [last!.id]); await health.dailyChecks(); expect(await ok('audit_chain')).toBe(false); await health.evaluateAlerts(); expect((await alerts('check:audit_chain')).some((a) => a.state === 'open' && a.severity === 1)).toBe(true); await pastTheRules(`update pc_audit set summary = $2 where id = $1`, [last!.id, last!.summary]); await health.dailyChecks(); expect(await ok('audit_chain')).toBe(was); await health.evaluateAlerts();
     const view = await health.overview(); expect(view.tables.length).toBeGreaterThan(10); expect((await health.agencyHealth(agency.id)).agencies[0]).toMatchObject({ id: agency.id, files: 0 });
   }, 60_000);
 

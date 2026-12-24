@@ -7,18 +7,18 @@ import { defineAction } from '../../platform/actions.js';
 import { csvCell } from '../export/agency-export.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { agencyHealth, dailyChecks, evaluateAlerts, overview, startHealthJobs, workAlert } from './health.js';
-import { listProcessors, removeProcessor, saveProcessor, SERVICES, type Service } from './processors.js';
+import { DATA, listDifference, listProcessors, removeProcessor, saveList, saveProcessor, SERVICES, type Service } from './processors.js';
 import { answerPrivacy, COMPONENTS, evidence, listIncidents, listNotes, markNotesSeen, notesFor, openIncident, publicStatus, saveNote, STATES, updateIncident, type Component, type State } from './operations.js';
 
 type P = { Params: Record<string, string>; Querystring: Record<string, string | undefined> }; const keys = <T extends object>(o: T) => Object.keys(o) as [string, ...string[]]; const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.'); const words = (label: string, n: number) => z.string().trim().min(3, `${label} is required.`).max(n);
 defineAction({ name: 'list_release_notes', title: 'What’s new', effect: 'read', permission: [], description: 'What changed in the product, for the modules this agency has, newest first.', input: z.object({}), run: async (ctx) => notesFor(ctx.agency as never, ctx.user.id) });
 const maybeDay = day.nullish().transform((v) => v || null);
 const processorInput = z.object({ id: z.uuid().nullish(), service: z.enum(keys(SERVICES) as [Service, ...Service[]]), provider: z.string().trim().min(1, 'Service is required.').max(60), name: words('Name', 160), purpose: words('Purpose', 400), countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1, 'Country is required.').max(20),
-  baa_reference: z.string().trim().max(200).nullish().transform((v) => v || null), baa_signed_on: maybeDay, baa_ends_on: maybeDay, no_training: z.boolean(), terms: z.string().trim().max(2000).nullish().transform((v) => v || null), approved: z.boolean() });
+  baa_reference: z.string().trim().max(200).nullish().transform((v) => v || null), baa_signed_on: maybeDay, baa_ends_on: maybeDay, no_training: z.boolean().default(false), data: z.array(z.enum(keys(DATA) as [keyof typeof DATA, ...Array<keyof typeof DATA>])).default([]), region: z.string().trim().max(120).nullish().transform((v) => v || null), terms: z.string().trim().max(2000).nullish().transform((v) => v || null), approved: z.boolean() });
 /** The services this server is set up to use, by the key each one is known by in the code. */
 async function offered() {
   const [{ mediaProvider }, { processor }] = await Promise.all([import('../visits/media.js'), import('../assistant/provider.js')]); const m = mediaProvider(); const p = processor();
-  return [{ service: 'media', provider: m.key, name: m.label }, { service: 'speech', provider: 'self_hosted', name: 'Own speech service' }, { service: 'ai', provider: p.name.toLowerCase(), name: p.name }];
+  return [{ service: 'media', provider: m.key, name: m.label }, { service: 'speech', provider: 'self_hosted', name: 'Own speech service' }, { service: 'ai', provider: p.name.toLowerCase(), name: p.name }, { service: 'texting', provider: 'twilio', name: 'Twilio' }, { service: 'email', provider: 'resend', name: 'Resend' }, { service: 'clearinghouse', provider: 'stedi', name: 'Stedi' }, { service: 'clearinghouse', provider: 'availity', name: 'Availity' }];
 }
 export async function operationsRoutes(app: FastifyInstance) {
   const all = async (request: FastifyRequest, key?: string): Promise<Operator> => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };
@@ -34,9 +34,11 @@ export async function operationsRoutes(app: FastifyInstance) {
   app.get('/api/console/release-notes', async (request) => { await requireOperator(request); return { notes: await listNotes() }; });
   app.post('/api/console/release-notes', async (request) => ({ id: await saveNote(await all(request, 'operations.manage'), z.object({ id: z.uuid().nullish(), title: words('Title', 200), text: words('Text', 5000), modules: z.array(z.string().max(60)).max(60).default([]), path: z.string().max(200).nullish(), publish: z.boolean().default(false) }).parse(request.body)) }));
   // The register of services that carry or work on members' information.
-  app.get('/api/console/processors', async (request) => { await all(request); return { services: Object.entries(SERVICES).map(([value, label]) => ({ value, label })), providers: await offered(), processors: await listProcessors() }; });
+  app.get('/api/console/processors', async (request) => { await all(request); return { services: Object.entries(SERVICES).map(([value, label]) => ({ value, label })), data: Object.entries(DATA).map(([value, label]) => ({ value, label })), providers: await offered(), processors: await listProcessors() }; });
   app.post('/api/console/processors', async (request) => { const o = await all(request, 'operations.manage'); return { id: await saveProcessor(o, processorInput.parse(request.body)) }; });
   app.post<P>('/api/console/processors/:id/remove', async (request) => { await removeProcessor(await all(request, 'operations.manage'), z.uuid().parse(request.params.id), z.object({ reason: words('Reason', 300) }).parse(request.body).reason); return { ok: true }; });
+  app.get<P>('/api/console/agencies/:id/services', async (request) => { const o = await requireOperator(request); assertAgencyScope(o, z.uuid().parse(request.params.id)); return { list: await listDifference(request.params.id!) }; });
+  app.post<P>('/api/console/agencies/:id/services', async (request) => { const o = await requireOperator(request, 'operations.manage'); assertAgencyScope(o, z.uuid().parse(request.params.id)); await saveList(o, request.params.id!, z.object({ attached_on: maybeDay }).parse(request.body).attached_on); return { ok: true }; });
   app.get<P>('/api/console/audit/evidence', async (request, reply) => { const o = await requireOperator(request, 'audit.view'); const q = z.object({ from: day, to: day, agency: z.uuid().optional() }).parse(request.query); if (q.from > q.to) throw badRequest('The end date must be after the start date.'); const e = await evidence(q.from, q.to, o.scopeAgencyId ?? q.agency ?? null); await consoleAudit(o, { action: 'audit.evidence', area: 'operators', agencyId: o.scopeAgencyId ?? q.agency ?? null, summary: `Exported the evidence from ${q.from} to ${q.to}.` }); return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="console-evidence-${q.from}-${q.to}.csv"`).send(`\uFEFF${[e.head, ...e.rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}`); });
   // Anybody may read these two.
   app.get('/api/status', async () => publicStatus());

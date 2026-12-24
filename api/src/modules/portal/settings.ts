@@ -20,7 +20,7 @@ defineAction({
     const noteTypes = (await picklistOptions(ctx.agency.id, 'note_type')).map((o) => ({ value: o.value, label: o.label }));
     const programs = await query<{ value: string; label: string }>(`select id::text as value, name as label from o_program where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
     const staff = await query<{ value: string; label: string }>(`select m.user_id as value, u.name as label from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' order by u.name`, [ctx.agency.id]);
-    const roles = await query<{ value: string; label: string }>(`select id as value, name as label from role where agency_id = $1 order by name`, [ctx.agency.id]);
+    const roles = await query<{ value: string; label: string }>(`select id as value, name as label from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
     const templates = [...STANDARD_TODOS.map((t) => ({ value: `std:${t.key}`, label: t.en.title })),
       ...await query<{ value: string; label: string }>(`select id::text as value, name as label from o_message_template where agency_id = $1 and channel = 'todo' and variant_of_id is null and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id])];
     const queues = await query<{ value: string; label: string }>(`select 'queue:' || id as value, name as label from o_task_queue where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);

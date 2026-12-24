@@ -390,10 +390,10 @@ defineObject({
   key: 'access_review', label: 'Access review', plural: 'Access reviews', group: 'compliance', icon: 'audit', numberPrefix: 'AR', hidden: true, noClone: true, dateField: 'started_on',
   description: 'Reviews of staff access', nameTemplate: '{number}',
   fields: [
-    date('started_on', 'Started date', { required: true, default: '$today', readOnly: true }), user('reviewer_id', 'Reviewer', { default: '$me', readOnly: true }), json('people', 'People', { readOnly: true }), num('people_count', 'People', { readOnly: true }), num('change_count', 'Changes requested', { readOnly: true }), num('remove_count', 'Access to remove', { readOnly: true }), text('fingerprint', 'Fingerprint (SHA-256)', { readOnly: true }),
+    date('started_on', 'Started date', { required: true, default: '$today', readOnly: true }), user('reviewer_id', 'Reviewer', { default: '$me', readOnly: true }), json('people', 'People', { readOnly: true }), num('people_count', 'People', { readOnly: true }), num('change_count', 'Changes requested', { readOnly: true }), text('fingerprint', 'Fingerprint (SHA-256)', { readOnly: true }),
     datetime('signed_at', 'Signed', { readOnly: true }), text('signer_name', 'Signed by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Access review', columns: 2, fields: ['started_on', 'reviewer_id', 'people_count', 'change_count', 'remove_count', 'signed_at', 'signer_name', 'fingerprint'] }],
+  sections: [{ key: 'main', label: 'Access review', columns: 2, fields: ['started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at', 'signer_name', 'fingerprint'] }],
   listColumns: ['number', 'started_on', 'reviewer_id', 'people_count', 'change_count', 'signed_at'], defaultSort: { field: 'started_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('privacy.access_review') ? null : 'false'), writePermission: 'privacy.access_review', hooks: viaSteps('access review', (r) => Boolean(r.signed_at)),
 });

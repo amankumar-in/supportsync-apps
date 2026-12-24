@@ -28,6 +28,8 @@ refreshOnChange(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();
+// Back never brings a page out of the browser's memory: after signing out there is nothing to go back to.
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 watchTyping();
 keepChoicesOnTab();
 createRoot(document.getElementById('root')!).render(

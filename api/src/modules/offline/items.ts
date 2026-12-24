@@ -29,7 +29,7 @@ export interface OfflineKind<S extends z.ZodType = z.ZodType> {
 }
 const kinds = new Map<string, OfflineKind>();
 /** Who decides when the author has no supervisor: the first other administrator. */
-const administrator = async (agencyId: string, not: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'setup.users' = any(r.permissions) order by m.created_at limit 1`, [agencyId, not]))[0]?.user_id ?? null;
+const administrator = async (agencyId: string, not: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'setup.users' = any(held_permissions(m.agency_id, m.user_id)) order by m.created_at limit 1`, [agencyId, not]))[0]?.user_id ?? null;
 /** The record an earlier item of the same person made, for more words to a draft that began without a connection. */
 export const madeBy = async (ctx: Ctx, itemId: string): Promise<{ record_id: string | null; version: Date | null; state: ItemState } | null> => (await query<{ record_id: string | null; version: Date | null; state: ItemState }>(`select record_id, version, state from offline_item where agency_id = $1 and id = $2 and user_id = $3`, [ctx.agency.id, itemId, ctx.user.id]))[0] ?? null;
 /** A module names here what may be made without a connection. */

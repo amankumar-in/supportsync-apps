@@ -1,4 +1,5 @@
 // Beside the fields of a record: recently viewed, giving it to somebody else with its open work, printing, and bringing back what was deleted. Every person is fictional.
+import { pastTheRules } from '../past-the-rules.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import { setupAgency, url } from '../setup/people.js';
@@ -36,7 +37,7 @@ describe.skipIf(!url)('the record page', () => {
     await s.engine.restoreRecord(admin, 'organization', org.id); expect((await list({ q: '100%' })).total).toBe(0); expect((await s.engine.getRecord(admin, 'contact', contact.id))._labels).toMatchObject({ organization_id: 'ZZTEST Gone 100%' });
   });
   it('restores only within the time the agency set, and erases nothing after it', async () => {
-    const org = await make('organization', { name: 'ZZTEST Late' }); await s.engine.deleteRecord(admin, 'organization', org.id); await s.db.query(`update o_organization set deleted_at = deleted_at - interval '40 days' where id = $1`, [org.id]); await s.db.query(`update audit_log set at = at - interval '40 days' where record_id = $1`, [org.id]).catch(() => undefined);
+    const org = await make('organization', { name: 'ZZTEST Late' }); await s.engine.deleteRecord(admin, 'organization', org.id); await s.db.query(`update o_organization set deleted_at = deleted_at - interval '40 days' where id = $1`, [org.id]); await pastTheRules(`update audit_log set at = at - interval '40 days' where record_id = $1`, [org.id]);
     await expect(run(ana, 'set_restore_period', { days: 30 })).rejects.toThrow(); await run(admin, 'set_restore_period', { days: 30 }); const later = { ...admin, agency: { ...admin.agency, settings: { ...admin.agency.settings, records: { restore_days: 30 } } } } as Ctx;
     expect((await s.db.query(`select settings->'records' as r from agency where id = $1`, [admin.agency.id]))[0]).toEqual({ r: { restore_days: 30 } }); await expect(s.engine.restoreRecord(later, 'organization', org.id)).rejects.toThrow('is over'); await s.engine.restoreRecord(admin, 'organization', org.id);
   });

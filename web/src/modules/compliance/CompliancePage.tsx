@@ -12,6 +12,7 @@ import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { PrivacySignals } from '../security/PrivacySignals';
 import { RestrictedAccessTab } from '../security/RestrictedAccess';
 import { Due, StatusOf } from './CaseFacts';
+import { SupportAccessList } from '../security/SupportAccess';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
 import { Safety } from './Safety';
@@ -48,6 +49,7 @@ export function CompliancePage() {
     ...(manages || can('safety.lift_hold') ? [{ key: 'safety', label: 'Safety', children: <Safety /> }] : []),
     ...(can('phi.break_glass') ? [{ key: 'emergency-access', label: 'Emergency access', children: <EmergencyAccessTab /> }] : []),
     ...(can('privacy.grant_sensitive') ? [{ key: 'restricted-access', label: 'Restricted access', children: <RestrictedAccessTab /> }] : []),
+    ...(manages ? [{ key: 'support-access', label: 'Support access', children: <SupportAccessList /> }] : []),
     ...(manages ? [{ key: 'signals', label: 'Signals', children: <PrivacySignals /> }] : []),
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];

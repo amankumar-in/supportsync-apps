@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { reachOf } from '../../platform/staff-roles.js';
 import { memberContentSql } from './member-content.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
@@ -70,15 +71,15 @@ export function visibleSql(ctx: Ctx, params: unknown[]): string {
   params.push(ctx.role.key, ctx.user.id);
   const role = `$${params.length - 1}::text`; const who = `$${params.length}::text`;
   const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and nq.role_access ->> ${role} = 'none' and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
-  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return kept ? `${kept} and ${open}` : open;
+  if (reachOf(ctx, 'conversation') === 'all' && ctx.can('member.view')) return kept ? `${kept} and ${open}` : open;
   params.push(ctx.user.id);
   const me = `$${params.length}`;
   // A role without members sees partners' conversations and its own, never a member's.
-  if (ctx.role.record_access === 'all') return `${kept ? `${kept} and ` : ''}${open} and (t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
+  if (reachOf(ctx, 'conversation') === 'all') return `${kept ? `${kept} and ` : ''}${open} and (t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
     or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or vq.role_access ->> ${role} in ('view','reply'))))`;
-  if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
+  if (reachOf(ctx, 'conversation') === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
     return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
@@ -114,7 +115,7 @@ export async function assertMayJoin(agencyId: string, userId: string, memberId: 
 
 /** A team inbox with named people is theirs; someone who sees every record may move to and from any of them. */
 async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void> {
-  if (ctx.role.record_access === 'all') return;
+  if (reachOf(ctx, 'conversation') === 'all') return;
   const closed = await query<{ name: string }>(`select name from o_message_queue where agency_id = $1 and id = any($2::uuid[]) and jsonb_array_length(coalesce(member_ids, '[]'::jsonb)) > 0 and not member_ids ? $3`, [ctx.agency.id, ids.filter(Boolean), ctx.user.id]);
   if (closed[0]) throw forbidden(`You are not in the team inbox ${closed[0].name}. Ask someone in it to move the conversation.`);
 }

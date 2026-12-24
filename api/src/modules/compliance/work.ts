@@ -15,7 +15,7 @@ import { onIncident } from './incidents.js';
 import { syncNotices } from './notices.js';
 import { onPrivacyIncident } from './privacy.js';
 import { planTask, startRepeatingAudits } from './chart-audits.js';
-import { actionTask, countHeld } from './program.js';
+import { accessReviewDue, actionTask, countHeld } from './program.js';
 import { onRecordsRequest } from './requests.js';
 import { endApprovals } from '../security/sensitive-records.js';
 import { passwordReminders } from '../security/sign-in.js';
@@ -73,7 +73,7 @@ export async function safetyRegister(ctx: Ctx) {
 export async function complianceUpkeep(agencyId: string): Promise<{ escalated: number; duties: number; reviews: number }> {
   const ctx = await systemCtx(agencyId); const s = await settingsFor(agencyId); const today = agencyToday(ctx);
   let escalated = 0; let duties = 0; let reviews = 0;
-  await passwordReminders(ctx.agency); await endApprovals(agencyId, today);
+  await passwordReminders(ctx.agency); await endApprovals(agencyId, today); await accessReviewDue(ctx, s.access_review_months);
   for (const h of await query<{ id: string }>(`select id from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and counted_on is distinct from $2::date`, [agencyId, today])) await countHeld(agencyId, h.id, today);
   // An item past its due date goes to the supervisor of the person who has it, once.
   const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; about: string | null; missed: string }>(

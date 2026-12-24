@@ -150,7 +150,7 @@ async function draftOf(ctx: Ctx, definitionId: string): Promise<{ definition: De
 }
 /** Who else may put a workflow in use. */
 async function othersWhoMay(ctx: Ctx): Promise<Array<{ id: string; name: string; role: string }>> {
-  return query(`select u.id, u.name, r.name as role from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and u.id <> $2 and 'setup.customize' = any(r.permissions) order by u.name`, [ctx.agency.id, ctx.user.id]);
+  return query(`select u.id, u.name, r.name as role from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and u.id <> $2 and 'setup.customize' = any(held_permissions(m.agency_id, m.user_id)) order by u.name`, [ctx.agency.id, ctx.user.id]);
 }
 const lastTest = async (agencyId: string, draft: VersionRow) => (await query<{ id: string; body_hash: string; passed: boolean; result: DraftTest; run_at: Date; run_by_name: string }>(`select * from wf_draft_test where agency_id = $1 and version_id = $2 order by run_at desc limit 1`, [agencyId, draft.id]))[0] ?? null;
 const lastAsked = async (agencyId: string, draft: VersionRow) => (await query<ApprovalRow>(`select * from wf_draft_approval where agency_id = $1 and version_id = $2 order by asked_at desc limit 1`, [agencyId, draft.id]))[0] ?? null;

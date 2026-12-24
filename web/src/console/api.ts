@@ -6,13 +6,17 @@ import { ApiError } from '../lib/api';
 
 export { ApiError };
 
+/** The written request of an agency that a change follows: kept for one agency or one go-live cell until the page is loaded again, asked anew for everything else. */
+const references = new Map<string, string>(); const keyOf = (path: string) => /^\/api\/console\/(?:agencies|cells)\/[0-9a-f-]{36}/.exec(path)?.[0] ?? path;
+let askFor: (() => Promise<string | null>) | null = null;
+export const setReferenceAsker = (asker: typeof askFor): void => { askFor = asker; };
 export async function capi<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, headers, ...rest } = init;
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include', ...rest,
-      headers: { ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      headers: { ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(references.has(keyOf(path)) ? { 'x-request-reference': encodeURIComponent(references.get(keyOf(path))!) } : {}), ...headers },
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
   } catch {
@@ -21,6 +25,10 @@ export async function capi<T>(path: string, init: RequestInit & { json?: unknown
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
+    if (body?.code === 'reference_needed' && askFor && !references.has(keyOf(path))) {
+      const words = await askFor(); if (!words) throw new ApiError(0, 'cancelled', 'Nothing was changed.'); references.set(keyOf(path), words);
+      try { return await capi<T>(path, init); } finally { if (keyOf(path) === path) references.delete(path); }
+    }
     if (response.status === 401 && path.startsWith('/api/console')) location.assign(`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'Something went wrong. Please try again.', body?.fields ?? []);
   }

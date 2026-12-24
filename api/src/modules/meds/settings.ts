@@ -22,7 +22,7 @@ export async function saveMeds(ctx: Ctx, patch: Partial<MedSettings>): Promise<M
   const before = await medSettings(ctx.agency.id); const next = { ...before, ...patch };
   const problem = settingsProblem(next); if (problem) throw badRequest(problem);
   if (next.programs.length) { const found = await query(`select 1 from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, next.programs]); if (found.length !== new Set(next.programs).size) throw badRequest('Choose programs of this agency.'); }
-  const holds = async (id: string | null, permission: string, label: string) => { if (id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(r.permissions)`, [ctx.agency.id, id, permission])).length) throw badRequest(`${label}: this person’s role does not allow it.`); };
+  const holds = async (id: string | null, permission: string, label: string) => { if (id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, id, permission])).length) throw badRequest(`${label}: this person’s role does not allow it.`); };
   if (next.manager_id !== before.manager_id) await holds(next.manager_id, 'meds.manage', 'Medication manager');
   if (next.results_reviewer_id !== before.results_reviewer_id) await holds(next.results_reviewer_id, 'orders.sign', 'Results reviewer');
   if (before.on && !next.on) {
@@ -37,7 +37,7 @@ export async function saveMeds(ctx: Ctx, patch: Partial<MedSettings>): Promise<M
 /** Who looks after medications: the person named in settings, else the first person whose role can, never the person excluded. */
 export async function medManager(agencyId: string, not?: unknown): Promise<string | null> {
   const s = await medSettings(agencyId);
-  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'meds.manage' = any(r.permissions) order by (m.user_id = $2) desc, (r.key = 'nurse') desc, (r.key = 'supervisor') desc, m.created_at`, [agencyId, s.manager_id]);
+  const people = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'meds.manage' = any(held_permissions(m.agency_id, m.user_id)) order by (m.user_id = $2) desc, (r.key = 'nurse') desc, (r.key = 'supervisor') desc, m.created_at`, [agencyId, s.manager_id]);
   return people.find((p) => p.user_id !== not)?.user_id ?? null;
 }
-export const mayDo = async (agencyId: string, userId: string, permission: string) => (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(r.permissions)`, [agencyId, userId, permission])).length > 0;
+export const mayDo = async (agencyId: string, userId: string, permission: string) => (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and $3 = any(held_permissions(m.agency_id, m.user_id))`, [agencyId, userId, permission])).length > 0;

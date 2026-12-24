@@ -1,6 +1,7 @@
 // Choosing a member from outside the caseload. A picker shows a person only the members they may open. Four kinds of work must find somebody else's member, and each is named here with who may do it,
 // what they must type and on which records the choice may be saved. The answer holds a name, a record number and a date of birth, enough to tell two people apart. Every such search is in the audit log.
 // Work that is not here needs no exception: assigning staff picks staff, and moving a caseload, merging duplicates and moving a charge are done by roles that see all members.
+import { reachOf } from './staff-roles.js';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
 import { audit } from './audit.js';
@@ -24,7 +25,7 @@ const PURPOSES = {
 export type PurposeKey = keyof typeof PURPOSES;
 export const PURPOSE_KEYS = Object.keys(PURPOSES) as [PurposeKey, ...PurposeKey[]];
 
-const limited = (ctx: Ctx) => ctx.role.record_access !== 'all';
+const limited = (ctx: Ctx) => reachOf(ctx, 'member') !== 'all';
 export const maySaveBeyond = (ctx: Ctx, object: string): boolean => Object.values(PURPOSES).some((p) => p.saves.includes(object) && p.may(ctx));
 /** Writes down that a member from outside the person's caseload was put on a record. Being shown as a possible match is not logged by itself; using it is. */
 export const logChosen = (ctx: Ctx, memberId: string, object: string, recordId: string | null, q: typeof query = query): Promise<void> => audit({

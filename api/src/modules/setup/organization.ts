@@ -4,7 +4,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { NEVER_TRAINEE } from '../../platform/default-roles.js';
+import { lockOf } from '../../platform/staff-roles.js';
 import { allPermissionKeys } from '../../platform/permissions.js';
 import { type Branding, checkColor } from './brand.js';
 import { recordSetupChange, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
@@ -26,16 +26,22 @@ export async function applyAgency(ctx: Ctx, _item: string, state: SetupState, ho
 }
 registerSetupItem({ kind: 'agency', label: 'Agency profile', permission: 'setup.agency', read: async (ctx) => { const { settings: _s, ...rest } = await profile(ctx.agency.id); return { ...rest, settings: { contact: ((_s ?? {}) as Record<string, unknown>).contact ?? null } }; }, apply: applyAgency });
 
-interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: string; system: boolean }
-const roleOf = async (agencyId: string, id: string) => (await query<Role>(`select id, key, name, description, permissions, record_access, system from role where id = $1 and agency_id = $2`, [id, agencyId]))[0];
-const roleState = (r: Role | undefined): SetupState => (r ? { name: r.name, description: r.description, record_access: r.record_access, permissions: [...r.permissions].sort() } : null);
+interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: string; system: boolean; based_on: string | null; retired_at: Date | null }
+const roleOf = async (agencyId: string, id: string) => (await query<Role>(`select id, key, name, description, permissions, record_access, system, based_on, retired_at from role where id = $1 and agency_id = $2`, [id, agencyId]))[0];
+const roleState = (r: Role | undefined): SetupState => (r ? { name: r.name, description: r.description, record_access: r.record_access, permissions: [...r.permissions].sort(), ...(r.retired_at ? { retired: true } : {}) } : null);
 /** Writes the line for a role after its route has saved it. */
 export async function roleChanged(ctx: Ctx, id: string, before: SetupState, how: How = { source: 'change' }): Promise<void> {
   const role = await roleOf(ctx.agency.id, id); const after = roleState(role); await recordSetupChange(ctx, { kind: 'role', item: id, label: String((after ?? before)?.name ?? 'Role'), before, after, ...how });
 }
+/** What changed, as the audit trail keeps it: before and after, and for permissions only the ones that came or went. */
+export function roleDiff(before: SetupState, after: SetupState): Record<string, { from: unknown; to: unknown }> {
+  const out: Record<string, { from: unknown; to: unknown }> = {}; const had = new Set((before?.permissions ?? []) as string[]); const has = new Set((after?.permissions ?? []) as string[]);
+  for (const k of ['name', 'description', 'record_access', 'retired']) if (before?.[k] !== after?.[k]) out[k] = { from: before?.[k] ?? null, to: after?.[k] ?? null };
+  const gone = [...had].filter((p) => !has.has(p)); const come = [...has].filter((p) => !had.has(p)); if (gone.length || come.length) out.permissions = { from: gone, to: come }; return out;
+}
 export const roleNow = async (ctx: Ctx, id: string) => roleState(await roleOf(ctx.agency.id, id));
-export function checkRole(ctx: Ctx, role: { id: string; key: string }, permissions: string[] | undefined): void {
-  if (role.key === 'trainee' && permissions?.some((p) => NEVER_TRAINEE.includes(p))) throw badRequest('A trainee can never download, share or export recordings and transcripts.');
+export function checkRole(ctx: Ctx, role: { id: string; key: string; based_on?: string | null }, permissions: string[] | undefined): void {
+  const locked = permissions?.map((p) => lockOf(role, p)).find(Boolean); if (locked) throw badRequest(locked);
   if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
 }
 registerSetupItem({
@@ -43,7 +49,7 @@ registerSetupItem({
   apply: async (ctx, id, state, how) => {
     const role = await roleOf(ctx.agency.id, id); if (!role) throw badRequest('This role was deleted. Add it again under Roles and permissions.'); if (!state) throw badRequest('Delete the role under Roles and permissions.');
     const valid = new Set(allPermissionKeys()); const permissions = (state.permissions as string[]).filter((p) => valid.has(p)); checkRole(ctx, role, permissions); const before = roleState(role);
-    await query(`update role set name = $2, description = $3, permissions = $4, record_access = $5, updated_at = $6 where id = $1`, [id, state.name, state.description ?? null, permissions, state.record_access, now()]); await roleChanged(ctx, id, before, how);
+    await query(`update role set name = $2, description = $3, permissions = $4, record_access = $5, updated_at = $6, retired_at = case when $7 then retired_at end where id = $1`, [id, state.name, state.description ?? null, permissions, state.record_access, now(), state.retired === true]); await roleChanged(ctx, id, before, how);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Changed the role ${String(state.name)}`, ip: ctx.ip });
   },
 });

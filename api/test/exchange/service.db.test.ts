@@ -3,6 +3,7 @@
 // Runs only when TEST_DATABASE_URL points at a throwaway Postgres database:
 //   createdb supportsync_test_exchange && TEST_DATABASE_URL=postgres://localhost:5432/supportsync_test_exchange npx vitest run test/exchange
 // Every person, organization and ID here is fictional.
+import { pastTheRules } from '../past-the-rules.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -218,7 +219,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const m4 = await memberId('90000004A');
     const [ref1] = await db.query<{ id: string }>(`select id from o_referral where agency_id = $1 and member_id = $2`, [ctx.agency.id, m1]);
     await engine.updateRecord(ctx, 'member', m1, { phone: '8055557777' }, { system: true });
-    await db.query(`update audit_log set at = '2026-02-11T18:00:00Z' where agency_id = $1 and record_id = $2 and changes ? 'phone' and action = 'update'`, [ctx.agency.id, m1]);
+    await pastTheRules(`update audit_log set at = '2026-02-11T18:00:00Z' where agency_id = $1 and record_id = $2 and changes ? 'phone' and action = 'update'`, [ctx.agency.id, m1]);
     const enrolled = await make('episode', { member_id: m1, program_id: ecm.id, payer_id: payer.id, referral_id: ref1!.id, stage: 'enrolled', care_manager_id: careManagerId, assigned_on: '2026-01-05', enrolled_on: '2026-01-20', benefit_start: '2026-01-20', populations: ['avoidable_utilization', 'smi_sud_adult'], populations_confirmed: ['avoidable_utilization', 'smi_sud_adult'], populations_evidence: 'Test evidence' });
     // What enrollment needs is on file for the enrolled member (the return file refuses to report unsupported enrollments).
     await engine.updateRecord(ctx, 'episode', enrolled.id, { engagement_status: 'accepted' }, { system: true });

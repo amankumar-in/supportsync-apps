@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { requireMember } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { addStaffMember, cancelInvitation, renewInvitation, staffAccess } from './access.js';
+import { addStaffMember, cancelInvitation, newJoinCode, renewInvitation, staffAccess } from './access.js';
 import * as people from './service.js';
 import { LICENSE_TYPES, SCOPE_LEVELS } from './license.js';
 import * as supervision from './supervision.js';
@@ -36,6 +36,7 @@ export async function peopleRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { userId: string } }>('/api/workforce/staff/:userId/access', async (request) => staffAccess(await requireMember(request), userParam.parse(request.params).userId));
   app.post<{ Params: { userId: string } }>('/api/workforce/staff/:userId/invitation', async (request, reply) => reply.code(201).send(await renewInvitation(await requireMember(request), userParam.parse(request.params).userId)));
+  app.post<{ Params: { userId: string } }>('/api/workforce/staff/:userId/enrollment-code', async (request, reply) => reply.code(201).send(await newJoinCode(await requireMember(request), userParam.parse(request.params).userId)));
   app.delete<{ Params: { userId: string } }>('/api/workforce/staff/:userId/invitation', async (request, reply) => { await cancelInvitation(await requireMember(request), { userId: userParam.parse(request.params).userId }); return reply.code(204).send(); });
 
   // One person: the profile, and the work that hangs off them elsewhere in the product.

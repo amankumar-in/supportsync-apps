@@ -3,17 +3,20 @@
 // sign in. Shown only to people allowed to manage users.
 import { LeavingDialog } from '../../package/LeavingDialog';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Descriptions, Input, Select, Skeleton, Space, Typography } from 'antd';
+import { App, Button, Descriptions, Form, Input, Modal, Radio, Select, Skeleton, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { act } from '../../cards/data';
+import { DevicesCard } from '../../setup/DevicesCard';
+import { DateInput } from '../../../platform/FieldInput';
 import { useWorkforce, useWorkforceRefresh } from './shared';
 import { Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
 interface Access {
-  membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; added_at: string;
+  membership_id: string; user_id: string; name: string; email: string; status: 'invited' | 'active' | 'deactivated'; role_id: string; role_name: string; team_id: string | null; two_factor: boolean; passkeys: number; added_at: string;
   last_active: string | null; joined_at: string | null; never_joined: boolean; self: boolean; can_change_role: boolean;
   invitation: { id: string; token: string; expires_at: string; created_at: string; invited_by: string | null; expired: boolean } | null;
 }
@@ -35,7 +38,15 @@ export function InvitationLink({ token }: { token: string }) {
   return <Space.Compact block><Input readOnly value={link} aria-label="Invitation link" onFocus={(e) => e.target.select()} /><Button type="primary" onClick={() => void copy()}>Copy link</Button></Space.Compact>;
 }
 
+/** Shown once: the code never stands in an email, and no page shows it again. */
+export function CodeOnce({ code, label }: { code: string; label: string }) {
+  return <Notice of={[{ tone: 'info', title: <>{label}: <strong className="ss-num">{code}</strong></>, why: 'Give it in person or by phone. It works once, for 72 hours, and is not shown again.' }]} />;
+}
+
 const STATUS = { invited: { label: 'Invited', color: 'blue' }, active: { label: 'Active', color: 'green' }, deactivated: { label: 'Inactive', color: undefined } } as const;
+
+interface Held { role: string; access_ends_on: string | null; one_only: boolean; more: Array<{ id: string; role_id: string; name: string; starts_on: string | null; ends_on: string | null }> }
+const datesOf = (r: { starts_on: string | null; ends_on: string | null }) => [r.starts_on && `from ${formatDate(r.starts_on)}`, r.ends_on && `through ${formatDate(r.ends_on)}`].filter(Boolean).join(' ');
 
 export function AccessTab({ userId }: { userId: string }) {
   const { meta } = useMeta();
@@ -45,7 +56,8 @@ export function AccessTab({ userId }: { userId: string }) {
   const access = useWorkforce<Access>(`staff/${userId}/access`);
   const [busy, setBusy] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState(false); const [code, setCode] = useState<{ code: string; label: string } | null>(null); const [resetting, setResetting] = useState(false); const [form] = Form.useForm<{ identityCheck: string }>();
+  const held = useQuery({ queryKey: ['workforce', 'roles-of', userId], queryFn: () => act<Held>('list_roles_of_staff', { user_id: userId }) }); const [adding, setAdding] = useState(false); const [devices, setDevices] = useState(false); const [role] = Form.useForm<{ role_id: string; starts_on?: string; ends_on?: string }>();
   if (access.error) return <Notice of={[{ tone: 'bad', title: 'Could not load access', why: (access.error as Error).message }]} />;
   if (!access.data) return <Skeleton active />;
   const a = access.data;
@@ -55,12 +67,29 @@ export function AccessTab({ userId }: { userId: string }) {
   };
   const save = (key: string, json: Record<string, unknown>, done: string) => run(key, () => api(`/api/setup/users/${a.membership_id}`, { method: 'PATCH', json }), done);
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
-  const reset = () => modal.confirm({ title: 'Send password reset link?', content: `${a.email} gets a one-time link that expires in 30 minutes. ${a.name} is signed out everywhere.`, okText: 'Send link', onOk: () => run('reset', () => api(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true } }), 'Password reset link sent') });
+  const reset = async ({ identityCheck }: { identityCheck: string }) => { if (await run('reset', async () => setCode({ ...(await api<{ code: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true, identityCheck } })), label: 'Recovery code' }), 'Password reset link sent')) setResetting(false); };
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
-  const renew = () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { json: {} }), 'New invitation link created');
+  const renew = () => run('invite', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/invitation`, { json: {} })), label: 'Enrollment code' }), 'New invitation sent');
+  const recode = () => run('code', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/enrollment-code`, { json: {} })), label: 'Enrollment code' }), 'New code created');
 
   return (
     <div className="wf-stack">
+      {code && <CodeOnce {...code} />}
+      <Modal open={resetting} title={`Reset the password of ${a.name}?`} okText="Send link and create code" confirmLoading={busy === 'reset'} onCancel={() => setResetting(false)} onOk={() => form.submit()} destroyOnHidden>
+        <Form form={form} layout="vertical" onFinish={(v) => void reset(v)}>
+          <Form.Item name="identityCheck" label="How did you check who this person is?" extra={`${a.name} is signed out everywhere and gets a link at ${a.email}. The link works for 30 minutes and needs the code that you see next.`} rules={[{ required: true, message: 'Identity check is required.' }]}>
+            <Radio.Group options={[{ value: 'in_person', label: 'In person' }, { value: 'video_with_colleague', label: 'Video call with a colleague who knows them' }]} />
+          </Form.Item>
+        </Form>
+      </Modal>
+      <Modal open={devices} title={`Devices of ${a.name}`} footer={null} onCancel={() => setDevices(false)} destroyOnHidden width={620}><DevicesCard of={{ id: userId, name: a.name }} /></Modal>
+      <Modal open={adding} title={`Add a role for ${a.name}`} okText="Add role" confirmLoading={busy === 'more'} onCancel={() => setAdding(false)} onOk={() => role.submit()} destroyOnHidden>
+        <Form form={role} layout="vertical" onFinish={(v) => void run('more', () => act('add_staff_role', { user_id: userId, role_id: v.role_id, starts_on: v.starts_on ?? null, ends_on: v.ends_on ?? null }), 'Role added').then((ok) => { if (ok) { setAdding(false); void held.refetch(); } })}>
+          <Form.Item name="role_id" label="Role" extra={`${a.name} can then do what either role allows.`} rules={[{ required: true, message: 'Role is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.id !== a.role_id && !held.data?.more.some((m) => m.role_id === r.id)).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
+          <Form.Item name="starts_on" label="Start date"><DateInput /></Form.Item>
+          <Form.Item name="ends_on" label="End date" extra="The role ends by itself after this day."><DateInput /></Form.Item>
+        </Form>
+      </Modal>
       <Descriptions bordered size="small" column={1} className="wf-access" items={[
         { key: 'status', label: 'Access', children: (
           <Space wrap>
@@ -82,10 +111,17 @@ export function AccessTab({ userId }: { userId: string }) {
           <Select aria-label="Role" className="wf-access-field" value={a.role_id} loading={busy === 'role' || roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false || r.id === a.role_id).map((r) => ({ value: r.id, label: r.name }))}
             onChange={(roleId: string) => modal.confirm({ title: `Change role to ${roles.data?.roles.find((r) => r.id === roleId)?.name}?`, content: `What ${a.name} can view and change follows the new role from their next page.`, okText: 'Change role', onOk: () => save('role', { roleId }, 'Role changed') })} />
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
+        ...(held.data ? [{ key: 'more', label: 'Additional roles', children: (
+          <div className="wf-stack">
+            {held.data.more.map((r) => <Space key={r.id} wrap><span>{r.name}{datesOf(r) && <Typography.Text type="secondary"> {datesOf(r)}</Typography.Text>}</span>{a.can_change_role && <Button size="small" onClick={() => modal.confirm({ title: `Remove the role ${r.name}?`, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run('more', () => act('remove_staff_role', { user_id: userId, role_id: r.role_id }), 'Role removed').then(() => held.refetch()) })}>Remove</Button>}</Space>)}
+            {held.data.one_only ? <Typography.Text type="secondary">A trainee or an auditor holds one role only.</Typography.Text> : a.can_change_role ? <div><Button size="small" onClick={() => setAdding(true)}>Add role</Button></div> : !held.data.more.length && 'None'}
+          </div>
+        ) }, { key: 'ends', label: 'Access ends', children: a.self ? formatDate(held.data.access_ends_on) || 'No end date' : <DateInput aria-label="Access ends" className="wf-access-field" value={held.data.access_ends_on ?? undefined} onChange={(v) => void run('ends', () => act('set_access_end', { user_id: userId, ends_on: v || null }), 'Saved').then(() => held.refetch())} /> }] : []),
+        ...(a.can_change_role && !a.self ? [{ key: 'devices', label: 'Devices', children: <Button size="small" onClick={() => setDevices(true)}>Show devices</Button> }] : []),
         { key: 'team', label: 'Team', children: <Select aria-label="Team" className="wf-access-field" allowClear value={a.team_id ?? undefined} loading={busy === 'team'} notFoundContent="No teams" options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} onChange={(teamId?: string) => void save('team', { teamId: teamId ?? null }, 'Team saved')} /> },
         ...(a.status === 'active' ? [
-          { key: 'password', label: 'Password', children: <Button size="small" loading={busy === 'reset'} onClick={reset}>Send password reset link</Button> },
-          { key: 'two', label: 'Two-step verification', children: a.two_factor ? <Status tone="good">On</Status> : <Status tone="none">Off</Status> },
+          { key: 'password', label: 'Password', children: a.self ? 'Change it in your settings' : <Button size="small" loading={busy === 'reset'} onClick={() => setResetting(true)}>Reset password</Button> },
+          { key: 'two', label: 'Signs in with', children: a.passkeys ? <Status tone="good">Passkey</Status> : a.two_factor ? <Status tone="good">Authenticator app</Status> : <Status tone="none">Password only</Status> },
         ] : []),
         { key: 'last', label: 'Last active', children: a.last_active ? formatDateTime(a.last_active) : 'Never' },
         { key: 'added', label: 'Added', children: `${formatDate(a.added_at)}${a.joined_at ? ` · Joined ${formatDate(a.joined_at)}` : ''}` },
@@ -97,7 +133,7 @@ export function AccessTab({ userId }: { userId: string }) {
             <div className="wf-stack">
               <InvitationLink token={a.invitation.token} />
               <Typography.Text type="secondary">Created {formatDateTime(a.invitation.created_at)}{a.invitation.invited_by ? ` by ${a.invitation.invited_by}` : ''} · Expires {formatDate(a.invitation.expires_at)}</Typography.Text>
-              <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>
+              <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button loading={busy === 'code'} onClick={() => void recode()}>Create new code</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>
             </div>
           ) : (
             <Space wrap><Status tone="warn">{a.invitation ? `Expired ${formatDate(a.invitation.expires_at)}` : 'No open invitation'}</Status><Button type="primary" loading={busy === 'invite'} onClick={() => void renew()}>Create invitation</Button></Space>

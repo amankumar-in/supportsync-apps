@@ -87,15 +87,15 @@ defineAction({
     const only = [i.user_id ? `a.user_id = ${sql.p(i.user_id)}` : '', i.from ? `agency_day($1, a.at) >= ${sql.p(i.from)}::date` : '', i.to ? `agency_day($1, a.at) <= ${sql.p(i.to)}::date` : ''].filter(Boolean).map((w) => ` and ${w}`).join('');
     const before = i.before ? ` and a.at < ${sql.p(i.before)}::timestamptz` : '';
     const from = `from audit_log a join (select 'member'::text as object, $2::text as id${linked.length ? ` union all ${linked.join(' union all ')}` : ''}) r on r.object = a.object and r.id = a.record_id where a.agency_id = $1 and a.action = any($3::text[])${only}`;
-    const rows = await query<{ id: string; at: Date; user_id: string | null; user_name: string | null; user_role: string | null; action: string; object: string; record_id: string; record_label: string | null; summary: string | null; reason: string | null }>(
-      `select a.id::text, a.at, a.user_id, a.user_name, a.user_role, a.action, a.object, a.record_id, a.record_label, a.summary, a.reason ${from}${before} order by a.at desc, a.id desc limit 101`, params);
+    const rows = await query<{ id: string; at: Date; user_id: string | null; user_name: string | null; role_name: string | null; action: string; object: string; record_id: string; record_label: string | null; summary: string | null; reason: string | null }>(
+      `select a.id::text, a.at, a.user_id, a.user_name, a.role_name, a.action, a.object, a.record_id, a.record_label, a.summary, a.reason ${from}${before} order by a.at desc, a.id desc limit 101`, params);
     // The people to choose from: everybody in the period, also when one is chosen.
     const people = i.before ? [] : await query<{ id: string; name: string }>(`select a.user_id as id, max(a.user_name) as name from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text and a.action = any($3::text[]) and a.user_id is not null group by a.user_id order by 2`, [ctx.agency.id, i.member_id, SEEN]);
     const kinds = new Map<string, string>(); for (const k of new Set(rows.map((r) => r.object))) kinds.set(k, (await resolveObject(ctx.agency.id, k)).label);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'member', recordId: i.member_id, summary: 'Looked up who opened this record', ip: ctx.ip, userAgent: ctx.userAgent });
     return {
       people, more: rows.length > 100,
-      views: rows.slice(0, 100).map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), user_id: r.user_id, name: r.user_name ?? 'Automatic step', role: r.user_role, did: r.action === 'print' ? 'Printed' : r.action === 'export' ? 'Exported' : r.action === 'emergency_access' ? 'Emergency access' : 'Opened', object: r.object, record_id: r.record_id, what: kinds.get(r.object) ?? r.object, label: r.object === 'member' ? null : r.record_label, summary: r.summary, reason: r.reason })),
+      views: rows.slice(0, 100).map((r) => ({ id: r.id, at: new Date(r.at).toISOString(), user_id: r.user_id, name: r.user_name ?? 'Automatic step', role: r.role_name, did: r.action === 'print' ? 'Printed' : r.action === 'export' ? 'Exported' : r.action === 'emergency_access' ? 'Emergency access' : 'Opened', object: r.object, record_id: r.record_id, what: kinds.get(r.object) ?? r.object, label: r.object === 'member' ? null : r.record_label, summary: r.summary, reason: r.reason })),
     };
   },
 });
