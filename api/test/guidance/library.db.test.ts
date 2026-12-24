@@ -34,11 +34,18 @@ describe.skipIf(!url)('guidance library', () => {
   });
   it('keeps one plan’s rule apart from another’s, finds renamed terms, and refuses personal numbers', async () => {
     for (const [plan, days] of [['Plan A', 5], ['Plan B', 7]] as const) { const s = await lib.stageSource(source({ key: `${key}-${plan.replace(' ', '')}`, plan, label: 'plan' }), { sha256: String(days).repeat(64), pages: [page(1, `${word}x: a streamlined authorization takes ${days} days.`)] }, 'Op'); await lib.activateSource(s.id, 'Op'); }
-    const a = await search(`${word}x`, { plan: 'Plan A' }); expect(a.map((h) => h.text.match(/takes (\d)/)![1])).toEqual(['5']); expect((await search(`${word}x`)).length).toBe(2); expect(lib.searchWords('What is presumptive authorization?')).toContain('streamlined');
+    const a = await search(`${word}x`, { plan: 'Plan A' }); expect(a.map((h) => h.text.match(/takes (\d)/)![1])).toEqual(['5']); expect((await search(`${word}x`)).length).toBe(0); // No plan named: statewide documents only. expect(lib.searchWords('What is presumptive authorization?')).toContain('streamlined');
     await expect(lib.stageSource(source({ key: `${key}-p` }), { sha256: 'c'.repeat(64), pages: [page(1, 'Member 91234567A called.')] }, 'Op')).rejects.toThrow('Medi-Cal number'); await expect(lib.stageSource(source({ key: `${key}-s` }), { sha256: 'd'.repeat(64), pages: ['', ''] }, 'Op')).rejects.toThrow('no text');
   });
   it('searches the agency’s own policy in effect beside the shared documents', async () => {
     const engine = await import('../../src/platform/engine.js'); const p = await engine.createRecord(ctx, 'policy', { name: 'ZZTEST Home visit policy', area: (await db.query<any>(`select 1`)) && 'privacy', status: 'active', summary: `Staff call the ${word}y desk before a home visit.`, assignee_id: (await db.query<any>(`select user_id from membership where agency_id = $1 limit 1`, [ctx.agency.id]))[0].user_id }, { system: true }); await db.query(`update o_policy set status = 'active' where id = $1`, [p.id]);
     const hits = await search(`${word}y`); expect(hits).toHaveLength(1); expect(hits[0]).toMatchObject({ label: 'Agency policy', link: `/o/policy/${p.id}`, page: null });
+  });
+});
+
+describe('a rule figure without a source', () => {
+  it('is a problem unless the person or a record said it', async () => {
+    const { citationProblems } = await import('../../src/modules/guidance/citations.js');
+    expect(citationProblems('The plan has 5 business days to answer.', [])).toHaveLength(1); expect(citationProblems('The referral waited 5 business days.', [], 'waited 5 business days')).toEqual([]); expect(citationProblems('I could not find that.', [])).toEqual([]);
   });
 });

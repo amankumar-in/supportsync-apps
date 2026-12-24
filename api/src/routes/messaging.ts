@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -551,7 +552,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Notification centre -----
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
+    const q = z.object({ filter: z.enum(['all', 'priority', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'bookmarked', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), from: z.string().max(64).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
     const at = now();
     const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
     const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
@@ -569,18 +570,20 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (q.kind) { params.push(q.kind); where.push(`kind = $${params.length}`); }
     if (q.from) { params.push(q.from); where.push(`actor_id = $${params.length}`); }
     const [items, counts] = await Promise.all([
-      query<{ link: string | null }>(`select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at from notification where ${where.join(' and ')} order by created_at desc limit 50 offset ${(q.page - 1) * 50}`, params),
+      query<{ link: string | null; event: string | null; severity: string | null; created_at: Date }>(`select id, kind, event, severity, title, body, link, read_at, snoozed_until, archived_at, bookmarked_at, actor_id, created_at from notification where ${where.join(' and ')} order by created_at desc ${q.filter === 'priority' ? 'limit 200' : `limit 50 offset ${(q.page - 1) * 50}`}`, params),
       query<{ total: number; unread: number }>(`select count(*)::int as total, count(*) filter (where read_at is null)::int as unread from notification where ${where.join(' and ')}`, params),
     ]);
     // Whom the person can filter by: whoever caused any notice of theirs.
     const people = await query<{ id: string; name: string }>(`select id, name from "user" where id in (select actor_id from notification where agency_id = $1 and user_id = $2 and actor_id is not null) order by name`, [ctx.agency.id, ctx.user.id]);
+    // Judged at the moment of opening: what the person may no longer open is left out, and the order by importance counts only what is left.
+    const readable = await stillOpen(ctx, items); const shownItems = q.filter === 'priority' ? await inOrder(ctx.agency.id, readable) : readable;
     // A notice about a task the person may still open offers following and a reply in place.
     const taskOf = (link: string | null) => /^\/tasks\?task=([0-9a-f-]{36})$/.exec(link ?? '')?.[1] ?? null;
-    const ids = [...new Set(items.map((i) => taskOf(i.link)).filter((id): id is string => Boolean(id)))];
+    const ids = [...new Set(shownItems.map((i) => taskOf(i.link)).filter((id): id is string => Boolean(id)))];
     const open = ids.length && ctx.can('task.view') ? await visibleIds(ctx, 'task', ids) : new Set<string>();
     const tasks = open.size ? await query<{ id: string; watcher_ids: string[] | null }>(`select id, watcher_ids from o_task where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...open]]) : [];
     const following = new Map(tasks.map((t) => [t.id, (t.watcher_ids ?? []).includes(ctx.user.id)]));
-    return { items: items.map((i) => { const task = taskOf(i.link); return { ...i, task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: counts[0]?.total ?? 0, unread: counts[0]?.unread ?? 0 };
+    return { items: shownItems.map((i) => { const task = taskOf(i.link); return { ...i, rule: ruleOf(i.event), task_id: task && following.has(task) ? task : null, following: task ? following.get(task) ?? false : false }; }), people, total: q.filter === 'priority' ? shownItems.length : counts[0]?.total ?? 0, unread: counts[0]?.unread ?? 0 };
   });
   // Who is out of office or not to be disturbed right now, for the mark on their picture. Never why.
   app.get('/api/messaging/presence', async (request) => {
@@ -594,7 +597,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   app.post('/api/messaging/notifications/update', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ ids: z.array(uuid).max(500).optional(), all: z.boolean().optional(), read: z.boolean().optional(), archived: z.boolean().optional(), bookmarked: z.boolean().optional(), snoozedUntil: z.string().nullable().optional() }).parse(request.body);
+    const body = z.object({ ids: z.array(uuid).max(500).optional(), all: z.boolean().optional(), read: z.boolean().optional(), archived: z.boolean().optional(), bookmarked: z.boolean().optional(), snoozedUntil: z.string().nullable().optional(), notUseful: z.boolean().optional() }).parse(request.body);
     if (!body.all && !body.ids?.length) throw badRequest('Choose at least one notification.');
     const at = now();
     const sets: string[] = []; const params: unknown[] = [ctx.agency.id, ctx.user.id];
@@ -602,6 +605,8 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (body.read !== undefined) push('read_at = ?', body.read ? at : null);
     if (body.archived !== undefined) push('archived_at = ?', body.archived ? at : null);
     if (body.bookmarked !== undefined) push('bookmarked_at = ?', body.bookmarked ? at : null);
+    // Reported as not useful: it leaves the list. The task or deadline behind it is not touched.
+    if (body.notUseful) { push('not_useful_at = ?', at); push('archived_at = ?', at); }
     if (body.snoozedUntil !== undefined) {
       const until = body.snoozedUntil ? new Date(body.snoozedUntil) : null;
       if (until && (Number.isNaN(until.getTime()) || until <= at)) throw badRequest('Choose a time in the future.');

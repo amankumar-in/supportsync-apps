@@ -168,5 +168,7 @@ registerDdl(
   `alter table notification add column if not exists archived_at timestamptz`,
   `alter table notification add column if not exists emailed_at timestamptz`,
   `alter table notification add column if not exists bookmarked_at timestamptz`,
+  `alter table notification add column if not exists severity text`,
+  `alter table notification add column if not exists not_useful_at timestamptz`,
   `alter table notification add column if not exists actor_id text`,
 );
