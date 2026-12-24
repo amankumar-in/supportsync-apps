@@ -1,5 +1,6 @@
 // Which form a plan asks for, when, and how many days there are: one rule per plan, program and step, shared by all agencies. A rule taken from research is proposed until a named
 // Operator approves it. A proposed rule speaks only at practice and demo agencies, never at one that works with a plan for real. Precedent: the source line of a payer policy library.
+import { ableTo, holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -82,8 +83,7 @@ export const ruleOf = (rules: CaseRule[], form: Pick<FormDef, 'id' | 'kind'>) =>
 
 /** Who looks after forms at the agency: somebody who may publish them, an administrator last. */
 export async function stewardOf(ctx: Ctx): Promise<string | null> {
-  const rows = await query<{ user_id: string; key: string; permissions: string[] }>(`select m.user_id, coalesce(r.based_on, r.key) as key, held_permissions(m.agency_id, m.user_id) as permissions from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' order by m.user_id`, [ctx.agency.id]);
-  return (rows.find((r) => r.key !== 'agency_admin' && r.permissions.includes('forms.publish')) ?? rows.find((r) => r.key === 'agency_admin'))?.user_id ?? null;
+  return (await ableTo(ctx.agency.id, 'forms.publish', { last: ['agency_admin'] }))[0] ?? (await holdersOf(ctx.agency.id, 'agency_admin'))[0]?.user_id ?? null;
 }
 
 /** Nobody has said which form this plan asks for: the person who looks after forms gets one task for each plan and program, and the case goes on by hand. It is never read as "no form needed". */

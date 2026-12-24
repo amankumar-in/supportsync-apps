@@ -485,7 +485,7 @@ defineAction({
       return { answered: i.answer };
     }
     const boss = (await supervisorsOn(ctx.agency.id, ctx.user.id, agencyToday(ctx)))[0]?.supervisor_id ?? null;
-    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and coalesce(r.based_on, r.key) in ('supervisor', 'agency_admin') order by (m.user_id = $2) desc, (coalesce(r.based_on, r.key) = 'supervisor') desc, m.user_id limit 1`, [ctx.agency.id, boss]);
+    const deciders = await holdersOf(ctx.agency.id, ['supervisor', 'agency_admin']); const supervisor = deciders.find((p) => p.user_id === boss) ?? deciders[0];
     if ((await query(`select 1 from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, r.id, `referral:${r.id}:match:%`])).length) return { answered: i.answer };
     await createRecord(ctx, 'task', { subject: `Check whether referral ${String(r.number)} matches an existing member`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
     return { answered: i.answer };

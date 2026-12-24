@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { heldKeys } from '../../platform/by-role.js';
 import { an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { apiBaseUrl, publicBaseUrl } from '../scheduling/access.js';
@@ -72,13 +73,15 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 
 // ---------- Who may see which conversation ----------
 
+/** The roles that count for what a team inbox says about roles: with several, the widest one, among those that open conversations at all. An inbox that says nothing about a role is open to it. */
+export function inboxRoles(ctx: Ctx): string[] { const open = (ctx.role.held ?? []).filter((r) => r.permissions?.includes('conversation.view')).map((r) => r.key); return open.length ? open : heldKeys(ctx); }
+
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
   const kept = memberContentSql(ctx, (value) => { params.push(value); return `$${params.length}`; });
   // What the team inbox says about this person's role (COMM-276). "None" shuts the inbox to the role, also for those who otherwise see every conversation.
-  params.push(ctx.role.key, ctx.user.id);
-  const role = `$${params.length - 1}::text`; const who = `$${params.length}::text`;
-  const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and nq.role_access ->> ${role} = 'none' and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
+  params.push(inboxRoles(ctx), ctx.user.id); const roles = `$${params.length - 1}::text[]`; const who = `$${params.length}::text`;
+  const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and not exists (select 1 from unnest(${roles}) k where nq.role_access ->> k is distinct from 'none') and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
   if (reachOf(ctx, 'conversation') === 'all' && ctx.can('member.view')) return kept ? `${kept} and ${open}` : open;
   params.push(ctx.user.id);
   const me = `$${params.length}`;
@@ -86,7 +89,7 @@ export function visibleSql(ctx: Ctx, params: unknown[]): string {
   if (reachOf(ctx, 'conversation') === 'all') return `${kept ? `${kept} and ` : ''}${open} and (t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
-    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or vq.role_access ->> ${role} in ('view','reply','manage'))))`;
+    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or exists (select 1 from unnest(${roles}) k where vq.role_access ->> k in ('view', 'reply', 'manage')))))`;
   if (reachOf(ctx, 'conversation') === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
     return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
@@ -102,7 +105,7 @@ export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 
   const own = (rows[0] as ThreadRow & { private_to?: string | null }).private_to;
   if (action === 'edit' && own && own !== ctx.user.id && rows[0].assignee_id !== ctx.user.id && !(await query(`select 1 from msg_participant where thread_id = $1 and user_id = $2`, [id, ctx.user.id])).length) throw forbidden('You can read this private inbox but not work in it.');
   if (action === 'edit' && rows[0].queue_id && rows[0].assignee_id !== ctx.user.id) {
-    const [only] = await query(`select 1 from o_message_queue where id = $1 and role_access ->> $2 = 'view' and not coalesce(member_ids ? $3, false)`, [rows[0].queue_id, ctx.role.key, ctx.user.id]);
+    const [only] = await query(`select 1 from o_message_queue where id = $1 and exists (select 1 from unnest($2::text[]) k where role_access ->> k = 'view') and not exists (select 1 from unnest($2::text[]) k where coalesce(role_access ->> k, 'reply') in ('reply', 'manage')) and not coalesce(member_ids ? $3, false)`, [rows[0].queue_id, inboxRoles(ctx), ctx.user.id]);
     if (only) throw forbidden('Your role can read this team inbox but not reply in it.');
   }
   return rows[0];

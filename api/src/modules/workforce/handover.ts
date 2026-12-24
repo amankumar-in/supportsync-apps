@@ -1,6 +1,7 @@
 // What a person still has open, and handing it to somebody else before they lose their seat or leave. Each record changes the ordinary way, so its
 // history, its care team and its alerts follow. What only the author can finish (an unsigned note) is named and stays.
 // Precedent: Salesforce mass transfer of records before a user is deactivated.
+import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -78,7 +79,7 @@ defineAction({
 });
 /** Who takes care of what somebody leaves behind: their supervisor, the person who ended the access, or an administrator. */
 export async function heirOf(agencyId: string, userId: string, by: string | null): Promise<string | null> {
-  const [who] = await query<{ id: string }>(`select x.id from (select s.supervisor_user_id as id, 1 as n from staff_account s where s.agency_id = $1 and s.user_id = $2 union all select $3, 2 union all (select m.user_id, 3 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'agency_admin' and m.user_id <> $2 order by m.created_at limit 1)) x join membership a on a.agency_id = $1 and a.user_id = x.id and a.status = 'active' order by x.n limit 1`, [agencyId, userId, by]); return who?.id ?? null;
+  const [who] = await query<{ id: string }>(`select x.id from (select s.supervisor_user_id as id, 1 as n from staff_account s where s.agency_id = $1 and s.user_id = $2 union all select $3, 2 union all select $4, 3) x join membership a on a.agency_id = $1 and a.user_id = x.id and a.status = 'active' order by x.n limit 1`, [agencyId, userId, by, (await holdersOf(agencyId, 'agency_admin')).find((p) => p.user_id !== userId)?.user_id ?? null]); return who?.id ?? null;
 }
 /** What is still open when somebody loses access goes to their supervisor, or to the person who ended the access, as one task. Nothing is left on nobody's list. */
 export async function afterLeaving(agencyId: string, userId: string, by: string | null): Promise<void> {

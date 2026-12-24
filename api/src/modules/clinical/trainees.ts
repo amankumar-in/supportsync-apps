@@ -16,7 +16,7 @@ import { settingsOf } from './common.js';
 /** Turned on by the agency. Where nobody decided yet, a role that somebody already has stays usable. */
 export async function traineesOn(ctx: Ctx): Promise<boolean> {
   const set = settingsOf(ctx).traineesOn; if (set !== null) return set;
-  return (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'trainee' and m.status <> 'deactivated' limit 1`, [ctx.agency.id])).length > 0;
+  return (await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) and m.status <> 'deactivated' limit 1`, [ctx.agency.id])).length > 0;
 }
 export async function assertRoleInUse(ctx: Ctx, roleId: string): Promise<void> {
   const [role] = await query<{ key: string }>(`select coalesce(based_on, key) as key from role where id = $1 and agency_id = $2`, [roleId, ctx.agency.id]);
@@ -30,7 +30,7 @@ defineAction({
   run: async (ctx, i) => {
     const member = await getRecord(ctx, 'member', i.member_id); if (!ctx.can('safety.lift_hold')) return { hold: member.safety_hold === true, may_change: false, open: [], trainees: [] };
     const open = await query(`select a.trainee_id as user_id, u.name, a.reason, a.granted_by_name, a.granted_at, a.ends_on::text from trainee_grant a join "user" u on u.id = a.trainee_id where a.agency_id = $1 and a.member_id = $2 and a.ended_at is null and $3 = any(a.tags) and coalesce(a.ends_on, 'infinity') >= $4::date order by u.name`, [ctx.agency.id, i.member_id, HOLD, agencyToday(ctx)]);
-    const trainees = await query(`select u.id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and coalesce(r.based_on, r.key) = 'trainee' and m.status = 'active' order by u.name`, [ctx.agency.id]);
+    const trainees = await query(`select u.id, u.name from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) and m.status = 'active' order by u.name`, [ctx.agency.id]);
     return { hold: member.safety_hold === true, may_change: true, open, trainees };
   },
 });
@@ -38,7 +38,7 @@ defineAction({
   name: 'set_trainee_hold_access', title: 'Let a trainee open a member with a safety hold', effect: 'final', permission: ['safety.lift_hold'], description: 'While a safety hold is on, no trainee opens the member. This lets one named trainee in, with a reason, or takes that back.',
   input: z.object({ member_id: z.uuid().describe('The member.'), user_id: z.string().min(1, 'Trainee is required.').max(80).describe('The trainee.'), allowed: z.boolean().describe('True to let the trainee in, false to take it back.'), reason: z.string().trim().max(500).default('').describe('Why this trainee works with this member. Required when letting in.') }),
   run: async (ctx, i) => {
-    const member = await getRecord(ctx, 'member', i.member_id); const [who] = await query<{ name: string; key: string }>(`select u.name, coalesce(r.based_on, r.key) as key from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
+    const member = await getRecord(ctx, 'member', i.member_id); const [who] = await query<{ name: string; key: string }>(`select u.name, case when 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) then 'trainee' else coalesce(r.based_on, r.key) end as key from membership m join role r on r.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.user_id]);
     if (i.allowed) {
       if (member.safety_hold !== true) throw badRequest('This member has no safety hold.'); if (who?.key !== 'trainee') throw fieldError('user_id', 'Choose a trainee.'); if (i.reason.length < 3) throw fieldError('reason', 'Reason is required.');
       // The placement ends the access too. A grant by the supervisor of record that is open keeps its tags and its last day.

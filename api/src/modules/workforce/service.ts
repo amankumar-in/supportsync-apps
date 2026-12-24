@@ -1056,7 +1056,7 @@ export async function runWorkforceReminders(): Promise<number> {
     // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
     const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
       `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
-         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and coalesce(r.based_on, r.key) = 'trainee' join "user" u on u.id = s.supervisee_id
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and 'trainee' = any(held_role_keys(m.agency_id, m.user_id)) join "user" u on u.id = s.supervisee_id
         where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
       [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
     for (const p of ending) {

@@ -1,5 +1,6 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
+import { heldKeys } from '../platform/by-role.js';
 import { assertExport } from '../platform/record-rights.js';
 import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
@@ -578,8 +579,8 @@ export async function reportRoutes(app: FastifyInstance) {
     const rows = await query<ScheduleRow & Record<string, unknown>>(
       `select s.*, u.name as owner_name, coalesce(case when r.preset is not null and p.name is not null then p.name || ': ' || r.name end, r.name, d.name) as target_name
          from report_schedule s left join "user" u on u.id = s.owner_id left join report r on r.id = s.target_id and s.target_kind = 'report' left join report p on p.id = r.view_of left join dashboard d on d.id = s.target_id and s.target_kind = 'dashboard'
-        where s.agency_id = $1 and s.deleted_at is null and ($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3 or s.recipients->'roles' ? $4) order by s.paused, s.next_run_at nulls last`,
-      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, ctx.role.key],
+        where s.agency_id = $1 and s.deleted_at is null and ($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3 or s.recipients->'roles' ?| $4::text[]) order by s.paused, s.next_run_at nulls last`,
+      [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, heldKeys(ctx)],
     );
     // What stopped for somebody is for the person who looks after the schedule, not for the other recipients.
     return { schedules: rows.map((row) => { const mine = row.owner_id === ctx.user.id || ctx.can('setup.roles'); return { ...scheduleView(row), mine, dropped: mine ? row.dropped : [], alert_state: null }; }), timezone: ctx.agency.timezone, canBuild: ctx.can('reports.build') };

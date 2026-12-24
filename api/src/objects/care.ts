@@ -987,8 +987,8 @@ defineObject({
 
 /** Administrators always may; others only where the agency says so. */
 async function mayDeleteOthers(ctx: { agencyId: string; userId: string; query: <T>(sql: string, params?: unknown[]) => Promise<T[]> }): Promise<boolean> {
-  const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; key: string | null }>(`select a.settings, coalesce(r.based_on, r.key) as key from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
-  return row?.settings?.todo?.deleteOthers === true || row?.key === 'agency_admin';
+  const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; admin: boolean }>(`select a.settings, 'agency_admin' = any(held_role_keys(a.id, $2)) as admin from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
+  return row?.settings?.todo?.deleteOthers === true || row?.admin === true;
 }
 
 defineObject({

@@ -44,7 +44,7 @@ export async function recipientsOf(agencyId: string, to: Recipients, ownerId: st
   const users = to.users ?? []; const roles = to.roles ?? [];
   return query(
     `select m.user_id as id, u.name, u.email, m.status = 'active' as active from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id
-      where m.agency_id = $1 and (m.user_id = any($2::text[]) or (m.status = 'active' and r.key = any($3::text[]))) order by u.name`,
+      where m.agency_id = $1 and (m.user_id = any($2::text[]) or (m.status = 'active' and (r.key = any($3::text[]) or exists (select 1 from staff_role s join role x on x.id = s.role_id where s.agency_id = m.agency_id and s.user_id = m.user_id and x.key = any($3::text[]) and (s.starts_on is null or s.starts_on <= agency_day($1, now())) and (s.ends_on is null or s.ends_on >= agency_day($1, now())))))) order by u.name`,
     [agencyId, users.length || roles.length ? users : [ownerId], roles],
   );
 }

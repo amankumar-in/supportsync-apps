@@ -152,7 +152,7 @@ describe.skipIf(!url)('staff who start, move and leave', () => {
     await act(admin, 'cancel_offboarding', { user_id: cara.user.id }); expect(await see()).toEqual({ run: null }); expect(await profileOf(cara)).toMatchObject({ status: 'active', end_date: null }); await start({ takeoverId: tia.user.id, anchorDate: today });
     const { endDatedAccess } = await import('../../src/modules/workforce/leaving.js'); await endDatedAccess(admin.agency.id, today); expect(await memberOf(cara)).toMatchObject({ status: 'active' }); await endDatedAccess(admin.agency.id, plus(1)); expect(await memberOf(cara)).toMatchObject({ status: 'deactivated' });
     const [moved] = await db.query<{ assignee_id: string }>(`select assignee_id from o_task where agency_id = $1 and subject = 'ZZTEST call the pharmacy'`, [admin.agency.id]); expect(moved!.assignee_id).toBe(tia.user.id);
-    d = await see(); expect(d.signed_out).toBe(true); expect([/Turn off sign-in/, /Reassign open tasks/, /Collect keys/, /status to Inactive/].map((w) => step(d, w).done)).toEqual([true, true, true, true]); expect(step(d, /payer portals/).done).toBe(false);
+    d = await see(); expect(d.signed_out).toBe(true); expect([/Turn off sign-in/, /Reassign open tasks/, /Collect keys/, /profile to Former/].map((w) => step(d, w).done)).toEqual([true, true, true, true]); expect(step(d, /payer portals/).done).toBe(false);
     expect(await refused(() => act(admin, 'cancel_offboarding', { user_id: cara.user.id }))).toBe(400);
   });
 

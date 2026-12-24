@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { heldKeys } from '../platform/by-role.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { settingWords } from '../lib/words.js';
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
@@ -96,7 +97,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     await svc.ensureDefaults(ctx.agency.id, ctx.user.id);
     const [counts, queues, templates, mine, tags, chatUnread] = await Promise.all([
       svc.viewCounts(ctx),
-      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, coalesce(role_access ->> $3 = 'manage', false) as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), ctx.role.key]),
+      query(`select id, name, description, member_ids, assignment_method, first_response_minutes, max_open_per_person, categories, is_default, active, email_address, from_name, office_hours, after_hours_template_id, next_response_minutes, email_signature, case when $2::boolean then role_access end as role_access, exists (select 1 from unnest($3::text[]) k where role_access ->> k = 'manage') as manages from o_message_queue where agency_id = $1 and deleted_at is null order by is_default desc, name`, [ctx.agency.id, ctx.can('message_queue.edit'), heldKeys(ctx)]),
       svc.templatesFor(ctx.agency.id, ctx.user.id),
       userSetting(ctx.agency.id, ctx.user.id),
       query<{ tag: string }>(`select distinct unnest(tags) as tag from o_conversation where agency_id = $1 and deleted_at is null order by 1 limit 200`, [ctx.agency.id]),

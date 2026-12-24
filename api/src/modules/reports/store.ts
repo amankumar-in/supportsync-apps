@@ -1,7 +1,7 @@
 // Tables and saved items of the reporting module: reports, their versions, folders, dashboards,
 // favorites, recently opened items, schedules, run history and settings. Every query is limited to
 // one agency. Reports and dashboards are private to their owner unless shared.
-import { hasRole } from '../../platform/by-role.js';
+import { hasRole, heldKeys } from '../../platform/by-role.js';
 import { roleOfRow, rolesOfRow } from '../../lib/context.js';
 import { MORE_ROLES, OWN_MEMBERS } from '../../platform/staff-roles.js';
 import { heldPermissions } from '../platform-console/holdings.js';
@@ -105,14 +105,14 @@ export interface SavedRow {
 export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; hide_zeros: boolean; official_at: string | null; official_by: string | null; archived_at: string | null; version: number; view_of: string | null; view_name: string | null; preset: DashboardFilters | null; preset_of: string | null; moved_to: string | null; parent_name?: string | null }
 export interface DashboardRow extends SavedRow { definition: DashboardDefinition; version: number; /** Everybody sees the numbers of this person (widgets.ts). */ run_as: string | null; default_roles: string[]; official_at: string | null; archived_at: string | null }
 
-export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
+export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && (!row.shared_roles.length || heldKeys(ctx).some((k) => row.shared_roles.includes(k)) || ctx.can('setup.roles')));
 /** A view that holds only filters is for everybody who reads reports; everything else is built. */
 export const canChange = (ctx: Ctx, row: SavedRow & { preset?: unknown }) => (ctx.can('reports.build') || Boolean(row.preset && row.owner_id === ctx.user.id)) && (row.owner_id === ctx.user.id || (row.visibility === 'shared' && row.folder_level !== null && row.folder_level !== 'view'));
 
 export const visibleSql = (ctx: Ctx, params: unknown[], alias = 'r') => {
-  params.push(ctx.user.id, ctx.role.key, ctx.can('setup.roles'));
+  params.push(ctx.user.id, heldKeys(ctx), ctx.can('setup.roles'));
   const n = params.length; const filed = folderOpenSql(ctx, params, alias);
-  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1} = any(${alias}.shared_roles) or $${n}::boolean) and ${filed}))`;
+  return `(${alias}.owner_id = $${n - 2} or (${alias}.visibility = 'shared' and (cardinality(${alias}.shared_roles) = 0 or $${n - 1}::text[] && ${alias}.shared_roles or $${n}::boolean) and ${filed}))`;
 };
 
 function checkSharing(visibility: unknown, roles: unknown): { visibility: 'private' | 'shared'; roles: string[] } {
