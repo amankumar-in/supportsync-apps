@@ -54,7 +54,7 @@ function RowDetail({ row }: { row: DataRow }) {
 /** The rows name everybody in the file, whatever their program, so only people who work on plan files read them. */
 export function RowsTable(props: { fileId: string; inbound: boolean }) {
   const { can } = useMeta();
-  return can('exchange_file.edit') || can('exchange_file.create') ? <Rows {...props} /> : <Alert type="info" showIcon title="Rows are not shown" description="They are open to people who work on plan files." />;
+  return can('exchange_file.edit') || can('exchange_file.create') ? <Rows {...props} /> : <Alert type="info" showIcon title="Rows are not shown" description="Only people who work on plan files can see them." />;
 }
 function Rows({ fileId, inbound }: { fileId: string; inbound: boolean }) {
   const [show, setShow] = useState('all');
@@ -117,7 +117,7 @@ function UploadStep({ options, go, initialKind, initialPayer }: { options: Optio
       refresh();
       if (!result.found) message.info('No new files');
       else if (result.files.length === 1) go({ file: result.files[0]!.id });
-      else { message.success(`${plural(result.found, 'file')} collected · See File log`); go({ tab: 'log', file: null }); }
+      else { message.success(`${plural(result.found, 'file')} received · See File log`); go({ tab: 'log', file: null }); }
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
@@ -244,7 +244,7 @@ export function ReceiveTab({ options, fileId, go, initialKind, initialPayer }: {
             Applying adds new members, fills blank fields on existing members, lists authorizations for a person to confirm, adds referrals, and creates an acknowledgment task. Existing staff entries are never overwritten.
           </Typography.Paragraph>
           {error && <Alert type="error" showIcon className="ss-gap-bottom" title="File not applied" description={error} />}
-          {f.practice && <Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)}>I confirm this file reads correctly. The plan has not confirmed its layout.</Checkbox>}
+          {f.practice && <Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)}>I’ve checked that this file was read correctly. The plan has not confirmed its layout.</Checkbox>}
           <div className="exch-actions">
             <Button type="primary" loading={busy} disabled={!options.can.work || !ready || (Boolean(f.practice) && !understood)} onClick={() => void apply()}>Apply {plural(ready, 'row')}</Button>
             {!ready && <Typography.Text type="secondary">No rows ready</Typography.Text>}
@@ -271,7 +271,7 @@ function ScopeLine({ file, canChange }: { file: FileView['file']; canChange: boo
     const next = scope === 'full' ? 'additions' : 'full';
     modal.confirm({
       title: next === 'additions' ? 'Set scope to additions only?' : 'Set scope to full list?',
-      content: next === 'additions' ? 'No member is treated as having left. The return file keeps every member from the last full list.' : 'Members on the last full list who are not in this file are listed as no longer assigned, and a task is created to review them.',
+      content: next === 'additions' ? 'No members are removed. The return file keeps every member from the last full list.' : 'Members on the last full list who are not in this file are listed as no longer assigned, and a task is created to review them.',
       okText: 'Change scope',
       onOk: async () => {
         try { await api(`/api/exchange/files/${file.id}/scope`, { json: { scope: next } }); refresh(); void message.success('Saved'); }

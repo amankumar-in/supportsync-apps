@@ -22,8 +22,8 @@ export function RulesCard({ options }: { options: Options }) {
     <div className="exch-panel">
       <Form form={form} layout="vertical" disabled={!canEdit} initialValues={settings} onFinish={(v) => void save(v)}>
         <Form.Item name="requireSecondApprover" label="A second person approves each file" valuePropName="checked"><Switch /></Form.Item>
-        <Form.Item name="taskAssigneeId" label="Tasks about plan files go to" extra="Without a name, they go to the member’s care manager."><UserInput /></Form.Item>
-        <Form.Item name="reviewScore" label="Smallest match score that a person reviews" rules={[{ required: true, message: 'Match score is required.' }]}><InputNumber min={40} max={100} /></Form.Item>
+        <Form.Item name="taskAssigneeId" label="Tasks about plan files go to" extra="If blank, they go to the member’s care manager."><UserInput /></Form.Item>
+        <Form.Item name="reviewScore" label="Minimum match score for review" rules={[{ required: true, message: 'Match score is required.' }]}><InputNumber min={40} max={100} /></Form.Item>
         {plans.map((p) => (
           <section key={p.id} aria-label={p.name}>
             <Typography.Title level={5}>{p.name}</Typography.Title>
@@ -32,7 +32,7 @@ export function RulesCard({ options }: { options: Options }) {
           </section>
         ))}
         {cs.length > 0 && <Typography.Title level={5}>Community Supports</Typography.Title>}
-        {cs.map((p) => <Form.Item key={p.id} name={['csServiceByProgram', p.id]} label={`Service that ${p.name} delivers`}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={services} /></Form.Item>)}
+        {cs.map((p) => <Form.Item key={p.id} name={['csServiceByProgram', p.id]} label={`${p.name} service`}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select" options={services} /></Form.Item>)}
         {canEdit && <Button type="primary" htmlType="submit" loading={busy}>Save</Button>}
       </Form>
     </div>

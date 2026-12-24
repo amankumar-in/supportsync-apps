@@ -27,7 +27,7 @@ export async function openProposals(ctx: Ctx) {
 }
 
 async function confirm(ctx: Ctx, id: string, decisionOn?: string | null): Promise<void> {
-  const a = await getRecord(ctx, 'authorization', id); const p = a.proposal as Proposal | null; if (!p) throw badRequest('Someone already settled this authorization. Reload the list.');
+  const a = await getRecord(ctx, 'authorization', id); const p = a.proposal as Proposal | null; if (!p) throw badRequest('Someone already decided this authorization. Refresh the list.');
   if (decisionOn && decisionOn > agencyToday(ctx)) throw badRequest('The decision date can’t be in the future.');
   // The day of the decision is taken from the file or the person, and stays empty when neither knows it: deadlines count from it.
   const set = Object.fromEntries(FACTS.filter((k) => p[k] !== null).map((k) => [k, p[k]])); if (a.status === 'partial' && p.status === 'approved') delete set.status; if (decisionOn) set.decision_on = decisionOn;
@@ -45,7 +45,7 @@ defineAction({
   name: 'dismiss_plan_file_authorization', title: 'Dismiss an authorization from a plan file', effect: 'change', permission: ['authorization.edit'], description: 'Leaves out what the plan’s file says because it is wrong. A new one is canceled, an existing one stays as it is.',
   input: z.object({ authorization_id: z.uuid().describe('The authorization.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why the file is wrong, or who at the plan said so.') }),
   run: async (ctx, i) => {
-    const a = await getRecord(ctx, 'authorization', i.authorization_id); const p = a.proposal as Proposal | null; if (!p) throw badRequest('Someone already settled this authorization. Reload the list.');
+    const a = await getRecord(ctx, 'authorization', i.authorization_id); const p = a.proposal as Proposal | null; if (!p) throw badRequest('Someone already decided this authorization. Refresh the list.');
     await updateRecord(ctx, 'authorization', a.id, { proposal: null, proposal_dismissed: p, ...(a.status === 'proposed' ? { status: 'cancelled' } : {}) }, { system: true, reason: `Plan file ${p.file} not used: ${i.reason}` }); return { dismissed: true };
   },
 });

@@ -18,7 +18,7 @@ const WORD = { accepted: { label: 'Accepted', color: 'green' }, rejected: { labe
 export function PlanAnswer({ fileId, replies, canWork, onSaved }: { fileId: string; replies: Reply[]; canWork: boolean; onSaved: () => void }) {
   const { message } = App.useApp(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [report, setReport] = useState<File | null>(null); const [form] = Form.useForm(); const answer = Form.useWatch('answer', form); const bad = answer === 'rejected' || answer === 'correction';
   const save = async (v: { answer: Reply['answer']; on: Dayjs; reference?: string; note?: string; due_on?: Dayjs }) => {
-    if (bad && !report && !v.note?.trim()) { message.error('Say what is wrong, or add the plan’s report.'); return; } setBusy(true);
+    if (bad && !report && !v.note?.trim()) { message.error('Describe the problem or attach the plan’s report.'); return; } setBusy(true);
     try {
       let document_id: string | null = null; if (report) { const r = await uploadFile('/api/documents/upload', report, { on_duplicate: 'keep_both', description: 'Plan’s report on a data file' }, () => undefined).done; document_id = (r.results?.[0] as { document?: { id: string } } | undefined)?.document?.id ?? null; }
       await act('record_plan_file_answer', { file_id: fileId, answer: v.answer, on: v.on.format('YYYY-MM-DD'), reference: v.reference || null, note: v.note || null, document_id, due_on: bad ? v.due_on?.format('YYYY-MM-DD') : null });

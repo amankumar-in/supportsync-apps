@@ -28,6 +28,6 @@ export async function keepFile(agencyId: string, data: Buffer): Promise<{ sha256
 /** Reads a kept file and confirms it still matches its hash. */
 export async function readKept(agencyId: string, sha256: string): Promise<Buffer> {
   const data = await readFile(filePath(agencyId, sha256));
-  if (sha256Of(data) !== sha256) throw new Error('The stored file no longer matches its fingerprint.');
+  if (sha256Of(data) !== sha256) throw new Error('The stored file has changed since it was saved.');
   return data;
 }

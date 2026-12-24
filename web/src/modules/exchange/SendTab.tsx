@@ -110,7 +110,7 @@ function ProtectedModal({ row, onClose }: { row: DataRow; onClose: (changed: boo
     <Modal title="Protected contact details" open onCancel={() => onClose(false)} onOk={() => form.submit()} okText="Save" confirmLoading={busy} destroyOnHidden>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <Form form={form} layout="vertical" onFinish={(x) => void save(x)}>
-        <Form.Item name="share" label={row.member_label ?? 'Member'} rules={[{ required: true, message: 'Choose whether the plan gets it.' }]}><Radio.Group options={[{ value: false, label: 'Leave out of the file' }, { value: true, label: 'Send to the plan' }]} /></Form.Item>
+        <Form.Item name="share" label={row.member_label ?? 'Member'} rules={[{ required: true, message: 'Choose whether to send it to the plan.' }]}><Radio.Group options={[{ value: false, label: 'Leave out of the file' }, { value: true, label: 'Send to the plan' }]} /></Form.Item>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
       </Form>
     </Modal>

@@ -79,8 +79,8 @@ function Extras({ value, onChange, disabled, sources, outbound }: { value: Extra
         <div className="exch-line" key={i}>
           <Input aria-label="Column header" disabled={disabled} value={c.header} placeholder="Column header" onChange={(e) => set(i, { header: e.target.value })} />
           <Select aria-label="Position" disabled={disabled} value={c.position ?? 'end'} onChange={(position) => set(i, { position })} options={[{ value: 'start', label: 'Before DHCS columns' }, { value: 'end', label: 'After DHCS columns' }]} />
-          {outbound && <Select aria-label="Filled with" disabled={disabled} value={c.source ?? ''} onChange={(source) => set(i, { source })} options={[{ value: '', label: 'Blank' }, ...sources]} />}
-          <Checkbox disabled={disabled} checked={c.mutuallyAgreed} onChange={(e) => set(i, { mutuallyAgreed: e.target.checked })}>Plan agreed</Checkbox>
+          {outbound && <Select aria-label="Source field" disabled={disabled} value={c.source ?? ''} onChange={(source) => set(i, { source })} options={[{ value: '', label: 'Blank' }, ...sources]} />}
+          <Checkbox disabled={disabled} checked={c.mutuallyAgreed} onChange={(e) => set(i, { mutuallyAgreed: e.target.checked })}>Agreed with plan</Checkbox>
           <Input aria-label="Agreement reference" disabled={disabled} value={c.agreementRef ?? ''} placeholder="Agreement reference" onChange={(e) => set(i, { agreementRef: e.target.value })} />
           {!disabled && <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove column" onClick={() => onChange(value.filter((_, n) => n !== i))} />}
         </div>
