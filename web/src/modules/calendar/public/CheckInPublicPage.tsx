@@ -16,7 +16,7 @@ const W = {
   es: { gone: 'Esta página de registro no está disponible', goneSub: 'Pase a la recepción.', title: 'Registrar mi llegada', last: 'Apellido', dob: 'Fecha de nacimiento', needLast: 'El apellido es obligatorio.', needDob: 'La fecha de nacimiento es obligatoria.', go: 'Registrar mi llegada', done: 'Ya registramos su llegada', at: (t: string) => `Su cita es a las ${t}. Tome asiento, por favor.`, early: 'Llegó temprano. La recepción puede ayudarle si necesita algo mientras espera.', paper: 'Pase a la recepción. Hay formularios por terminar.', yours: 'Complete esto antes de su cita. Nadie lo llena por usted.', fill: 'Llenar formularios', sign: 'Leer y firmar', none: 'No encontramos una cita para hoy', noneSub: 'Pase a la recepción.', again: 'Listo', retry: 'Intentar de nuevo', wrong: 'Algo salió mal. Pase a la recepción.' },
 };
 interface Page { agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null } }
-interface Answer { found: boolean; time: string | null; early: boolean; paperwork: boolean }
+interface Answer { found: boolean; time: string | null; early: boolean; paperwork: boolean; /** The forms and consents the member can complete themselves (SCHD-227). */ own?: { forms_path: string | null; sign_path: string | null; desk: boolean } }
 
 export function CheckInPublicPage() {
   const { token } = useParams();
