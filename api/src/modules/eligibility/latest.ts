@@ -9,7 +9,7 @@ import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { statusLabels } from './changes.js';
 
 /** The condition of a check that counts, for the alias of o_eligibility_check. */
-export const finishedSql = (c: string): string => `${c}.deleted_at is null and ${c}.test_check is not true and ${c}.replaced_by_id is null and ${c}.run_at is not null and coalesce(${c}.status, 'pending') not in ('pending', 'queued')`;
+export const finishedSql = (c: string): string => `${c}.deleted_at is null and ${c}.test_check is not true and ${c}.replaced_by_id is null and ${c}.run_at is not null and coalesce(${c}.status, case when ${c}.active is null then 'pending' else 'answered' end) not in ('pending', 'queued')`;
 /** Newest first. */
 export const newestSql = (c: string): string => `${c}.run_at desc, ${c}.created_at desc`;
 
@@ -19,10 +19,8 @@ export const newestSql = (c: string): string => `${c}.run_at desc, ${c}.created_
  * here it catches up with the checks on file, so the date beside a coverage is never older than the check listed under it. Returns how many coverages moved.
  */
 export async function catchUpVerifications(ctx: Ctx): Promise<number> {
-  // Rows that a script left without a time, a way or an answer say nothing, and a check cannot have been run later than now ("checked, in 2 hours").
-  // At an agency with fictional records only both are taken out of the lists.
-  if (isFictionalOnly(ctx.agency)) await query(`update o_eligibility_check set deleted_at = updated_at where agency_id = $1 and deleted_at is null
-    and ((run_at is null and status is null and method is null and created_at < $2::timestamptz - interval '10 minutes') or run_at > $2::timestamptz + interval '10 minutes')`, [ctx.agency.id, now()]);
+  // Rows that a script left without a time, a way or an answer say nothing. At an agency with fictional records only they are taken out of the lists.
+  if (isFictionalOnly(ctx.agency)) await query(`update o_eligibility_check set deleted_at = updated_at where agency_id = $1 and deleted_at is null and run_at is null and status is null and method is null and created_at < $2::timestamptz - interval '1 day'`, [ctx.agency.id, now()]);
   const behind = await query<{ id: string; check_id: string; number: string; day: string; status: string; method: string | null }>(
     `select c.id, k.id as check_id, k.number, to_char(k.day, 'YYYY-MM-DD') as day, k.status, k.method from o_coverage c join lateral (
        select x.id, x.number, x.status, x.method, agency_day(x.agency_id, x.run_at) as day from o_eligibility_check x
