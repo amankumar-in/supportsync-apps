@@ -1,6 +1,6 @@
 /* The review queue: what waits on the left, the item under review on the right (prefix sv-). */
 .sv-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; margin-bottom: var(--ss-16); }
-.sv-bar .ant-select { min-width: 180px; }
+.sv-bar .ant-select { min-width: calc(var(--ss-card) * 0.55); }
 .sv-keys { margin-inline-start: auto; display: inline-flex; gap: var(--ss-8); align-items: center; color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); }
 .sv-split { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--ss-32); align-items: start; }
 .sv-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ant-color-split); }
@@ -34,7 +34,7 @@
 .sv-rows { display: grid; gap: var(--ss-8); }
 .sv-rows > div { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 0 var(--ss-12); align-items: end; }
 .sv-rows > div > .ant-btn { margin-bottom: 24px; }
-.sv-narrow { max-width: 720px; }
+.sv-narrow { max-width: var(--ss-panel-wide); }
 @media (max-width: 991px) { .sv-split { grid-template-columns: minmax(0, 1fr); } .sv-do { width: 100%; } .sv-do .ant-btn:not(.ant-btn-icon-only) { flex: 1 1 auto; } }
 @media (max-width: 600px) { .sv-rows > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .sv-rows > div > .ant-btn { margin-bottom: var(--ss-8); justify-self: start; } .sv-bar > * { flex: 1 1 100%; } }
 /* A trainee's screen prints nothing, whichever way printing is asked for. */

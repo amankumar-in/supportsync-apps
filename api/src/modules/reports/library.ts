@@ -13,13 +13,21 @@ import { aging, ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, nor
 import { DAILY_REPORTS, withPrompts } from './library-daily.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
-import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
+import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
 export const LIBRARY_VERSION = 17;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
+
+/** What was sent, by payer, month, site or provider: billed, paid, adjusted, written off and still open. */
+const arSummary = (row: GroupSpec, more: Partial<ReportDefinition> = {}): Partial<ReportDefinition> & { object: string } => ({
+    object: 'service_line', filters: [f('status', 'ne', 'non_billable'), f('claim_id.submitted_at', 'is_not_empty'), f('claim_id.status', 'in', [...SENT, 'closed'])], rows: [row],
+    measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
+    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
+    ...more,
+  });
 
 const ALL_REPORTS: LibraryReport[] = [
   // ----- Care management -----
@@ -137,10 +145,18 @@ const ALL_REPORTS: LibraryReport[] = [
     measures: [count('Charges'), { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }, { id: 'units', fn: 'sum', field: 'units', label: 'Units' }, { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }],
     sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
-  report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', {
-    object: 'service_line', filters: [f('status', 'ne', 'non_billable'), f('claim_id.submitted_at', 'is_not_empty'), f('claim_id.status', 'in', [...SENT, 'closed'])], rows: [g('payer_id')],
-    measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
-    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
+  report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', arSummary(g('payer_id'))),
+  report('ar_summary_by_month', 'Accounts receivable summary by month', 'Billing', 'Billed, paid, adjusted, written off and still open, by month of service.', arSummary(g('service_date', 'month'), { sort: undefined })),
+  report('ar_summary_by_site', 'Accounts receivable summary by site', 'Billing', 'Billed, paid, adjusted, written off and still open, by site.', arSummary(g('site_id'))),
+  report('ar_summary_by_provider', 'Accounts receivable summary by provider', 'Billing', 'Billed, paid, adjusted, written off and still open, by staff member who gave the service.', arSummary(g('rendering_user_id'))),
+  report('ar_summary_posted', 'Payments and adjustments by posting month', 'Billing', 'Paid, adjusted and written off, by the month in which it was posted.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('posted_on', 'relative', 'last_12_months')], rows: [g('posted_on', 'month')],
+    measures: ([['paid', 'Paid by payers', ['payment', 'recoupment']], ['members', 'Paid by members', ['patient_payment', 'refund']], ['adjusted', 'Adjusted', ['adjustment', 'other_adjustment']], ['written_off', 'Written off', ['write_off']]] as const).map(([id, label, types]) => ({ id, fn: 'sum' as const, field: 'amount', label, format: 'currency' as const, filters: [f('type', 'in', [...types])] })),
+    chart: chart('column', 'paid'), dashboardFields: { date: 'posted_on' },
+  }),
+  report('ar_summary_with_credits', 'Accounts receivable with payer credits', 'Billing', 'Open balance of each payer beside the payer money that is on no charge yet.', {
+    object: 'service_line', filters: OPEN_WITH_PAYER, rows: [g('payer_id')], measures: [count('Charges', undefined, 'charges'), { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], chart: chart('table'), dashboardFields: { date: 'none' },
+    blocks: [{ id: 'credit', label: 'Credits', object: 'payer_balance', filters: [f('left_amount', 'gt', 0)], row: g('payer_id'), measures: [count('Credits', undefined, 'credits'), { id: 'left', fn: 'sum', field: 'left_amount', label: 'Not applied', format: 'currency' }] }],
   }),
   report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', aging(g('service_code'))),
   report('ar_aging_from_sent', 'Accounts receivable aging from the day sent', 'Billing', 'What payers still have to pay, by days since the claim was sent and by payer.', aging(g('payer_id'), '[claim_id.submitted_at]', 'Days since sent')),
