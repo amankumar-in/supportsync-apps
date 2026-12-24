@@ -93,7 +93,7 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
     const reason = (error as Error).message;
     const open = await query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and subject like 'Enrollment is waiting%' and status in ('open','in_progress','waiting') and deleted_at is null limit 1`, [ctx.agency.id, episode.id]);
     if (!open.length) await createRecord(ctx, 'task', {
-      subject: 'Enrollment is waiting: record what is missing', type: 'follow_up', priority: 'high', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
+      subject: 'Enrollment on hold: record the missing items', type: 'follow_up', priority: 'high', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
       description: `Note ${noteNumber} on ${serviceDate} would be the first ECM service, but the member cannot be enrolled yet. ${reason}`,
     }, { ...SYS, reason: 'Enrollment gate' });
     return;
@@ -112,7 +112,7 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
     // Nothing is missing any more: only the confirmation is left.
-    if ((await getRecord(ctx, 'episode', id, SYS)).benefit_start_suggested) await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: nothing is missing any more');
+    if ((await getRecord(ctx, 'episode', id, SYS)).benefit_start_suggested) await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: nothing is missing');
   }
 }
 

@@ -12,8 +12,8 @@ defineAction({
   input: z.object({
     episode_id: z.uuid('Episode is required.').describe('The case.'),
     held_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date is required.').describe('The day of the conference.'),
-    attendees: z.string().trim().min(1, 'Say who attended.').max(2000).describe('Who attended.'),
-    decisions: z.string().trim().min(1, 'Say what was decided.').max(4000).describe('What was decided.'),
+    attendees: z.string().trim().min(1, 'Enter who attended.').max(2000).describe('Who attended.'),
+    decisions: z.string().trim().min(1, 'Enter the decisions.').max(4000).describe('What was decided.'),
     actions: z.array(z.object({
       what: z.string().trim().min(1, 'Enter what to do.').max(200).describe('What to do.'),
       owner_id: z.string().min(1, 'Choose who does it.').describe('Who does it.'),

@@ -9,7 +9,7 @@ import { outreachRule } from '../programs/outreach.js';
 import { systemCtx } from '../workflow/store.js';
 
 export async function repairProgramRequirements(): Promise<{ tasks: number; cases: number }> {
-  const why = 'This was asked by the rules of ECM, and the case is in another program.';
+  const why = 'This was required by ECM rules, but the case is in another program.';
   const tasks = await query<{ id: string; agency_id: string }>(
     `select t.id, t.agency_id from o_task t join o_episode e on e.id = t.episode_id join o_program p on p.id = e.program_id
       where t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting') and e.deleted_at is null and not ${isEcmSql('p')} and (t.subject like 'Enrollment is waiting%' or t.source_key = 'episode:' || e.id::text || ':enroll')`);

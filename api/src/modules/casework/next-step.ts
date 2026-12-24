@@ -64,7 +64,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   const stage = String(episode.stage ?? 'referral'); const member = String(episode.member_id); const id = String(episode.id); const rules = await rulesFor(query, ctx.agency.id, episode.program_id);
   if (stage === 'closing') return { key: 'closing', tone: 'warn', title: 'Finish closing the case', detail: null, link: `/closing/${id}`, action: 'Continue closing' };
   if (stage === 'referral' || stage === 'outreach') {
-    if (!episode.care_manager_id) return { key: 'care_manager', tone: 'warn', title: 'Assign a lead care manager', detail: 'Nobody leads this case yet.', link: ctx.can('episode.edit') ? `/o/episode/${id}?edit=1` : null, action: 'Assign' };
+    if (!episode.care_manager_id) return { key: 'care_manager', tone: 'warn', title: 'Assign a lead care manager', detail: 'No lead assigned yet.', link: ctx.can('episode.edit') ? `/o/episode/${id}?edit=1` : null, action: 'Assign' };
     const needs = await enrollmentNeeds(query, ctx.agency.id, episode, today);
     if (!needs.length) {
       const full = await capacityWarnings(query, ctx.agency.id, episode);
