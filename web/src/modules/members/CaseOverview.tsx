@@ -6,7 +6,7 @@ import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
-import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { agencyToday, count, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
@@ -52,6 +52,9 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 }
 
 const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
+/** Days left of an authorization that has not ended yet (ELIG-206). */
+const daysTo = (end: string) => { const n = Math.round((Date.parse(end.slice(0, 10)) - Date.parse(agencyToday())) / 86_400_000); return n >= 0 ? ` (${count(n, 'day')} left)` : ''; };
+
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
@@ -135,7 +138,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       <CareGaps memberId={String(member.id)} />
       <Folds>
         {(!can('authorization.view') || (!service && !outreach)) && (
-        <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}` : ''}` : 'No ECM services authorization'}>
+        <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}${daysTo(service.end_date)}` : ''}` : 'No ECM services authorization'}>
           {service && <p><Link to={`/o/authorization/${service.id}`}>ECM services</Link> <Status tone={authTone(service.status)}>{label('auth_status', service.status)}</Status> {service.start_date ? `${formatDate(service.start_date)} to ${formatDate(service.end_date)}` : 'No dates'}{service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}{service.plan_reference ? `, ${service.plan_reference}` : ''}</p>}
           {outreach && <p><Link to={`/o/authorization/${outreach.id}`}>Outreach</Link> <Status tone={authTone(outreach.status)}>{label('auth_status', outreach.status)}</Status> Until {formatDate(outreach.end_date)}{outreach.plan_reference ? `, ${outreach.plan_reference}` : ''}</p>}
           {!service && !outreach && <p>No authorization on file.</p>}

@@ -1,4 +1,4 @@
-import { cinNote } from '../lib/cin';
+import { cinNote, mbiNote } from '../lib/cin';
 import { agencyToday, formatPhone } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
 import { Stars } from './Stars';
@@ -151,6 +151,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, .
   const ends = field.dates && ((day: Dayjs) => { const key = day.format('YYYY-MM-DD'); return field.dates === 'not_future' ? key > agencyToday() : key < agencyToday(); });
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} {...(field.placeholder ? { placeholder: field.placeholder } : {})} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
   if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
+  if (field.format === 'mbi') return <><Input {...(p as object)} maxLength={14} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{mbiNote(props.value) ? <div className="ss-field-note" role="status">{mbiNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':
     case 'richtext':

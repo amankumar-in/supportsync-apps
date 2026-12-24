@@ -7,7 +7,7 @@ import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
-import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
+import { authorizationListFields, caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -743,7 +743,7 @@ defineObject({
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
     text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
-    num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
+    num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), ...authorizationListFields, text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
     pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true, withProgram: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true, withProgram: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
@@ -761,7 +761,7 @@ defineObject({
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
   related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
-  listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'units_authorized', 'units_used', 'renewal_due'],
+  listColumns: ['number', 'member_id', 'payer_id', 'type', 'status', 'plan_reference', 'start_date', 'end_date', 'days_left', 'units_authorized', 'units_used', 'units_left', 'renewal_due'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.

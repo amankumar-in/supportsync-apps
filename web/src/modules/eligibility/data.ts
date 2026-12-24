@@ -52,6 +52,6 @@ export function useEligibilityRefresh() {
   };
 }
 
-export interface RunInput { memberId: string; coverageId?: string | null; payerId?: string | null; serviceDate?: string | null; serviceTypes?: string[]; force?: boolean }
+export interface RunInput { memberId: string; coverageId?: string | null; payerId?: string | null; serviceDate?: string | null; serviceDateTo?: string | null; serviceTypes?: string[]; force?: boolean }
 export const runCheck = (input: RunInput) => api<CheckResult>('/api/eligibility/checks', { json: { ...input, idempotencyKey: newKey() } });
 export const recheck = (checkId: string) => api<CheckResult>(`/api/eligibility/checks/${checkId}/recheck`, { json: { idempotencyKey: newKey() } });

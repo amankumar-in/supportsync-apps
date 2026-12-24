@@ -7,7 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { date, num, pick, text, user } from '../../objects/helpers.js';
 import { listRecords } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
-import { lastContactSql } from './standing.js';
+import { lastContactSql, authInEffectSql, unitsLeftSql } from './standing.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 
 /** The agency's day, as SQL: the product's clock, in the agency's own time zone. */
@@ -28,12 +28,19 @@ export const episodeCoverField: FieldDef = worked(user('covered_by', 'Covered by
 export const taskCoverField: FieldDef = worked(user('covered_by', 'Covered by'), (t) => `(case when ${t}.status in ('open', 'in_progress', 'waiting') and ${awaySql(`${t}.agency_id`, `${t}.assignee_id`)}
   then coalesce(${t}.backup_assignee_id, (select ce.backup_care_manager_id from o_episode ce where ce.agency_id = ${t}.agency_id and ce.id = ${t}.episode_id)) end)`);
 
+/** On the Authorizations list: what is left of the units and of the dates (ELIG-174, ELIG-206). */
+export const authorizationListFields: FieldDef[] = [
+  worked(num('units_left', 'Units left'), unitsLeftSql),
+  worked(num('days_left', 'Days left'), (a) => `(case when ${authInEffectSql(a, todaySql(a))} then ${a}.end_date - ${todaySql(a)} end)`),
+];
+
 export const caseloadFields: FieldDef[] = [
   worked(date('last_contact', 'Last contact'), lastContactSql),
   worked(num('contact_overdue_days', 'Contact overdue (days)'), overdueDaysSql),
   worked(text('next_task', 'Next task'), (e) => openTask(e, 'nt.subject')),
   worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 'nt.due_date')),
   worked(date('authorization_ends', 'Approval ends'), (e) => `(select max(a.end_date) from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and a.status in ('approved', 'partial'))`),
+  worked(num('authorization_days_left', 'Approval days left'), (e) => `(select max(a.end_date) - ${todaySql(e)} from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and ${authInEffectSql('a', todaySql(e))})`),
   worked(pick('member_language', 'Language', 'language'), (e) => memberOf(e, 'cm.spoken_language')),
   worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select case o.method when 'phone' then 'Phone call' when 'text' then 'Text message' when 'street' then 'Street' when 'collateral' then 'Provider or family' when 'in_person' then 'In person' else initcap(o.method) end as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),
   worked(num('waitlist_place', 'Place in line'), (e) => `(case when ${e}.waitlisted_on is not null then 1 + (select count(*) from o_episode w where w.agency_id = ${e}.agency_id and w.program_id = ${e}.program_id and w.deleted_at is null and w.waitlisted_on is not null and (coalesce(w.waitlist_priority, 0) > coalesce(${e}.waitlist_priority, 0) or (coalesce(w.waitlist_priority, 0) = coalesce(${e}.waitlist_priority, 0) and (w.waitlisted_on, w.id) < (${e}.waitlisted_on, ${e}.id)))) end)`),
