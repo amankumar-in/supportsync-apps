@@ -113,3 +113,8 @@ export async function keepFundingRoles(): Promise<void> {
   for (const [had, gets] of [['grants.manage', ['grants.budget', 'funding.manage']], ['workforce.manage', ['contracts.manage']], ['setup.agency', ['reports.approve']]] as const) await query(`with todo as (insert into startup_step (key, agency_id) select $1, id from agency on conflict do nothing returning agency_id)
     update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || $3::text[]) p) from todo where r.agency_id = todo.agency_id and not r.system and $2 = any(r.permissions)`, [`split_${had}`, had, gets]);
 }
+
+/** A safety hold is lifted by a supervisor or a safety administrator only (PLAT-160). The privacy officer and the administrator could once; either can be given the role of safety administrator as well. */
+export async function leaveHoldsToSafety(): Promise<void> {
+  await query(`with todo as (insert into startup_step (key, agency_id) select 'hold_lifters', id from agency on conflict do nothing returning agency_id) update role r set permissions = array_remove(r.permissions, 'safety.lift_hold') from todo where r.agency_id = todo.agency_id and r.key not in ('supervisor', 'safety_administrator') and coalesce(r.based_on, '') not in ('supervisor', 'safety_administrator')`);
+}

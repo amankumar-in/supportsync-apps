@@ -179,6 +179,13 @@ export function buildAdmin(objects: ObjectDef[], can: (permission: string) => bo
 }
 
 /** Admin is for people who configure the agency. */
+/** The icons in the top bar: where most people go many times a day, also while the menu is narrow. Only what the menu of this person has (PLAT-119). */
+export const shortcuts = (areas: NavArea[]) => ['inbox', 'tasks', 'calendar'].flatMap((key) => areas.find((a) => a.key === key) ?? []);
+/** The four areas in the bar of a phone follow the person's work: billing for who posts payments, referrals for who has no caseload; everybody else the calendar and members. */
+export function phoneAreas(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
+  const order = can('billing.post') && !can('note.create') ? ['home', 'tasks', 'billing', 'members', 'inbox'] : !can('member.view') ? ['home', 'tasks', 'calendar', 'partners', 'referrals', 'inbox'] : ['home', 'tasks', 'calendar', 'members', 'inbox'];
+  return order.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+}
 export const isAdmin = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
 
 const matches = (pathname: string, prefix: string) => (prefix === '/' ? pathname === '/' : pathname === prefix || pathname.startsWith(`${prefix}/`));

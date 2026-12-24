@@ -7,7 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import { callInstead, tellInstead } from './call-instead.js';
-import { loadPerson, type PersonObject } from './people.js';
+import { loadPerson, peopleOnAddress, type PersonObject } from './people.js';
 import { messagingSettings } from './settings.js';
 import { memberLink } from '../portal/links.js';
 import { composeOutside, itemWords, langOf, STAFF_ASSISTED, type Check, type MergeData, type NoticeEvent } from './rules.js';
@@ -79,7 +79,10 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     const at = now(); const start = input.notBefore && input.notBefore > at ? input.notBefore : at; const use = rule;
     // The rules are read for the moment it would leave, so a message for tomorrow morning is not held for tonight's quiet hours.
     const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, typed: !input.templateId && input.approved === false, at: start, use: input.use, ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), episodeId: input.episodeId ?? null, urgentReason: input.urgent ?? null });
-    const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
+    const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; 
+    // A code opens an account, so it never goes to a phone that somebody else answers too (PLAT-089). The same person on another list has the same name.
+    if (rule.secret && channel === 'sms' && d.address && (await peopleOnAddress(agency!.id, 'sms', d.address)).some((p) => p.id !== person!.id && p.name.toLowerCase() !== person!.name.toLowerCase())) reasons.push('Several people share this phone number, so a code cannot be texted to it. Check who the person is and give them a code.');
+    if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
     const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId, about: input.about ?? null, templateId };
     if (reasons.length) { if (!ask) { await logBlocked({ ...log, outcome: 'blocked', reasons }); if (!d.connectionReason && input.channel !== 'either') await callInstead(agency!.id, person, input.use, d.decision.checks, reasons, input.about ?? null).catch(logFailure('Task to call the member')); } return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };

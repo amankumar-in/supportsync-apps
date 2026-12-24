@@ -32,7 +32,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -180,7 +180,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -192,6 +192,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
+          {!phone && where.kind === 'app' && shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}

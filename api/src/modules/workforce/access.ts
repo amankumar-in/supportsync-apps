@@ -193,7 +193,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
   const signsInAlready = await hasPassword(found.email);
   if (!signsInAlready && !input.password) throw badRequest('Password is required.');
-  if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email }); if (why) throw fieldError('password', why); }
+  if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email, agencyId: found.agency_id }); if (why) throw fieldError('password', why); }
   // The link alone activates nothing. Asked last, so that a refused password costs no try.
   const [invited] = await query<{ id: string }>(`select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
   if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');

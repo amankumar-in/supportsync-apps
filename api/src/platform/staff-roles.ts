@@ -39,6 +39,10 @@ export interface RolePart { id: string; key: string; name: string; based_on: str
 /** The further roles of a person, beside the main one (`m` is the membership). */
 export const MORE_ROLES = `(select coalesce(json_agg(json_build_object('id', x.id, 'key', x.key, 'name', x.name, 'based_on', x.based_on, 'permissions', x.permissions, 'record_access', x.record_access, 'starts_on', s.starts_on, 'ends_on', s.ends_on) order by x.name), '[]') from staff_role s join role x on x.id = s.role_id where s.agency_id = m.agency_id and s.user_id = m.user_id) as more_roles`;
 
+/** The members this person is, or acts for as a helper, by their own sign-in to the member website (`m` is the membership). At work they never open them: they read their own records there (PLAT-041). */
+export const OWN_MEMBERS = `(select array_agg(distinct x.member_id::text) from (select pa.member_id from portal_account pa where pa.agency_id = m.agency_id and pa.user_id = m.user_id and pa.member_id is not null
+  union all select g.member_id from portal_account pa join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null where pa.agency_id = m.agency_id and pa.user_id = m.user_id) x) as own_members`;
+
 const ORDER: Reach[] = ['own', 'team', 'all'];
 const widest = (of: Reach[]): Reach => ORDER[Math.max(...of.map((r) => ORDER.indexOf(r)))]!;
 
@@ -66,7 +70,7 @@ const PROTECTED: Record<string, string> = {
   'data.approve_export': 'Only the privacy officer and the agency administrator approve an export of the agency’s data.',
   'data.approve_disposal': 'Only the privacy officer and the agency administrator approve the disposal of records.',
   'address.reveal': 'Only the safety administrator, the privacy officer and the agency administrator see confidential addresses.',
-  'safety.lift_hold': 'Only a supervisor, the privacy officer and the agency administrator lift a safety hold.',
+  'safety.lift_hold': 'Only a supervisor and a safety administrator lift a safety hold.',
 };
 const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'data.export_health', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'notes.cosign', 'notes.approve_funds']);
 const kindOf = (role: { key: string; based_on?: string | null }) => role.based_on ?? role.key;
@@ -78,6 +82,7 @@ export const isTrainee = (ctx: { role: { key: string; held?: Array<{ key: string
 export function lockOf(role: { key: string; based_on?: string | null }, permission: string): string | null {
   const kind = kindOf(role); const [object, action] = [permission.slice(0, permission.lastIndexOf('.')), permission.slice(permission.lastIndexOf('.') + 1)];
   if (role.key.startsWith('custom_') && PROTECTED[permission]) return PROTECTED[permission]!;
+  if (permission === 'safety.lift_hold' && !['supervisor', 'safety_administrator'].includes(kind)) return PROTECTED[permission]!;
   if (kind === 'trainee') {
     if (TRAINEE_NEVER.has(permission) || (['export', 'print', 'approve'].includes(action) && getObject(object))) return 'Somebody in training never exports, prints, attests or approves.';
     if (permission.startsWith('billing.') || getObject(object)?.group === 'billing') return 'Somebody in training has no access to billing.';

@@ -275,11 +275,11 @@ defineObject({
     ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }),
     text('ack_reference', 'Confirmation number'), date('ack_date', 'Confirmation date'), user('ack_recorded_by', 'Confirmation recorded by', { readOnly: true }),
     area('outcome_reason', 'Outcome reason'), ref('retry_of_id', 'Retry of', 'document_send'), area('retry_reason', 'Retry reason'),
-    area('note', 'Note', { }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
+    ref('proof_document_id', 'Proof', 'document', { readOnly: true }), area('note', 'Note', { }), text('transmission_ref', 'Transmission reference', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Document', columns: 2, fields: ['number', 'document_id', 'document_version', 'member_id', 'destination', 'destination_detail', 'route', 'sent_by', 'sent_at', 'note'] },
-    { key: 'result', label: 'Result', columns: 2, fields: ['status', 'ack_reference', 'ack_date', 'ack_recorded_by', 'outcome_reason'] },
+    { key: 'result', label: 'Result', columns: 2, fields: ['status', 'ack_reference', 'ack_date', 'ack_recorded_by', 'proof_document_id', 'outcome_reason'] },
     { key: 'again', label: 'Retry', columns: 2, fields: ['retry_of_id', 'retry_reason', 'file_sha256'] },
   ],
   listColumns: ['number', 'document_id', 'member_id', 'destination', 'route', 'status', 'sent_by', 'sent_at', 'ack_reference', 'ack_date'],
@@ -313,6 +313,7 @@ defineObject({
         if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier try to send this file there did not go through (${failed.number}). Give a reason for sending it again.`);
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
+        if (String(next.ack_reference ?? '').trim()) { next.ack_recorded_by = ctx.userId; next.ack_date ??= await todayAt(ctx.query, ctx.agencyId); if (!next.status || next.status === 'sent') next.status = 'acknowledged'; }
         return;
       }
       // What was sent never changes afterwards; only what came back is added.

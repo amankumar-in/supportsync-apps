@@ -25,7 +25,7 @@ import { env } from './env.js';
 import { now } from './lib/clock.js';
 import { dropForeignCookie } from './lib/same-site.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
-import { forbidden, HttpError, logFailure } from './lib/errors.js';
+import { forbidden, HttpError, logFailure, unauthenticated } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
@@ -34,7 +34,7 @@ import { registerRequestKeys } from './platform/request-keys.js';
 import { registerHandover } from './modules/documents/handover.js';
 
 /** Addresses that work without a staff sign-in. Each finds its agency by a token or a name in the address and goes on inside it. */
-const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
+const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/fhir/', 'connected-app'], ['/api/messaging/webhooks/', 'public'], ['/api/status', 'public'], ['/api/portal/face', 'public'], ['/api/auth/', 'sign-in'], ['/api/invitations/', 'sign-in']];
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
@@ -162,6 +162,11 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   // No answer with somebody's data is kept by the browser, so Back shows nothing after sign-out. What may be kept says so itself.
   app.addHook('onSend', async (request, reply) => { if (request.url.startsWith('/api/') && !reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store'); });
+  // A route that forgot to ask who is there hands nothing out (PLAT-030): without a recognized person, link or agency the answer is a refusal. Addresses without a sign-in stand in OPEN.
+  app.addHook('onSend', async function refuseUnrecognized(request, reply) {
+    const scope = scopes.get(request);
+    if (reply.statusCode < 400 && request.url.startsWith('/api/') && !openWay(request.url) && !request.staff && !scope?.agency && !scope?.way) { reply.code(401); throw unauthenticated(); }
+  });
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
   supportAnswers(app);
   registerPens(app);

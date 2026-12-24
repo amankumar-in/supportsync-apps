@@ -9,7 +9,9 @@ import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, type Operator } from './access.js';
 import { catalogEntry } from './entitlements.js';
-import { holding } from './holdings.js';
+import { holding, moduleOfObject, moduleOfPermission } from './holdings.js';
+import { specialPermissions } from '../../platform/permissions.js';
+import { allObjects } from '../../platform/registry.js';
 
 registerDdl(
   `create table if not exists pc_incident (id uuid primary key default gen_random_uuid(), number text not null unique, title text not null, severity integer not null, state text not null default 'investigating', component text not null, everyone boolean not null default false, agencies uuid[] not null default '{}', public boolean not null default false, owner_id text not null, started_at timestamptz not null, resolved_at timestamptz, cause text, follow_up text, privacy_asked_at timestamptz, privacy_answer text, privacy_by_name text, made_by_name text not null)`,
@@ -61,9 +63,13 @@ export async function saveNote(o: Operator, i: { id?: string | null; title: stri
   const v = [i.title.trim(), i.text.trim(), i.modules, i.path || null, publish ? 'published' : 'draft', at, o.user.name]; const [r] = i.id ? await query<{ id: string }>(`update pc_release_note set title = $1, text = $2, modules = $3, path = $4, state = $5, updated_at = $6, published_at = case when $5 = 'published' then coalesce(published_at, $6) end, published_by_name = case when $5 = 'published' then coalesce(published_by_name, $7) end where id = $8 returning id`, [...v, i.id]) : await query<{ id: string }>(`insert into pc_release_note (title, text, modules, path, state, updated_at, made_by_name, made_at, published_at, published_by_name) values ($1,$2,$3,$4,$5,$6,$7,$6,case when $5 = 'published' then $6::timestamptz end,case when $5 = 'published' then $7 end) returning id`, v);
   await consoleAudit(o, { action: publish && old?.state !== 'published' ? 'note.publish' : 'note.save', area: 'operations', target: r!.id, summary: `${publish && old?.state !== 'published' ? 'Published' : 'Saved'} the release note "${i.title.trim()}".` }); return r!.id;
 }
-/** The notes about what this agency has. A note about a module it does not hold is not shown: that would be promotion. */
-export async function notesFor(agency: { id: string; settings: Record<string, unknown>; status: string; timezone: string }, userId: string) {
-  const [seen] = await query<{ at: Date }>(`select at from pc_note_seen where user_id = $1 and agency_id = $2`, [userId, agency.id]); const rows = await queryAs<{ id: string; title: string; text: string; modules: string[]; path: string | null; published_at: Date }>('controls', `select id, title, text, modules, path, published_at from pc_release_note where state = 'published' order by published_at desc limit 200`); const mine = rows.filter((r) => !r.modules.length || r.modules.some((m) => holding(agency, m) === 'held')); return { notes: mine.map((r) => ({ id: r.id, title: r.title, text: r.text, path: r.path, published_at: r.published_at, modules: r.modules.filter((m) => holding(agency, m) === 'held').map((m) => catalogEntry(m)!.name), fresh: !seen || r.published_at > seen.at })), unread: mine.filter((r) => !seen || r.published_at > seen.at).length };
+/** The parts of the product that some permission opens. A part without one, such as the sign-in, is for everybody. */
+let guarded: Set<string> | null = null;
+const withPermission = (): Set<string> => (guarded ??= new Set([...allObjects().map((o) => moduleOfObject(o.key)), ...specialPermissions.map((p) => moduleOfPermission(p.key))]));
+/** The notes about what this agency has and what this person works with (PLAT-206). A note about a module the agency does not hold is not shown: that would be promotion. */
+export async function notesFor(agency: { id: string; settings: Record<string, unknown>; status: string; timezone: string }, userId: string, permissions: Iterable<string>) {
+  const opens = new Set([...permissions].map(moduleOfPermission)); const forMe = (m: string) => holding(agency, m) === 'held' && (opens.has(m) || !withPermission().has(m));
+  const [seen] = await query<{ at: Date }>(`select at from pc_note_seen where user_id = $1 and agency_id = $2`, [userId, agency.id]); const rows = await queryAs<{ id: string; title: string; text: string; modules: string[]; path: string | null; published_at: Date }>('controls', `select id, title, text, modules, path, published_at from pc_release_note where state = 'published' order by published_at desc limit 200`); const mine = rows.filter((r) => !r.modules.length || r.modules.some(forMe)); return { notes: mine.map((r) => ({ id: r.id, title: r.title, text: r.text, path: r.path, published_at: r.published_at, modules: r.modules.filter((m) => holding(agency, m) === 'held').map((m) => catalogEntry(m)!.name), fresh: !seen || r.published_at > seen.at })), unread: mine.filter((r) => !seen || r.published_at > seen.at).length };
 }
 export const markNotesSeen = (agencyId: string, userId: string) => query(`insert into pc_note_seen (user_id, agency_id, at) values ($1,$2,$3) on conflict (user_id, agency_id) do update set at = excluded.at`, [userId, agencyId, now()]);
 

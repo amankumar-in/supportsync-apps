@@ -35,9 +35,9 @@ export async function isBreached(password: string, fetcher: typeof fetch = fetch
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 
 /** Why this password cannot be used, in one sentence, or null. */
-export async function passwordProblem(password: string, who: { userId?: string | null; name?: string | null; email?: string | null }, options: { fetcher?: typeof fetch; skipBreachCheck?: boolean } = {}): Promise<string | null> {
+export async function passwordProblem(password: string, who: { userId?: string | null; name?: string | null; email?: string | null; /** The agency somebody joins with this password. */ agencyId?: string | null }, options: { fetcher?: typeof fetch; skipBreachCheck?: boolean } = {}): Promise<string | null> {
   const [user] = who.userId ? await query<{ name: string; email: string }>(`select name, email from "user" where id = $1`, [who.userId]) : [];
-  const policy = who.userId ? await strictestPolicy({ userId: who.userId }) : DEFAULT_POLICY;
+  const policy = who.userId ? await strictestPolicy({ userId: who.userId }) : who.agencyId ? policyOf((await queryAs<{ settings: Record<string, unknown> | null }>('sign-in', `select settings from agency where id = $1`, [who.agencyId]))[0] ?? {}) : DEFAULT_POLICY;
   if (password.length < policy.minPasswordLength) return `Use at least ${count(policy.minPasswordLength, 'character')}.`;
   const text = plain(password);
   const own = [...String(who.name ?? user?.name ?? '').split(/\s+/), String(who.email ?? user?.email ?? '').split('@')[0]!].map(plain).filter((w) => w.length >= 4);

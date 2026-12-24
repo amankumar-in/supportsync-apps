@@ -777,6 +777,13 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (typeof input.unsafe_to_text === 'boolean') patch.unsafe_to_text = input.unsafe_to_text;
   if (input.notices) patch.notices_off = withChoices(m.notices_off, input.notices);
+  // Under a safety hold only staff change how the member is reached (PLAT-161). Making it safer stays possible: quieter words, and a number marked as unsafe.
+  if (m.safety_hold) {
+    const had: Record<string, unknown> = { ...m, quiet_start: m.quiet_start?.slice(0, 5) ?? null, quiet_end: m.quiet_end?.slice(0, 5) ?? null };
+    const reaches = ['ok_voicemail', 'ok_text', 'ok_email', 'ok_mail', 'quiet_start', 'quiet_end', 'notices_off'].some((k) => k in patch && JSON.stringify(patch[k] || null) !== JSON.stringify(had[k] || null) && !(k === 'ok_text' && patch[k] === false && input.unsafe_to_text))
+      || (input.safe_number !== undefined && (input.safe_number ? normalizePhone(input.safe_number) : null) !== (m.safe_phone ?? null)) || (input.unsafe_to_text === false && m.unsafe_to_text === true) || (input.discreet === false && m.discreet_notices === true);
+    if (reaches) throw badRequest((await import('./profile.js')).callToChange(view.lang));
+  }
   if (typeof input.discreet === 'boolean') patch.discreet_notices = input.discreet;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if (input.safe_number !== undefined) { const phone = input.safe_number ? normalizePhone(input.safe_number) : null; if (input.safe_number && !phone) throw badRequest(view.lang === 'es' ? 'Escriba un número de teléfono de 10 dígitos.' : 'Enter a 10-digit phone number.'); patch.safe_phone = phone; }

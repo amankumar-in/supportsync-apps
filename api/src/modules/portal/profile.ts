@@ -34,6 +34,8 @@ export async function getProfile(view: View) {
   return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...(shown as Record<Field, string | null>), address_private: confidential_address === true, checking: Object.keys(waiting.patch), declined: waiting.declined, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
 }
 
+/** The same words for everybody whose contact details only staff change now. They never say why. */
+export const callToChange = (lang: string) => (lang === 'es' ? 'Llame a su equipo de atención para cambiar sus datos de contacto.' : 'Call your care team to change your contact information.');
 const tidy = (value: string | null | undefined, max = 120) => (value ?? '').trim().slice(0, max) || null;
 const tenDigits = (value: string | null) => { const d = (value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); if (d.length !== 10) throw badRequest('Enter a 10-digit phone number.'); return d; };
 
@@ -49,8 +51,8 @@ export async function saveProfile(view: View, input: ProfileInput) {
     const had = key === 'phone' ? (before.phone ?? '').replace(/\D/g, '').slice(-10) || null : before[key];
     if (value !== had) { patch[key] = value; changed.add(FIELD_NAMES[key]); }
   }
-  // Under a safety hold, a phone number or email is changed only with staff, who can tell that it is the member asking (COMP-145).
-  if (view.member.safety_hold && ('phone' in patch || 'email' in patch)) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de atención para cambiar su teléfono o correo electrónico.' : 'Contact your care team to change your phone number or email.');
+  // Under a safety hold, nothing that reaches the member or stands for them is changed here: staff can tell that it is the member asking (COMP-145, PLAT-161).
+  if (view.member.safety_hold && (input.emergency || Object.keys(patch).some((k) => k !== 'preferred_name' && k !== 'pronouns'))) throw badRequest(callToChange(view.lang));
   const ctx = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id);
   const reason = 'Changed by the member in the member website';
   let person: EmergencyContact | null = null;
