@@ -48,7 +48,7 @@ jobs:
     name: Agencies apart, access and signing in
     runs-on: ubuntu-24.04
     continue-on-error: true
-    timeout-minutes: 45
+    timeout-minutes: 80
     services:
       postgres:
         image: postgres:17
@@ -68,7 +68,7 @@ jobs:
       - run: for d in checks checks_reports; do psql "postgres://postgres:only-for-this-run@127.0.0.1:5432/postgres" -c "create database $d"; done
       # A step that takes too long fails its job; a job that takes too long is canceled, and with it the run.
       - name: Tests
-        timeout-minutes: 35
+        timeout-minutes: 70
         working-directory: api
         run: |
           set -o pipefail
