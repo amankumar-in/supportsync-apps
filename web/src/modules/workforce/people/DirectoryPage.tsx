@@ -21,17 +21,20 @@ export function DirectoryPage() {
   const [role, setRole] = useState<string>();
   const [status, setStatus] = useState<string>('current');
   const [language, setLanguage] = useState<string>();
+  const [site, setSite] = useState<string>();
   const dir = useWorkforce<{ people: Person[] }>('directory');
   const people = useMemo(() => dir.data?.people ?? [], [dir.data]);
   const roles = useMemo(() => [...new Map(people.map((p) => [p.role_key, p.role_name])).entries()].map(([value, label]) => ({ value, label })), [people]);
   const languages = useMemo(() => [...new Set(people.flatMap((p) => p.languages))].sort().map((value) => ({ value, label: meta.picklists.find((l) => l.key === 'language')?.options.find((o) => o.value === value)?.label ?? value })), [people, meta]);
+  const sites = useMemo(() => [...new Set(people.map((p) => p.site_name).filter(Boolean) as string[])].sort().map((value) => ({ value, label: value })), [people]);
   const shown = people.filter((p) => {
     const now = statusOf(p);
     if (status === 'current' ? now === 'former' : status === 'external' ? now === 'former' || !p.is_external : status !== 'all' && now !== status) return false;
     if (role && p.role_key !== role) return false;
     if (language && !p.languages.includes(language)) return false;
+    if (site && p.site_name !== site) return false;
     const text = q.trim().toLowerCase();
-    return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
+    return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.site_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
   });
   const clearance = useClearanceList();
   const columns: ColumnsType<Person> = [
@@ -56,6 +59,7 @@ export function DirectoryPage() {
             <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
             <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roles} />
             <Select allowClear placeholder="Language" aria-label="Language" value={language} onChange={setLanguage} options={languages} />
+            {sites.length > 0 && <Select allowClear placeholder="Site" aria-label="Site" value={site} onChange={setSite} options={sites} />}
             <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
             <Typography.Text type="secondary">{shown.length} {shown.length === 1 ? 'person' : 'people'}</Typography.Text>
           </div>
