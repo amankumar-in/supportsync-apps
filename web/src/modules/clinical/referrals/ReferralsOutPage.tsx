@@ -34,7 +34,7 @@ export function ReferralsOutPage() {
         <Select className="cr-filter" allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
         {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Time since sent" aria-label="Time since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
         {view === 'board' && <Select<Path> className="cr-filter" aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
-        <Select className="cr-filter" aria-label="Owner" value={mine ? 'mine' : 'all'} onChange={(v) => set('mine', v === 'mine' ? '1' : null)} options={[{ value: 'all', label: 'All owners' }, { value: 'mine', label: 'My referrals' }]} />
+        <Select className="cr-filter" allowClear aria-label="Owner" placeholder="All owners" value={mine ? 'mine' : undefined} onChange={(v?: string) => set('mine', v ? '1' : null)} options={[{ value: 'mine', label: 'My referrals' }]} />
       </div>
       {work.error || (view === 'closed' && closed.error) ? <LoadError error={work.error ?? closed.error} onRetry={() => { void work.refetch(); void closed.refetch(); }} />
         : view === 'board' ? <ReferralBoard rows={rows} tracked={path === 'plan'} canEdit={can('referral_out.edit')} onMove={(r, status) => setMove({ id: r.id, status })} />
