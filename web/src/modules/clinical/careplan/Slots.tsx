@@ -95,7 +95,7 @@ function ActionCells({ action }: { action: ActionRow }) {
       ) : <span className="pl-value">{name}</span>}</span>
       <span className="pl-cell"><span className="pl-cell-name">By</span><DateChip label="Due date" value={action.due_date} empty={action.frequency ?? 'No date'} on={t.edit} late={open && overdue(action.due_date, today)} save={(due_date) => set({ due_date })} /></span>
       <span className="pl-cell"><span className="pl-cell-name">Status</span><Chip label="Status" on={t.edit || live} menu={(picklist('intervention_status')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => set({ status: o.value }) }))}>{label('intervention_status', action.status)}</Chip></span>
-      <More label={`More for ${action.description}`} items={[
+      <More label={`More actions for ${action.description}`} items={[
         ...(t.edit || live ? [{ key: 'e', label: t.edit ? 'Edit all details' : 'Update status and notes', onClick: () => t.actionForm(action) }] : []), ...(action.task_id ? [{ key: 't', label: <Link to={`/o/task/${action.task_id}`}>Open task</Link> }] : open && action.responsible_type === 'staff' && can('task.create') ? [{ key: 'c', label: 'Create task', onClick: () => t.task(action) }] : []),
         ...(t.edit ? [{ type: 'divider' as const }, { key: 'x', label: 'Remove action', danger: true, onClick: () => t.remove({ action }) }] : []),
       ]} />

@@ -44,8 +44,8 @@ export function RequiredReportsPage() {
       <Head title="Required reports" tab="Required reports" actions={d?.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>} />
       <Tabs activeKey={tab} onChange={(t) => setParams(t === 'due' ? {} : { tab: t }, { replace: true })} items={[{ key: 'due', label: `Due${n(d?.due)}` }, { key: 'sent', label: `Sent${n(d?.sent)}` }, { key: 'all', label: `All reports${n(d?.reports)}` }]} />
       {q.error ? <Nothing title="Could not load the required reports" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : !d ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'all' ? (
-        <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'How often', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
-          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Goes to', dataIndex: 'goes_to', width: 200 }, { title: 'How often', dataIndex: 'every', width: 150 },
+        <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'Frequency', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
+          { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Goes to', dataIndex: 'goes_to', width: 200 }, { title: 'Frequency', dataIndex: 'every', width: 150 },
           { title: 'Source of the date', key: 's', width: 300, render: (_, r) => <div className="rq-source">{r.source}{!r.confirmed && <Status tone="warn">Not confirmed</Status>}</div> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
         ]} />
       ) : (
@@ -91,7 +91,7 @@ function ReportForm({ rule, figures, onClose }: { rule?: Rule; figures: Answer['
         </div>
         <Form.Item name="figures" label="Figures"><Select allowClear placeholder="No figures" showSearch={searchBox(figures.length)} options={figures.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
         <Form.Item name="sections" label="Sections" rules={[{ required: true, message: 'Sections are required.' }]} extra="Type a name and press Enter."><Select mode="tags" open={false} suffix={null} /></Form.Item>
-        <Form.Item name="every" label="How often" rules={[{ required: true, message: 'How often is required.' }]}><Choose options={EVERY} /></Form.Item>
+        <Form.Item name="every" label="Frequency" rules={[{ required: true, message: 'Frequency is required.' }]}><Choose options={EVERY} /></Form.Item>
         {once ? (
           <div className="rp-pair">
             {counted && <Form.Item name="period" label="Period" rules={[{ required: true, message: 'Period is required.' }]}><DatePicker.RangePicker className="ss-full" format={DATE_FORMATS} /></Form.Item>}

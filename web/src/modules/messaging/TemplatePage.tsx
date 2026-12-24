@@ -103,7 +103,7 @@ export function TemplatePage() {
       <Notice of={[
         off && { tone: 'info', title: root.used_for ? 'Not in use: the standard wording is sent' : 'Not in use: nobody can choose it' },
         !off && last?.state === 'returned' && { tone: 'bad', title: `Returned${last.decided_by_name ? ` by ${last.decided_by_name}` : ''}`, why: last.note },
-        !off && wait && { tone: 'warn', title: 'Waits for approval', why: [wait.written_by_name && `Written by ${wait.written_by_name}, ${formatDateTime(wait.written_at!)}.`, v?.written_by_me ? 'Another person has to approve your wording.' : '', inUse || t.approved ? 'The approved wording stays in use until then.' : root.used_for && root.used_for !== 'text_warning' ? 'The standard wording is sent until then.' : ''].filter(Boolean).join(' ') },
+        !off && wait && { tone: 'warn', title: 'Pending approval', why: [wait.written_by_name && `Written by ${wait.written_by_name}, ${formatDateTime(wait.written_at!)}.`, v?.written_by_me ? 'Another person has to approve your wording.' : '', inUse || t.approved ? 'The approved wording stays in use until then.' : root.used_for && root.used_for !== 'text_warning' ? 'The standard wording is sent until then.' : ''].filter(Boolean).join(' ') },
         !off && wait && Boolean(v?.offers.length) && { tone: 'warn', title: `Offers something of value: “${v!.offers.join('”, “')}”`, why: 'Federal rules limit gifts and rewards to Medi-Cal members.' },
       ]} />
       <Columns side={<>

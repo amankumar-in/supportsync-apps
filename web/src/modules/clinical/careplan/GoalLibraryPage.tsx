@@ -107,7 +107,7 @@ export function GoalLibraryPage() {
                   <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
                     { key: 'r', label: t.status === 'inactive' ? 'Reactivate' : 'Retire', onClick: () => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Reactivated' : 'Retired') },
                     ...(can('care_plan_template.delete') ? [{ type: 'divider' as const }, { key: 'd', danger: true, label: 'Delete', onClick: () => void modal.confirm({ title: 'Delete template?', content: 'Existing care plans are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') }) }] : []),
-                  ] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More for ${t.title}`} /></Dropdown>
+                  ] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${t.title}`} /></Dropdown>
                 ),
               }] : []),
             ]}

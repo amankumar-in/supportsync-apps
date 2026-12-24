@@ -56,7 +56,7 @@ export function FlagsPage() {
 }
 const GrantSelect = ({ grants, value, onChange }: { grants: Overview['grants']; value?: string; onChange: (v?: string) => void }) => (grants.length > 1 || value ? <Select allowClear className="bl-filter" placeholder="Grant" aria-label="Grant" value={value} onChange={onChange} showSearch={searchBox(grants.length)} options={grants.map((g) => ({ value: g.id, label: g.name }))} /> : null);
 
-const DID: Record<string, string> = { raised: 'Found by the check', level_changed: 'Changed by the check', facts_changed: 'Changed by the check', proposed: 'Outcome proposed', returned: 'Outcome not approved', approved: 'Outcome approved', claim_voided: 'Claim voided', cleared: 'Cleared by the check', reopened: 'Open again' };
+const DID: Record<string, string> = { raised: 'Found by the check', level_changed: 'Changed by the check', facts_changed: 'Changed by the check', proposed: 'Outcome proposed', returned: 'Outcome not approved', approved: 'Outcome approved', claim_voided: 'Claim voided', cleared: 'Cleared by the check', reopened: 'Reopen' };
 function Panel({ query, onClose }: { query: { data?: FlagList; error: unknown; refetch: () => unknown }; onClose: () => void }) {
   const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useFundingRefresh(); const pick = usePickLabel(); const [ask, setAsk] = useState<'propose' | 'return' | null>(null); const f = query.data?.flags[0]; const d = query.data;
   const own = Boolean(f?.mine && d?.two_people); const may = Boolean(d?.can_review); const outcome = pick('funding_flag_resolution', f?.resolution ?? f?.proposed_resolution);

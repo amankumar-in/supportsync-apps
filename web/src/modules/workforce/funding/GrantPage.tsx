@@ -67,7 +67,7 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
         Boolean(g.contact_id) && ['Funder contact', text(g._labels?.contact_id)], Boolean(g.program_id) && ['Program', text(g._labels?.program_id)], Boolean(g.retention_end) && ['Keep records until', formatDate(g.retention_end)], Boolean(g.activated_at) && ['Activated', at(g.activated_at, g.activated_by)], Boolean(g.closed_at) && ['Closed', at(g.closed_at, g.closed_by)], Boolean(g.status_reason) && ['Status reason', text(g.status_reason)],
       ]} /></Side>
     </>}>
-      <Section title="Where it stands"><Facts items={[
+      <Section title="Status"><Facts items={[
         ['Award', award > 0 ? <Money key="a" value={award} strong /> : 'Not entered'], ['Used', <span key="u"><Money value={s.budget.actual} />{award > 0 && `, ${pct(Math.round((s.budget.actual / award) * 1000) / 10)} of the award`}</span>], passed !== null && ['Period passed', pct(passed)],
         ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing'], ['Services', `${s.services.counts_toward} counted, ${s.services.charged_to} charged`], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
       ]} /></Section>

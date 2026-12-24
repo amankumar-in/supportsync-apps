@@ -92,7 +92,7 @@ export function Files({ files, title }: { files: FileRow[]; title: string }) {
   const act = useActions();
   return (
     <section><Typography.Title level={5}>{title}</Typography.Title>
-      <DataTable<FileRow> rowKey="id" size="middle" pagination={false} dataSource={files} opens={{ run: (f) => void act.download(`/api/time/files/${f.id}`) }} locale={{ emptyText: 'No files' }} cards={[]} scroll={{ x: 'max-content' }} columns={[{ title: 'Dates', key: 'd', render: (_, f) => <strong>{formatDate(f.period_start)} to {formatDate(f.period_end)}</strong> }, { title: 'Staff', dataIndex: 'people', align: 'right' }, { title: 'Lines', dataIndex: 'rows', align: 'right' }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Made', key: 'a', render: (_, f) => formatDateTime(f.at) }, { title: '', key: 'x', align: 'right', render: () => <Icon name="download" label="Download" /> }]} />
+      <DataTable<FileRow> rowKey="id" size="middle" pagination={false} dataSource={files} opens={{ run: (f) => void act.download(`/api/time/files/${f.id}`) }} locale={{ emptyText: 'No files' }} cards={[]} scroll={{ x: 'max-content' }} columns={[{ title: 'Dates', key: 'd', render: (_, f) => <strong>{formatDate(f.period_start)} to {formatDate(f.period_end)}</strong> }, { title: 'Staff', dataIndex: 'people', align: 'right' }, { title: 'Lines', dataIndex: 'rows', align: 'right' }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Created', key: 'a', render: (_, f) => formatDateTime(f.at) }, { title: '', key: 'x', align: 'right', render: () => <Icon name="download" label="Download" /> }]} />
     </section>
   );
 }

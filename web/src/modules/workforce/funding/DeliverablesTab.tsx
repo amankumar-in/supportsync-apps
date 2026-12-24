@@ -75,9 +75,9 @@ function Step({ what, r, onClose }: { what: Ask; r: RecordRow; onClose: () => vo
   };
   return (
     <FormDialog<Values> title={words.title} ok={words.ok} danger={words.danger} about={String(r.title)} initial={what === 'complete' ? { delivered_on: agencyToday() } : what === 'correct' ? { sent_on: agencyToday() } : {}} onClose={onClose} onSave={save}>
-      {what === 'complete' && <><Form.Item name="delivered_on" label="Delivery date" rules={[required('Delivery date')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="delivery_method" label="How it was sent"><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="evidence" label="Evidence" optional /></>}
+      {what === 'complete' && <><Form.Item name="delivered_on" label="Delivery date" rules={[required('Delivery date')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="delivery_method" label="Submission method"><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="evidence" label="Evidence" optional /></>}
       {what === 'extend' && <><Form.Item name="due_date" label="New due date" rules={[required('New due date')]}><DateInput /></Form.Item><Form.Item name="approval" label="Approval of the funder" extra="Who approved it, and when." rules={[required('Approval of the funder')]}><Input maxLength={500} /></Form.Item><ReasonField /></>}
-      {what === 'correct' && <><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="method" label="How it was sent" rules={[required('How it was sent')]}><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="note" label="Note" optional /></>}
+      {what === 'correct' && <><Form.Item name="sent_on" label="Date sent" rules={[required('Date sent')]}><DateInput disabledDate={past} /></Form.Item><Form.Item name="method" label="Submission method" rules={[required('Submission method')]}><Input maxLength={200} placeholder="Funder’s website, email or mail" /></Form.Item><ReasonField name="note" label="Note" optional /></>}
       {(what === 'waive' || what === 'reopen') && <ReasonField />}
     </FormDialog>
   );

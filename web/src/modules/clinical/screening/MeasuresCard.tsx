@@ -34,7 +34,7 @@ export function MeasuresCard({ memberId, assigning, onAssigned }: { memberId: st
           {rows.length > 0 && <DataTable<Assignment> rowKey="id" opens={null} dataSource={rows} pagination={false} cards={['Next']}
             columns={[
               { title: 'Measure', key: 'm', render: (_, a) => <strong>{(a._labels as Record<string, string> | undefined)?.form_id ?? 'Measure'}</strong> },
-              { title: 'How often', key: 'h', render: (_, a) => (a.every_days ? `Every ${String(a.every_days)} days` : 'Once') },
+              { title: 'Frequency', key: 'h', render: (_, a) => (a.every_days ? `Every ${String(a.every_days)} days` : 'Once') },
               { title: 'Next', key: 'n', render: (_, a) => (a.next_on ? formatDate(String(a.next_on)) : '') },
               { title: 'Sent', key: 's', render: (_, a) => (a.sent_on ? formatDate(String(a.sent_on)) : '') },
               { title: '', key: 'a', align: 'right', render: (_, a) => may && <Button size="small" onClick={() => void run('stop_measure', { assignment_id: a.id }, 'Measure stopped')}>Stop</Button> },

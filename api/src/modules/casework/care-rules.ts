@@ -65,7 +65,7 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
 
 defineAction({
   name: 'set_episode_waitlist', title: 'Put a case on the waitlist or take it off', effect: 'change', permission: ['episode.edit'], description: 'A case that waits for a place in its program. A higher priority is served first. Enhanced Care Management keeps no waitlist unless the program says it does.',
-  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), priority: z.number().int().min(1).max(100).nullable().describe('1 to 100 to put it on the waitlist, higher first. Empty takes it off.'), reason: z.string().trim().min(1, 'Say why.').max(500).describe('Why.') }),
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), priority: z.number().int().min(1).max(100).nullable().describe('1 to 100 to put it on the waitlist, higher first. Empty takes it off.'), reason: z.string().trim().min(1, 'Enter a reason.').max(500).describe('Why.') }),
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('Only a case that is not yet enrolled can wait for a place.');
     if (i.priority === null) { if (!e.waitlisted_on) throw badRequest('This case is not on the waitlist.'); } else await assertKeepsWaitlist(ctx, e.program_id);
