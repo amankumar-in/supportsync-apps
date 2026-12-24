@@ -15,6 +15,7 @@ import { Due, StatusOf } from './CaseFacts';
 import { SupportAccessList } from '../security/SupportAccess';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
+import { ServiceIncidents } from './ServiceIncidents';
 import { Safety } from './Safety';
 import '../../styles/compliance.css';
 
@@ -50,7 +51,7 @@ export function CompliancePage() {
     ...(can('phi.break_glass') ? [{ key: 'emergency-access', label: 'Emergency access', children: <EmergencyAccessTab /> }] : []),
     ...(can('privacy.grant_sensitive') ? [{ key: 'restricted-access', label: 'Restricted access', children: <RestrictedAccessTab /> }] : []),
     ...(manages ? [{ key: 'support-access', label: 'Support access', children: <SupportAccessList /> }] : []),
-    ...(manages ? [{ key: 'signals', label: 'Signals', children: <PrivacySignals /> }] : []),
+    ...(manages ? [{ key: 'service', label: 'SupportSync incidents', children: <ServiceIncidents /> }, { key: 'signals', label: 'Signals', children: <PrivacySignals /> }] : []),
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';

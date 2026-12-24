@@ -12,8 +12,8 @@ import { GrievanceReport } from './GrievanceReport';
 import { IncidentReport } from './IncidentReport';
 import { DateInput } from '../../platform/FieldInput';
 
-type Row = Record<string, string | number | null>;
-interface Data { incidents: Row[]; privacy: Row[]; requests: Row[] }
+type Row = Record<string, string | number | null | string[]>;
+interface Data { note: string; incidents: Row[]; privacy: Row[]; requests: Row[] }
 type Column = [title: string, key: string, list?: string];
 
 export function Reports() {
@@ -22,9 +22,9 @@ export function Reports() {
   const q = useQuery({ queryKey: ['compliance', 'reports', from, to], queryFn: () => api<Data>(`/api/compliance/reports?from=${from}&to=${to}`), enabled: Boolean(from && to) });
   const log = useQuery({ queryKey: ['compliance', 'breach-log', logYear], queryFn: () => api<{ rows: Row[] }>(`/api/compliance/breach-log?year=${logYear}`) });
   const block = (title: string, rows: Row[] | undefined, columns: Column[], loading: boolean, extra?: React.ReactNode) => {
-    const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]);
+    const read = (r: Row, [, key, list]: Column) => (list ? option(list, r[key])?.label ?? r[key] : key.endsWith('_on') || key.endsWith('_notice') ? formatDate(r[key]) : r[key]) as string | number | null;
     return (
-      <Section title={title} extra={<>{extra}<MoreActions items={[{ key: 'export', label: 'Export this table', disabled: !rows?.length, onClick: () => saveCsv(title, columns.map((c) => c[0]), (rows ?? []).map((r) => columns.map((c) => read(r, c)))) }]} /></>}>
+      <Section title={title} extra={<>{extra}<MoreActions items={[{ key: 'export', label: 'Export this table', disabled: !rows?.length, onClick: () => saveCsv(title, columns.map((c) => c[0]), [...(rows ?? []).map((r) => columns.map((c) => ((r.not_shown as string[] | undefined)?.includes(c[1]) ? 'Not shown' : read(r, c)))), ...(rows?.some((r) => (r.not_shown as string[] | undefined)?.length) ? [[q.data?.note ?? '']] : [])]) }]} /></>}>
         <DataTable<Row> rowKey={(r) => JSON.stringify(r)} loading={loading} pagination={{ pageSize: 25, hideOnSinglePage: true }} dataSource={rows ?? []} opens={null} scroll={{ x: 'max-content' }} locale={{ emptyText: `No ${title.toLowerCase()}` }} columns={columns.map((c, i) => ({ title: c[0], render: (_: unknown, r: Row) => (i === 0 ? <strong>{read(r, c)}</strong> : read(r, c)) }))} />
       </Section>
     );

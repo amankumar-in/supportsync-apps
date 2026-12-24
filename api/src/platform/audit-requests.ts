@@ -69,6 +69,12 @@ async function noteStep(request: FastifyRequest): Promise<void> {
   const same = `${who.userId} ${request.method} ${request.routeOptions.url} ${JSON.stringify(request.params ?? {})} ${about.recordId ?? ''}`;
   // What was typed can be a name, so the entry says only that somebody searched, and where.
   if (typed !== undefined && step.effect === 'read') { if (!again(`search ${same}`, 60_000)) await audit({ agencyId: who.agencyId, ...by(request), action: 'search', object: (request.params as Record<string, string>)?.object ?? null, summary: step.title }); return; }
+  // A compliance register, its list, its totals and its reports: opening one is an entry of its own (COMP-011).
+  if (step.effect === 'read' && !about.recordId) {
+    const type = getObject((request.params as Record<string, string>)?.object ?? ''); const register = type?.group === 'compliance' && !type.everyoneViews ? type.key : /^\/api\/compliance\/(items|reports|breach-log|safety)/.test(request.routeOptions.url ?? '') ? 'compliance' : null;
+    if (register && !again(`register ${who.userId} ${register} ${type ? '' : request.routeOptions.url}`, 600_000)) await audit({ agencyId: who.agencyId, ...by(request), action: 'view', object: type?.key ?? null, summary: type ? `Opened the list of ${type.plural.toLowerCase()}` : step.title });
+    return;
+  }
   if (step.effect === 'read') { if (about.recordId && !again(`view ${same}`, 600_000)) await audit({ agencyId: who.agencyId, ...by(request), action: 'view', ...about, summary: step.title }); return; }
   if (step.effect === 'final' || !again(`step ${same}`, 600_000)) await audit({ agencyId: who.agencyId, ...by(request), action: 'step', ...about, summary: step.title });
 }

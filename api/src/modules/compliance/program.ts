@@ -52,6 +52,7 @@ export const STANDARD_DUTIES: Array<{ key: string; name: string; area: string; f
   { key: 'alert_test', name: 'Test the security alerts', area: 'security', frequency: 'quarterly', evidence: 'Result of the test', remind: 14 },
   { key: 'contact_test', name: 'Test the incident contacts', area: 'privacy', frequency: 'yearly', evidence: 'Who answered, and when', remind: 14 },
   { key: 'tabletop', name: 'Practice a privacy incident', area: 'privacy', frequency: 'yearly', evidence: 'Notes of the exercise', remind: 30 },
+  { key: 'downtime_drill', name: 'Practice working while the system is down', area: 'security', frequency: 'yearly', evidence: 'Notes of the practice and the date of the printed kit', remind: 30 },
   { key: 'risk_analysis', name: 'Security risk analysis', area: 'security', frequency: 'yearly', evidence: 'Signed risk analysis', remind: 60 },
   { key: 'provider_review', name: 'Review outside service providers', area: 'privacy', frequency: 'yearly', evidence: 'List of providers with their agreements', remind: 30 },
   { key: 'disposal_review', name: 'Review records due for disposal', area: 'privacy', frequency: 'yearly', evidence: 'Signed list of what was reviewed', remind: 30 },

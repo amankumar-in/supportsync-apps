@@ -11,6 +11,7 @@ import { badRequest, fieldError } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
 import type { FieldDef, ObjectHooks, RecordRow } from '../platform/types.js';
 import { protectedInfoIn } from '../modules/compliance/rules.js';
+import { clockFields } from '../modules/compliance/clocks.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
@@ -160,13 +161,14 @@ defineObject({
     json('levels', 'Appeal levels', { readOnly: true }), json('letters', 'Letters', { readOnly: true }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }),
     ref('original_id', 'Original grievance', 'grievance', { readOnly: true }), num('appeal_level', 'Appeal level', { readOnly: true }), num('times_reopened', 'Times reopened', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     text('source', 'Source', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    ...clockFields('grievance'),
   ],
   sections: [
     { key: 'who', label: 'Who', columns: 2, fields: ['member_id', 'complainant_name', 'filed_by_name', 'filed_by_relationship', 'language'] },
     { key: 'what', label: 'Grievance', columns: 2, fields: ['kind', 'priority', 'received_on', 'method', 'category', 'subject_user_id', 'program_id', 'site_id', 'own_words', 'wanted_outcome'] },
     { key: 'appeal', label: 'Service appealed', columns: 2, fields: ['decision_type', 'service_appealed', 'authorization_id', 'notice_on', 'effective_on', 'continue_services', 'continue_asked_on', 'work_item_id'] },
   ],
-  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'assigned_to', 'resolution_due'], defaultSort: { field: 'received_on', dir: 'desc' },
+  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'assigned_to', 'next_due_on'], defaultSort: { field: 'received_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to'),
   hooks: ((base: ObjectHooks): ObjectHooks => ({ ...base, beforeSave: (ctx, next, existing) => {
     const value = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
@@ -189,6 +191,7 @@ defineObject({
     pick('outside_report', 'Outside report required', 'compliance_yes_no', { default: 'undecided', readOnly: true }), text('outside_agency', 'Reported to', { readOnly: true }), datetime('outside_due', 'Outside report due', { readOnly: true }), text('outside_due_basis', 'Deadline source', { readOnly: true }), datetime('outside_reported_at', 'Outside report date', { readOnly: true }), text('outside_reference', 'Outside report reference', { readOnly: true }), json('outside_reports', 'Outside reports', { readOnly: true }), text('outside_no_reason', 'Why no outside report', { readOnly: true }),
     pick('mandated_answer', 'Reporter’s answer on a mandated report', 'mandated_answer', { readOnly: true }), json('mandated_checked', 'Checked by the reporter', { readOnly: true }),
     pick('mandated_report', 'Mandated report', 'compliance_yes_no', { default: 'undecided', readOnly: true }), json('addenda', 'Addenda', { readOnly: true }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    ...clockFields('incident_report'),
   ],
   sections: [
     { key: 'what', label: 'Incident', columns: 2, fields: ['type', 'severity', 'member_id', 'occurred_at', 'place', 'place_detail', 'site_id', 'subject_user_id', 'people_present'] },
@@ -224,9 +227,10 @@ defineObject({
     pick('decision', 'Breach decision', 'privacy_decision', { readOnly: true }), pick('decision_exception', 'Exception', 'privacy_exception', { readOnly: true }), area('decision_reason', 'Decision reason', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decision date', { readOnly: true }),
     date('notice_due', 'Member notices due', { readOnly: true }), date('delay_until', 'Law enforcement delay until', { readOnly: true }), text('delay_basis', 'Delay requested by', { readOnly: true }), text('delay_official', 'Official', { readOnly: true }), pick('delay_form', 'Request', 'delay_form', { readOnly: true }), date('delay_stated_on', 'Request date', { readOnly: true }), ref('delay_document_id', 'Written statement', 'document', { readOnly: true }), json('outside_notices', 'Outside notices', { readOnly: true }),
     area('root_cause', 'Root cause', { readOnly: true }), area('timeline', 'Timeline', { readOnly: true }), area('fixes', 'Fixes made', { readOnly: true }), area('tests_added', 'Tests and checks added', { readOnly: true }), area('lessons', 'Lessons learned', { readOnly: true }), date('review_due', 'Post-incident review due', { readOnly: true }), date('reviewed_on', 'Post-incident review date', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    ...clockFields('privacy_incident'),
   ],
   sections: [{ key: 'what', label: 'Privacy incident', columns: 2, fields: ['category', 'occurred_on', 'discovered_at', 'phi_involved', 'ongoing', 'subject_user_id', 'vendor_id', 'device', 'reported_from', 'reporter_member_id', 'reporter_name', 'report_method', 'what_happened', 'done_so_far', 'practice'] }],
-  listColumns: ['number', 'discovered_on', 'category', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'notice_due'], defaultSort: { field: 'created_at', dir: 'desc' },
+  listColumns: ['number', 'discovered_on', 'category', 'severity', 'stage', 'assigned_to', 'affected_count', 'decision', 'next_due_on'], defaultSort: { field: 'created_at', dir: 'desc' },
   ownAccessRule: true, rowFilter: register('assigned_to'), hooks: dayOfDiscovery(viaSteps('privacy incident', (r) => r.stage === 'closed', ['what_happened', 'done_so_far', 'containment', 'risk_information', 'risk_recipient', 'risk_acquired', 'risk_mitigation', 'decision_reason', 'root_cause', 'lessons', 'timeline', 'fixes', 'tests_added', 'false_alarm_reason'])),
 });
 
@@ -251,6 +255,7 @@ defineObject({
     json('accounting_decisions', 'Entries decided', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
     // What a member chose when they asked, on the member website, for records to go to someone else. The release form is filled from these.
     multi('release_categories', 'Information the member agreed to send', 'disclosure_category', { readOnly: true }), date('release_until', 'Release ends', { readOnly: true }), text('release_purpose', 'Why it is needed', { readOnly: true }), text('release_request_id', 'Release form sent to sign', { readOnly: true }),
+    ...clockFields('records_request'),
   ],
   sections: [
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'requester_organization_id', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },
@@ -269,6 +274,7 @@ defineObject({
     area('evidence', 'Evidence of completion', { readOnly: true }), date('done_on', 'Completed date', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), date('verified_on', 'Verified date', { readOnly: true }), area('verify_note', 'Verification note', { readOnly: true }),
     ref('grievance_id', 'Grievance', 'grievance'), ref('incident_report_id', 'Incident report', 'incident_report'), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident'),
     ref('plan_id', 'Corrective action plan', 'corrective_plan'), ref('chart_audit_id', 'Chart audit', 'chart_audit'), json('steps', 'Steps', { readOnly: true }),
+    ...clockFields('corrective_action'),
   ],
   sections: [{ key: 'main', label: 'Corrective action', columns: 2, fields: ['action', 'assignee_id', 'due_on', 'cause', 'plan_id', 'chart_audit_id', 'grievance_id', 'incident_report_id', 'privacy_incident_id'] }, { key: 'result', label: 'Result', columns: 2, fields: ['status', 'done_on', 'evidence', 'verified_by', 'verified_on', 'verify_note'] }],
   listColumns: ['action', 'assignee_id', 'due_on', 'status', 'number'], defaultSort: { field: 'due_on', dir: 'asc' },
@@ -285,6 +291,7 @@ defineObject({
     user('assignee_id', 'Person in charge', { required: true, default: '$me' }), date('due_on', 'Due date', { required: true }), text('requirement', 'Requirement not met', { placeholder: 'Contract section, law or policy' }), pick('status', 'Status', 'corrective_plan_status', { required: true, default: 'open', readOnly: true }),
     ref('chart_audit_id', 'Chart audit', 'chart_audit', { visibleWhen: { field: 'source', in: ['chart_audit'] } }), ref('incident_report_id', 'Incident report', 'incident_report', { visibleWhen: { field: 'source', in: ['incident'] } }), ref('grievance_id', 'Grievance', 'grievance', { visibleWhen: { field: 'source', in: ['grievance'] } }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { visibleWhen: { field: 'source', in: ['privacy'] } }),
     date('closed_on', 'Closed date', { readOnly: true }), user('closed_by', 'Closed by', { readOnly: true }), area('close_note', 'Result', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    ...clockFields('corrective_plan'),
   ],
   sections: [{ key: 'main', label: 'Finding', columns: 2, fields: ['name', 'source', 'source_detail', 'chart_audit_id', 'incident_report_id', 'grievance_id', 'privacy_incident_id', 'finding', 'cause', 'requirement', 'assignee_id', 'due_on'] }],
   listColumns: ['name', 'source', 'assignee_id', 'due_on', 'status', 'number'], defaultSort: { field: 'due_on', dir: 'asc' },
