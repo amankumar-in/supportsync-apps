@@ -17,12 +17,14 @@ import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.
 import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
+import { htmlWords } from '../lib/safe-html.js';
 import {
   readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
+import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
@@ -65,6 +67,7 @@ function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[]
 }
 
 export async function platformRoutes(app: FastifyInstance) {
+  await shownValueRoutes(app);
   /** Everything the web app needs to draw itself for this person in this agency. */
   app.get('/api/meta', async (request) => {
     const ctx = await requireMember(request);
@@ -154,6 +157,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
+        if (field?.type === 'richtext' && typeof r[k] === 'string') return htmlWords(r[k]);
         return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );

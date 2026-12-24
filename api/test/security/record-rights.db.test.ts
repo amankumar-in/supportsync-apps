@@ -66,6 +66,6 @@ describe.skipIf(!url)('rights per record type', () => {
     expect((await act('ada', 'move_role_holders', { role_id: asks, to_role_id: both })).s).toBe(200); expect((await db.query<{ role_id: string }>(`select role_id from staff_role where agency_id = $1 and user_id = $2`, [agencyId, people.sam!.id])).map((r) => r.role_id)).toEqual([both]);
     const [seat] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agencyId, people.cam!.id]);
     expect((await send('ada', 'PATCH', `/api/setup/users/${seat!.id}`, { roleId: roles.supervisor })).s).toBeLessThan(300);
-    const [log] = await db.query<{ changes: unknown }>(`select changes from audit_log where agency_id = $1 and object = 'user' and record_id = $2 order by at desc limit 1`, [agencyId, people.cam!.id]); expect(JSON.stringify(log!.changes)).toMatch(/Care Manager.*Supervisor/);
+    const [log] = await db.query<{ changes: unknown }>(`select changes from audit_log where agency_id = $1 and object = 'user' and record_id = $2 order by at desc limit 1`, [agencyId, people.cam!.id]); expect(JSON.stringify(log!.changes)).toEqual(JSON.stringify({ Role: { to: "Supervisor", from: "Care Manager" } }));
   });
 });

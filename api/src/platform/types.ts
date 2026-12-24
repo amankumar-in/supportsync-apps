@@ -8,6 +8,7 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags'
   | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
+export type FieldDisplay = 'rating' | 'duration' | 'masked' | 'address' | 'file';
 export interface FieldDef {
   key: string;
   label: string;
@@ -79,8 +80,12 @@ export interface FieldDef {
   dependsOn?: { field: string; map: Record<string, string[]> };
   /** Roles (by key) that do not see this field, or only read it. Asked in one place: `fieldsFor` in platform/fields.ts. */
   access?: Record<string, 'hidden' | 'read'>;
-  /** A number shown as stars, or as hours and minutes. */
-  display?: 'rating' | 'duration';
+  /** Another way to enter and show the same kind of value: a number as stars or as hours and minutes, a text of which only the end is shown, a long text as an address, a link to a document as a file. */
+  display?: FieldDisplay;
+  /** What is said when a text does not have its form. */
+  patternMessage?: string;
+  /** Protected by the rules of restricted records: only people approved for this kind see the value, one record at a time and with a reason (platform/shown-values.ts). */
+  kind?: string;
   /** Numbers given one after the other when a record is added. */
   numbering?: { prefix?: string; digits?: number };
   /** Worked out from other fields when it is read (platform/formula.ts), so it is never out of date. */
@@ -226,6 +231,10 @@ export interface PicklistOption {
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
   pipelines?: string[];
+  /** For stage lists: the stages a record may go to from here. Any when empty. */
+  moves_to?: string[];
+  /** For sub-statuses of a case: the stage of the case in which the value can be chosen. Any when empty. */
+  in_stage?: string | null;
   /** For stage lists: a closed value that was won or lost. */
   outcome?: 'won' | 'lost' | null;
   /** Chance of winning in this stage, 0 to 100, and where it counts in the forecast. */

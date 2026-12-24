@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { htmlWords } from '../../lib/safe-html.js';
 import { memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
@@ -38,7 +39,8 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
       const values = Array.isArray(value) ? value.map(String) : [];
       out[field.key] = values.map((v) => lists.get(field.picklist ?? '')?.get(v) ?? v);
       out[`${field.key}_codes`] = values;
-    } else out[field.key] = value instanceof Date ? value.toISOString() : value;
+    } else if (field.type === 'richtext' && field.custom && typeof value === 'string') out[field.key] = htmlWords(value);
+    else out[field.key] = value instanceof Date ? value.toISOString() : value;
   }
   out.name = out.name ?? record._name ?? '';
   out.display_name = record._name ?? '';

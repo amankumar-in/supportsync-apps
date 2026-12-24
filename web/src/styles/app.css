@@ -6,6 +6,12 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-duration { display: flex; gap: var(--ss-8); }
 .ss-duration > * { flex: 1; min-width: 0; }
+/* An address by its parts, a file with its button, and a covered value. */
+.ss-address { display: grid; gap: var(--ss-8); }
+.ss-address > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-8); }
+.ss-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); }
+.ss-file > .ant-progress { grid-column: 1 / -1; }
+.ss-covered { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
 /* The icon changes under the pointer; the press belongs to the star around it. */
 .ant-rate-star .anticon { pointer-events: none; }
 .ss-rating { font-size: inherit; white-space: nowrap; }

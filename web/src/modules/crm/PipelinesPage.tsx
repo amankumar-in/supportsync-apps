@@ -10,6 +10,7 @@ import type { PicklistOption } from '../../lib/types';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
+import { MoveRecordsTo, moveAll, MovesTo, useStanding } from '../setup/stage-moves';
 import { SortRows } from './SortRows';
 import '../../styles/crm.css';
 
@@ -21,17 +22,18 @@ const colorOf = (c?: string) => COLORS.find(([v]) => toneOf(v) === toneOf(c))![0
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 function StagePanel({ kind, start, onSave, onClose }: { kind: Kind; start: PicklistOption; onSave: (o: PicklistOption) => Promise<unknown>; onClose: () => void }) {
-  const { object, picklist } = useMeta(); const [o, setO] = useState(start); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const k = KINDS[kind]; const def = object(kind); const set = (patch: Partial<PicklistOption>) => setO({ ...o, ...patch }); const result = resultOf(o); const processes = (picklist(k.process)?.options ?? []).filter((p) => p.active !== false);
+  const { object, picklist } = useMeta(); const [o, setO] = useState(start); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [to, setTo] = useState<string>();
+  const k = KINDS[kind]; const stages = picklist(k.list)?.options ?? []; const standing = useStanding(k.list)[start.value] ?? 0; const leaving = Boolean(start.value) && start.active !== false && o.active === false && standing > 0; const def = object(kind); const set = (patch: Partial<PicklistOption>) => setO({ ...o, ...patch }); const result = resultOf(o); const processes = (picklist(k.process)?.options ?? []).filter((p) => p.active !== false);
   const roles = useQuery({ queryKey: ['setup-roles'], queryFn: () => api<{ roles: Array<{ id: string; key: string; name: string }> }>('/api/setup/roles') });
   // What the server sets by itself, and what every record has anyway, cannot be asked for.
   const askable = (def?.fields ?? []).filter((f) => !f.readOnly && !f.required && f.key !== def?.stageField && f.key !== def?.processField && f.key !== 'lost_reason' && f.type !== 'boolean').map((f) => ({ value: f.key, label: f.label }));
   const fixed = kind === 'lead' && (start.value === 'converted' || start.value === 'new'); const forecasts = (picklist('forecast_category')?.options ?? []).map((f) => ({ value: f.value, label: f.label }));
   const save = async () => {
+    if (leaving && !to) { setProblem(`Choose the ${k.one} its records move to.`); return; }
     setBusy(true); setProblem(null);
     // An empty value is sent as empty, because a value left out falls back to the standard list.
     const won = result === 'won'; const lost = result === 'lost';
-    try { await onSave({ ...o, label: o.label.trim(), closed: result !== 'open', outcome: o.outcome ?? null, probability: kind === 'lead' ? undefined : won ? 100 : lost ? 0 : o.probability ?? null, forecast: kind === 'lead' ? undefined : result === 'open' ? o.forecast ?? 'pipeline' : null, stale_days: result === 'open' ? o.stale_days ?? null : null, guidance: o.guidance?.trim() ?? '', required: o.required ?? [], roles: o.roles ?? [], pipelines: o.pipelines ?? [] }); onClose(); }
+    try { if (leaving && to) await moveAll(k.list, start.value, to); await onSave({ ...o, moves_to: o.moves_to ?? [], label: o.label.trim(), closed: result !== 'open', outcome: o.outcome ?? null, probability: kind === 'lead' ? undefined : won ? 100 : lost ? 0 : o.probability ?? null, forecast: kind === 'lead' ? undefined : result === 'open' ? o.forecast ?? 'pipeline' : null, stale_days: result === 'open' ? o.stale_days ?? null : null, guidance: o.guidance?.trim() ?? '', required: o.required ?? [], roles: o.roles ?? [], pipelines: o.pipelines ?? [] }); onClose(); }
     catch (e) { setProblem(e instanceof Error ? e.message : `Could not save the ${k.one}.`); setBusy(false); }
   };
   return (
@@ -50,12 +52,14 @@ function StagePanel({ kind, start, onSave, onClose }: { kind: Kind; start: Pickl
           <Form.Item label="Forecast category"><Choose label="Forecast category" value={(o.forecast ?? 'pipeline') as string} onChange={(forecast) => set({ forecast })} options={forecasts} /></Form.Item>
         </>}
         {processes.length > 1 && <Form.Item label={k.processLabel} htmlFor="st-in"><Select id="st-in" mode="multiple" placeholder="All" value={o.pipelines ?? []} onChange={(pipelines) => set({ pipelines })} showSearch={searchBox(processes.length)} options={processes.map((p) => ({ value: p.value, label: p.label }))} /></Form.Item>}
+        {start.value && <Form.Item label="Can move to" htmlFor="st-next"><MovesTo id="st-next" options={stages} self={start.value} value={o.moves_to} onChange={(moves_to) => set({ moves_to })} /></Form.Item>}
         <Form.Item label="Required fields" htmlFor="st-need"><Select id="st-need" mode="multiple" placeholder="None" value={o.required ?? []} onChange={(required) => set({ required })} showSearch={searchBox(askable.length)} options={askable} /></Form.Item>
         <Form.Item label={`Who can move a record to this ${k.one}`} htmlFor="st-who"><Select id="st-who" mode="multiple" placeholder="Everyone who can edit" loading={roles.isLoading} value={o.roles ?? []} onChange={(v) => set({ roles: v })} showSearch={searchBox(roles.data?.roles.length ?? 0)} options={(roles.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
         {result === 'open' && <Form.Item label="Mark as quiet after" htmlFor="st-quiet"><InputNumber id="st-quiet" min={1} max={365} value={o.stale_days ?? null} suffix="days" onChange={(v) => set({ stale_days: v })} /></Form.Item>}
         <Form.Item label="Guidance" htmlFor="st-guide"><Input.TextArea id="st-guide" value={o.guidance ?? ''} maxLength={500} autoSize={{ minRows: 2, maxRows: 6 }} onChange={(e) => set({ guidance: e.target.value })} /></Form.Item>
         <Form.Item label="Color"><Choose label="Color" value={colorOf(o.color) as string} onChange={(color) => set({ color })} options={COLORS.map(([value, label]) => ({ value: value as string, label }))} /></Form.Item>
         {!fixed && start.value && <Form.Item><Checkbox checked={o.active !== false} onChange={(e) => set({ active: e.target.checked })}>In use</Checkbox></Form.Item>}
+        {leaving && <MoveRecordsTo n={standing} options={stages} self={start.value} value={to} onChange={setTo} />}
       </Form>
     </Drawer>
   );
@@ -97,7 +101,7 @@ export function PipelinesPage() {
   const counts = (o: PicklistOption) => { const r = resultOf(o); const word = r === 'open' ? '' : kind === 'lead' ? (r === 'won' ? 'Converted' : 'Closed') : r === 'won' ? 'Won' : 'Lost'; return word === o.label ? '' : word; };
   const factsOf = (o: PicklistOption) => [
     o.active === false && 'Not in use', counts(o), kind === 'opportunity' && !o.closed && o.probability != null && `${o.probability}%`,
-    o.required?.length ? `Needs ${o.required.length > 2 ? plural(o.required.length, 'field') : o.required.map(field).join(' and ')}` : '', o.roles?.length ? `For ${plural(o.roles.length, 'role')}` : '', o.stale_days ? `Quiet after ${plural(o.stale_days, 'day')}` : '',
+    o.required?.length ? `Needs ${o.required.length > 2 ? plural(o.required.length, 'field') : o.required.map(field).join(' and ')}` : '', o.moves_to?.length ? `Moves to ${plural(o.moves_to.length, 'stage')}` : '', o.roles?.length ? `For ${plural(o.roles.length, 'role')}` : '', o.stale_days ? `Quiet after ${plural(o.stale_days, 'day')}` : '',
   ];
   return (
     <Page>

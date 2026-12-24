@@ -1,5 +1,6 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
+import { htmlWords } from '../../lib/safe-html.js';
 import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
@@ -165,7 +166,7 @@ function show(ctx: Ctx, f: FieldDef, r: RecordRow, labels: Labels): string | nul
     case 'date': return day(v);
     case 'datetime': return moment(ctx, v);
     case 'currency': return `$${Number(v).toFixed(2)}`;
-    default: return String(v);
+    default: return f.type === 'richtext' && f.custom ? htmlWords(String(v)) : String(v);
   }
 }
 /** A line that starts like a heading or list mark in the record's own text must not change the layout. */

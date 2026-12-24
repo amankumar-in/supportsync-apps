@@ -4,7 +4,7 @@
 import { ageOn } from '../modules/portal/access.js';
 import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
-import { inOwnWords } from '../platform/engine.js';
+import { inOwnWords, picklistOptions } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { caseloadFields, episodeCoverField, memberListFields, memberOverdueField, taskCoverField } from '../modules/casework/caseload-fields.js';
@@ -653,10 +653,14 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // A status inside one stage ends with that stage.
+      if (existing?.sub_status && stage !== existing.stage && next.sub_status === undefined && (await picklistOptions(ctx.agencyId, 'episode_sub_status')).some((o) => o.value === existing.sub_status && o.in_stage && o.in_stage !== stage)) next.sub_status = null;
       // The agency's case statuses in this program: which may follow which, and what each counts as for the state (MEMB-145).
       const status = next.sub_status === undefined ? existing?.sub_status : next.sub_status;
       if (status && status !== existing?.sub_status) {
         const [program] = await ctx.query<{ case_statuses: Array<{ status: string; engagement: string | null; next: string[] }> | null }>('select case_statuses from o_program where agency_id = $1 and id = $2', [ctx.agencyId, next.program_id ?? existing?.program_id]);
+        // A status inside one stage of the case belongs to that stage (the agency's own steps within the fixed ones).
+        if (!ctx.system) { const own = (await picklistOptions(ctx.agencyId, 'episode_sub_status')).find((o) => o.value === status); if (own?.in_stage && own.in_stage !== stage) throw fieldError('sub_status', `“${own.label}” is for cases in another stage. Choose a status of this one.`); }
         const from = program?.case_statuses?.find((r) => r.status === existing?.sub_status); const to = program?.case_statuses?.find((r) => r.status === status);
         if (!ctx.system && from?.next.length && !from.next.includes(String(status))) throw fieldError('sub_status', 'In this program a case cannot move to that status from the one it has. The program’s Case statuses tab lists the moves allowed.');
         if (to?.engagement && to.engagement !== (next.engagement_status ?? existing?.engagement_status)) { next.engagement_status = to.engagement; next.engagement_status_date = await todayAt(ctx.query, ctx.agencyId); }
