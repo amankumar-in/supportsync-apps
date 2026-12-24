@@ -29,7 +29,7 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
     <Section title="Institutional details" className="bl-fac" extra={onEdit && <Button size="small" onClick={onEdit}>Edit</Button>}>
       <MissingTables values={v} />
       {group('Bill', [
-        ['Type of bill', show('bill_type', v.bill_type && <span className="bl-code">{claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type}</span>)],
+        ['Type of bill', show('bill_type', v.bill_type && <CodeWords set="type_of_bill" code={claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type} />)],
         ['Statement period', show('statement_from', v.statement_from && span(v.statement_from, v.statement_to))],
         ['Medical record number', show('medical_record_number', v.medical_record_number)],
         ['DRG', show('drg', v.drg)],

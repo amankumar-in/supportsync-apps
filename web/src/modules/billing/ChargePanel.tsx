@@ -14,7 +14,9 @@ import { Choose } from '../../ui/Choose';
 import { Facts, Fold, Folds, MoreActions, Notice, Section } from '../../ui/Page';
 import { useFundingFlag } from '../workforce/funding/flagNotice';
 import { act } from '../cards/data';
+import { CodeWords } from './facilityShared';
 import { Service } from './Service';
+import type { Coded } from './shared';
 import { ChargeCostCode, ChargeFunding } from './ChargeFunding';
 import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
@@ -26,6 +28,7 @@ import { codeText, count, DeadlineTag, errorText, FormDialog, label, LoadError, 
 import type { Charge, Finding } from './types';
 
 type Ask = ChargeStep | 'member' | 'payer' | 'copay' | 'drug' | 'disclosure' | 'overlap';
+const modifiersOf = (c: Coded): string[] => [c.modifier_1, c.modifier_2, c.modifier_3, c.modifier_4, ...(Array.isArray(c.modifiers) ? c.modifiers : [])].filter((m): m is string => typeof m === 'string' && m !== '');
 export interface ChargeDrawerProps { chargeId: string | null; onClose: () => void; /** Makes a claim of the charge; left out where that is not offered. */ onBuild?: (ids: string[]) => void }
 
 export function ChargeDrawer({ chargeId, onClose, onBuild }: ChargeDrawerProps) {
@@ -92,6 +95,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
       <Section title="Service">
         <Facts items={[
           ['Units', <>{charge.units}{charge.minutes ? `, from ${count(Number(charge.minutes), 'minute')}` : ''}</>], ['Diagnoses', dx.length ? <span className="bl-code">{dx.map((d, i) => `${String.fromCharCode(65 + i)} ${d}`).join('  ')}</span> : 'None'],
+          modifiersOf(charge).length > 0 && ['Modifiers', <ul key="m" className="bl-plain-list">{modifiersOf(charge).map((m) => <li key={m}><CodeWords set="modifier" code={m} /></li>)}</ul>],
           ['Place of service', <PickTagText key="p" list="place_of_service" value={charge.place_of_service} />], ['Rendering provider', [label(charge, 'rendering_user_id', ''), pick('staff_classification', charge.staff_classification)].filter(Boolean).join(', ')],
           charge.supervising_user_id && ['Supervising provider', label(charge, 'supervising_user_id')], charge.referring_provider_id && ['Referring provider', label(charge, 'referring_provider_id')], charge.ndc && ['Drug', `${charge.ndc}, ${charge.ndc_quantity} ${pick('drug_unit', charge.ndc_unit)?.toLowerCase() ?? ''}`],
           [charge.note_id ? 'Note' : charge.outreach_attempt_id ? 'Outreach attempt' : 'Source', charge.note_id ? <Link key="n" to={`/notes/${charge.note_id}`}>{label(charge, 'note_id', 'Open')}</Link> : charge.outreach_attempt_id ? link('outreach_attempt', 'outreach_attempt_id') : 'Entered manually'], charge.line_note && ['Line note', charge.line_note],
