@@ -18,7 +18,7 @@ export interface OwedLine { id: string; /** Not a charge: a balance taken over f
 export interface PriorBalance { id: string; number: string; amount: number; service_date: string | null; reference: string | null; source_system: string | null }
 export interface Account {
   member: { id: string; number: string; name: string; statement_hold: boolean; statement_hold_reason: string | null }; settings: { on: boolean }; prior_balances: PriorBalance[]; prior_total: number; owes: number; unapplied_credit: number; refund_pending: number; balance: number; aging: Record<Bucket, number>;
-  lines: OwedLine[]; not_billable: Array<{ id: string; number: string; service_date: string; amount: number; why: string }>; can_take: boolean;
+  lines: OwedLine[]; not_billable: Array<{ id: string; number: string; service_date: string; amount: number; why: string }>; can_take: boolean; /** Why this member can have no credit (Medi-Cal), or null. */ no_credit?: string | null;
 }
 export interface Receipt {
   id: string; number: string; member_id: string; member_name: string; member_number: string; received_on: string; amount: number; method: string; reference: string | null; payment_for: string | null; status: 'open' | 'issued' | 'voided';

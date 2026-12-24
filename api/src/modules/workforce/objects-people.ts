@@ -320,7 +320,7 @@ defineObject({
   description: 'Licenses, certifications and other expiring items',
   nameTemplate: '{name}',
   fields: [
-    pick('subject', 'Subject', 'wf_credential_subject', { default: 'staff', required: true }), user('user_id', 'Staff member'), ref('profile_id', 'Staff profile', 'staff_profile', { readOnly: true }), ref('site_id', 'Site', 'site'),
+    pick('subject', 'Subject', 'wf_credential_subject', { default: 'staff', required: true }), user('user_id', 'Staff member', { visibleWhen: { field: 'subject', in: ['staff'] }, requiredWhen: [{ field: 'subject', in: ['staff'] }] }), ref('profile_id', 'Staff profile', 'staff_profile', { readOnly: true }), ref('site_id', 'Site', 'site', { visibleWhen: { field: 'subject', in: ['site'] }, requiredWhen: [{ field: 'subject', in: ['site'] }] }),
     pick('type', 'Type', 'wf_credential_type', { required: true }), text('name', 'Name', { required: true, searchable: true }),
     pick('license_type', 'License type', 'wf_override_license'), pick('license_standing', 'Standing', 'wf_license_standing'),
     text('identifier', 'Credential number', { searchable: true }), text('issuing_body', 'Issuing body'), pick('state', 'State', 'us_state'),

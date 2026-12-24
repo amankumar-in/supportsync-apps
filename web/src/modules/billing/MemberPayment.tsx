@@ -23,7 +23,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
   const done = useDone(); const [split, setSplit] = useState<Record<string, number> | null>(null); if (!open) return null; const close = () => { setSplit(null); onClose(); };
   return (
     <FormDialog<PayForm> wide title={receipt ? `Edit ${receipt.number}` : 'Take payment'} ok={receipt ? 'Save receipt' : 'Record payment'} about={receipt?.member_name ?? memberName} onClose={close}
-      initial={receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? undefined, payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? undefined } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday(), payment_for: paymentFor }}
+      initial={receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? undefined, payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? undefined } : { member_id: memberId ?? undefined, received_on: agencyToday(), payment_for: paymentFor }}
       onSave={async (v) => {
         if (split && round2(Object.values(split).reduce((s, a) => s + a, 0)) > v.amount + 0.005) throw new Error('The amount applied to charges is more than the amount received.');
         const body = { amount: v.amount, method: v.method, received_on: v.received_on, reference: (v.method !== 'cash' && v.reference?.trim()) || null, payment_for: v.payment_for ?? null, provider_id: v.provider_id ?? null, comment: v.comment?.trim() || null, ...(split ? { apply: Object.entries(split).filter(([, a]) => a > 0).map(([line_id, amount]) => ({ line_id, amount })) } : {}) };
@@ -33,7 +33,7 @@ export function PaymentModal({ open, onClose, memberId, memberName, receipt, onD
         {!receipt && !memberId && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" /></Form.Item>}
         <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput what="Date received" max="today" /></Form.Item></div>
         <Form.Item name="method" label="Payment method" rules={[required('Payment method')]}><Choose options={METHODS} /></Form.Item>
-        <Form.Item noStyle dependencies={['method']}>{(f) => { const m = f.getFieldValue('method') as string; if (m === 'cash') return null; const words = m === 'money_order' ? 'Money order number' : m === 'check' ? 'Check number' : 'Reference'; return <Form.Item name="reference" label={words} rules={m === 'other' ? undefined : [required(words)]}><Input maxLength={60} /></Form.Item>; }}</Form.Item>
+        <Form.Item noStyle dependencies={['method']}>{(f) => { const m = f.getFieldValue('method') as string | undefined; if (!m || m === 'cash') return null; const words = m === 'money_order' ? 'Money order number' : m === 'check' ? 'Check number' : 'Reference'; return <Form.Item name="reference" label={words} rules={m === 'other' ? undefined : [required(words)]}><Input maxLength={60} /></Form.Item>; }}</Form.Item>
         <div className="bl-form-row"><Form.Item name="payment_for" label="Payment for"><PicklistInput picklist="receipt_for" /></Form.Item><Form.Item name="provider_id" label="Provider"><UserInput /></Form.Item></div>
         <Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} /></Form.Item>
         <Allocation form={form} receipt={receipt ?? null} split={split} onSplit={setSplit} />
@@ -49,7 +49,7 @@ function Allocation({ form, receipt, split, onSplit }: { form: FormInstance<PayF
   const lines = useMemo(() => (account.data?.lines ?? []).map((l) => ({ ...l, owes: round2(l.owes + (receipt?.applied?.find((a) => a.line_id === l.id)?.amount ?? 0)) })).filter((l) => l.owes > 0.005), [account.data, receipt]);
   const auto = useMemo(() => { let left = amount; const out: Record<string, number> = {}; for (const l of lines) { if (left <= 0.005) break; const take = round2(Math.min(left, l.owes)); out[l.id] = take; left = round2(left - take); } return out; }, [lines, amount]);
   if (!member) return null; if (account.error) return <FormError>{errorText(account.error)}</FormError>; if (!account.data) return null;
-  if (!lines.length) return <p className="bl-under">Nothing is owed. The payment is kept as credit.</p>;
+  if (!lines.length) return account.data.no_credit ? <Notice of={[{ tone: 'bad', title: 'No payment can be taken from this member', why: `Nothing is owed. ${account.data.no_credit}` }]} /> : <p className="bl-under">Nothing is owed. The payment is kept as credit.</p>;
   const shown = split ?? auto; const credit = round2(amount - Object.values(shown).reduce((s, v) => s + (v || 0), 0));
   return (
     <Section title="Applied to charges" extra={split ? <Button size="small" type="text" onClick={() => onSplit(null)}>Oldest charge first</Button> : <Button size="small" type="text" onClick={() => onSplit(auto)}>Apply manually</Button>}>
@@ -57,7 +57,7 @@ function Allocation({ form, receipt, split, onSplit }: { form: FormInstance<PayF
         { title: 'Charge', key: 'c', render: (_, l) => <><b>{l.number}</b>{l.opening && <span className="bl-under">Opening balance</span>}</> }, { title: 'Service', key: 's', render: (_, l) => <span className="ss-keep">{formatDate(l.service_date)}</span> }, { title: 'Balance due', key: 'o', align: 'right', render: (_, l) => money(l.owes) },
         { title: 'Applies to', key: 'p', align: 'right', render: (_, l) => (split ? <InputNumber size="small" aria-label={`Amount for ${l.number}`} prefix="$" min={0} max={l.owes} precision={2} value={split[l.id] ?? 0} onChange={(v) => onSplit({ ...split, [l.id]: Number(v ?? 0) })} /> : money(auto[l.id] ?? 0)) },
       ]} />
-      {credit < -0.005 ? <FormError>{money(-credit)} more is applied to charges than was received.</FormError> : credit > 0.005 ? <p className="bl-under">{money(credit)} is kept as credit.</p> : null}
+      {credit < -0.005 ? <FormError>{money(-credit)} more is applied to charges than was received.</FormError> : credit > 0.005 ? (account.data.no_credit ? <FormError>{money(credit)} is more than is owed. {account.data.no_credit}</FormError> : <p className="bl-under">{money(credit)} is kept as credit.</p>) : null}
     </Section>
   );
 }

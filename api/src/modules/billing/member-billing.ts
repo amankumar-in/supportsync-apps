@@ -9,6 +9,7 @@ import { programNameSql } from '../../platform/program-name.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
 import { mine, mineOf } from './access.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -192,6 +193,8 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
     settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, refund_pending: round2(aside?.total ?? 0), balance: round2(owes - unapplied), aging,
     lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0 || l.opening?.write_off_id), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
     can_take: canTake(ctx),
+    // Asked the way a payment asks it: money beyond what is owed would be credit, which a Medi-Cal member cannot have. The screen says so when the member is chosen.
+    no_credit: await whyNotMemberBillable(ctx, { memberId, date: agencyToday(ctx), financialClass: 'self_pay' }).then((why) => (why?.code === 'medi_cal' ? `${why.message} Payments can be applied only to charges the member can be billed for.` : null)),
   };
 }
 

@@ -57,6 +57,8 @@ export interface FieldDef {
   locked?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
   ownControl?: boolean;
+  /** Says what happened to the record afterwards (a status, the last contact, why it was removed): the form for a new one leaves it out, and its default applies. */
+  later?: boolean;
   /** The default is only for a person entering the record, never for one the software makes on their behalf. */
   defaultForPeople?: boolean;
   default?: unknown;
