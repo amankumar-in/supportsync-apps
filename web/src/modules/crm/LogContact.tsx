@@ -34,8 +34,8 @@ function useAround(object: string, record: RecordRow | undefined) {
 export function LogContact({ object, id, dialed, onClose }: { object: string; id: string; /** The number was dialed a moment ago: the call starts now. */ dialed?: boolean; onClose: (saved: boolean) => void }) {
   const { picklist, option } = useMeta(); const { message, modal } = App.useApp(); const invalidate = useInvalidateRecords(); const [form] = Form.useForm<Values>(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<{ text: string; hold: boolean } | null>(null); const [dirty, setDirty] = useState(false);
   const [begun] = useState(() => new Date().toISOString()); const { data: record } = useRecord(object, id); const around = useAround(object, record); const type = Form.useWatch('type', form) ?? 'call';
-  const outcomes = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false && (RESULTS[type]?.includes(o.value) ?? true));
-  useEffect(() => { if (form.getFieldValue('outcome') && !RESULTS[type]?.includes(form.getFieldValue('outcome'))) form.setFieldValue('outcome', undefined); }, [type, form]);
+  const outcomes = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false && (RESULTS[type]?.includes(o.counts_as ?? o.value) ?? true));
+  useEffect(() => { const now = form.getFieldValue('outcome'); if (now && !outcomes.some((o) => o.value === now)) form.setFieldValue('outcome', undefined); }, [type, form]);
   const close = () => (dirty ? modal.confirm({ title: 'Discard this entry?', content: 'It has not been saved.', okText: 'Discard entry', onOk: () => onClose(false) }) : onClose(false));
   const save = async (hold = false) => {
     let v: Values; try { v = await form.validateFields(); } catch { return; }

@@ -10,6 +10,7 @@ import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
+import { picklistOptions } from '../../platform/engine.js';
 import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -80,7 +81,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   const helpers = ctx.can('member_contact.view') ? await query<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>(
     `select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
   const attempts = ctx.can('outreach_attempt.view') ? await query<{ id: string; attempted_at: Date; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>(
-    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception, corrects_id from o_outreach_attempt
+    `select id, attempted_at, method, outcome, outcome_own, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception, corrects_id from o_outreach_attempt
       where agency_id = $1 and member_id = $2 and deleted_at is null order by attempted_at desc limit 25`, [ctx.agency.id, memberId]) : [];
   const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
   const cautions: string[] = [];
@@ -128,6 +129,9 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 5 * 60_000) throw badRequest('The time of the attempt cannot be in the future.');
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
+  // An outcome the agency added is kept under its own name and counts as the built-in one it was added as (COMM-224).
+  const chosen = (await picklistOptions(ctx.agency.id, 'outreach_outcome')).find((o) => o.value === input.outcome);
+  const own = chosen?.counts_as ? input.outcome : null; if (chosen?.counts_as) input = { ...input, outcome: chosen.counts_as };
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
   // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
   const gap = options.system ? null : await consentGap(ctx.agency.id, member, input.method, input.outcome);
@@ -142,7 +146,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (adult === false && basis === 'adult_self') throw fieldError('consent_basis', 'This member is under 18. Choose the law that lets them consent, or who consents for them.');
   if (adult === true && basis === 'minor_self') throw fieldError('consent_basis', 'This member is 18 or older.');
   const attempt = await createRecord(ctx, 'outreach_attempt', {
-    member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, took_place: input.method === 'collateral' ? input.tookPlace ?? null : null, outcome: input.outcome,
+    member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome_own: own, took_place: input.method === 'collateral' ? input.tookPlace ?? null : null, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? (cadence?.spacing ? addDays(dayIn(ctx.agency.timezone, at), cadence.spacing) : null),
     consent_exception: gap ? input.consentException!.trim() : null,
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,

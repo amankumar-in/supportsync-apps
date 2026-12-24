@@ -34,9 +34,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error instanceof Error ? error.message : error); return [] as T[]; }) : []);
 
   if (object === 'episode') {
-    for (const r of await read<Found & { method: string; outcome: string; minutes: number | null }>('outreach_attempt.view',
-      `select t.id, t.attempted_at as at, u.name as by, t.method, t.outcome, t.duration_minutes as minutes from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.attempted_at desc limit 200`))
-      push('outreach_attempt', 'logged a contact', r, `${label('outreach_method', r.method)}: ${label('outreach_outcome', r.outcome)}${r.minutes ? `, ${r.minutes} min` : ''}`, `/o/member/${memberId}`);
+    for (const r of await read<Found & { method: string; outcome: string; outcome_own: string | null; minutes: number | null }>('outreach_attempt.view',
+      `select t.id, t.attempted_at as at, u.name as by, t.method, t.outcome, t.outcome_own, t.duration_minutes as minutes from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.attempted_at desc limit 200`))
+      push('outreach_attempt', 'logged a contact', r, `${label('outreach_method', r.method)}: ${label('outreach_outcome', r.outcome_own ?? r.outcome)}${r.minutes ? `, ${r.minutes} min` : ''}`, `/o/member/${memberId}`);
     // Who the case was given to, from the record's own change log.
     for (const r of await query<Found & { changes: Record<string, { from: unknown; to: unknown }> | null }>(
       `select a.id, a.at, a.user_name as by, a.changes from audit_log a where a.agency_id = $1 and a.object = 'episode' and a.record_id = $2 and a.action = 'update' and (a.changes ? 'care_manager_id' or a.changes ? 'backup_care_manager_id' or a.changes ? 'supervisor_id') order by a.at desc limit 50`, [agency, id])) {
