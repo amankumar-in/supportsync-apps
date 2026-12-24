@@ -37,13 +37,13 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
   const outside = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); return Boolean((first && key < first) || (last && key > last)); };
   const todayOpen = !outside(agencyNow(tz).startOf('day'));
   // A moment that may not lie ahead: the hours and minutes after this one are not offered today.
-  const clock = showTime && max === 'today' ? (d: Dayjs | null) => { const at = agencyNow(tz); if (!d || !d.isSame(at, 'day')) return {}; const after = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i); return { disabledHours: () => after(at.hour() + 1, 24), disabledMinutes: (h: number) => (h === at.hour() ? after(at.minute() + 1, 60) : []) }; } : undefined;
+  const hours = showTime && max === 'today' ? (d: Dayjs | null) => { const at = agencyNow(tz); if (!d || !d.isSame(at, 'day')) return {}; const after = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i); return { disabledHours: () => after(at.hour() + 1, 24), disabledMinutes: (h: number) => (h === at.hour() ? after(at.minute() + 1, 60) : []) }; } : undefined;
   const words = (d: Dayjs) => { const key = d.format('YYYY-MM-DD'); const what = named ?? label ?? 'Date'; if (last && key > last) return max === 'today' ? `${what} can’t be in the future.` : `${what} can’t be after ${formatDate(last)}.`; if (first && key < first) return min === 'today' ? `${what} can’t be in the past.` : `${what} can’t be before ${formatDate(first)}.`; return null; };
   return (
     <DatePicker
       id={id}
       disabled={disabled} autoFocus={open} defaultOpen={open}
-      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={clock} refusal={words} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
+      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={hours} refusal={words} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}

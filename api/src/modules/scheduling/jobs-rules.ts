@@ -13,7 +13,7 @@ export interface ResolvedReminder extends Reminder { audience: 'staff' | 'member
  */
 export function resolveReminders(row: ReminderEntry, calendar: ReminderCalendar | undefined, typeReminders: Reminder[] | null | undefined, agencyMemberReminders: Reminder[]): ResolvedReminder[] {
   const withMember = row.kind === 'appointment' && Boolean(row.member_id);
-  const audienceOf = (r: Reminder): 'staff' | 'member' => r.audience ?? (r.channel === 'in_app' ? 'staff' : r.channel === 'sms' ? 'member' : withMember ? 'member' : 'staff');
+  const audienceOf = (r: Reminder): 'staff' | 'member' => r.audience ?? (r.channel === 'in_app' ? 'staff' : r.channel === 'sms' || r.channel === 'call' ? 'member' : withMember ? 'member' : 'staff');
   let list: Reminder[];
   if (row.reminders?.length || row.use_default_reminders === false) list = row.reminders ?? [];
   else {
@@ -25,7 +25,7 @@ export function resolveReminders(row: ReminderEntry, calendar: ReminderCalendar 
   for (const r of list) {
     const audience = audienceOf(r);
     if (audience === 'member' && (!withMember || r.channel === 'in_app')) continue;
-    if (audience === 'staff' && r.channel === 'sms') continue;
+    if (audience === 'staff' && (r.channel === 'sms' || r.channel === 'call')) continue;
     if (!out.some((x) => x.minutes === r.minutes && x.channel === r.channel && x.audience === audience)) out.push({ minutes: r.minutes, channel: r.channel, audience });
   }
   return out;

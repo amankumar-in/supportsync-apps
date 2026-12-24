@@ -18,7 +18,7 @@ export interface Attendee {
   proposed_start?: string; proposed_end?: string;
   responded_at?: string;
 }
-export interface Reminder { minutes: number; channel: 'in_app' | 'email' | 'sms'; audience?: 'staff' | 'member' }
+export interface Reminder { minutes: number; /** "call": a voice call to the member, offered once the phone service is connected (voice.ts). */ channel: 'in_app' | 'email' | 'sms' | 'call'; audience?: 'staff' | 'member' }
 export type InviteStatus = 'invited' | 'delivered' | 'accepted' | 'declined' | 'undeliverable' | 'no_reply';
 export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlisted' | 'removed'; attendance: string | null; attendance_note?: string; note_id?: string; added_at: string;
   /** How the agency knows this person took part, when it asks for that. */
@@ -74,7 +74,7 @@ export function normalizeReminders(raw: unknown): Reminder[] {
     const minutes = Number(item?.minutes);
     const channel = item?.channel;
     if (!Number.isFinite(minutes) || minutes < 0 || minutes > 40320) throw badRequest('A reminder can be set from 0 minutes to 4 weeks before the event.');
-    if (channel !== 'in_app' && channel !== 'email' && channel !== 'sms') throw badRequest('Choose how each reminder is sent: in the app, by email or by text message.');
+    if (channel !== 'in_app' && channel !== 'email' && channel !== 'sms' && channel !== 'call') throw badRequest('Choose how each reminder is sent: in the app, by email, by text message or by voice call.');
     const audience = item.audience === 'member' || item.audience === 'staff' ? item.audience : undefined;
     if (!out.some((r) => r.minutes === minutes && r.channel === channel && r.audience === audience)) out.push({ minutes: Math.round(minutes), channel, ...(audience ? { audience } : {}) });
   }

@@ -34,6 +34,7 @@ export const specialPermissions = [
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },
   { key: 'scheduling.override_conflicts', group: 'Scheduling', label: 'Book over a conflict (double booking, time off, outside working hours) after giving a reason' },
   { key: 'scheduling.override_authorization', group: 'Scheduling', label: 'Book past an authorization’s dates or units after giving a reason' },
+  { key: 'scheduling.view_others', group: 'Scheduling', label: 'See the details of other people’s appointments, not only that the time is taken' },
   { key: 'scheduling.reschedule', group: 'Scheduling', label: 'Move appointments to another time, staff member or room' },
   { key: 'scheduling.cancel', group: 'Scheduling', label: 'Cancel appointments' },
   { key: 'scheduling.manage_others', group: 'Scheduling', label: 'Manage other people’s calendars, working hours and time off' },

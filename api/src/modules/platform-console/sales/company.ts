@@ -9,6 +9,7 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest } from '../../../lib/errors.js';
 import { createRecord, getRecord, invalidateAgencySetup, onRecordEvent, updateRecord } from '../../../platform/engine.js';
+import { across } from '../../../db/scope.js';
 import type { PicklistOption } from '../../../platform/types.js';
 import { getPicklist } from '../../../platform/registry.js';
 import { knownPerson, onlyMissing, takeInquiry } from '../../crm/inquiries.js';
@@ -279,7 +280,8 @@ onRecordEvent(async ({ type, object, record, changes, ctx }) => {
   if (type !== 'updated' || !isCompany(ctx.agency)) return;
   if (object === 'opportunity' && changes.result?.to === 'won' && record.pipeline === NEW) {
     await planSale(ctx, record);
-    await openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name });
+    // The requests are the console's list, which an agency's own request cannot write: the sales way, as for a demo request.
+    await across('sales', () => openRequest('agency', { opportunityId: record.id }, { id: ctx.user.id, name: ctx.user.name }));
   }
   if (object === 'calendar_event' && changes.status && record.opportunity_id) {
     const id = String(record.opportunity_id);

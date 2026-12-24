@@ -724,7 +724,9 @@ export async function renderFor(agency: AgencyRow, templates: TemplateRow[], tem
   const { template, usedFallback } = pickVariant(templates, templateId, person?.language, settings.defaultLanguage);
   if (!template) throw badRequest('That template no longer exists.');
   const member = person?.kind === 'helper' && person.memberName ? { firstName: person.memberName.split(' ')[0] ?? '', lastName: person.memberName.split(' ').slice(1).join(' '), name: person.memberName } : null;
-  const data = { ...more, ...mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member }) };
+  const own = mergeData(person, { agency: { name: settings.displayName, phone: settings.helpPhone }, me, link: settings.secureLink, member });
+  // The links of a particular appointment stand beside the member website's own.
+  const data = { ...more, ...own, link: { ...(more as { link?: Record<string, unknown> } | undefined)?.link, ...own.link } };
   const body = renderTemplate(template.body, data);
   const subject = template.subject ? renderTemplate(template.subject, data) : null;
   return { template, usedFallback, body: body.text, subject: subject?.text ?? null, missing: [...new Set([...body.missing, ...(subject?.missing ?? [])])] };

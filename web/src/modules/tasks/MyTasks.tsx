@@ -15,6 +15,7 @@ import { BulkBar } from './BulkBar';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
 import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
+import { useTaskCovers } from './TaskCover';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow } from './taskUtils';
 
@@ -56,6 +57,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   // The row under which a new one is being written (Enter).
   const [below, setBelow] = useState<string | null>(null);
   const today = board.data?.today ?? agencyToday();
+  const cover = useTaskCovers(layout === 'board' ? (tasks.data?.records ?? []).map((t) => String(t.id)) : []);
   const fields = groupFields(object('task')?.fields ?? []);
   const added = fields.find((f) => f.value === sort)?.field;
   const inOrder: (a: TaskRow, b: TaskRow) => number = sort === 'manual' ? compareTasks : added ? byOwn(added, (list, value) => option(list, value)?.label ?? value) : sorters[sort as keyof typeof sorters] ?? compareTasks;
@@ -200,6 +202,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
               <div className="tk-col-head"><Typography.Text strong>{s.name}</Typography.Text><span className="tk-col-count">{list.length}</span></div>
               {list.map((t) => (
                 <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
+                  {cover(t.id)}
                   <div className="tk-card-top"><button type="button" className="tk-card-title" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
                   <div className="tk-meta">
                     {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'tk-overdue' : undefined}><CalendarOutlined /> {dayjs(t.due_date).format('MMM D')}</span>}

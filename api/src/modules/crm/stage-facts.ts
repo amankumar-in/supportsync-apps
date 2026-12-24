@@ -9,6 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, picklistOptions, resolveObject, visibleIds } from '../../platform/engine.js';
+import { coversOf } from '../tasks/cover.js';
 import { tableOf } from '../../platform/ddl.js';
 import { stageCategory } from '../../platform/stages.js';
 import { movesOf } from '../../platform/stage-moves.js';
@@ -28,7 +29,7 @@ export async function stageHistory(ctx: Ctx, object: string, id: string) {
   return { steps: points.map((p, i) => ({ stage: p.stage, from: p.at.toISOString(), until: points[i + 1]?.at.toISOString() ?? null, days: days(p.at, points[i + 1]?.at ?? now()), by: p.by })).reverse() };
 }
 
-export interface CardFacts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; /** A new lead that nobody answered in time. */ late?: boolean }
+export interface CardFacts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; /** A new lead that nobody answered in time. */ late?: boolean; /** The picture a person chose for a task's card. */ cover?: string | null }
 export async function boardFacts(ctx: Ctx, object: string, asked: string[]): Promise<Record<string, CardFacts>> {
   const def = (await resolveObject(ctx.agency.id, object)); const base = def.base; const link = base.related?.find((r) => r.object === 'task')?.field;
   if (!base.stageField) return {};
@@ -41,9 +42,10 @@ export async function boardFacts(ctx: Ctx, object: string, asked: string[]): Pro
   const taskArgs: unknown[] = [ctx.agency.id, ids];
   const next = link && ctx.can('task.view') ? await query<{ record: string; subject: string; due: string | null }>(
     `select distinct on (k."${link}") k."${link}" as record, k.subject, to_char(k.due_date, 'YYYY-MM-DD') as due from o_task k where k.agency_id = $1 and k."${link}" = any($2::uuid[]) and k.deleted_at is null and k.status not in ('done', 'cancelled') and ${taskSeenSql(ctx, 'k', (v) => `$${taskArgs.push(v)}`)} order by k."${link}", k.due_date nulls last`, taskArgs) : [];
+  const covers = object === 'task' ? await coversOf(ctx, ids) : new Map<string, string>();
   return Object.fromEntries(rows.map((r) => {
     const stage = stages.find((s) => s.value === r.stage); const since = r.moved ?? r.created_at; const touched = [r.last, since].filter((d): d is Date => Boolean(d)).sort((a, b) => b.getTime() - a.getTime())[0]!;
     const quiet = days(touched, now()); const n = next.find((x) => x.record === r.id);
-    return [r.id, { last: r.last ? dayOfValue(ctx.agency.timezone, r.last) : null, next: n ? { subject: n.subject, on: n.due, overdue: Boolean(n.due && n.due < today) } : null, days_in_stage: days(since, now()), quiet_days: quiet, stale: Boolean(stage?.stale_days && stageCategory(stage) === 'open' && quiet >= stage.stale_days), ...(late?.has(r.id) ? { late: true } : {}) }];
+    return [r.id, { cover: covers.get(r.id) ?? null, last: r.last ? dayOfValue(ctx.agency.timezone, r.last) : null, next: n ? { subject: n.subject, on: n.due, overdue: Boolean(n.due && n.due < today) } : null, days_in_stage: days(since, now()), quiet_days: quiet, stale: Boolean(stage?.stale_days && stageCategory(stage) === 'open' && quiet >= stage.stale_days), ...(late?.has(r.id) ? { late: true } : {}) }];
   }));
 }

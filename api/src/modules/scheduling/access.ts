@@ -45,7 +45,11 @@ export function calendarLevel(ctx: Ctx, calendar: CalendarRow): Level {
     if (share.user_id === ctx.user.id || (share.team_id && share.team_id === ctx.membership.team_id)) level = higher(level, asLevel(share.level));
   }
   // The agency-wide setting applies to people whose role includes the calendar at all.
-  if (ctx.can('calendar_event.view')) level = higher(level, calendar.type === 'holiday' ? 'details' : asLevel(calendar.agency_access ?? 'details'));
+  if (ctx.can('calendar_event.view')) {
+    const shared = asLevel(calendar.agency_access ?? 'details');
+    // Without the right to see others' details, what the agency shares by default is only that the time is taken (SCHD-248).
+    level = higher(level, calendar.type === 'holiday' ? 'details' : shared === 'details' && !ctx.can('scheduling.view_others') ? 'free_busy' : shared);
+  }
   if (calendar.type === 'team' && calendar.team_id && calendar.team_id === ctx.membership.team_id) level = higher(level, 'edit');
   if (isScheduler(ctx) && calendar.type !== 'external') level = higher(level, 'details');
   return level;
@@ -168,7 +172,7 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
     ...(view ? [`(c.type <> 'holiday' and coalesce(c.agency_access, 'details') = 'edit')`] : []),
     ...(team ? [`(c.type = 'team' and c.team_id = ${team})`] : []),
   ].join(' or ');
-  const details = [shareIs(['details']), ...(view ? [`(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
+  const details = [shareIs(['details']), ...(view ? [ctx.can('scheduling.view_others') ? `(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')` : `c.type = 'holiday'`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
   const any = [shareIs(null), ...(view ? [`coalesce(c.agency_access, 'details') <> 'none'`] : [])].join(' or ');
   const involved = `t.organizer_id = ${me} or t.staff_id = ${me} or t.created_by = ${me} or (jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`;
   const open = ctx.can('dv.roster') ? 'true' : `coalesce(t.group_service, '') not in (${DV.map((s) => `'${s}'`).join(', ')})`;

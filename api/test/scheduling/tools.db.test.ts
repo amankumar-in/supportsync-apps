@@ -53,6 +53,16 @@ describe.skipIf(!url)('calendar tools', () => {
     await expect(run(ben, 'delete_schedule_set', { id: own.set.id })).rejects.toThrow(); await run(ana, 'delete_schedule_set', { id: own.set.id }); expect(await names(ana)).toHaveLength(1);
   });
 
+  it('shows colleagues’ appointments only as busy to a role without the right to see their details (SCHD-248)', async () => {
+    const access = await import('../../src/modules/scheduling/access.js');
+    const cal = await access.ensurePersonalCalendar(ana);
+    expect(access.calendarLevel(ben, cal)).toBe('details');
+    const without = new Set([...ben.permissions!].filter((p) => p !== 'scheduling.view_others'));
+    const limited = { ...ben, can: (p: string) => without.has(p), permissions: without } as Ctx;
+    expect(access.calendarLevel(limited, cal)).toBe('free_busy');
+    expect(access.calendarLevel(ana, cal)).toBe('manage');
+  });
+
   it('previews a spreadsheet, says what is wrong with a row, and updates on a second import', async () => {
     const cal = (await make('calendar', { name: 'ZZTEST Import', type: 'team', owner_id: ana.user.id, agency_access: 'edit' })).id;
     const text = 'Subject,Start Date,Start Time,End Date,End Time,All Day Event,Location\r\nStaff meeting,5/10/2027,9:00 AM,5/10/2027,10:30 AM,False,"Room 1, upstairs"\r\nOffice closed,2027-05-31,,2027-05-31,,True,\r\nBad one,13/40/2027,9:00 AM,,,,\r\nBackwards,5/11/2027,2:00 PM,5/11/2027,1:00 PM,,\r\n';

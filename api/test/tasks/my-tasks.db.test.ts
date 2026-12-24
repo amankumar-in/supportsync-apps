@@ -127,4 +127,21 @@ describe.skipIf(!url)('my tasks, queues and To Do setup', () => {
     await expect(engine.updateRecord(ana, 'task', task.id, { status_detail: 'nope' })).rejects.toThrow(/not in the agency/);
     await expect(engine.createRecord(ana, 'task', { subject: 'Zztest call', type: 'call', assignee_id: ana.user.id })).rejects.toThrow(/linked to a member/);
   });
+
+  it('puts a picture on a task card only when a person chooses one of the task’s own pictures (TASK-042)', async () => {
+    const named = await import('../../src/platform/actions.js'); await import('../../src/modules/crm/stage-facts.js');
+    const run = <T = any>(name: string, input: Record<string, unknown>) => named.runAction(ana, name, input) as Promise<T>;
+    const task = (await engine.createRecord(ana, 'task', { subject: 'Check the ramp', assignee_id: ana.user.id })).id as string;
+    const other = (await engine.createRecord(ana, 'task', { subject: 'Something else', assignee_id: ana.user.id })).id as string;
+    const { createDocumentFromBuffer } = await import('../../src/modules/documents/files.js');
+    const file = async (name: string, mime: string, on: string) => (await createDocumentFromBuffer(ana, Buffer.from(`ZZTEST ${name}`), { name, mime, links: [{ object: 'task', recordId: on }] })).id;
+    const photo = await file('ramp.png', 'image/png', task); await file('letter.pdf', 'application/pdf', task); const elsewhere = await file('other.png', 'image/png', other);
+    const card = async () => (await run<{ cards: Record<string, { cover: string | null }> }>('get_board_facts', { object: 'task', record_ids: [task] })).cards[task]!.cover;
+    expect(await card()).toBeNull();
+    expect(await run('list_task_pictures', { task_id: task })).toEqual({ pictures: [{ id: photo, name: 'ramp.png' }], chosen: null });
+    await expect(run('set_task_cover', { task_id: task, document_id: elsewhere })).rejects.toMatchObject({ fields: [{ path: 'document_id' }] });
+    await run('set_task_cover', { task_id: task, document_id: photo }); expect(await card()).toBe(photo);
+    await run('set_task_cover', { task_id: task, document_id: null }); expect(await card()).toBeNull();
+  });
+
 });

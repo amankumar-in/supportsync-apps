@@ -181,6 +181,12 @@ async function create(): Promise<void> {
     await query(`insert into calendar_startup_step (key, agency_id) values ('split_scheduling_permissions', $1) on conflict do nothing`, [agency.id]);
   }
 
+  // Seeing what colleagues have on their calendars became a right of its own: every role with the calendar keeps it, once.
+  for (const agency of await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from calendar_startup_step s where s.key = 'view_others_permission' and s.agency_id = a.id)`)) {
+    await query(`update role set permissions = (select array_agg(distinct p) from unnest(permissions || array['scheduling.view_others']) p), updated_at = $2 where agency_id = $1 and 'calendar_event.view' = any(permissions)`, [agency.id, now()]);
+    await query(`insert into calendar_startup_step (key, agency_id) values ('view_others_permission', $1) on conflict do nothing`, [agency.id]);
+  }
+
   // Indexes for range queries on the events table. The table itself is created by the record engine.
   const [exists] = await query(`select to_regclass('o_calendar_event') as t`);
   if (exists?.t) {

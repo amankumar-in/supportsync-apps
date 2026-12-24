@@ -3,6 +3,7 @@
 // evidence) finishes the task and moves the member's workflow on.
 import { Presence } from '../../platform/Presence';
 import { TaskWait } from './TaskWait';
+import { TaskCover } from './TaskCover';
 import { DateInput } from '../../platform/FieldInput';
 import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, PrinterOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -120,6 +121,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     const own = (setup.data?.statuses ?? []).filter((x) => x.category === o.value && (x.active || x.key === t?.status_detail));
     return own.length ? { label: o.label, options: [{ value: o.value, label: o.label }, ...own.map((x) => ({ value: `detail:${x.key}`, label: x.label }))] } : { value: o.value, label: o.label };
   });
+  const [covering, setCovering] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const changeStatus = (v: string) => {
@@ -176,6 +178,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const menu = t ? [
     { key: 'link', icon: <LinkOutlined />, label: 'Copy link' },
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print task' }] : []),
+    ...(editable ? [{ key: 'cover', icon: <Icon name="file" />, label: 'Card picture' }] : []),
     ...(t.member_id && can('member.edit') ? [{ key: 'ask', icon: <Icon name="inbox" />, label: <Link to={`/o/member/${t.member_id}?tab=member-app&ask=${t.id}`}>Ask the member</Link> }] : []),
     ...(can('task.create') && !fromWorkflow ? [{ key: 'copy', icon: <Icon name="copy" />, label: 'Copy task' }] : []),
     ...(editable && can('task.delete') && !fromWorkflow ? [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete task', danger: true }] : []),
@@ -186,7 +189,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
+          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (done || fromWorkflow || can('task.complete')) && (
@@ -356,6 +359,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
       {stepOpen && step.data?.stepId && (
         <StepDrawer stepId={step.data.stepId} onClose={() => { setStepOpen(false); void task.refetch().then((r) => { if (inRun && r.data?.status === 'done') next(true); }); void client.invalidateQueries({ queryKey: ['records', 'task'] }); onChanged(); }} actions={stepActions} canEdit={step.data.subject ? can(`${step.data.subject.object}.edit`) : false} recordLink={step.data.subject ? { to: recordPath(step.data.subject.object, step.data.subject.id), label: 'Open case' } : undefined} />
       )}
+      {covering && t && <TaskCover taskId={String(t.id)} onClose={() => setCovering(false)} />}
       {copying && t && <CopyTask task={t} onClose={() => setCopying(false)} onCopied={(ids) => { setCopying(false); onChanged(); if (ids.length === 1) onOpenTask(ids[0]!); }} />}
       {/* The step's Complete, Skip and Hand over dialogs. */}
       {stepActions.element}

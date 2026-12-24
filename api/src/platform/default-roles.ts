@@ -65,6 +65,8 @@ export const roleTemplates: RoleTemplate[] = [
 ];
 // Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
 for (const role of roleTemplates) if (!['billing_specialist', 'executive_director', 'grants_manager'].includes(role.key) && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+// A role that works with the calendar sees what colleagues have on it; an agency takes the right away to show only busy times (SCHD-248).
+for (const role of roleTemplates) if (role.groups.scheduling !== 'none') role.special.push('scheduling.view_others');
 
 
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep

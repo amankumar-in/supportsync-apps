@@ -18,8 +18,9 @@ import { Nothing } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { FieldValue, recordPath } from './FieldValue';
 import { useStageMove, useStages } from './useStageMove';
+import { API_URL } from '../config';
 
-interface Facts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; late?: boolean }
+interface Facts { cover?: string | null; last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; late?: boolean }
 const NONE = '__none';
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
 
@@ -28,6 +29,7 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
   const owner = meta.people.find((p) => p.id === record.owner_id); const { role: _role, tabIndex: _tab, ...rest } = attributes;
   return (
     <article ref={setNodeRef} {...listeners} {...rest} className={['bd-card', isDragging && 'is-moving', ghost && 'is-ghost'].filter(Boolean).join(' ')}>
+      {facts?.cover && <img className="bd-cover" src={`${API_URL}/api/documents/${facts.cover}/content`} alt="" loading="lazy" draggable={false} />}
       <header>
         <Link to={recordPath(def.key, record.id)} draggable={false}>{record._name || 'Untitled'}</Link>
         {canEdit && moves.length > 0 && <Dropdown trigger={['click']} menu={{ items: [{ key: 'to', type: 'group', label: 'Move to', children: moves.map((o) => ({ key: o.value, label: o.label, onClick: () => onMove(o) })) }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`Move ${record._name ?? 'record'}`} onPointerDown={(e) => e.stopPropagation()} /></Dropdown>}

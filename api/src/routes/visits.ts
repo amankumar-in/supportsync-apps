@@ -24,6 +24,7 @@ import { processorProblem } from '../modules/platform-console/processors.js';
 import * as share from '../modules/visits/share.js';
 import * as more from '../modules/visits/scribe-more.js';
 import * as visits from '../modules/visits/service.js';
+import { hearReminder } from '../modules/scheduling/voice.js';
 
 const id = z.object({ id: z.string().uuid() });
 const room = z.object({ room: z.string().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/) });
@@ -41,6 +42,12 @@ function limit(request: FastifyRequest, bucket: string, max: number, windowMs: n
 async function callHooks(app: FastifyInstance) {
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_request, body, done) => done(null, body));
+  // The person who answered a reminder call pressed a key (SCHD-190).
+  app.post<{ Params: { id: string } }>('/api/public/voice-reminder/:id/hear', async (request, reply) => {
+    const params = Object.fromEntries(new URLSearchParams(String(request.body ?? '')));
+    if (!validTwilioSignature(process.env.TWILIO_AUTH_TOKEN, String(request.headers['x-twilio-signature'] ?? ''), `${publicApiUrl()}${request.url}`, params)) return reply.code(403).send({ code: 'bad_signature', message: 'This request was not signed by the phone service.' });
+    return reply.header('content-type', 'text/xml').send(await hearReminder(request.params.id, params.Digits ?? ''));
+  });
   // A call to the agency's number, to join a video visit by phone (TELE-012).
   for (const step of ['answer', 'pin', 'agree/:id', 'guest/:id', 'line/:id'] as const) {
     app.post<{ Params: { id?: string } }>(`/api/public/visit-dial/${step}`, async (request, reply) => {

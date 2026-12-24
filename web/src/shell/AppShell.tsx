@@ -50,7 +50,6 @@ import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar, FileBar } from './BulkBar';
 import { PausedServices } from './Paused';
 import { TemplateApprovals } from './TemplateApproval';
-import { BulkBar } from './BulkBar';
 import { FixFirst } from './FixFirst';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
