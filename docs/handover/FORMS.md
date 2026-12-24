@@ -9,13 +9,34 @@ Branch `area/forms`, 23 December 2026. Requirements: `docs/requirements/09` (FOR
 - **Signing and consents:** link, in person, on paper, verbal, during a video visit, several signers, English and Spanish.
 - **Who signs:** one function, `basisOf` in `documents/who-signs.ts`. The ages and their sources stand only in `documents/minor-rules.ts`. The basis is kept with each signature and never changes.
 
-## Left, in this order
-1. Join `area/members` and connect its fields: `emancipated_basis` and `emancipated_on` in `emancipatedOf` (`documents/basis.ts`; a parent then stops counting in `authorityFor`), `outside_safety_hold` (same name in `who-signs.ts`; add it to the queries that feed `helperProblem`), `authority_document_id` in the words of the basis. Until then nobody is emancipated and nobody is outside a hold.
-2. Put `ConsentBasisPanel` (`web/src/modules/consents/ConsentBasis.tsx`, takes `memberId`) on the case page.
-3. Member website, `portal/wired.ts`, `listForms`: hide forms marked sensitive from helpers; Spanish titles for Spanish readers.
-4. `ResponsePage.tsx`: show "Confirmed by the member" from `carried.confirmed`; no "Not signed" on a form without a signature; ask for verifying once.
-5. PDF viewer with page thumbnails and search (FORM-166): written on branch `area/forms-pdf-reader`, types clean, never run. It needs a look, tests (above all the right to `GET /api/documents/:id/text`), and then its use in the member website, where the preview is blank on many phones (`portal/documents.tsx`).
-6. Signing: replace the document of a sent request (FORM-224), "must read before signing" (FORM-200), fields that share one value (FORM-198).
+## State on 24 December 2026, branch `area/member-website`
+Forms work moved to a new builder here. 69 FORM rows are still partial or missing in the tracker (FORM-023 and 168 missing, the rest partial). Types pass on every commit.
+
+### Built, not yet looked at on screen
+- PDF reader with pages, thumbnails and search (FORM-166): looked at on web and phone with a text file. Not seen: tablet thumbnails, a scanned file.
+- "Replace the file" on a signature request (FORM-224): tested on the server, dialog never opened.
+- "Everyone on the call agreed to the recording" in the verbal consent dialog and the consent wizard (FORM-219).
+- Inbox, "To-do for the member": the new choices Fill in a form and Sign a document (COMM-106).
+- Plan forms: finalize checklist and preview (FORM-139), stage filter on the case's Forms tab (FORM-133), "Manual (level 0)" over the steps of a form worked by hand.
+- Password link shown instead of an email while email is held (Users, and the console's agency page).
+
+### Built, not yet tested
+- The referrer's three boxes on the CenCal ECM form (MEMB-098): not run against a filled form.
+- FORM-208 was judged met by reading the code; the parent's to-do list was not opened.
+- No copy review, no full test run, no whole-app lint since these changes.
+
+### Not started
+FORM-011, 018, 023, 043, 048, 056, 057, 061, 064, 065, 074 (task for the forms steward), 075 to 078, 103, 104, 110 to 115, 120, 124 to 128, 134 to 138, 143 (no virus scanner), 152, 160, 163 (an upload link does not carry the request), 168 (out of scope), 173, 174, 176, 178, 179, 180, 184, 187, 191 to 197, 202, 203, 218, 221, 222, 225, 228, 231, 232, 235, 243, 247, 256 to 259. FORM-144 and 147 look already met: check them and record it. Each row's note in `docs/requirements/tracker.csv` says what is there.
+
+### Also open
+- `members` fields: emancipation is now connected (`emancipatedOf` in `documents/who-signs.ts`). Still not connected: `outside_safety_hold` is not selected by the queries that feed `helperProblem`, and `authority_document_id` is not in the words of the basis.
+- `ResponsePage.tsx`: show "Confirmed by the member" from `carried.confirmed`; ask for verifying once.
+- The member website's own preview is still blank on many phones for some files (`portal/documents.tsx`, `portal/pdf.tsx`).
+
+### Traps
+- A screen or query that builds `MemberFacts` must select `emancipated_basis` and `emancipated_on`, or an emancipated minor is treated as a child.
+- A new staff route must be listed in the assistant's catalog; then `npm run assistant:inputs` in `api`, and `test/assistant/catalog.test.ts` holds the list of skipped routes.
+- `AiWords`, reader bars and other things drawn over the preview must use the product's color names: antd variables are not defined there.
 
 ## Faults and risks known
 - A member's own permission from 12 to 17 (new, `consents/send.ts`, `test/consents/own-permission.db.test.ts`): it isn't renewed by itself (it ends after a year or at 18), "Record paper consent" doesn't offer it (use Send consents, On paper), and under a safety hold it can't be given yet. The helper's view in the member website follows from tested rules but wasn't opened in a browser. **Check before real use: records requests and exports don't treat this consent as hidden from a parent yet.**
