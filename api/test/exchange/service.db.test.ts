@@ -385,12 +385,13 @@ describe.skipIf(!url)('plan data files with a database', () => {
   });
 
   it('after the plan confirms its layout the file is made again, round-trips cleanly, and is sent exactly once', async () => {
-    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: '' })).rejects.toThrow();
+    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: '', cites: 'ZZTEST' })).rejects.toThrow();
+    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email' })).rejects.toThrow(/Attach what the plan sent/);
     // The proposed member identity columns must be agreed with the plan before its setup can be confirmed.
-    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email' })).rejects.toThrow(/not marked as agreed/);
+    await expect(profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email', cites: 'ZZTEST letter' })).rejects.toThrow(/not marked as agreed/);
     const rtfSpec = profiles.toProfile(profile).files.ECM_RTF!;
-    profile = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...rtfSpec, extraColumns: (rtfSpec.extraColumns ?? []).map((x) => ({ ...x, mutuallyAgreed: true, agreementRef: 'ZZTEST: agreed by email 02/20/2026' })) } } });
-    profile = await profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email from the plan’s ECM data team, 02/20/2026' });
+    profile = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...rtfSpec, extraColumns: (rtfSpec.extraColumns ?? []).map((x) => ({ ...x, mutuallyAgreed: true, agreementRef: 'ZZTEST: agreed by email 02/20/2026' })) } }, reason: 'ZZTEST: agreed columns' });
+    profile = await profiles.confirmProfile(ctx, profile.id, { confirmationRef: 'ZZTEST: email from the plan’s ECM data team, 02/20/2026', cites: 'ZZTEST template of 02/20/2026' });
     const made = await outbound.generateOutbound(ctx, rtfId);
     expect(made.practice).toBe(false);
     expect(String(made.file_name)).toMatch(/^PRTF_/);
@@ -484,7 +485,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
 
   it('changing a confirmed setup marks it not confirmed again', async () => {
     const files = profiles.toProfile(profile).files;
-    const saved = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...files.ECM_RTF, dateFormat: 'YYYYMMDD' } } });
+    const saved = await profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...files.ECM_RTF, dateFormat: 'YYYYMMDD' } }, reason: 'ZZTEST: new date style' });
     expect(saved).toMatchObject({ status: 'not_confirmed', confirmation_ref: null });
     await expect(profiles.updateProfile(ctx, profile.id, { files: { ECM_RTF: { ...files.ECM_RTF, order: ['ECM_RTF.T5.01'] } } })).rejects.toThrow(/may not drop/);
   });

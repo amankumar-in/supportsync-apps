@@ -21,9 +21,9 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { findDuplicates } from '../../routes/crm.js';
-import { readPlanFile, statewideToIso } from './packaging.js';
-import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
-import { codeMeaning, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { packagingOf, readPlanFile, recognizeName, statewideToIso, type Profile } from './packaging.js';
+import { editionToday, isPractice, NOT_CONFIRMED_WARNING, profileWith, requireProfile } from './profiles.js';
+import { codeMeaning, col, columnsOf, FILE_NAMES, type FileKind } from './schema.js';
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
 import { keepFile } from './store.js';
 import { applyPlanClinical, isNothing, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
@@ -110,7 +110,7 @@ const ROUTINE_CHANGE = new Set([M('ECM Member Record: New/Continuing/Returned/Te
  * name (a weekly name carries _W_ where the monthly carries _M_); a second file for a period that already has a full
  * list. Only a full list is compared for members who left. Staff can correct it on the file afterwards.
  */
-async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string, rows: Row[]): Promise<{ scope: 'full' | 'additions'; why: string }> {
+async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null, payerId: string, rows: Row[], profile: Profile): Promise<{ scope: 'full' | 'additions'; why: string }> {
   if (input.kind !== 'MIF') return { scope: 'full', why: '' };
   if (input.scope) return { scope: input.scope, why: 'Chosen when the file was received.' };
   const [anyFull] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and payer_id = $2 and kind = 'MIF' and direction = 'inbound' and status = 'applied' and deleted_at is null and coalesce(scope, 'full') = 'full' limit 1`, [ctx.agency.id, payerId]);
@@ -133,6 +133,7 @@ async function scopeOf(ctx: Ctx, input: ReceiveInput, periodStart: string | null
     if (current >= 4 && rows.length < current / 2) return { scope: 'additions', why: `It lists ${count(rows.length, 'member')} against ${current} on the plan's current list, so it lists only additions.` };
     if (rows.length && continuing === 0) return { scope: 'additions', why: 'No member in the file is marked Continuing, so it lists only additions.' };
   }
+  const named = recognizeName(profile, input.fileName); if (named?.kind === input.kind && named.cadence?.scope) return { scope: named.cadence.scope, why: `The file name is the one of “${named.cadence.label || 'this file'}” in the plan’s setup.` };
   if (/_W_/i.test(input.fileName)) return { scope: 'additions', why: 'The file name marks it as a weekly file (_W_).' };
   if (/_M_/i.test(input.fileName)) return { scope: 'full', why: 'The file name marks it as the monthly file (_M_).' };
   if (!periodStart) return { scope: 'full', why: 'Nothing in the file says it is partial.' };
@@ -187,7 +188,7 @@ export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ f
 async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
   const payer = await getRecord(ctx, 'payer', input.payerId, { system: true });
   const profileRecord = await requireProfile(ctx, input.payerId, input.profileId);
-  const profile = toProfile(profileRecord);
+  const edition = editionToday(ctx, input.kind); const profile = profileWith(profileRecord, input.kind, edition);
   const kept = await keepFile(ctx.agency.id, input.data);
 
   // The same bytes for the same plan and kind of file are the same file: nothing new is created.
@@ -201,7 +202,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
   }
 
   const base = {
-    kind: input.kind, direction: 'inbound', payer_id: payer.id, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: profile.status !== 'confirmed',
+    kind: input.kind, direction: 'inbound', payer_id: payer.id, profile_id: profileRecord.id, schema_version: edition, profile_version: Number(profileRecord.version ?? 1), practice: isPractice(profile),
     file_name: input.fileName.slice(0, 240), sha256: kept.sha256, size_bytes: kept.size, source: input.source, remote_path: input.remotePath ?? null, received_by: ctx.user.id, version: 1,
   };
   let mapped;
@@ -214,22 +215,23 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     return { file, duplicate: false };
   }
 
-  const schemaColumns = columnsOf(input.kind);
+  const schemaColumns = columnsOf(input.kind, edition);
   const headerProblems: Array<{ level: 'error' | 'warning'; message: string }> = [];
-  for (const h of mapped.unexpectedHeaders) headerProblems.push({ level: 'warning', message: `The file has a column this plan’s setup does not expect: "${h}". Its values are kept with the file but are not used.` });
+  for (const h of mapped.unexpectedHeaders) headerProblems.push({ level: 'error', message: `The column “${h}” is not in the DHCS list for this file and is not an agreed extra column of this plan. Its values are kept with the file and are not used. Ask the plan, or add the column to the setup when it was agreed.` });
+  if (mapped.encoding === 'windows-1252' && packagingOf(profile, input.kind).encoding !== 'windows-1252') headerProblems.push({ level: 'warning', message: 'The file is not written in UTF-8. It was read as Windows-1252; check names with accents.' });
   for (const h of mapped.missingHeaders) headerProblems.push({ level: 'error', message: `The file is missing the column "${h}".` });
   const identity = IDENTITY[input.kind];
   const identityMissing = [identity.cin, identity.first, identity.last, identity.dob].filter((id) => !mapped.columnsFound.includes(id));
   const blocked = mapped.missingHeaders.length > schemaColumns.length / 2 || identityMissing.length > 0;
   if (blocked) headerProblems.unshift({ level: 'error', message: `This does not look like a ${FILE_NAMES[input.kind].name} in this plan’s layout: ${mapped.missingHeaders.length} of ${schemaColumns.length} expected columns were not found. Check that the right kind of file and plan are chosen, or update the plan’s file setup.` });
 
-  const problems = validateRows(input.kind, mapped.rows);
+  const problems = validateRows(input.kind, mapped.rows, { version: edition });
   const byRow = new Map<number, Problem[]>();
   for (const p of problems) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
 
   const first = mapped.rows[0] ?? {};
   const period = (first[input.kind === 'MIF' ? M('Member Information File Reporting Period') : A('Community Supports Authorization Status File Reporting Period')] ?? '').split('.');
-  const { scope, why: scopeWhy } = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id, mapped.rows);
+  const { scope, why: scopeWhy } = await scopeOf(ctx, input, statewideToIso(period[0]), payer.id, mapped.rows, profile);
 
   // What the plan said last time, to show what is new, gone or different. Each member is compared with the latest row
   // any applied file gave for them; who left is judged only between full lists, and only among rows that were applied.

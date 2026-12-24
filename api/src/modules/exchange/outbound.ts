@@ -22,8 +22,8 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { RecordRow } from '../../platform/types.js';
 import { BEGINS_ON, contactsOf, ecmCases } from './contacts.js';
 import { checkProfile, fileNameFor, isoToStatewide, packagingOf, writePlanFile, type Profile } from './packaging.js';
-import { NOT_CONFIRMED_WARNING, requireProfile, toProfile } from './profiles.js';
-import { codesOf, col, columnsOf, FILE_NAMES, SCHEMA_VERSION, type FileKind } from './schema.js';
+import { editionToday, isPractice, NOT_CONFIRMED_WARNING, profileWith, requireProfile } from './profiles.js';
+import { codesOf, col, columnsOf, FILE_NAMES, type FileKind } from './schema.js';
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
 import { connectionFor, pushFile } from './sftp.js';
 import { keepFile, readKept } from './store.js';
@@ -406,9 +406,9 @@ const effective = (row: { values: Row; overrides?: StoredRow['overrides'] }): Ro
 };
 
 /** The pre-flight check for one row: DHCS's rules, with the reason a value is missing and where to fix it. */
-export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: StoredRow['overrides']; hints: Record<string, Hint>; notes: OutProblem[]; links: Link[] }): OutProblem[] {
+export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: StoredRow['overrides']; hints: Record<string, Hint>; notes: OutProblem[]; links: Link[] }, version?: string | null): OutProblem[] {
   const overridden = new Set(Object.keys(row.overrides ?? {}));
-  const problems: OutProblem[] = validateRows(kind, [effective(row)]).map((p) => {
+  const problems: OutProblem[] = validateRows(kind, [effective(row)], { version }).map((p) => {
     const hint = p.column && !overridden.has(p.column) ? row.hints[p.column] : undefined;
     const missing = p.code === 'required' || p.code === 'conditional';
     if (hint && missing) return { ...p, level: hint.level ?? 'error', message: hint.message, fix: hint.fix === undefined ? row.links[0] ?? null : hint.fix };
@@ -420,15 +420,17 @@ export function checkRow(kind: OutboundKind, row: { values: Row; overrides?: Sto
   return [...unique, ...row.notes.filter((n) => !n.column || !overridden.has(n.column))].map((p) => ({ ...p, row: 0 }));
 }
 
-async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, built: Built[], keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
+async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, version: string, built: Built[], keep: Map<string, { overrides: StoredRow['overrides']; excluded: boolean; excluded_reason: string | null }> = new Map()) {
   await query(`delete from exchange_file_row where file_id = $1`, [fileId]);
-  let index = 0;
+  let index = 0; const known = new Set(columnsOf(kind, version).map((c) => c.id));
   for (const row of built) {
+    // What a later edition of the layout no longer asks for is not sent.
+    for (const id of Object.keys(row.values)) if (!known.has(id)) delete row.values[id];
     const was = keep.get(row.key);
     // A decision about a protected address stands only for the address it was made for.
     const stale = Boolean(was?.overrides[HELD]) && was!.overrides[HELD]!.fingerprint !== row.held;
     const kept = was && stale ? { ...was, overrides: {} } : was;
-    const problems = checkRow(kind, { ...row, overrides: kept?.overrides });
+    const problems = checkRow(kind, { ...row, overrides: kept?.overrides }, version);
     await query(
       `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
@@ -454,8 +456,8 @@ async function saveCounts(ctx: Ctx, fileId: string, extra: Record<string, unknow
   return updateRecord(ctx, 'exchange_file', fileId, { row_count: s.included, error_count: s.errors, warning_count: s.warnings, counts: s, ...extra }, { system: true });
 }
 
-async function buildContext(ctx: Ctx, payerId: string, profileRecord: RecordRow, periodStart: string, periodEnd: string): Promise<BuildContext> {
-  return { ctx, payer: await getRecord(ctx, 'payer', payerId, { system: true }), profile: toProfile(profileRecord), settings: await getSettings(ctx.agency.id), periodStart, periodEnd, today: todayIn(ctx.agency.timezone) };
+async function buildContext(ctx: Ctx, payerId: string, profileRecord: RecordRow, kind: FileKind, version: string, periodStart: string, periodEnd: string): Promise<BuildContext> {
+  return { ctx, payer: await getRecord(ctx, 'payer', payerId, { system: true }), profile: profileWith(profileRecord, kind, version), settings: await getSettings(ctx.agency.id), periodStart, periodEnd, today: todayIn(ctx.agency.timezone) };
 }
 
 // ---------- the steps ----------
@@ -466,7 +468,7 @@ export interface StartInput { kind: OutboundKind; payerId: string; periodStart: 
 export async function startOutbound(ctx: Ctx, input: StartInput): Promise<RecordRow> {
   if (input.periodEnd < input.periodStart) throw badRequest('The period must end on or after the day it starts.');
   const profileRecord = await requireProfile(ctx, input.payerId);
-  const profileProblems = checkProfile({ ...toProfile(profileRecord), status: 'not_confirmed' });
+  const edition = editionToday(ctx, input.kind); const profileProblems = checkProfile({ ...profileWith(profileRecord, input.kind, edition), status: 'not_confirmed' });
   if (profileProblems.length) throw badRequest(`This plan’s file setup has a problem: ${profileProblems[0]}`);
   const existing = await query<{ id: string; number: string; status: string; version: number }>(
     `select id, number, status, version from o_exchange_file where agency_id = $1 and kind = $2 and payer_id = $3 and direction = 'outbound' and period_start = $4::date and period_end = $5::date and deleted_at is null and status not in ('cancelled','replaced') order by version desc`,
@@ -486,13 +488,13 @@ export async function startOutbound(ctx: Ctx, input: StartInput): Promise<Record
       ? `${FILE_NAMES[input.kind].name} for this period was already sent (${f.number}). To send a change, start a corrected version from that file.`
       : `${FILE_NAMES[input.kind].name} for this period is already being prepared (${f.number}). Open it instead.`);
   }
-  const b = await buildContext(ctx, input.payerId, profileRecord, input.periodStart, input.periodEnd);
+  const b = await buildContext(ctx, input.payerId, profileRecord, input.kind, edition, input.periodStart, input.periodEnd);
   const built = await openTags('plan and state figures', () => builders[input.kind](b));
   const file = await createRecord(ctx, 'exchange_file', {
-    kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: SCHEMA_VERSION, practice: b.profile.status !== 'confirmed',
+    kind: input.kind, direction: 'outbound', status: 'draft', payer_id: input.payerId, profile_id: profileRecord.id, schema_version: edition, profile_version: Number(profileRecord.version ?? 1), practice: isPractice(b.profile),
     period_start: input.periodStart, period_end: input.periodEnd, version, previous_file_id: previousId, prepared_by: ctx.user.id,
   }, { system: true });
-  await storeRows(ctx, file.id, input.kind, built);
+  await storeRows(ctx, file.id, input.kind, edition, built);
   await logEvent(ctx, file.id, previousId ? 'correction_started' : 'started', `${previousId ? `Started corrected version ${version}` : 'Started'}: ${built.length} row${built.length === 1 ? '' : 's'} for ${input.periodStart} to ${input.periodEnd}.`, { previousFileId: previousId });
   return saveCounts(ctx, file.id);
 }
@@ -513,7 +515,7 @@ export interface RecordChanges { added: string[]; removed: string[]; changed: st
 /** What is different in the records since this file's rows were built. Rows are matched by member or attempt; values set by hand are not compared, only the record values under them. */
 export async function changesSinceBuilt(ctx: Ctx, file: RecordRow): Promise<RecordChanges> {
   const kind = file.kind as OutboundKind;
-  const b = await buildContext(ctx, String(file.payer_id), await requireProfile(ctx, String(file.payer_id), String(file.profile_id)), day(file.period_start), day(file.period_end));
+  const b = await buildContext(ctx, String(file.payer_id), await requireProfile(ctx, String(file.payer_id), String(file.profile_id)), kind, String(file.schema_version), day(file.period_start), day(file.period_end));
   const skip = producedColumns(kind);
   const facts = (values: Row) => JSON.stringify(Object.entries(values).filter(([k, v]) => v !== '' && v !== null && v !== undefined && !skip.has(k)).sort(([x], [y]) => (x < y ? -1 : 1)));
   const stored = new Map((await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [file.id])).map((r) => [r.row_key ?? r.id, r]));
@@ -536,13 +538,13 @@ export const changesText = (c: RecordChanges): string | null => {
 export async function refreshOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
   const file = await draftFile(ctx, fileId, ['draft'], 'rebuilt');
   const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
-  const b = await buildContext(ctx, String(file.payer_id), profileRecord, day(file.period_start), day(file.period_end));
+  const edition = editionToday(ctx, file.kind as OutboundKind); const b = await buildContext(ctx, String(file.payer_id), profileRecord, file.kind as OutboundKind, edition, day(file.period_start), day(file.period_end));
   const before = await query<StoredRow>(`select * from exchange_file_row where file_id = $1`, [fileId]);
   const keep = new Map(before.filter((r) => r.row_key).map((r) => [r.row_key!, { overrides: r.overrides ?? {}, excluded: r.excluded, excluded_reason: r.excluded_reason }]));
   const built = await openTags('plan and state figures', () => builders[file.kind as OutboundKind](b));
-  await storeRows(ctx, fileId, file.kind as OutboundKind, built, keep);
+  await storeRows(ctx, fileId, file.kind as OutboundKind, edition, built, keep);
   await logEvent(ctx, fileId, 'rebuilt', `Updated from current records: ${built.length} row${built.length === 1 ? '' : 's'}.`);
-  return saveCounts(ctx, fileId, { practice: b.profile.status !== 'confirmed' });
+  return saveCounts(ctx, fileId, { practice: isPractice(b.profile), schema_version: edition, profile_version: Number(profileRecord.version ?? 1) });
 }
 
 /** A reviewer sets a row aside, with a reason. A value is never typed into a file: it is corrected on the record it comes from, and the rows are built again. */
@@ -559,7 +561,7 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
     excluded = input.excluded; excludedReason = input.excluded ? input.reason!.trim() : null;
     await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
   }
-  const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version));
   await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5 where id = $1`, [rowId, JSON.stringify(overrides), excluded, excludedReason, JSON.stringify(problems)]);
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
   return { file: await saveCounts(ctx, file.id), row: after! };
@@ -580,7 +582,7 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   const overrides: StoredRow['overrides'] = { [HELD]: mark(input.share ? 'shared' : 'withheld') };
   if (input.share && address) Object.assign(overrides, { [R('Member New Address Indicator')]: mark('1'), [R('Member Residential Address')]: mark([m.street, m.unit].filter(Boolean).join(' ').trim()), [R('Member Residential City')]: mark(String(m.city ?? '')), [R('Member Residential Zip Code')]: mark(String(m.zip ?? '').slice(0, 5)) });
   if (input.share && phone) Object.assign(overrides, { [R('Member New Phone Number Indicator')]: mark('1'), [R('Member Primary Phone Number')]: mark(digits(m.phone)) });
-  const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] });
+  const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version));
   await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [rowId, JSON.stringify(overrides), JSON.stringify(problems)]);
   await logEvent(ctx, file.id, 'protected_contact', `Row ${row.row_index + 1} (${row.member_label ?? ''}): protected ${[address && 'address', phone && 'phone number'].filter(Boolean).join(' and ')} ${input.share ? 'goes to the plan' : 'stays out of the file'}. Reason: ${input.reason.trim()}`, { rowId, shared: input.share });
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
@@ -631,17 +633,17 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   if (file.status === 'generated' && file.practice !== true) throw conflict('This file has already been made. Download or send it.');
   const kind = file.kind as OutboundKind;
   const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
-  const profile = toProfile(profileRecord);
+  const profile = profileWith(profileRecord, kind, String(file.schema_version));
   const problems = checkProfile({ ...profile, status: 'not_confirmed' });
   if (problems.length) throw badRequest(`This plan’s file setup has a problem: ${problems[0]}`);
   const rows = await query<StoredRow>(`select * from exchange_file_row where file_id = $1 and excluded = false order by row_index`, [fileId]);
   if (rows.some((r) => r.problems.some((p) => p.level === 'error'))) throw badRequest('Some rows still have problems. Send the file back to the preparer.');
-  const practice = profile.status !== 'confirmed';
+  const practice = isPractice(profile);
   const { buffer, contentType } = await writePlanFile(profile, kind, rows.map((r) => { const values = effective(r); for (const id of producedColumns(kind)) if (values[id] && !r.overrides?.[id]) values[id] = isoToStatewide(todayIn(ctx.agency.timezone)); return values; }), rows.map((r) => r.extras ?? {}));
   const kept = await keepFile(ctx.agency.id, buffer);
-  const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), producedAt: now(), timezone: ctx.agency.timezone });
+  const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), periodEnd: day(file.period_end), producedAt: now(), timezone: ctx.agency.timezone });
   const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
-  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, row_count: rows.length }, { system: true });
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, profile_version: Number(profileRecord.version ?? 1), row_count: rows.length }, { system: true });
   await logEvent(ctx, fileId, 'made', `Made ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
   return saved;
 }

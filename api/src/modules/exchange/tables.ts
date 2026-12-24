@@ -70,6 +70,13 @@ registerDdl(
      updated_at timestamptz not null default now(),
      primary key (agency_id, member_id, field)
    )`,
+  // Every version of a plan's setup. A row without a number is a planned change; it gets one on the day it counts from.
+  `create table if not exists exchange_profile_version (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, profile_id uuid not null, version integer, effective_on date not null, reason text not null, status text not null,
+     snapshot jsonb not null, patch jsonb not null default '{}', changed_by text, changed_by_name text not null, changed_at timestamptz not null, applied_at timestamptz
+   )`,
+  `create unique index if not exists exchange_profile_version_number on exchange_profile_version (profile_id, version)`,
+  `create unique index if not exists exchange_profile_version_planned on exchange_profile_version (profile_id) where version is null`,
   `create table if not exists exchange_settings (
      agency_id uuid primary key,
      settings jsonb not null default '{}',

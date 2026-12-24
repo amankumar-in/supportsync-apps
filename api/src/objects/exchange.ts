@@ -21,7 +21,7 @@ definePicklist('exchange_file_status', 'File status', [
   c('sent', 'Sent', 'green'), c('acknowledged', 'Plan confirmed receipt', 'green', true), c('accepted', 'Accepted by the plan', 'green', true), c('rejected', 'Rejected by the plan', 'red'), c('replaced', 'Replaced by a corrected file', 'default', true), c('cancelled', 'Canceled', 'default', true),
 ], true);
 definePicklist('exchange_profile_status', 'Plan confirmation', [
-  c('reference', 'DHCS statewide layout (reference)', 'blue'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),
+  c('reference', 'DHCS statewide layout (reference)', 'blue'), c('fictional', 'Sample plan (fictional)', 'purple'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),
 ], true);
 definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
 definePicklist('exchange_collect', 'File collection', [c('off', 'By hand'), c('hour', 'Every hour'), c('day', 'Every day')], true);
@@ -37,8 +37,10 @@ defineObject({
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('payer_id', 'Plan', 'payer'),
     pick('status', 'Plan confirmation', 'exchange_profile_status', { required: true, default: 'not_confirmed', readOnly: true }),
-    text('confirmation_ref', 'Confirmation reference', { readOnly: true }), date('confirmed_on', 'Confirmation date', { readOnly: true }), user('confirmed_by', 'Recorded by', { readOnly: true }),
-    text('schema_version', 'Layout version', { readOnly: true }), json('files', 'File packaging'), ref('copied_from_id', 'Cloned from', 'exchange_profile', { readOnly: true }),
+    text('confirmation_ref', 'Confirmation reference', { readOnly: true }), text('confirmation_cites', 'Document', { readOnly: true }), ref('confirmation_document_id', 'File from the plan', 'document', { readOnly: true }), date('confirmed_on', 'Confirmation date', { readOnly: true }), user('confirmed_by', 'Recorded by', { readOnly: true }),
+    num('version', 'Version', { readOnly: true }), json('holidays', 'Holidays of the plan', { readOnly: true }),
+    // Changed only through the setup page, which checks the layout and keeps every version.
+    text('schema_version', 'Layout version', { readOnly: true }), json('files', 'File packaging', { readOnly: true }), ref('copied_from_id', 'Cloned from', 'exchange_profile', { readOnly: true }),
     bool('is_reference', 'DHCS statewide layout', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Plan file setup', columns: 2, fields: ['name', 'payer_id', 'status', 'confirmation_ref', 'confirmed_on', 'confirmed_by', 'schema_version', 'copied_from_id', 'notes'] }],
@@ -53,7 +55,7 @@ defineObject({
   fields: [
     pick('kind', 'File kind', 'exchange_file_kind', { required: true, readOnly: true }), pick('direction', 'Direction', 'exchange_direction', { required: true, readOnly: true }),
     pick('status', 'Status', 'exchange_file_status', { required: true, readOnly: true }), ref('payer_id', 'Plan', 'payer', { readOnly: true }), ref('profile_id', 'Plan file setup', 'exchange_profile', { readOnly: true }),
-    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Layout version', { readOnly: true }), bool('practice', 'Practice file', { readOnly: true }), bool('entered_by_hand', 'Entered manually', { readOnly: true }), pick('scope', 'Scope', 'exchange_file_scope', { readOnly: true }),
+    ref('mapping_id', 'Column map', 'exchange_mapping', { readOnly: true }), text('schema_version', 'Layout version', { readOnly: true }), num('profile_version', 'Setup version', { readOnly: true }), bool('practice', 'Practice file', { readOnly: true }), bool('entered_by_hand', 'Entered manually', { readOnly: true }), pick('scope', 'Scope', 'exchange_file_scope', { readOnly: true }),
     date('period_start', 'Period start', { readOnly: true }), date('period_end', 'Period end', { readOnly: true }),
     text('file_name', 'File name', { readOnly: true, searchable: true }), text('sha256', 'SHA-256 hash', { readOnly: true, searchable: true }), num('size_bytes', 'Size (bytes)', { readOnly: true }), text('content_type', 'File type', { readOnly: true }),
     pick('source', 'Source', 'exchange_route', { readOnly: true }), text('remote_path', 'Remote path', { readOnly: true }),
@@ -67,7 +69,7 @@ defineObject({
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'direction', 'status', 'payer_id', 'profile_id', 'period_start', 'period_end', 'practice', 'version', 'previous_file_id', 'schema_version'] },
+    { key: 'main', label: 'File', columns: 3, fields: ['number', 'kind', 'direction', 'status', 'payer_id', 'profile_id', 'period_start', 'period_end', 'practice', 'version', 'previous_file_id', 'schema_version', 'profile_version'] },
     { key: 'bytes', label: 'Stored file', columns: 3, fields: ['file_name', 'sha256', 'size_bytes', 'content_type', 'source', 'remote_path'] },
     { key: 'counts', label: 'Counts', columns: 3, fields: ['row_count', 'error_count', 'warning_count'] },
     { key: 'people', label: 'Audit', columns: 3, fields: ['received_by', 'applied_by', 'applied_at', 'prepared_by', 'submitted_at', 'approved_by', 'approved_at', 'generated_at', 'delivered_by', 'delivered_at', 'delivery_route', 'delivery_reference', 'ack_reference', 'ack_on', 'ack_recorded_by', 'notes'] },

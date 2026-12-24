@@ -18,10 +18,12 @@ import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summ
 import '../modules/exchange/proposals.js';
 import { followUpSentFiles } from '../modules/exchange/delivery.js';
 import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
-import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
-import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
-import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, type FileKind } from '../modules/exchange/schema.js';
+import { checkProfile, NAME_PARTS, readTemplate, recognizeName, templatesToAskFor, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
+import { confirmProfile, createProfile, dropPlanned, editionToday, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile, versionsOf } from '../modules/exchange/profiles.js';
+import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, codesOf, effectiveOf, fileSchema, valueListFor, type FileKind } from '../modules/exchange/schema.js';
 import { defaultSettings, getSettings, logEvent, saveSettings, todayIn } from '../modules/exchange/settings.js';
+import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
+import { readTable } from '../modules/exchange/table.js';
 import { reconcile } from '../modules/exchange/reconcile.js';
 import { createTask } from '../modules/clinical/common.js';
 import { connectionFor, pullFiles, pullKey, release, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
@@ -80,8 +82,8 @@ const assertRows = (ctx: Ctx) => { assertCan(ctx, 'exchange_file.view'); if (!ct
 export async function calendar(ctx: Ctx, today: string) {
   const from = addDays(today, -45);
   const to = addDays(today, 45);
-  const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; set_up_on: string }>(
-    `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
+  const profiles = await query<{ id: string; name: string; payer_id: string; payer_name: string; status: string; files: Profile['files']; holidays: string[] | null; set_up_on: string }>(
+    `select pr.id, pr.name, pr.payer_id, p.name as payer_name, pr.status, pr.files, pr.holidays, to_char((pr.created_at at time zone '${(ctx.agency.timezone || 'America/Los_Angeles').replace(/'/g, '')}')::date, 'YYYY-MM-DD') as set_up_on from o_exchange_profile pr join o_payer p on p.id = pr.payer_id where pr.agency_id = $1 and pr.deleted_at is null and pr.payer_id is not null`, [ctx.agency.id]);
   const files = await query<{ id: string; number: string; kind: string; payer_id: string; direction: string; status: string; period_start: string | null; period_end: string | null; created_on: string; delivered_on: string | null }>(
     `select id, number, kind, payer_id, direction, status, to_char(period_start, 'YYYY-MM-DD') as period_start, to_char(period_end, 'YYYY-MM-DD') as period_end,
             to_char((created_at at time zone $2)::date, 'YYYY-MM-DD') as created_on, to_char((delivered_at at time zone $2)::date, 'YYYY-MM-DD') as delivered_on
@@ -97,9 +99,9 @@ export async function calendar(ctx: Ctx, today: string) {
       const used = new Set<string>();
       for (const cadence of (spec.cadences ?? []) as Cadence[]) {
         // Nothing was expected before the plan's file setup existed: a new agency does not start with a list of overdue files.
-        const expected = expectedDates(cadence, profile.set_up_on > from ? profile.set_up_on : from, to);
+        const expected = expectedDates(cadence, profile.set_up_on > from ? profile.set_up_on : from, to, profile.holidays ?? []);
         expected.forEach((e, index) => {
-          const next = expected[index + 1]?.due ?? addDays(e.due, cadence.every === 'month' ? 31 : cadence.every === 'two_weeks' ? 14 : 7);
+          const next = expected[index + 1]?.due ?? addDays(e.due, cadence.every === 'quarter' ? 92 : cadence.every === 'month' ? 31 : cadence.every === 'two_weeks' ? 14 : 7);
           let match = direction === 'outbound'
             ? mine.filter((f) => f.period_start === e.periodStart && f.period_end === e.periodEnd).sort((a, b) => (SENT.includes(a.status) ? -1 : 1) - (SENT.includes(b.status) ? -1 : 1))[0]
             // A received file counts toward the expected date it arrived on or after (allowing three days early), up to the next expected date.
@@ -110,7 +112,7 @@ export async function calendar(ctx: Ctx, today: string) {
           const state = done ? 'done' : e.due < today ? 'overdue' : match ? 'in_progress' : e.due === today ? 'due_today' : 'upcoming';
           items.push({
             key: `${profile.id}:${kind}:${cadence.label ?? ''}:${e.due}`, kind, kindName: FILE_NAMES[kind].name, direction, payerId: profile.payer_id, payerName: profile.payer_name, profileId: profile.id, profileStatus: profile.status,
-            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, timingConfirmed: e.confirmed, basis: e.basis,
+            label: e.label || cadenceText(cadence), due: e.due, windowStart: e.windowStart, periodStart: e.periodStart, periodEnd: e.periodEnd, state, timingConfirmed: e.confirmed, basis: e.basis, source: e.source,
             file: match ? { id: match.id, number: match.number, status: match.status } : null,
             message: state === 'overdue' ? (direction === 'inbound' ? 'Expected from the plan and not received.' : match ? 'Past its date and not sent yet.' : 'Past its date and not started.') : null,
           });
@@ -133,7 +135,7 @@ export async function reportingOwner(agencyId: string): Promise<{ id: string; na
  * prepare them.
  */
 export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.timezone)): Promise<number> {
-  const items = (await calendar(ctx, today)) as Array<{ key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; periodStart: string | null; periodEnd: string | null; state: string; file: { id: string } | null; timingConfirmed?: boolean }>;
+  const items = (await calendar(ctx, today)) as Array<{ key: string; kind: string; kindName: string; direction: string; payerId: string; payerName: string; due: string; periodStart: string | null; periodEnd: string | null; state: string; file: { id: string } | null; timingConfirmed?: boolean; source?: { title: string; date?: string | null } | null }>;
   const owed = items.filter((i) => i.direction === 'outbound' && !i.file && ['overdue', 'due_today', 'upcoming'].includes(i.state) && i.due <= addDays(today, 7) && (!i.periodEnd || i.periodEnd < today));
   if (!owed.length) return 0;
   const assignee = (await reportingOwner(ctx.agency.id))?.id ?? null;
@@ -146,7 +148,7 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
     const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
       subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
-      description: `Due ${words(item.due)}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
+      description: `Due ${words(item.due)}${item.timingConfirmed === false ? ` (not confirmed with the plan${item.source ? `; from ${item.source.title}${item.source.date ? `, ${words(item.source.date)}` : ''}` : ''})` : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
       source: 'Plan data files', source_key: key,
     });
     made += 1;
@@ -183,7 +185,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
       files: schemaSummary(), payers, programs, people,
       profiles: profiles.map((p) => ({ ...p, files: undefined, enabled: FILE_KINDS.filter((k) => (p.files as Profile['files'])?.[k]?.enabled !== false && (p.files as Profile['files'])?.[k]) })),
       connections: connections.map(({ secret_name, ...c }) => ({ ...c, secretIsSet: secretIsSet(secret_name) })),
-      routes: Object.entries(routeLabels).map(([value, label]) => ({ value, label })), extraSources: EXTRA_SOURCES, questionsForPlan: QUESTIONS_FOR_PLAN,
+      routes: Object.entries(routeLabels).map(([value, label]) => ({ value, label })), extraSources: EXTRA_SOURCES, nameParts: NAME_PARTS, sampleOffered: isFictionalOnly(ctx.agency) && !profiles.some((p) => p.status === 'fictional'), questionsForPlan: QUESTIONS_FOR_PLAN,
       can: {
         receive: ctx.can('exchange_file.create'), work: ctx.can('exchange_file.edit'), setup: ctx.can('exchange_profile.edit'), createSetup: ctx.can('exchange_profile.create'),
         connections: ctx.can('exchange_connection.edit'), seeConnections: ctx.can('exchange_connection.view'), maps: ctx.can('exchange_mapping.view'), editMaps: ctx.can('exchange_mapping.edit'), importData: ctx.can('data.import'), exportData: ctx.can('data.export'),
@@ -197,9 +199,9 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'exchange_file.view');
     return {
       version: SCHEMA_VERSION, note: STATEWIDE_NOTE,
-      files: allFiles().map((f) => ({
+      files: allFiles().map((x) => { const version = editionToday(ctx, x.id); return { ...fileSchema(x.id, version), version, effectiveOn: effectiveOf(x.id, version) }; }).map((f) => ({
         ...f, name: FILE_NAMES[f.id].name, plain: FILE_NAMES[f.id].plain,
-        columns: f.columns.map((c) => ({ ...c, requirementLabel: requirementLabel[c.requirement], conditionText: c.condition ? conditionText(f.id, c.condition) : null, formatText: c.format === 'code' ? null : formats()[c.format]?.description ?? c.format, nullMeaning: nullSemantics(c.format) })),
+        columns: f.columns.map((c) => ({ ...c, requirementLabel: requirementLabel[c.requirement], conditionText: c.condition ? conditionText(f.id, c.condition, f.version) : null, values: c.codes ? codesOf(c.codes, f.id, f.version) : valueListFor(c)?.values ?? [], listed: valueListFor(c) ? `${valueListFor(c)!.source}, ${valueListFor(c)!.edition}` : null, formatText: c.format === 'code' ? null : formats()[c.format]?.description ?? c.format, nullMeaning: nullSemantics(c.format) })),
       })),
       codeLists: codeLists(), sourceIssues: sourceIssues(),
     };
@@ -247,40 +249,56 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/exchange/profiles/:id', async (request) => {
     const ctx = await requireMember(request);
     const record = await getRecord(ctx, 'exchange_profile', request.params.id);
-    const profile = toProfile(record);
+    const profile: Profile = { ...toProfile(record), editions: Object.fromEntries(FILE_KINDS.map((k) => [k, editionToday(ctx, k)])) };
     const [payer] = record.payer_id ? await query<{ name: string }>(`select name from o_payer where id = $1 and agency_id = $2`, [record.payer_id, ctx.agency.id]) : [];
     return {
       profile: record, payerName: payer?.name ?? null, problems: checkProfile({ ...profile, status: 'not_confirmed' }),
-      warning: record.status === 'not_confirmed' ? NOT_CONFIRMED_WARNING : null,
+      warning: record.status === 'not_confirmed' ? NOT_CONFIRMED_WARNING : null, askFor: templatesToAskFor(profile), versions: record.is_reference ? [] : await versionsOf(ctx, record.id),
+      proposed: FILE_KINDS.flatMap((kind) => (packagingOf(profile, kind).enabled === false ? [] : (packagingOf(profile, kind).extraColumns ?? []).filter((x) => !x.mutuallyAgreed).map((x) => ({ kind, header: x.header })))),
       headers: Object.fromEntries(FILE_KINDS.map((kind) => [kind, headerSlots(profile, kind).map((s) => ({ header: s.header, columnId: s.columnId, extra: Boolean(s.extra) }))])),
       cadenceText: Object.fromEntries(FILE_KINDS.map((kind) => [kind, (packagingOf(profile, kind).cadences ?? []).map(cadenceText)])),
       exampleNames: Object.fromEntries(FILE_KINDS.map((kind) => [kind, fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: todayIn(ctx.agency.timezone), producedAt: now(), timezone: ctx.agency.timezone })])),
+      cadenceNames: Object.fromEntries(FILE_KINDS.map((kind) => [kind, (packagingOf(profile, kind).cadences ?? []).map((c) => (c.fileName ? fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: todayIn(ctx.agency.timezone), producedAt: now(), timezone: ctx.agency.timezone }, c.fileName) : null))])),
     };
   });
   app.post('/api/exchange/profiles', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.create');
-    const body = z.object({ name: z.string().trim().min(1, 'Give the setup a name.').max(120), payerId: uuid('a plan'), copyFromId: uuid('a setup to copy').nullable().optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1, 'Give the setup a name.').max(120), payerId: uuid('a plan').nullish(), from: z.union([z.enum(['statewide', 'blank', 'sample']), z.object({ copy: uuid('a setup to copy') })]).optional() }).parse(request.body);
     reply.code(201);
     return { profile: await createProfile(ctx, body) };
   });
   app.patch<{ Params: { id: string } }>('/api/exchange/profiles/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    const body = z.object({ name: z.string().trim().min(1).max(120).optional(), notes: z.string().max(5000).nullable().optional(), files: z.record(z.string(), z.record(z.string(), z.unknown())).optional() }).parse(request.body);
+    const body = z.object({ name: z.string().trim().min(1).max(120).optional(), notes: z.string().max(5000).nullable().optional(), files: z.record(z.string(), z.record(z.string(), z.unknown())).optional(), holidays: z.array(isoDate).max(200).optional(), reason: z.string().trim().max(500).nullish(), effectiveOn: isoDate.nullish() }).parse(request.body);
     for (const kind of Object.keys(body.files ?? {})) if (!isFileKind(kind)) throw badRequest('Unknown kind of file.');
     return { profile: await updateProfile(ctx, request.params.id, body as never) };
   });
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/confirm', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullable().optional() }).parse(request.body);
+    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullish(), documentId: uuid('a file').nullish(), cites: z.string().trim().max(250).nullish(), columns: z.record(z.string(), z.record(z.string(), z.enum(['agreed', 'left_out']))).optional(), timing: z.boolean().optional() }).parse(request.body);
     return { profile: await confirmProfile(ctx, request.params.id, body) };
   });
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/unconfirm', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    return { profile: await unconfirmProfile(ctx, request.params.id) };
+    const body = z.object({ reason: z.string().trim().max(500).default('') }).parse(request.body ?? {});
+    return { profile: await unconfirmProfile(ctx, request.params.id, body.reason) };
+  });
+  app.delete<{ Params: { id: string } }>('/api/exchange/profiles/:id/planned', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'exchange_profile.edit'); await getRecord(ctx, 'exchange_profile', request.params.id); await dropPlanned(ctx, request.params.id); return { ok: true }; });
+  /** Reads the plan's own blank template and proposes the settings that fit it. Nothing is saved. */
+  app.post<{ Params: { id: string; kind: string } }>('/api/exchange/profiles/:id/template/:kind', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'exchange_profile.edit'); const record = await getRecord(ctx, 'exchange_profile', request.params.id); const kind = request.params.kind; if (!isFileKind(kind)) throw badRequest('Unknown kind of file.');
+    const { data, fileName, fields } = await upload(request); const spec = packagingOf(toProfile(record), kind); const table = await readTable(data, fileName, { sheet: fields.sheet || null }).catch((error) => { if (fields.sheet) throw error; return readTable(data, fileName, { sheet: spec.sheet ?? null }); });
+    return { ...readTemplate(kind, table, editionToday(ctx, kind)), sheets: table.sheetNames ?? [], sheet: table.sheet ?? null };
+  });
+  /** Which plan and which file a name belongs to, by the name patterns of the setups. The name goes in the body, never in an address. */
+  app.post('/api/exchange/recognize', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'exchange_file.create'); const { fileName } = z.object({ fileName: z.string().max(260) }).parse(request.body);
+    const hits = (await query<{ payer_id: string; status: string; files: Profile['files'] }>(`select payer_id, status, files from o_exchange_profile where agency_id = $1 and deleted_at is null and payer_id is not null order by (status = 'confirmed') desc, created_at`, [ctx.agency.id])).flatMap((p) => { const hit = recognizeName({ status: 'not_confirmed', files: p.files ?? {} }, fileName); return hit ? [{ payerId: p.payer_id, kind: hit.kind, label: hit.cadence?.label ?? null, scope: hit.cadence?.scope ?? null, period: hit.period }] : []; });
+    return { match: hits.length === 1 ? hits[0] : null, possible: hits.length };
   });
   /** An empty file in the plan's packaging: handy to send to the plan and ask "is this your layout?". */
   app.get<{ Params: { id: string; kind: string } }>('/api/exchange/profiles/:id/template/:kind', async (request, reply) => {
