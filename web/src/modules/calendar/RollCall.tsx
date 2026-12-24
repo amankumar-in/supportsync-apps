@@ -88,7 +88,7 @@ export function RollCall({ event, roster, onSaved, onRemove }: { event: CalEvent
       {may && (
         <>
           {tried && unmarked.length > 0 && <Alert type="error" showIcon className="ss-gap-bottom" title={`Mark attendance for ${unmarked.length} more ${unmarked.length === 1 ? 'member' : 'members'}.`} />}
-          {asksEvidence && missing.length > 0 && unmarked.length === 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${missing.length} ${missing.length === 1 ? 'member has' : 'members have'} no signature or identity check. ${missing.length === 1 ? 'That charge waits' : 'Those charges wait'} until it is recorded.`} />}
+          {asksEvidence && missing.length > 0 && unmarked.length === 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${missing.length} ${missing.length === 1 ? 'member has' : 'members have'} no signature or identity check. ${missing.length === 1 ? 'That charge is on hold' : 'Those charges are on hold'} until it is recorded.`} />}
           <Button type="primary" icon={<CheckCircleOutlined />} loading={busy} onClick={() => void save()}>{event.roll_call_at ? 'Save roll call' : 'Confirm roll call'}</Button>
         </>
       )}
@@ -117,7 +117,7 @@ function MakeupDialog({ event, memberId, name, onClose, onSaved }: { event: CalE
   return (
     <Modal open title="Book make-up session" okText="Book" okButtonProps={{ loading: busy, disabled: !picked }} onCancel={onClose} onOk={() => void book()} width={520} zIndex={2200} destroyOnHidden>
       <Typography.Paragraph type="secondary">{name} · Missed {whenText(event, tz, format)}</Typography.Paragraph>
-      {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : !list.data.sessions.length ? <Empty description="No coming sessions of this type" /> : (
+      {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : !list.data.sessions.length ? <Empty description="No upcoming sessions of this type" /> : (
         <Radio.Group className="cal-scope cal-makeups" value={picked} onChange={(e) => setPicked(e.target.value)}>
           {list.data.sessions.map((s) => (
             <Radio key={s.instance_id} value={s.instance_id} disabled={s.full || s.on_roster}>

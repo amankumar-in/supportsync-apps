@@ -74,7 +74,7 @@ function Waitlist() {
             { title: 'Urgency', key: 'u', render: (_, r: Entry) => { const o = option('priority', r.urgency); return r.urgency ? <Tag color={o?.color && o.color !== 'default' ? o.color : undefined}>{o?.label ?? r.urgency}</Tag> : null; } },
             { title: 'Date added', key: 'c', render: (_, r: Entry) => shortDate(dayOf(r.created_at, tz), true), sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
             { title: 'Last contact', key: 'l', render: (_, r: Entry) => (r.last_contact_at ? <span>{shortDate(dayOf(r.last_contact_at, tz), true)}{r.last_contact_note && <><br /><Typography.Text type="secondary">{r.last_contact_note}</Typography.Text></>}</span> : ''), sorter: (a: Entry, b: Entry) => (a.last_contact_at ?? '').localeCompare(b.last_contact_at ?? '') },
-            { title: 'Wait', key: 'w', render: (_, r: Entry) => `${days(r.created_at)} ${days(r.created_at) === 1 ? 'day' : 'days'}`, sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
+            { title: 'Waiting', key: 'w', render: (_, r: Entry) => `${days(r.created_at)} ${days(r.created_at) === 1 ? 'day' : 'days'}`, sorter: (a: Entry, b: Entry) => a.created_at.localeCompare(b.created_at) },
             { title: 'Status', key: 's', render: (_, r: Entry) => <Tag>{option('waitlist_status', r.status)?.label ?? r.status}</Tag> },
             { title: '', key: 'a', width: 170, render: (_, r: Entry) => (
               <Space size={4} onClick={(e) => e.stopPropagation()}>
@@ -139,7 +139,7 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   return (
     <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
-      {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff list ${option('language', slots.data.language)?.label ?? slots.data.language} in their profile, so everyone is shown. Arrange an interpreter.`} />}
+      {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff have ${option('language', slots.data.language)?.label ?? slots.data.language} listed on their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? <Empty description="No open times in the next 45 days" /> : (
         <>
           <Space className="ss-gap-bottom" wrap><StaffAvatar person={staffById.get(staffId!)} size={24} /><Select aria-label="Staff" className="calf-staff" showSearch={{ optionFilterProp: 'label' }} value={staffId} onChange={(v) => { setStaff(v); setPicked(null); }} options={withTimes.map((x) => ({ value: x.staff_id, label: x.staff_name }))} /></Space>

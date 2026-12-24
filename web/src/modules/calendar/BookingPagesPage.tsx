@@ -127,7 +127,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min${t.online_bookable === false ? ' (not bookable online)' : ''}` }))} placeholder="Select types" />
         </Form.Item>
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="assignment" required label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor picks' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="assignment" required label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor chooses' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="mode" required label="Booking mode"><Radio.Group options={[{ value: 'instant', label: 'Instant booking' }, { value: 'request', label: 'Approval required' }]} /></Form.Item></Col>
         </Row>
         <Row gutter={16}>
@@ -208,7 +208,7 @@ function QuestionsEditor({ value, onChange }: { value: Question[]; onChange: (q:
             <Input value={q.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Question" maxLength={200} aria-label="Question" className="calf-question-label" />
             <Select value={q.type} onChange={(type) => set(i, { type })} options={[{ value: 'text', label: 'Short answer' }, { value: 'textarea', label: 'Paragraph' }, { value: 'dropdown', label: 'Dropdown' }, { value: 'multiselect', label: 'Multiple choice' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'phone', label: 'Phone number' }]} aria-label="Answer type" />
             <Checkbox checked={q.required} onChange={(e) => set(i, { required: e.target.checked })}>Required</Checkbox>
-            <Checkbox checked={q.before === true} onChange={(e) => set(i, { before: e.target.checked })}>Ask before times</Checkbox>
+            <Checkbox checked={q.before === true} onChange={(e) => set(i, { before: e.target.checked })}>Ask before showing times</Checkbox>
             <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove question" onClick={() => onChange(value.filter((_, j) => j !== i))} />
           </Space>
           {(q.type === 'dropdown' || q.type === 'multiselect') && <Select mode="tags" className="ss-full ss-gap-top" value={q.options ?? []} onChange={(options) => set(i, { options })} placeholder="Add choices" aria-label="Choices" />}
