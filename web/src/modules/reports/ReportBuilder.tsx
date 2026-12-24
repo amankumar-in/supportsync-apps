@@ -3,7 +3,7 @@
 import { App, Button, Segmented, Skeleton } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -21,8 +21,9 @@ import { DetailTable, DrillDrawer, isChart, MissingModule, NotShownNote, ReportV
 
 export function ReportBuilderPage() {
   const { id } = useParams(); const [params] = useSearchParams(); const navigate = useNavigate(); const { message, modal } = App.useApp(); const client = useQueryClient(); const { can } = useMeta(); const objects = useReportObjects(); const saved = useSavedReport(id);
+  const given = (useLocation().state as { definition?: ReportDefinition } | null)?.definition;
   const wanted = params.get('metric'); const metrics = useMetrics(Boolean(wanted) && !id); const metric = metrics.data?.metrics.find((m) => m.key === wanted);
-  const [definition, setDefinition] = useState<ReportDefinition>(() => emptyDefinition(params.get('object') ?? (can('episode.view') ? 'episode' : objects.objects[0]?.key ?? 'task')));
+  const [definition, setDefinition] = useState<ReportDefinition>(() => given ?? emptyDefinition(params.get('object') ?? (can('episode.view') ? 'episode' : objects.objects[0]?.key ?? 'task')));
   const [loaded, setLoaded] = useState<string | null>(null); const [dirty, setDirty] = useState(false); const [preview, setPreview] = useState<ReportDefinition | null>(null); const [tab, setTab] = useState('content'); const [side, setSide] = useState<'settings' | 'report'>('settings');
   const [saveOpen, setSaveOpen] = useState(false); const [saving, setSaving] = useState(false); const [exporting, setExporting] = useState(false); const [drill, setDrill] = useState<DrillTarget | null>(null);
 

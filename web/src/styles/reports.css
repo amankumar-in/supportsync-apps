@@ -102,6 +102,7 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .rp-records-tools { display: flex; align-items: center; gap: var(--ss-8); }
 .rp-find { width: 14rem; }
 .rp-asks { display: flex; flex-wrap: wrap; gap: var(--ss-12); margin-bottom: var(--ss-16); }
+.rp-ask-more { align-self: end; }
 .rp-ask { display: grid; gap: var(--ss-4); width: 14rem; font-size: var(--ss-text-small); }
 
 /* ----- Dashboards ----- */

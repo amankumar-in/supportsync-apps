@@ -1,5 +1,6 @@
 // What a report asks its reader: the filters its author offers, each with the answer it starts with. Precedent: prompts in Tableau and Power BI, filters on a Looker report.
-import { Select } from 'antd';
+import { Button, Select } from 'antd';
+import { useState } from 'react';
 import type { FieldDef, Filter } from '../../lib/types';
 import { ValueInput } from '../../platform/FilterBuilder';
 import type { DashboardFilters, PromptSpec, ReportDefinition, ReportFilter } from './api';
@@ -15,12 +16,19 @@ export function AskValue({ objects, definition, ask, onChange, label }: { object
 }
 export const askOf = (objects: ReportObjects, definition: ReportDefinition, p: PromptSpec, given?: ReportFilter[]): ReportFilter => given?.find((a) => a.field === p.field) ?? { field: p.field, op: p.op ?? startOp(objects, definition, p.field), value: p.value };
 
+const FIRST = 4;
+const filled = (a: ReportFilter) => ['is_empty', 'is_not_empty'].includes(a.op) || (Array.isArray(a.value) ? a.value.some((v) => v !== null && v !== undefined && v !== '') : a.value !== undefined && a.value !== null && a.value !== '');
+
+/** The first filters stand on the page. The rest open with a button; one that is in use always stays, so that nobody reads a narrowed report without seeing why. */
 export function AskBar({ definition, value, onChange }: { definition: ReportDefinition; value: DashboardFilters; onChange: (next: DashboardFilters) => void }) {
-  const objects = useReportObjects(); const prompts = definition.prompts ?? []; if (!prompts.length || !objects.ready) return null;
+  const objects = useReportObjects(); const [all, setAll] = useState(false); const prompts = definition.prompts ?? []; if (!prompts.length || !objects.ready) return null;
   const set = (ask: ReportFilter) => onChange({ ...value, asks: [...(value.asks ?? []).filter((a) => a.field !== ask.field), ask] });
+  const asks = prompts.flatMap((p) => { const info = pathInfo(objects.getObject, definition, p.field); return info ? [{ field: p.field, label: p.label || info.shortLabel, ask: askOf(objects, definition, p, value.asks) }] : []; });
+  const shown = asks.filter((a, i) => all || i < FIRST || filled(a.ask)); const rest = asks.length - asks.filter((a, i) => i < FIRST || filled(a.ask)).length;
   return (
     <div className="rp-asks ss-no-print" role="group" aria-label="Filters of this report">
-      {prompts.map((p) => { const info = pathInfo(objects.getObject, definition, p.field); if (!info) return null; const label = p.label || info.shortLabel; const ask = askOf(objects, definition, p, value.asks); return <div className="rp-ask" key={p.field}><span>{label}</span><AskValue objects={objects} definition={definition} ask={ask} label={label} onChange={(v) => set({ ...ask, value: v })} /></div>; })}
+      {shown.map(({ field, label, ask }) => <div className="rp-ask" key={field}><span>{label}</span><AskValue objects={objects} definition={definition} ask={ask} label={label} onChange={(v) => set({ ...ask, value: v })} /></div>)}
+      {rest > 0 && <Button type="text" className="rp-ask-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Fewer filters' : 'More filters'}</Button>}
     </div>
   );
 }

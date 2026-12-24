@@ -86,7 +86,7 @@ const definitionSchema = z.object({
     (v) => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== undefined)) : v),
     z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager', 'site']), z.union([ref, z.literal('none')])).optional(),
   ),
-  prompts: z.array(z.object({ field: ref, label: z.string().max(80).optional(), op: z.string().max(20).optional(), value: z.unknown().optional() })).max(12, 'A report can ask the reader for twelve things at most.').optional(),
+  prompts: z.array(z.object({ field: ref, label: z.string().max(80).optional(), op: z.string().max(20).optional(), value: z.unknown().optional() })).max(20, 'A report can have 20 filters for its reader at most.').optional(),
   scope: scope.optional(),
   blocks: z.array(z.object({
     id, label: z.string().trim().min(1, 'Give each block a name.').max(60), object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'), row: group, measures: z.array(measureSpec).min(1, 'Each block needs a figure.').max(6),
@@ -104,7 +104,7 @@ const dashFilters = z.object({
   team: z.string().uuid().nullable().optional(),
   site: z.array(z.string().uuid()).max(50).optional(),
   scope: scope.optional(),
-  asks: z.array(filter).max(12).optional(),
+  asks: z.array(filter).max(20).optional(),
 }).optional().nullable();
 const runOptions = z.object({
   dashboard: dashFilters,

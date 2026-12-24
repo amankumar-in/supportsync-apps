@@ -44,13 +44,19 @@ function facts(at: Date): Record<string, FieldDef[]> {
   // The coverage and the case that count today, as links: a list of members can show and filter any of their fields. The reader sees them only where they may open them.
   const newest = (key: string, label: string, ref: string, sql: (a: string) => string) => field(key, label, 'lookup', { ref, sql: (a: string) => `(${sql(a)})` });
   const coverageOf = (a: string, member: string) => `select cv.id from o_coverage cv where cv.agency_id = ${a}.agency_id and cv.member_id = ${member} and cv.deleted_at is null and cv.status = 'active' and (cv.effective_date is null or cv.effective_date <= ${today(a)}) and (cv.end_date is null or cv.end_date >= ${today(a)}) order by cv.rank nulls last, cv.effective_date desc nulls last, cv.created_at limit 1`;
+  const stepOf = (a: string, what: string) => `(select ${what} from wf_instance wi join wf_step ws on ws.instance_id = wi.id join wf_definition_version wv on wv.id = wi.version_id
+    where wi.agency_id = ${a}.agency_id and wi.subject_object = 'episode' and wi.subject_id = ${a}.id and wi.status = 'active' and ws.status in ('available', 'in_progress', 'blocked') order by ws.available_at nulls last, ws.due_date nulls last, ws.step_key limit 1)`;
   return {
     member: [
       newest('current_coverage', 'Current coverage', 'coverage', (a) => coverageOf(a, `${a}.id`)),
       newest('current_episode', 'Current episode', 'episode', (a) => `select ce.id from o_episode ce where ce.agency_id = ${a}.agency_id and ce.member_id = ${a}.id and ce.deleted_at is null order by (ce.stage in ('closed', 'not_enrolled')), ce.enrolled_on desc nulls last, ce.created_at desc limit 1`),
+      fact('wording_ready', 'Consent wording in the written language', 'boolean', (a) => `(${a}.written_language = 'english' or exists (select 1 from consent_text ct where ct.agency_id = ${a}.agency_id and ct.language = ${a}.written_language and ct.approved_on is not null))`),
     ],
+    signature_request: [fact('with_help', 'Signed with staff help', 'boolean', (a) => `exists (select 1 from sig_signer sg where sg.agency_id = ${a}.agency_id and sg.request_id = ${a}.id and sg.kind <> 'staff' and sg.signed_at is not null and (sg.role = 'in_person' or sg.in_person_host is not null or sg.staff_explained_by is not null or sg.verbal is not null))`)],
     episode: [
       newest('current_coverage', 'Current coverage', 'coverage', (a) => coverageOf(a, `${a}.member_id`)),
+      // Where the case stands in the agency's own workflow: the phase of its first open step, and that step. The stage of the case stays the standard one that plan files use.
+      fact('workflow_phase', 'Workflow phase', 'text', (a) => stepOf(a, `coalesce((select ph->>'title' from jsonb_array_elements(wv.body->'phases') ph where ph->>'key' = ws.phase_key limit 1), ws.phase_key)`)), fact('workflow_step', 'Workflow step', 'text', (a) => stepOf(a, 'ws.title')),
       fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
       fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
     ],

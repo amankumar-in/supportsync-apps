@@ -193,7 +193,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         for (const t of asking) await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ error: why }) }, null); if (!asking.length) await addMessage(conversationId, { role: 'user', content: `<check>${why}</check>` }, null); continue;
       }
       await addMessage(conversationId, said, words ? [{ kind: 'text', text: words }] : null); if (words) emit({ type: 'shown', item: { kind: 'text', text: words } });
-      if (!calls.length) break;
+      if (!calls.length) { if (chart) { await addMessage(conversationId, null, [chart]); emit({ type: 'shown', item: chart }); } break; }
       let pause: string | null = null;
       for (const t of calls) {
         if (abort.signal.aborted) throw abort.signal.reason; emit({ type: 'working', title: all.get(callName(t))?.title ?? 'Working' });
@@ -209,6 +209,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         }
         if (o.ask) { const item: Shown = { kind: 'ask', questions: o.ask }; await addMessage(conversationId, null, [item]); emit({ type: 'shown', item }); pause ??= 'asked'; continue; }
         if (['search_guidance', 'read_guidance_pages'].includes(callName(t))) rules = true;
+        chart = o.ok ? reportOf(t) ?? chart : chart;
         const quiet = ['find_actions', 'describe_record_type', 'get_help'].includes(t.function.name); const items: Shown[] = [...(quiet ? [] : [{ kind: 'step' as const, title: o.title, ok: o.ok, ...(o.read ? { read: o.read } : {}), ...(o.did ? { did: o.did } : {}), ...(o.one ? { one: o.one, link: o.link } : {}) }]), ...(o.open ? [{ kind: 'open' as const, ...o.open }] : [])].filter((x) => !(x.kind === 'step' && o.open));
         await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: o.model }, items.length ? items : null); for (const item of items) emit({ type: 'shown', item }); if (o.changed && o.ok) emit({ type: 'changed' }); if (o.private) emit({ type: 'private', items: o.private });
         if (!quiet && !o.open) await query(`insert into assistant_step (agency_id, conversation_id, run_id, user_id, call_id, action, title, effect, input, status, result, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, [ctx.agency.id, conversationId, run!.id, ctx.user.id, t.id, t.function.name === 'run_action' ? callName(t) : t.function.name, o.title, effect, safeJson(t.function.arguments, all), o.ok ? 'done' : 'failed', o.ok ? null : o.model.slice(0, 500), now()]);
@@ -225,6 +226,11 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
     await query(`update assistant_run set status = $2, error = $3, model = $4, input_tokens = $5, cached_tokens = $6, output_tokens = $7, ended_at = $8 where id = $1`, [run!.id, status, error, model, used.input, used.cached, used.output, now()]).catch((e) => console.error('Assistant: could not close the run', e)); emit({ type: 'done', status });
   }
 }
+/** The last report that was run for an answer is shown under it, with how it was asked. */
+const reportOf = (t: ToolCall): Extract<Shown, { kind: 'report' }> | null => {
+  if (!['get_report_results', 'get_unsaved_report_results'].includes(callName(t))) return null;
+  try { const { id, definition, dashboard, extraFilters } = (JSON.parse(t.function.arguments) as { input?: Record<string, unknown> }).input ?? {}; const body = { ...(dashboard ? { dashboard } : {}), ...(extraFilters ? { extraFilters } : {}) }; return typeof id === 'string' ? { kind: 'report', report_id: id, body } : definition ? { kind: 'report', definition, body } : null; } catch { return null; }
+};
 const callName = (t: ToolCall): string => { if (t.function.name !== 'run_action') return t.function.name; try { return String((JSON.parse(t.function.arguments) as { name?: unknown }).name ?? ''); } catch { return ''; } };
 /** A call as it is kept and sent on: what only the person may give (a password, a code) is taken out, even when the model wrote it. */
 const keptArguments = (raw: string, all: ReturnType<typeof doables>): string => { try { const v = JSON.parse(raw) as { name?: string; input?: Record<string, unknown> }; if (v.input && typeof v.input === 'object') v.input = withoutOwn(v.input, all.get(String(v.name))); return JSON.stringify(v); } catch { return raw; } };

@@ -10,12 +10,13 @@ import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
 import { aging, ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { DAILY_REPORTS, withPrompts } from './library-daily.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 16;
+export const LIBRARY_VERSION = 17;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -233,7 +234,7 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
     rows: [g('county')], cols: [g('bucket:age_band')], measures: [count('Members')], chart: chart('pivot'),
   }),
-  ...MORE_REPORTS,
+  ...MORE_REPORTS, ...DAILY_REPORTS,
 ];
 ALL_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.audience = 'outside';
 // Community relations and leadership work with these without opening the referrals: they get the agency's totals.
@@ -242,7 +243,7 @@ for (const key of ['referrals_by_source', 'referrals_by_program', 'referrals_by_
 for (const key of ['caseload_by_manager_stage', 'ecm_populations_mix', 'members_by_age_band', 'members_by_county', 'members_by_gender', 'members_by_housing', 'members_by_language', 'members_by_race', 'members_served_by_county_outside', 'members_by_diagnosis', 'members_by_medication', 'member_credits', 'plan_forms_waiting']) {
   const { definition } = ALL_REPORTS.find((r) => r.key === key)!; definition.dashboardFields = { ...definition.dashboardFields, date: 'none' };
 }
-export const LIBRARY_REPORTS: LibraryReport[] = withViews(ALL_REPORTS);
+export const LIBRARY_REPORTS: LibraryReport[] = withViews(ALL_REPORTS).map(withPrompts);
 
 const SUMMARY_ITEMS = ['enrollment_trend', 'caseload_by_manager_stage', 'referrals_by_source', 'outreach_attempts_success', 'closure_reasons', 'ecm_populations_mix', 'members_by_age_band', 'claims_by_status', 'ar_aging', 'denial_rate', 'notes_signed_on_time', 'lead_funnel'];
 export const LIBRARY_PACKS: LibraryPack[] = [
@@ -298,7 +299,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Unsigned notes', 'note', [f('status', 'in', ['draft', 'pending_cosign'])], noDate),
-    lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), tasks(),
+    lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), lib('plan_forms_due'), lib('plan_forms_rejected'), tasks(),
   ], 'this_month'),
   dashboard('home_intake', 'Intake home', 'New referrals, first contact and eligibility.', ['intake_coordinator'], [
     metric('New referrals', 'referral', [RECEIVED, f('status', 'in', ['new'])], noDate),
@@ -314,6 +315,13 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
+  dashboard('revenue', 'Revenue', 'Where the money of the last services stands: recorded, held, sent, paid, denied and still open.', [], [
+    metric('Services recorded', 'service_line', [f('voided_at', 'is_empty')], { dashboardFields: { date: 'service_date' } }, true),
+    metric('Charges without a rate', 'service_line', [f('voided_at', 'is_empty'), f('charge', 'is_empty'), f('status', 'not_in', ['non_billable', 'encounter_only'])], { dashboardFields: { date: 'service_date' } }),
+    metric('Paid', 'service_line', [f('voided_at', 'is_empty')], { measures: [{ id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }], dashboardFields: { date: 'service_date' } }, true),
+    metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    lib('revenue_by_status'), lib('charges_by_status'), lib('unbilled_charges'), lib('ar_aging'), lib('payments_by_payer'), lib('denial_rate'), lib('days_to_payment'), lib('write_offs'),
+  ], 'last_90_days'),
   dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
