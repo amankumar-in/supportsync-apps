@@ -34,7 +34,7 @@ describe.skipIf(!url)('codes for staff', () => {
     expect((await send('POST', '/api/portal/recovery/start', { token })).b).toMatchObject({ code_needed: true, app: false });
     expect((await send('POST', '/api/auth/reset-password', { newPassword: NEXT, token })).s).toBe(400); expect((await signIn(mail('nia'), NEXT)).s).not.toBe(200);
     const done = await send('POST', '/api/auth/reset-password', { newPassword: NEXT, token, code: given.b.code }); expect(done.s, JSON.stringify(done.b)).toBe(200); expect((await signIn(mail('nia'), NEXT)).s).toBe(200);
-    await expect.poll(async () => (await db.query(`select 1 from outbox_message where agency_id = $1 and kind = 'staff_security' and "to" = $2`, [agencyId, mail('nia')])).length).toBe(1);
+    await expect.poll(async () => (await db.query(`select 1 from outbox_message where agency_id = $1 and kind = 'staff_security' and subject = 'Your password was changed' and "to" = $2`, [agencyId, mail('nia')])).length).toBe(1);
     const [self] = await db.query<{ id: string }>(`select id from membership where user_id = $1`, [ada.id]); expect((await send('POST', `/api/setup/users/${self!.id}/reset-password`, { identityCheck: 'in_person' }, ada.cookie)).b.message).toMatch(/Another administrator/);
   });
 
