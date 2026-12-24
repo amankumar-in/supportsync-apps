@@ -28,6 +28,7 @@ import { emptyOldTrash } from './trash.js';
 import { syncAll } from './sync/engine.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { localDate, startOfDay, toLocal } from './tz.js';
+import { every } from '../../lib/jobs.js';
 
 /** Records that a reminder is being handled. False means it was handled before (never send twice). */
 async function claim(agencyId: string, eventId: string, occurrence: string, reminder: string, recipient: string, outcome: string): Promise<boolean> {
@@ -171,17 +172,17 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
   const guarded = (lock: LockName, work: () => Promise<void>) => async () => {
     try { await onOneServer(lock, work); } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
   };
-  setInterval(guarded('calendar every minute', () => runMinuteJobs()), 60_000).unref();
-  setInterval(guarded('safety check-ins', async () => { await (await import('./safety.js')).alertOverdueCheckins(); }), 60_000).unref();
-  setInterval(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
-  setInterval(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000).unref();
-  setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
-  setInterval(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000).unref();
-  setInterval(guarded('record copies', async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await fileRecordCopies(typeof x === 'string' ? x : x.id); }); }), 60_000).unref();
-  setInterval(guarded('own domains', async () => { await (await import('../messaging/own-domain.js')).recheckDomains(); }), 30 * 60_000).unref();
-  setInterval(guarded('viewers', async () => { const { forgetViewers } = await import('../../platform/live.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => forgetViewers()); }), 30 * 60_000).unref();
-  setInterval(guarded('bulk changes', async () => { const { resumeBulk } = await import('../../platform/bulk.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => resumeBulk(x.id)); }), 60_000).unref();
-  setInterval(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000).unref();
-  setInterval(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
-  setInterval(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
+  every(guarded('calendar every minute', () => runMinuteJobs()), 60_000);
+  every(guarded('safety check-ins', async () => { await (await import('./safety.js')).alertOverdueCheckins(); }), 60_000);
+  every(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000);
+  every(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000);
+  every(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000);
+  every(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000);
+  every(guarded('record copies', async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await fileRecordCopies(typeof x === 'string' ? x : x.id); }); }), 60_000);
+  every(guarded('own domains', async () => { await (await import('../messaging/own-domain.js')).recheckDomains(); }), 30 * 60_000);
+  every(guarded('viewers', async () => { const { forgetViewers } = await import('../../platform/live.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => forgetViewers()); }), 30 * 60_000);
+  every(guarded('bulk changes', async () => { const { resumeBulk } = await import('../../platform/bulk.js'); for (const x of await activeAgencies()) await inAgency(x.id, () => resumeBulk(x.id)); }), 60_000);
+  every(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000);
+  every(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000);
+  every(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000);
 }

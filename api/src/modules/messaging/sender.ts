@@ -36,6 +36,7 @@ import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './
 import { loadAgency, messagingSettings } from './settings.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
@@ -311,19 +312,19 @@ export async function housekeeping(): Promise<void> {
   await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);
 }
 
-let timers: NodeJS.Timeout[] = [];
+let timers: Job[] = [];
 const TICK_SECONDS = 5;
 
 export function startSender(log: { warn: (o: object, m: string) => void }): void {
   if (timers.length) return;
   let busy = false; let slowBusy = false; let lastDigest = 0;
-  const guard = (name: string, run: () => Promise<unknown>) => run().catch((error) => { if (!/does not exist/.test(String(error))) log.warn({ err: String(error) }, `messaging job failed: ${name}`); });
-  timers.push(setInterval(() => {
+  const guard = (name: string, run: () => Promise<unknown>) => run().catch((error) => { log.warn({ err: String(error) }, `messaging job failed: ${name}`); });
+  timers.push(every(() => {
     if (busy) return;
     busy = true;
     void guard('deliver', async () => { await tickBroadcasts(TICK_SECONDS); await deliverDue(); }).finally(() => { busy = false; });
   }, TICK_SECONDS * 1000));
-  timers.push(setInterval(() => {
+  timers.push(every(() => {
     if (slowBusy) return;
     slowBusy = true;
     void guard('housekeeping', async () => {
@@ -331,10 +332,9 @@ export function startSender(log: { warn: (o: object, m: string) => void }): void
       if (Date.now() - lastDigest > 10 * 60_000) { lastDigest = Date.now(); await sendDigests(); }
     }).finally(() => { slowBusy = false; });
   }, 60_000));
-  for (const t of timers) t.unref();
 }
 
 export function stopSender(): void {
-  for (const t of timers) clearInterval(t);
+  for (const t of timers) t.stop();
   timers = [];
 }

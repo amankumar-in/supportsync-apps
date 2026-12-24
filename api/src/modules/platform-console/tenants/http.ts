@@ -28,6 +28,7 @@ import { platformInfo, TENANT_KINDS } from '../tenant-info.js';
 import { assignPackage, listPackages, savePackage } from './packages.js';
 import { changeTenant, listTenants, provisionAgency, passwordLink, resendInvitation, revokeInvitation, resetDemo, runTenantEndDates, tenantDetail } from './provision.js';
 import { closeRequest, listRequests, openRequest } from './requests.js';
+import { every, type Job } from '../../../lib/jobs.js';
 
 type P = { Params: Record<string, string> };
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.');
@@ -253,7 +254,7 @@ export async function tenantRoutes(app: FastifyInstance) {
   app.get('/api/console/audit/verify', async (request) => { await requireOperator(request, 'audit.view'); return verifyConsoleAudit(); });
 
   // Reminders go out in the morning, and end dates are looked at once an hour; both do each thing once.
-  let timer: NodeJS.Timeout | null = null;
+  let timer: Job | null = null;
   app.addHook('onReady', async () => {
     if (env.DISABLE_JOBS || env.NODE_ENV === 'test' || timer) return;
     const run = async () => {
@@ -263,8 +264,7 @@ export async function tenantRoutes(app: FastifyInstance) {
         if (hour >= 8 && hour < 18) await remindClients();
       } catch (error) { app.log.error(error, 'Onboarding reminders failed'); }
     };
-    timer = setInterval(() => void run(), 3_600_000);
-    timer.unref();
+    timer = every(() => void run(), 3_600_000);
   });
-  app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+  app.addHook('onClose', async () => { if (timer) timer.stop(); });
 }

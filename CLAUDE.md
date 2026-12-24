@@ -205,6 +205,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   permission and route area belongs to one module there, or to the floor that is never taken away (records requests, incidents, grievances, holds, the audit trail, the export). A test checks each.
 - A module that ends has two states. While work that the agency must finish by law or contract is open (`duty` in `endings.ts`), it can be finished and nothing new starts (`closing`); after that its
   records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
+- Background work is set with `every(…)` or `once(…)` (`lib/jobs.ts`), never with a timer of its own: it starts only when the tables of a new version are done.
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
 - The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and

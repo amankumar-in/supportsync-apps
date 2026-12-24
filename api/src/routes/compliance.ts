@@ -35,11 +35,12 @@ import { LAW, UNCONFIRMED, type ComplianceSettings } from '../modules/compliance
 import { saveSettings, settingsFor, unconfirmed } from '../modules/compliance/settings.js';
 import * as work from '../modules/compliance/work.js';
 import '../modules/compliance/store.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const STEPS: Record<Register, Step[]> = { grievance: grievanceSteps, incident_report: incidentSteps, privacy_incident: privacy.privacySteps, records_request: requests.requestSteps, corrective_action: program.actionSteps, corrective_plan: planSteps, chart_audit: auditSteps, legal_hold: program.holdSteps, retention_rule: program.retentionSteps };
 const uuid = z.uuid(); const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/); const words = (n = 4000) => z.string().trim().min(1).max(n);
 const register = z.enum(['grievance', 'incident_report', 'privacy_incident', 'records_request', 'corrective_action', 'corrective_plan', 'chart_audit', 'legal_hold', 'retention_rule']);
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 /** People who only reported the incident see their report, not who is affected or what was preserved. */
 async function privacyExtras(ctx: Ctx, r: RecordRow) {
@@ -71,7 +72,7 @@ export async function complianceRoutes(app: FastifyInstance) {
   work.installCompliance();
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000); timer.unref();
+    timer = every(() => { work.runComplianceJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Compliance checks failed')); }, 15 * 60_000);
   });
 
   app.get('/api/compliance/items', async (request) => { const ctx = await requireMember(request); return { items: await work.openItems(ctx, z.object({ mine: z.enum(['true', 'false']).default('false') }).parse(request.query).mine === 'true'), manages: manages(ctx) }; });

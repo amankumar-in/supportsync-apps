@@ -14,13 +14,14 @@ import '../modules/rx/actions.js';
 import { prescriptionPdf } from '../modules/rx/print.js';
 import { runRxJobs } from '../modules/rx/reports.js';
 import { approveRx, RX } from '../modules/rx/service.js';
+import { every, type Job } from '../lib/jobs.js';
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 
 export async function rxRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return;
-    timer = setInterval(() => { runRxJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Prescribing checks failed')); }, 60 * 60_000); timer.unref();
+    timer = every(() => { runRxJobs().catch((e: Error) => app.log.error({ error: e.message }, 'Prescribing checks failed')); }, 60 * 60_000);
   });
   const id = (request: { params: unknown }) => z.uuid().parse((request.params as { id: string }).id);
 

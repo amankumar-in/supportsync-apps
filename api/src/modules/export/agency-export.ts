@@ -30,6 +30,7 @@ import { readZip } from '../migration/unzip.js';
 import { exportParts, plainSettings, SETTINGS_HEAD } from './setup-tables.js';
 import { exportMessages } from '../messaging/transfer.js';
 import { systemCtx } from '../workflow/store.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists data_export (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, kind text not null, state text not null, parts text[] not null default '{}', group_id uuid, reason text, app_id uuid, options jsonb not null default '{}', requested_by text, requested_name text, requested_at timestamptz not null, decided_by text, decided_name text, decided_at timestamptz, decline_reason text, progress text, files jsonb not null default '[]', problem text, started_at timestamptz, finished_at timestamptz, expires_at timestamptz)`,
@@ -209,8 +210,8 @@ export async function exportUpkeep(): Promise<void> {
   const [next] = await query<{ id: string; agency_id: string }>(`select id, agency_id from data_export where state = 'queued' and not exists (select 1 from data_export where state = 'running') order by requested_at limit 1`); if (next) await inAgency(next.agency_id, () => runExport(next.id));
 }
 const dropFiles = async (r: ExportRow) => { for (const f of r.files) await dropBuffer(r.agency_id, f.sha256); await query(`update data_export set files = '[]' where id = $1`, [r.id]); };
-let timer: NodeJS.Timeout | null = null; let busy = false;
-export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => { if (busy) return; busy = true; exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); timer.unref(); }
+let timer: Job | null = null; let busy = false;
+export function startExportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => { if (busy) return; busy = true; exportUpkeep().catch((e: Error) => log.error({ error: e.message }, 'Data export job failed')).finally(() => { busy = false; }); }, 20_000); }
 
 // ---------- Actions ----------
 const may = ['setup.agency', 'data.export']; const asks = (ctx: Ctx) => may.every((p) => ctx.can(p)); const decides = (ctx: Ctx) => ctx.can('data.approve_export'); const HEALTH = 'data.export_health';

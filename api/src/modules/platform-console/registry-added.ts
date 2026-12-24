@@ -8,6 +8,7 @@ import { getPicklist, slug } from '../../platform/registry.js';
 import { consoleAudit, requireOperator } from './access.js';
 import { getSetting, setSetting } from './readiness/cells.js';
 import { PLANS, PROGRAMS, type PlanEntry, type ProgramEntry } from './registry.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 interface AddedPlan { id: string; name: string; shortName: string } interface AddedProgram { key: string; name: string; recordType: string }
 interface Added { plans: AddedPlan[]; programs: AddedProgram[] }
@@ -30,9 +31,9 @@ type P = { Params: { id: string } };
 
 export async function addedRegistryRoutes(app: FastifyInstance) {
   // Another server sees a new plan or program within half a minute.
-  let timer: NodeJS.Timeout | null = null; const again = () => void loadAdded().catch((error: unknown) => app.log.warn({ err: String(error) }, 'The added health plans and programs could not be read'));
-  app.addHook('onReady', async () => { await loadAdded().catch(() => app.log.warn('The added health plans and programs could not be read')); if (process.env.NODE_ENV !== 'test') { timer = setInterval(again, 30_000); timer.unref(); } });
-  app.addHook('onClose', async () => { if (timer) clearInterval(timer); });
+  let timer: Job | null = null; const again = () => void loadAdded().catch((error: unknown) => app.log.warn({ err: String(error) }, 'The added health plans and programs could not be read'));
+  app.addHook('onReady', async () => { await loadAdded().catch(() => app.log.warn('The added health plans and programs could not be read')); if (process.env.NODE_ENV !== 'test') { timer = every(again, 30_000); } });
+  app.addHook('onClose', async () => { if (timer) timer.stop(); });
 
   const change = async <T,>(work: (now: Added) => T): Promise<T> => { const now = structuredClone(await getSetting<Added>(KEY, NONE)); return work(now); };
   app.post('/api/console/readiness/plans', async (request, reply) => {

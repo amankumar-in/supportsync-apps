@@ -20,6 +20,7 @@ import { guessFields, guessValue, isCredential, norm, profile, sureMatch, type P
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
 import { changedBy } from './touched.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists import_batch (
@@ -393,10 +394,10 @@ export async function finish(b: Batch, status: Status, problem: string | null, u
   // Counts only: a notice never says who is in the file.
   await notify(b.agency_id, b.created_by, { event: 'import.finished', title: status === 'failed' ? `Import ${b.number} stopped` : status === 'undone' ? `Import ${b.number} was undone` : `Import ${b.number} is finished`, body: words, link: `/imports/${b.id}`, countsOnly: true });
 }
-let busy = false; let timer: NodeJS.Timeout | null = null;
+let busy = false; let timer: Job | null = null;
 export async function drainImports(): Promise<void> { if (busy) return; busy = true; try { while (await importStep()); } finally { busy = false; } }
 const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainImports().catch((e: Error) => console.error('Imports failed', e.message))); };
-export function startImportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = setInterval(() => void drainImports().then(forgetRows).catch((e: Error) => log.error({ error: e.message }, 'Imports failed')), 5_000); timer.unref(); }
+export function startImportJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; timer = every(() => void drainImports().then(forgetRows).catch((e: Error) => log.error({ error: e.message }, 'Imports failed')), 5_000); }
 /** The rows of a file hold what people wrote about members. They are needed for the undo and are removed after it; the counts stay. */
 export async function forgetRows(): Promise<void> {
   const old = await query<{ id: string }>(`update import_batch set rows_removed_at = $1 where rows_removed_at is null and source <> 'migration' and status not in ('checking', 'running', 'undoing') and coalesce(undo_until, created_at + interval '30 days') < $1 returning id`, [now()]);

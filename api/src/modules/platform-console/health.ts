@@ -15,6 +15,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { failing, isRare, links, TOO_MANY } from '../integrations/links.js';
 import { consoleAudit, verifyConsoleAudit, type Operator } from './access.js';
 import { callOut, countTime, drillProblems, endOldWindows, flushTimes, forgetOldTimes, markMinute } from './service.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
   `create table if not exists pc_backup (id bigserial primary key, kind text not null, ok boolean not null, detail text, at timestamptz not null)`,
@@ -148,6 +149,6 @@ export async function agencyHealth(agencyId: string | null) {
   return { agencies: [...names].map(([id, name]) => ({ id, name, bytes: Number(files.get(id)?.bytes ?? 0), files: files.get(id)?.n ?? 0, links: conn.filter((c) => c.agency_id === id) })), records: rows };
 }
 export async function beat(): Promise<void> { const at = Date.now(); await new Promise((r) => setTimeout(r, 0)); const lag = Date.now() - at; await query(`insert into pc_beat (process, started_at, seen_at, release, memory_mb, lag_ms) values ($1,$2,$3,$4,$5,$6) on conflict (process) do update set seen_at = excluded.seen_at, memory_mb = excluded.memory_mb, lag_ms = excluded.lag_ms`, [process_, started, now(), (process.env.SOURCE_COMMIT ?? process.env.COOLIFY_COMMIT ?? '').slice(0, 9) || null, Math.round(process.memoryUsage().rss / 1048576), lag]); }
-let timer: NodeJS.Timeout | null = null; let last = '';
+let timer: Job | null = null; let last = '';
 /** Every minute: traffic is written down and the server says it is there. Every five: alerts. Once a day: the checks. */
-export function startHealthJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; let n = 0; const tick = async () => { try { await flushTraffic(); await flushTimes(); await beat(); await markMinute(); await endOldWindows(); await callOut(); await linkNewEntries(); const today = dayIn(DEFAULT_ZONE); if (last !== today) { await dailyChecks(); await forgetOldTimes(); await (await import('./readiness/assign.js')).remindOwners(); last = today; } if (n++ % 5 === 0) { await checkFiles(); await checkVirusScanner(); await evaluateAlerts(); } } catch (e) { log.error({ error: (e as Error).message }, 'Health check failed'); } }; timer = setInterval(() => void tick(), 60_000); timer.unref(); }
+export function startHealthJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; let n = 0; const tick = async () => { try { await flushTraffic(); await flushTimes(); await beat(); await markMinute(); await endOldWindows(); await callOut(); await linkNewEntries(); const today = dayIn(DEFAULT_ZONE); if (last !== today) { await dailyChecks(); await forgetOldTimes(); await (await import('./readiness/assign.js')).remindOwners(); last = today; } if (n++ % 5 === 0) { await checkFiles(); await checkVirusScanner(); await evaluateAlerts(); } } catch (e) { log.error({ error: (e as Error).message }, 'Health check failed'); } }; timer = every(() => void tick(), 60_000); }

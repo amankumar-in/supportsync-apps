@@ -29,6 +29,7 @@ import { eligibilityAsker } from '../billing/claim-identity.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
+import { every, once, type Job } from '../../lib/jobs.js';
 
 type Row = Record<string, unknown>;
 const str = (value: unknown) => (value == null ? '' : String(value).trim());
@@ -980,7 +981,7 @@ export async function runAppointmentCheck(at: Date = now(), deps: ServiceDeps = 
   return started;
 }
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 /** Batch files of every agency: unsent ones are tried again, and ones with no answer are told about. */
 export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?: string[] } = {}): Promise<{ sent: number; overdue: number }> {
   const out = { sent: 0, overdue: 0 };
@@ -1006,8 +1007,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));
-  setTimeout(tick, 30_000).unref();
-  timer = setInterval(tick, 60 * 60 * 1000);
-  timer.unref();
+  once(tick, 30_000);
+  timer = every(tick, 60 * 60 * 1000);
 }
-export function stopEligibilityJobs(): void { if (timer) clearInterval(timer); timer = null; }
+export function stopEligibilityJobs(): void { if (timer) timer.stop(); timer = null; }

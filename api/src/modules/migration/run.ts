@@ -22,6 +22,7 @@ import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mappi
 import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap, usDay } from './tables.js';
 import { TARGETS, targetOf } from './targets.js';
 import { loadOwn, OWN_EXPORT, ownKind, type OwnTable } from './own-export.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 export type Mode = 'dry' | 'real' | 'delta'; export type ResultState = 'created' | 'updated' | 'unchanged' | 'quarantined' | 'held' | 'skipped' | 'failed';
 export const RESULT_STATES: ResultState[] = ['created', 'updated', 'unchanged', 'quarantined', 'held', 'skipped', 'failed'];
@@ -376,10 +377,10 @@ async function undo(run: Run): Promise<void> {
   await query(`update mig_run set status = 'rolled_back', rollback_result = $2, lease_until = null where id = $1`, [run.id, JSON.stringify({ removed, restored, kept })]);
 }
 
-let busy = false; let timer: NodeJS.Timeout | null = null;
+let busy = false; let timer: Job | null = null;
 export async function drainMigrations(): Promise<void> { if (busy) return; busy = true; try { while (await migrationStep()); } finally { busy = false; } }
 const kick = () => { if (process.env.NODE_ENV !== 'test' && timer) setImmediate(() => void drainMigrations().catch((e: Error) => console.error('Migrations failed', e.message))); };
-export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = setInterval(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); timer.unref(); }
+export function startMigrationJobs(log_: { error: (o: object, m: string) => void }, daily: () => Promise<unknown>): void { if (timer) return; let last = 0; timer = every(() => void drainMigrations().then(async () => { if (now().getTime() - last > 3_600_000) { last = now().getTime(); await daily(); } }).catch((e: Error) => log_.error({ error: e.message }, 'Migrations failed')), 5_000); }
 /** What a rollback takes back, and what a loaded full export leaves behind: setup, messages and history have no undo of their own. */
 export async function rollbackPreview(ctx: Ctx, projectId: string, runId: string): Promise<{ removes: number; restores: number; stays: Array<{ label: string; n: number }> }> {
   const p = await openProject(ctx, projectId); const rows = await query<{ object: string; state: string; own: boolean; n: number }>(`select r.object, r.state, r.record_id is null as own, count(*)::int as n from mig_result r join mig_run u on u.id = r.run_id where r.run_id = $1 and u.project_id = $2 and r.state in ('created', 'updated') group by 1, 2, 3`, [runId, p.id]); const sum = (f: (r: (typeof rows)[number]) => boolean) => rows.filter(f).reduce((n, r) => n + r.n, 0);

@@ -47,8 +47,9 @@ import { getRecord } from '../platform/engine.js';
 import { safeContactProblem } from '../modules/programs/groups.js';
 import { HttpError } from '../lib/errors.js';
 import { agencyToday } from '../lib/agency-date.js';
+import { every, once, type Job } from '../lib/jobs.js';
 
-let overdueTimer: NodeJS.Timeout | null = null;
+let overdueTimer: Job | null = null;
 const uuid = z.string().uuid();
 const id = z.object({ id: uuid });
 const token = z.object({ token: z.string().min(12).max(80) });
@@ -105,8 +106,8 @@ export async function portalRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || overdueTimer) return;
     const tick = () => { portal.flagOverdueTodos().then((n) => { if (n) app.log.info({ todos: n }, 'Overdue member to-dos flagged'); }).catch((e: Error) => app.log.error({ error: e.message }, 'Overdue to-do check failed')); };
-    overdueTimer = setInterval(tick, 6 * 60 * 60 * 1000); overdueTimer.unref();
-    setTimeout(tick, 60_000).unref();
+    overdueTimer = every(tick, 6 * 60 * 60 * 1000);
+    once(tick, 60_000);
   });
   // ----- Before sign-in: whose website this is -----
   app.get<{ Querystring: { agency?: string } }>('/api/portal/face', async (request) => { limitTries(request, 'portal-face', 30); return portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null); });

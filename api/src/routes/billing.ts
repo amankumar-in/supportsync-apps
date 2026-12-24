@@ -69,6 +69,7 @@ import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../
 import { billingSettings, find, get, ofCategory, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const id = z.string().uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -99,14 +100,13 @@ const paper = async (reply: FastifyReply, ctx: Ctx, made: papers.Paper, object: 
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object, recordId, summary: `PDF made: ${made.name}` });
   return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `inline; filename="${made.name}"`).send(made.bytes);
 };
-let planTimer: NodeJS.Timeout | null = null;
+let planTimer: Job | null = null;
 
 export async function billingRoutes(app: FastifyInstance) {
   // Every hour: automatic payments that are due, agency by agency.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || planTimer) return;
-    planTimer = setInterval(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
-    planTimer.unref();
+    planTimer = every(() => { pay.runAllDuePlans().catch((e: Error) => app.log.error({ error: e.message }, 'Automatic payments failed')); }, 60 * 60 * 1000);
   });
   // ----- Settings and reference data -----
   /** The signed-in person's billing fixes (research BL-S03): held charges whose hold they own, with each fix in words. */

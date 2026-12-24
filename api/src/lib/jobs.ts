@@ -1,0 +1,25 @@
+// Background work. The app is built before the tables of a new version are changed, so nothing here runs by itself:
+// a job is only noted, and index.ts starts all of them with `startJobs` once the tables and the start-up steps are done.
+// Every timer that reaches the database goes through here; test/platform/jobs.test.ts refuses one of its own.
+
+export interface Job { stop(): void }
+interface Held { start(): void }
+
+let running = false;
+const held = new Set<Held>();
+
+function job(set: () => NodeJS.Timeout, clear: (t: NodeJS.Timeout) => void): Job {
+  let timer: NodeJS.Timeout | null = null; const entry: Held = { start: () => { timer = set(); timer.unref(); } };
+  if (running) entry.start(); else held.add(entry);
+  return { stop: () => { held.delete(entry); if (timer) clear(timer); timer = null; } };
+}
+
+/** Runs again and again, counted from the start of the jobs. */
+export const every = (run: () => unknown, ms: number): Job => job(() => setInterval(() => void run(), ms), clearInterval);
+/** Runs once, this long after the start of the jobs. */
+export const once = (run: () => unknown, ms: number): Job => job(() => setTimeout(() => void run(), ms), clearTimeout);
+
+/** Only index.ts calls this, after the tables are done. */
+export function startJobs(): void {
+  running = true; const all = [...held]; held.clear(); for (const entry of all) entry.start();
+}

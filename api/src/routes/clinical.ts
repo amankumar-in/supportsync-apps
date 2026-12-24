@@ -53,6 +53,7 @@ import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettin
 import * as supervision from '../modules/clinical/supervision.js';
 import { badRequest, HttpError } from '../lib/errors.js';
 import { part2Page } from '../modules/compliance/disclosures.js';
+import { every, type Job } from '../lib/jobs.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -62,7 +63,7 @@ const category = z.enum(disclosureCategories);
 const decision = z.object({ decision: z.enum(['approved', 'returned']), comment: z.string().max(4000).nullish() });
 const bool = (value: unknown) => value === 'true' || value === '1' || value === true;
 
-let transitionTimer: NodeJS.Timeout | null = null;
+let transitionTimer: Job | null = null;
 
 /** The name of a care plan level, and whether the agency uses it. */
 const level = z.object({ label: z.string().trim().min(1).max(30), shown: z.boolean() });
@@ -72,8 +73,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // Every fifteen minutes: a transition nobody acknowledged in time goes to the backup and the supervisors.
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
-    transitionTimer = setInterval(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
-    transitionTimer.unref();
+    transitionTimer = every(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
   });
   // ----- Settings and reference lists -----
   app.get('/api/clinical/settings', async (request) => {
