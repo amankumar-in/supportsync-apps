@@ -11,9 +11,11 @@ import * as stm from '../modules/billing/statements.js';
 import * as mb from '../modules/billing/member-billing.js';
 import '../modules/billing/code-dates.js';
 import { listCodeSets, loadEdition, searchCodes } from '../modules/billing/code-sets.js';
+import '../modules/billing/prebill-coverage.js';
 import { addRoute, approveRoute, billingReadiness, listRoutes, saveRoute, setOnboardingStep, setRouteStatus, TRANSACTIONS } from '../modules/billing/route-register.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import * as papers from '../modules/billing/member-papers.js';
+import { costEstimate } from '../modules/billing/estimate.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -188,6 +190,8 @@ export async function billingRoutes(app: FastifyInstance) {
     return mb.closeTill(await requireMember(request), { day: body.day, counted: body.counted, explanation: body.explanation, siteId: body.site_id });
   });
 
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/estimate/pdf', async (request, reply) => { const ctx = await requireMember(request);
+    return paper(reply, ctx, await papers.estimatePdf(ctx, await costEstimate(ctx, params(request))), 'member', params(request)); });
   // ----- Member statements and superbills -----
   app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/statement-preview', async (request) => {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query);
@@ -386,8 +390,8 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/override', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ code: z.string().max(60), reason }).parse(request.body);
-    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason) };
+    const body = z.object({ code: z.string().max(60), reason, basis: z.string().max(500).optional() }).parse(request.body);
+    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason, body.basis) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/non-billable', async (request) => {

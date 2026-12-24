@@ -545,6 +545,8 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
         kind === 'initial' ? (byLetter ? 'The number starts with W, which the plan uses for services.' : 'The plan’s setup says that this number covers services.')
           : byLetter && /^A/i.test(authNumber) ? 'The number starts with A, which the plan uses for outreach only.' : rule?.means === 'outreach' ? 'The plan’s setup says that this number covers outreach only.' : 'Nothing says whether the number covers outreach or services, so it is kept as outreach.',
         rule?.confirmed ? '' : 'What the number covers is not confirmed with the plan.', kind === 'outreach' ? 'ECM services need their own authorization.' : '',
+        // The plan's public guide, shown as a hint and never written as the authorization's units.
+        kind === 'outreach' && /cencal/i.test(String(a.payer.name ?? '')) ? 'Expected from the plan’s public guide, not confirmed by contract: six weeks and 10 units.' : '',
       ].filter(Boolean).join(' ');
       const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: program, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
