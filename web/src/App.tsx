@@ -162,7 +162,7 @@ export function App() {
 
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   useEffect(() => { void sweep().catch(() => undefined); }, []);
-  const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
+  const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose|accessibility)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
       <BrandContext value={setBrand}>

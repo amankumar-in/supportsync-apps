@@ -208,7 +208,7 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-notices th:not(:first-child), .pt-notices td { width: 72px; text-align: center; }
 /* A link that is the way forward, or a crisis number, is as easy to touch as a button. */
 .pt-gate-alt a { display: inline-block; padding-block: var(--ss-12); }
-.pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin-block: calc(var(--ss-12) * -1); font-weight: 700; }
+.pt-emergency a { display: inline-block; padding: var(--ss-12) var(--ss-4); margin: calc(var(--ss-12) * -1) calc(var(--ss-4) * -1); font-weight: 700; }
 
 /* Settings and other short lists of pages: the whole row is the press. */
 .pt-index { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }

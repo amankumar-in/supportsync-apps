@@ -323,7 +323,7 @@ td .bl-needs { min-width: 16rem; }
 .bl-rem-group { width: 76px; flex: none; }
 .bl-rem-reason { width: 90px; flex: none; }
 .bl-rem-amount.ant-input-number { width: 120px; min-width: 0; }
-.bl-rem-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8) var(--ss-12); margin-top: var(--ss-24); padding: var(--ss-12) 0; position: sticky; bottom: 0; background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border-secondary); z-index: 20; }
+.bl-rem-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8) var(--ss-12); margin-top: var(--ss-24); padding: var(--ss-12) 0; position: sticky; bottom: var(--ss-bottom); background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border-secondary); z-index: 20; }
 .bl-rem-foot > span:first-child { flex: 1 1 260px; }
 .bl-actions { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .bl-rem-paste { display: grid; gap: var(--ss-8); justify-items: start; }

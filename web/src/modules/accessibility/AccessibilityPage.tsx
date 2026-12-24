@@ -5,6 +5,7 @@ import { Alert, App, Button, Checkbox, Form, Input } from 'antd';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../lib/api';
+import { setPageTitle } from '../../lib/title';
 import { setSignInLang, useSignInWords } from '../../pages/auth-words';
 import { Head, Section, Status } from '../../ui/Page';
 import { LanguageSwitch, PublicFrame } from '../calendar/public/PublicFrame';
@@ -20,6 +21,7 @@ const TONE = { new: 'none', working: 'info', fixed: 'good', closed: 'none' } as 
 export function AccessibilityPage() {
   const { key } = useParams(); const { lang } = useSignInWords(); const w = WORDS[lang];
   useEffect(() => { document.documentElement.lang = lang; return () => { document.documentElement.lang = 'en'; }; }, [lang]);
+  useEffect(() => { setPageTitle(w.title); }, [w.title]);
   return <PublicFrame own lang={lang} agency={{ name: 'SupportSync' }} tools={<LanguageSwitch lang={lang} setLang={setSignInLang} />}>{key ? <Answer id={key} w={w} lang={lang} /> : <Statement w={w} lang={lang} />}</PublicFrame>;
 }
 
