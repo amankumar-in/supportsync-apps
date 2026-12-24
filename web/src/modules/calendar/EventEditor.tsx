@@ -143,7 +143,9 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
 
   const shownTz = v.time_zone ?? tz;
   const startAt = instantAt(v.start_day, v.start_min, shownTz);
-  const endAt = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz);
+  // On the night clocks go back an end such as 1:30 AM comes twice: the one after the start is meant.
+  const firstEnd = instantAt(v.end_day, v.end_min, v.end_time_zone ?? shownTz); const secondEnd = new Date(firstEnd.getTime() + 3_600_000);
+  const endAt = firstEnd <= startAt && minuteOf(secondEnd, v.end_time_zone ?? shownTz) === v.end_min ? secondEnd : firstEnd;
   const backwards = !v.all_day ? endAt.getTime() <= startAt.getTime() : v.end_day < v.start_day;
   const type = v.appointment_type_id ? typeById.get(v.appointment_type_id) : undefined;
   const { hidden, named, needed } = fields;

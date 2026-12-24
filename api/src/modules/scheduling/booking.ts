@@ -18,7 +18,7 @@ import { createRecord, mayPutMembers, updateRecord } from '../../platform/engine
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
-import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow } from './events.js';
+import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow, expandRows } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent, videoLink } from './notify.js';
@@ -453,12 +453,17 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   enterAgency(row.agency_id);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]);
   const [page] = row.booking_page_id ? await query<PageRow>(`select * from o_booking_page where id = $1 and agency_id = $2`, [row.booking_page_id, row.agency_id]) : [];
+  if (row.rrule) {
+    const from = now(); const { instances } = await expandRows(row.agency_id, [row], from, new Date(from.getTime() + 370 * 86_400_000), agency!.timezone, { perSeriesLimit: 1 });
+    if (instances[0]) Object.assign(row, { start_at: instances[0].start, end_at: instances[0].end });
+  }
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
 }
 
 function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
   const at = now().getTime();
-  const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
+  // A repeating entry's link is for no one day, so nothing is changed from it: it shows the next date and the office's number.
+  const open = !row.rrule && ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
   const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
   const beforeCutoff = row.start_at.getTime() - at >= cutoff;
   // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.

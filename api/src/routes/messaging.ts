@@ -2,6 +2,7 @@
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { inOrder, ruleOf, stillOpen } from '../modules/messaging/notice-view.js';
 import '../modules/messaging/notice-actions.js';
+import { inAgency } from '../db/scope.js';
 import { messageFigures } from '../modules/messaging/figures.js';
 import { outNow } from '../modules/tasks/away.js';
 import { quietHours } from '../modules/messaging/rules.js';
@@ -673,7 +674,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
 
   // ----- Unsubscribe from email (public; opened from the link at the bottom of an email) -----
-  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
+  const page = (title: string, text: string, form = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><meta name="robots" content="noindex"><style>body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2433;background:#fff}main{max-width:26rem;margin:0 auto;padding:3rem 1.25rem}h1{font-size:1.5rem;margin:0 0 .5rem}p{margin:0 0 1.5rem;overflow-wrap:anywhere}button{font:inherit;font-weight:600;width:100%;min-height:44px;padding:.6rem 1rem;border:0;border-radius:8px;background:#2a5bd7;color:#fff;cursor:pointer}@media (prefers-color-scheme:dark){body{background:#141821;color:#e8eaf0}}</style></head><body><main><h1>${title}</h1><p>${text}</p>${form}</main></body></html>`;
   const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
   app.get<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
     const parsed = svc.readUnsubscribeToken(request.params.token);
@@ -681,12 +682,17 @@ export async function messagingRoutes(app: FastifyInstance) {
     if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid. Reply to the email with the word “unsubscribe” instead.'));
     return page('Stop email?', `Press the button to stop email to ${escapeHtml(parsed.address)}.`, `<form method="post"><button type="submit">Stop email to this address</button></form>`);
   });
-  app.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
-    const parsed = svc.readUnsubscribeToken(request.params.token);
-    reply.header('content-type', 'text/html; charset=utf-8');
-    if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
-    await setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null);
-    return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+  // A mail client's one-click button and the button on this page both send a plain form, whose fields do not matter.
+  await app.register(async (scope) => {
+    scope.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string', bodyLimit: 4096 }, (_request, body, done) => done(null, body));
+    scope.post<{ Params: { token: string } }>('/api/messaging/unsubscribe/:token', async (request, reply) => {
+      const parsed = svc.readUnsubscribeToken(request.params.token);
+      reply.header('content-type', 'text/html; charset=utf-8');
+      if (!parsed) return reply.code(404).send(page('Link not found', 'This unsubscribe link is not valid.'));
+      // The signed link names the agency; nobody is signed in.
+      await inAgency(parsed.agencyId, () => setEmailOptOut(parsed.agencyId, parsed.address, true, 'link', null));
+      return page('You are unsubscribed', `We will not send more email to ${escapeHtml(parsed.address)}.`);
+    });
   });
 
   await app.register(webhookRoutes);

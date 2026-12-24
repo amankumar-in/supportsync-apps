@@ -43,7 +43,8 @@ const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
   // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
-  const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
+  // A signed link carries what it is about (an unsubscribe link holds the email address), so a part of an address can be long.
+  const app = Fastify({ routerOptions: { maxParamLength: 600 }, trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
   app.addHook('onRequest', async (request) => { dropForeignCookie(request); });
   // Before anything else: a request reaches no agency until its person, link or address is recognized (db/scope.ts).
