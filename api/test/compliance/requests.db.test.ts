@@ -109,4 +109,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records requests', () => {
     await licensed('ZZNEW', '2027-12-01', [f.reviewer]); const [done] = (await requests.decideItem(f.reviewer, r.id, item.id, withhold)).filter((i) => i.id === item.id);
     expect(done).toMatchObject({ state: 'withheld', reviewer_license: 'ZZNEW', blocking_exception: null }); 
   });
+
+  it('opens the review of a note held from the member website, and a release ends the hold', async () => {
+    const { openNoteReview } = await import('../../src/modules/compliance/note-review.js'); const m = await person(); const note = await make('note', { member_id: m, type: 'care_coordination', service_date: '2026-12-20', status: 'signed' }); const asked = { memberId: m, noteId: note.id, self: true, name: 'Zztest', contactId: null, accountId: null };
+    expect(await openNoteReview(f.officer, asked)).toBeNull(); // nothing is held
+    await f.db.query(`insert into portal_note_hold (agency_id, note_id, member_id, reason, detail, held_by, held_by_name, held_at, review_on) values ($1,$2,$3,'danger','ZZTEST',$4,'ZZTEST Reviewer','2026-12-21T18:00:00Z','2027-01-21')`, [f.agencyId, note.id, m, f.reviewer.user.id]);
+    const id = (await openNoteReview(f.officer, asked))!; expect(await openNoteReview(f.officer, asked)).toBe(id); expect(await f.openTasks(`records_request:${id}:second_ask`)).toHaveLength(1); expect(await f.openTasks(`records_request:${id}:work`)).toHaveLength(0);
+    await expect(step(id, 'second', { second_reviewer: f.reviewer.user.id })).rejects.toThrow(/did not withhold/); await step(id, 'second', { second_reviewer: f.backup.user.id });
+    await step(id, 'second_decide', { decision: 'released', reason: 'ZZTEST no danger now' }, f.backup); expect(await f.db.query(`select 1 from portal_note_hold where note_id = $1 and ended_at is null`, [note.id])).toHaveLength(0);
+  });
 });
