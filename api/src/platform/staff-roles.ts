@@ -31,9 +31,16 @@ registerDdl(
        select unnest(r.permissions) as p from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2
        union all select unnest(r.permissions) from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and s.user_id = $2
          and (s.starts_on is null or s.starts_on <= agency_day($1, now())) and (s.ends_on is null or s.ends_on >= agency_day($1, now()))) x $f$`,
+  // The keys of those roles, with the standard role a copy was made from: what is asked of a role is asked of its copies and of a second role too.
+  `create or replace function held_role_keys(agency uuid, who text) returns text[] language sql stable as $f$
+     select coalesce(array_agg(distinct k) filter (where k is not null), '{}') from (
+       select r.key as k from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 union all select r.based_on from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2
+       union all select unnest(array[r.key, r.based_on]) from staff_role s join role r on r.id = s.role_id where s.agency_id = $1 and s.user_id = $2
+         and (s.starts_on is null or s.starts_on <= agency_day($1, now())) and (s.ends_on is null or s.ends_on >= agency_day($1, now()))) x $f$`,
 );
 
-export type Reach = 'own' | 'team' | 'all';
+/** `within`: every record of the programs and sites a person is held to (`within.ts`). Never on a role, only on a person whose role shows all. */
+export type Reach = 'own' | 'team' | 'within' | 'all';
 export interface RolePart { id: string; key: string; name: string; based_on: string | null; permissions: string[]; record_access: Reach; starts_on?: string | null; ends_on?: string | null }
 
 /** The further roles of a person, beside the main one (`m` is the membership). */
@@ -43,7 +50,7 @@ export const MORE_ROLES = `(select coalesce(json_agg(json_build_object('id', x.i
 export const OWN_MEMBERS = `(select array_agg(distinct x.member_id::text) from (select pa.member_id from portal_account pa where pa.agency_id = m.agency_id and pa.user_id = m.user_id and pa.member_id is not null
   union all select g.member_id from portal_account pa join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null where pa.agency_id = m.agency_id and pa.user_id = m.user_id) x) as own_members`;
 
-const ORDER: Reach[] = ['own', 'team', 'all'];
+const ORDER: Reach[] = ['own', 'team', 'within', 'all'];
 const widest = (of: Reach[]): Reach => ORDER[Math.max(...of.map((r) => ORDER.indexOf(r)))]!;
 
 /** What a person holds today through all their roles. */
@@ -64,15 +71,15 @@ export const heldIds = (ctx: { role: { id: string; held?: Array<{ id: string }> 
 // ---------- What a role cannot be given ----------
 /** Decisions that must stay with a standard role, because the person who makes them must not be the one who asks. */
 const PROTECTED: Record<string, string> = {
-  'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator approve who sees restricted records.',
-  'privacy.access_review': 'Only the privacy officer and the agency administrator review who has access.',
+  'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator can approve access to restricted records.',
+  'privacy.access_review': 'Only the privacy officer and the agency administrator can review access.',
   'compliance.legal_hold': 'Only the privacy officer and the agency administrator place and release legal holds.',
   'data.approve_export': 'Only the privacy officer and the agency administrator approve an export of the agency’s data.',
   'data.approve_disposal': 'Only the privacy officer and the agency administrator approve the disposal of records.',
   'address.reveal': 'Only the safety administrator, the privacy officer and the agency administrator see confidential addresses.',
   'safety.lift_hold': 'Only a supervisor and a safety administrator lift a safety hold.',
 };
-const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'data.export_health', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'notes.cosign', 'notes.approve_funds']);
+const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'data.export_health', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'plan_form.send', 'notes.cosign', 'notes.approve_funds']);
 const kindOf = (role: { key: string; based_on?: string | null }) => role.based_on ?? role.key;
 /** A role that limits the person who holds it, so that it cannot stand beside another. */
 export const limitsOf = (role: { key: string; based_on?: string | null }): boolean => ['trainee', 'auditor'].includes(kindOf(role));

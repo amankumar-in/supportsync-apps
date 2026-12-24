@@ -2,6 +2,7 @@
 // who stands on the line, modifiers, place of service and taxonomy codes. Every rule is a dated record the agency enters with its
 // source; it is used only while its status is "Confirmed by plan" or "Agency policy". Where nothing is on file, nothing is assumed.
 // Precedent: the payer billing rules of the leading billing products, which hold a claim until the rule for the payer is known.
+import { holdersOf } from '../../platform/by-role.js';
 import type { Ctx } from '../../lib/context.js';
 import { query } from '../../db/client.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -120,7 +121,7 @@ export async function billingPeople(ctx: Ctx, about: { contractId?: unknown; pay
   const active = named.length ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, named])).map((r) => r.user_id) : [];
   if (active.length) return named.filter((x) => active.includes(x));
   const owner = billingSettings(ctx).followUpOwnerId as string | null; if (owner) return [owner];
-  return (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist' order by m.created_at`, [ctx.agency.id])).map((r) => r.user_id);
+  return (await holdersOf(ctx.agency.id, 'billing_specialist')).map((r) => r.user_id);
 }
 
 /** Dollar amounts taken out of a sentence, for people who do not see rates (BILL-017, BILL-089). */

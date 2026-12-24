@@ -3,6 +3,7 @@
 // Medi-Cal member can never be billed. Everything is marked ZZTEST. It does not switch member billing on.
 // Safe to run again: it adds nothing when the member exists. It touches the demonstration agency only.
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-member-billing-demo.ts   (node dist/scripts/seed-member-billing-demo.js in production)
+import { holdersOf } from '../platform/by-role.js';
 import '../db/as-script.js';
 import '../objects/index.js';
 import '../objects/clinical.js';
@@ -40,7 +41,7 @@ if (charges!.n > 0) { console.log(`${member.number} already has charges; nothing
 const day = today(ctx);
 const back = (days: number) => new Date(Date.parse(`${day}T12:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 // Charges are entered as a real person of the agency (its first administrator), as they would be on the screen.
-const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [agency.id]);
+const [admin] = await holdersOf(agency.id, 'agency_admin');
 const asAdmin = admin ? await ctxForUser(agency.id, admin.user_id) : null;
 if (!asAdmin) { console.log('No administrator in the demonstration agency; no charges were added.'); await pool.end(); process.exit(0); }
 for (const [days, amount] of [[40, 80], [12, 80], [3, 80]] as const) {

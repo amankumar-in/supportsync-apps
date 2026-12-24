@@ -314,6 +314,9 @@ defineObject({
         }
         const failed = earlier.find((row) => normalize(row.destination) === normalize(next.destination));
         if (failed && !String(next.retry_reason ?? '').trim()) throw badRequest(`An earlier attempt to send this file failed (${failed.number}). Enter a reason to send it again.`);
+        // A second try goes to the same receiver. Somebody else gets it as a send of its own, with its own check.
+        const tried = next.retry_of_id ? earlier.find((row) => row.id === next.retry_of_id) : null;
+        if (next.retry_of_id && normalize(tried?.destination) !== normalize(next.destination)) throw conflict(tried ? `${tried.number} went to ${tried.destination}. Trying it again cannot change the receiver. Record a new send instead.` : 'The earlier send is not of this file. Record a new send instead.');
         if (same || failed) next.retry_of_id ??= (same ?? failed)!.id;
         if (OUTCOMES.has(String(next.status)) && !String(next.ack_reference ?? '').trim()) throw badRequest('Record the confirmation number before recording that it was accepted or rejected.');
         if (String(next.ack_reference ?? '').trim()) { next.ack_recorded_by = ctx.userId; next.ack_date ??= await todayAt(ctx.query, ctx.agencyId); if (!next.status || next.status === 'sent') next.status = 'acknowledged'; }

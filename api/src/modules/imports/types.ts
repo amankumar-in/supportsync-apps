@@ -73,7 +73,7 @@ function charge(d: Data) { const list = (p: string) => [1, 2, 3, 4].map((n) => d
 
 const staff: Omit<ImportType, 'permissions'> = {
   key: 'staff', label: 'Staff member', plural: 'Staff', phi: false, canUpdate: false, matchFields: [],
-  fields: [f('name', 'Name', 'text', { required: true, maxLength: 120 }), f('email', 'Email', 'email', { required: true }), f('role', 'Role', 'text', { required: true }), f('team', 'Team', 'text'), f('job_title', 'Job title', 'text'), f('department', 'Department', 'text'), f('start_date', 'Start date', 'date'), f('work_phone', 'Work phone', 'phone'), f('credential_suffix', 'Credentials', 'text'), f('npi', 'NPI', 'text', { format: 'npi' })],
+  fields: [f('name', 'Name', 'text', { required: true, maxLength: 120 }), f('email', 'Email', 'email', { required: true }), f('role', 'Role', 'text', { required: true }), f('team', 'Team', 'text'), f('job_title', 'Job title', 'text'), f('department', 'Department', 'text'), f('legal_name', 'Legal name', 'text'), f('start_date', 'Start date', 'date'), f('access_ends_on', 'Last day of access', 'date'), f('supervisor_email', 'Supervisor email', 'email'), f('work_phone', 'Work phone', 'phone'), f('mobile_phone', 'Mobile phone', 'phone'), f('credential_suffix', 'Credentials', 'text'), f('npi', 'NPI', 'text', { format: 'npi' })],
   check: async (ctx, _id, data) => { await staffInput(ctx, data); return { name: { from: null, to: data.name } }; },
   save: async (ctx, _id, data) => {
     const { addStaffMember } = await import('../workforce/access.js'); const input = await staffInput(ctx, data); await addStaffMember(ctx, input);
@@ -84,12 +84,14 @@ async function staffInput(ctx: Ctx, d: Data) {
   const text = (k: string) => (typeof d[k] === 'string' && d[k] ? String(d[k]).trim() : null);
   for (const k of ['name', 'email', 'role']) if (!text(k)) throw badRequest(`${staff.fields.find((x) => x.key === k)!.label} is required.`);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(text('email')!)) throw badRequest('Email: enter a valid email address.');
-  const [role] = await query<{ id: string }>(`select id from role where agency_id = $1 and (lower(name) = lower($2) or key = lower($2))`, [ctx.agency.id, text('role')]); if (!role) throw badRequest(`Role: “${text('role')}” is not a role in this agency.`);
-  const { assertMayGrantRole } = await import('../workforce/access.js'); await assertMayGrantRole(ctx, role.id);
+  const [role] = await query<{ id: string; key: string; based_on: string | null }>(`select id, key, based_on from role where agency_id = $1 and (lower(name) = lower($2) or key = lower($2))`, [ctx.agency.id, text('role')]); if (!role) throw badRequest(`Role: “${text('role')}” is not a role in this agency.`);
+  const { assertDated, assertMayGrantRole } = await import('../workforce/access.js'); await assertMayGrantRole(ctx, role.id);
   const [team] = text('team') ? await query<{ id: string }>(`select id from team where agency_id = $1 and lower(name) = lower($2)`, [ctx.agency.id, text('team')]) : []; if (text('team') && !team) throw badRequest(`Team: “${text('team')}” is not a team in this agency.`);
   if ((await query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and lower(u.email) = lower($2)`, [ctx.agency.id, text('email')])).length) throw badRequest('This email already belongs to a staff member.');
   const { validNpi } = await import('../../platform/engine.js'); if (text('npi') && !validNpi(text('npi')!)) throw badRequest('NPI: enter a valid 10-digit NPI.');
-  return { name: text('name')!, email: text('email')!, roleId: role.id, teamId: team?.id ?? null, profile: { job_title: text('job_title'), department: text('department'), start_date: text('start_date'), work_phone: text('work_phone'), credential_suffix: text('credential_suffix'), npi: text('npi') } };
+  const [boss] = text('supervisor_email') ? await query<{ id: string }>(`select u.id from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status <> 'deactivated' and lower(u.email) = lower($2)`, [ctx.agency.id, text('supervisor_email')]) : []; if (text('supervisor_email') && !boss) throw badRequest('Supervisor email: no current staff member has this email.');
+  assertDated(role, { start_date: text('start_date'), access_ends_on: text('access_ends_on'), supervisor_id: boss?.id ?? null });
+  return { name: text('name')!, email: text('email')!, roleId: role.id, teamId: team?.id ?? null, access_ends_on: text('access_ends_on'), mobile_phone: text('mobile_phone'), profile: { legal_name: text('legal_name'), supervisor_id: boss?.id ?? null, job_title: text('job_title'), department: text('department'), start_date: text('start_date'), work_phone: text('work_phone'), credential_suffix: text('credential_suffix'), npi: text('npi') } };
 }
 
 export async function importType(ctx: Ctx, key: string): Promise<ImportType> {

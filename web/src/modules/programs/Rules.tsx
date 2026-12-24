@@ -33,14 +33,14 @@ export function Rules({ programId }: { programId: string }) {
   return (
     <>
       <div className="pr-filters">
-        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'Every plan' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} plan-specific)` : p.name }))]} />
+        <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'All health plans' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} plan-specific)` : p.name }))]} />
         <Choose label="Rules to show" value={only ? 'open' : 'all'} onChange={(v) => put('show', v === 'open' ? 'open' : null)} options={[{ value: 'all', label: `All (${d.rules.length})` }, { value: 'open', label: `Not confirmed (${d.open})` }]} />
         {plan && d.can_edit && others.length > 0 && <Button onClick={() => setCopying(true)}>Copy rule list</Button>}
       </div>
       <DataTable<Rule> rowKey="key" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['value', 'status']} locale={{ emptyText: <Nothing title="Every rule is confirmed" /> }} columns={[
         { title: 'Rule', key: 'rule', render: (_, r) => <><b>{r.label}</b><small className="pr-sub">{r.group}</small></> },
         { title: 'Value', key: 'value', render: (_, r) => <>{r.value === null ? <span className="pr-quiet">{r.id ? 'Not yet researched' : 'Not known'}</span> : r.text}{r.next && <small className="pr-sub">{r.next.value} from {formatDate(r.next.from)}</small>}</> },
-        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.value === null ? null : <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For every plan' : 'Starting value'}</small></>}</> }]),
+        ...(phone ? [] : [{ title: 'Source', key: 'source', render: (_: unknown, r: Rule) => <>{r.value === null ? null : <>{r.source ?? <span className="pr-quiet">None</span>}<small className="pr-sub">{r.from === 'plan' ? `For ${planName ?? 'this plan'}` : r.from === 'program' ? 'For all health plans' : 'Default'}</small></>}</> }]),
         { title: 'Status', key: 'status', render: (_, r) => (r.value !== null ? standing(r) : d.can_edit ? <Button type="link" size="small" className="pr-add" onClick={() => setOpen(r)}>Add value</Button> : null) },
       ]} />
       {copying && plan && (

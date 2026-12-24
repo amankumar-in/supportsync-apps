@@ -1,5 +1,7 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
+import { giveOpeningReason } from './opening-reason';
+import { askToWait } from './paused';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { once, onlyAsks } from './once';
@@ -72,11 +74,20 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'outside_hours' && location.pathname !== '/access-hours') location.assign('/access-hours');
     // The screen locked: the request waits for the person and then goes again.
     if (response.status === 423 && body?.code === 'session_locked') { await whenUnlocked(); return send<T>(path, init, key); }
-    if (response.status === 403 && body?.code === 'passkey_needed') { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl('passkey'))); }
+    // Single sign-on without a second step at the provider: the person's passkey is asked for on a page of its own.
+    if (response.status === 403 && body?.code === 'sso_confirm' && !location.pathname.startsWith('/sign-in')) location.assign(`/sign-in/confirm?next=${encodeURIComponent(location.pathname + location.search)}`);
+    const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
+    if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
     if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
+    // A restricted record says why it is opened first.
+    if (response.status === 428 && body?.code === 'opening_reason' && await giveOpeningReason(body.details)) return send<T>(path, init, key);
+    // SupportSync has the service off: the send may wait until it is back.
+    if (response.status === 503 && body?.code === 'switched_off' && body.details?.waits && await askToWait(body.message)) {
+      const held = await send<{ service: string }>('/api/actions/wait_to_send', { json: { action: body.details.waits, input: json } }); throw new ApiError(503, 'waiting', `Waiting. It will be sent when ${held.service} is back on.`);
+    }
     if (body === null && [502, 503, 504].includes(response.status)) throw new ApiError(response.status, 'unavailable', 'SupportSync is not available right now. Try again in a few minutes.');
     throw new ApiError(response.status, body?.code ?? 'error', `${body?.message ?? 'Something went wrong. Please try again.'}${body?.reference ? ` Error number: ${body.reference}.` : ''}`, body?.fields ?? [], body?.details ?? {}, body?.reference);
   }

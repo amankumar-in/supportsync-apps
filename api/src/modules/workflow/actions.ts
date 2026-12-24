@@ -1,6 +1,9 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { hold, registerHeldSender } from '../integrations/held.js';
+import { switchedOff } from '../platform-console/switches.js';
+import { an } from '../../lib/words.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -22,7 +25,7 @@ import { destinationFor } from './destinations.js';
 import { accessRefusal, type NamedAccess } from './rule-access.js';
 import { forbiddenIn, keepsRecords, noticeFields } from './rule-safety.js';
 import { notify as notifyPerson, registerNotificationEvent } from '../messaging/notify.js';
-import { ifMissing, HttpError } from '../../lib/errors.js';
+import { badRequest, ifMissing, HttpError } from '../../lib/errors.js';
 import { fieldName, lengthWords, valueName, workflowName } from './words.js';
 
 registerNotificationEvent({ key: 'automation.notice', group: 'Automation', label: 'An automation rule or workflow tells me something', defaults: { push: true } });
@@ -92,7 +95,7 @@ const how = (env: ActionEnv) => (env.access === 'person' ? {} : { system: true }
 const norm = (value: unknown) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_');
 
 export function poolMembers(people: Person[], pool: Pool): Person[] {
-  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_key === pool.roleKey) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
+  return people.filter((p) => (!pool.teamId || p.team_id === pool.teamId) && (!pool.roleKey || p.role_keys.includes(pool.roleKey)) && (!pool.userIds?.length || pool.userIds.includes(p.user_id)));
 }
 
 const poolKey = (pool: Pool) => `pool:${pool.teamId ?? ''}:${pool.roleKey ?? ''}:${[...(pool.userIds ?? [])].sort().join(',')}${pool.queueId ? `:${pool.queueId}` : ''}`;
@@ -207,6 +210,13 @@ async function webhookSecret(agencyId: string, userId: string): Promise<string> 
   await saveAgencySetup(agencyId, userId, { settings: { webhookSecret: secret } });
   return secret;
 }
+
+/** A call that waited while webhooks were off. */
+registerHeldSender('call_destination', async (agencyId, input) => {
+  if (!(await reachesOutside(agencyId, 'webhook'))) throw badRequest('This agency holds fictional records only.'); const payload = String(input.payload);
+  const response = await fetch(String(input.url), { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signPayload(await webhookSecret(agencyId, String(input.by)), payload, now()) }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' }).catch(() => null);
+  if (!response?.ok) throw badRequest(`${String(input.name)} ${response ? 'did not take the call' : 'could not be reached'}.`);
+});
 
 /** The signature header: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body" with the agency's webhook secret>. */
 export function signPayload(secret: string, body: string, at: Date): string {
@@ -331,9 +341,9 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
       const values = renderValues(action.values, scope, options); const no = await refused(actionEnv, 'create', action.object, null, values); if (no) return fail(no, 'locked_field');
-      if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
+      if (dryRun) return done(`Would create ${an(getObject(action.object)!.label.toLowerCase())}.`, { values });
       const created = await createRecord(ctx, action.object, values, how(actionEnv));
-      return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
+      return done(`Created ${an(getObject(action.object)!.label.toLowerCase())}.`, { id: created.id });
     }
     case 'start_workflow': {
       const name = await workflowName(agencyId, action.definitionKey);
@@ -363,6 +373,8 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });
       if (!(await reachesOutside(agencyId, 'webhook'))) return { ...base, status: 'skipped', detail: `This agency holds fictional records only, so ${url.host} was not called.` };
+      const off = await switchedOff('webhooks', agencyId) ?? await switchedOff('read_only', agencyId);
+      if (off) { await hold({ agencyId, userId: '', userName: actionEnv.source.label }, { key: 'webhooks', action: 'call_destination', input: { url: found.to.url, name: found.to.name, payload, by: ctx.user.id }, what: `Call to ${found.to.name}` }); return done(`${off.message} The call to ${found.to.name} waits and goes out when webhooks are back on.`, { waiting: true }); }
       const signature = signPayload(await webhookSecret(agencyId, ctx.user.id), payload, now());
       try {
         const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signature }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' });

@@ -86,9 +86,10 @@ describe.skipIf(!url)('texting', () => {
 
   it('changes nothing when a “1” comes from a phone where two people have a reminder waiting (COMM-195)', async () => {
     const phone = `+1805${line}7`; const booking = await import('../../src/modules/scheduling/booking.js'); const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
-    const events: string[] = [];
+    // Its own calendar, so that the test does not lean on one that another file left in the database.
+    const calendar = await post('/api/o/calendar', { name: 'ZZTEST Calendar' }); expect(calendar.code, JSON.stringify(calendar.body)).toBe(201); const events: string[] = [];
     for (const [i, m] of [await member({ phone }), await member({ phone })].entries()) {
-      const [e] = await db.query<{ id: string }>(`insert into o_calendar_event (agency_id, calendar_id, kind, title, member_id, start_at, end_at, status) select $1, id, 'appointment', 'ZZTEST', $2, $3, $4, 'scheduled' from o_calendar limit 1 returning id`, [agencyId, m.id, new Date(Date.parse(NOW) + 86_400_000 * (i + 1)), new Date(Date.parse(NOW) + 86_400_000 * (i + 1) + 3_600_000)]);
+      const [e] = await db.query<{ id: string }>(`insert into o_calendar_event (agency_id, calendar_id, kind, title, member_id, start_at, end_at, status) select $1, id, 'appointment', 'ZZTEST', $2, $3, $4, 'scheduled' from o_calendar where agency_id = $1 limit 1 returning id`, [agencyId, m.id, new Date(Date.parse(NOW) + 86_400_000 * (i + 1)), new Date(Date.parse(NOW) + 86_400_000 * (i + 1) + 3_600_000)]);
       events.push(e!.id); await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, kind, status, related_event_id, member_id, scheduled_at, sent_at, created_at) values ($1, 'sms', $2, $2, 'ZZTEST', 'member_reminder', 'sent', $3, $4, $5, $5, $5)`, [agencyId, phone, e!.id, m.id, NOW]);
       if (i === 0) { expect(await booking.memberTextReply(agency, phone, 'confirm')).not.toBeNull(); await db.query(`update o_calendar_event set confirmation_status = null, status = 'scheduled' where id = $1`, [e!.id]); }
     }

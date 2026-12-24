@@ -96,7 +96,7 @@ describe.skipIf(!url)('a workflow draft', () => {
   it('keeps the old and the new details in the history, in words', async () => {
     await defs.updateDefinition(agencyId, id, runtime.actorOf(ann), { autoStart: false, programId: null });
     const [line] = await db.query<{ before: Record<string, string>; after: Record<string, string> }>(`select before, after from setup_change where agency_id = $1 and kind = 'workflow' and item = $2 order by number desc limit 1`, [agencyId, id]);
-    expect(line!.before).toMatchObject({ Program: 'ZZTEST ECM', 'Starts by itself': 'Yes' }); expect(line!.after).toMatchObject({ Program: 'Every one', 'Starts by itself': 'No' });
+    expect(line!.before).toMatchObject({ Program: 'ZZTEST ECM', 'Starts automatically': 'Yes' }); expect(line!.after).toMatchObject({ Program: 'Every one', 'Starts automatically': 'No' });
   });
 
   it('writes each change of a rule with its old and new value, and nothing for a save that changed nothing', async () => {

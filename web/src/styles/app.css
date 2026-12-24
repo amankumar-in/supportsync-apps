@@ -736,10 +736,18 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* Roles, what a person can do, and copying access */
 .rl-gap { margin-top: 24px; }
 .rl-note { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
-.rl-level { width: min(16.25rem, 100%); }
+.rl-level { width: min(var(--ss-side), 100%); }
 .rl-checks { display: grid; gap: 10px; }
 .rl-why { margin: 0; padding-left: 18px; }
 .rl-why li + li { margin-top: 6px; }
 .rl-people { list-style: none; margin: 0 0 8px; padding: 0; }
 .rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
 .rl-people span { color: var(--ant-color-text-secondary); }
+.ss-file-field { display: flex; gap: 8px; align-items: flex-start; }
+.ss-file-field > :first-child { flex: 1; min-width: 0; }
+
+/* Somebody in training prints nothing: the browser's Print gives one line in place of the page. */
+@media print {
+  body.ss-no-paper > * { display: none !important; }
+  body.ss-no-paper::after { content: 'Trainees read records on the screen. Ask your supervisor for a printed copy.'; display: block; padding: var(--ss-24); }
+}

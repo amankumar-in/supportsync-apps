@@ -1,6 +1,6 @@
 // Runs all server tests in parts at the same time, each part on its own new, empty databases, so that no part sees another one's rows.
 //   TEST_SERVER_URL=postgres://postgres@127.0.0.1:5440 node scripts/test-parts.mjs [parts] [name] [folders or files...]
-// `name` keeps two checkouts apart that test at the same moment. Logs are in api/test-results/part-<n>.log.
+// `name` keeps two checkouts apart that test at the same moment; two runs in one checkout also need TEST_LOGS, a folder of their own.
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ const server = (process.env.TEST_SERVER_URL ?? 'postgres://localhost:5432').repl
 const parts = Number(process.argv[2] ?? 4);
 const name = (process.argv[3] ?? 'main').replace(/\W/g, '_').toLowerCase();
 if (!Number.isInteger(parts) || parts < 1 || parts > 12) throw new Error('Give a number of parts from 1 to 12');
-const logs = fileURLToPath(new URL('../test-results/', import.meta.url));
+const logs = process.env.TEST_LOGS ? `${process.env.TEST_LOGS.replace(/[\\/]+$/, '')}/` : fileURLToPath(new URL('../test-results/', import.meta.url));
 mkdirSync(logs, { recursive: true });
 
 const fresh = async (names) => {

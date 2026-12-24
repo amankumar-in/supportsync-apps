@@ -2,6 +2,7 @@
 // the top bar has the name, download, print and details, arrows step through the other files in
 // the list, and Escape closes it. PDFs show every page with zoom; images zoom and rotate; text,
 // audio and video play in place. Each open is recorded by the server.
+import { useMeta } from '../../../lib/meta';
 import { App, Button, Spin, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -16,6 +17,7 @@ import { useReasonPrompt } from './reason';
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: DocumentRow[]; index: number; onIndex: (i: number) => void; onClose: () => void; onDetails?: (doc: DocumentRow) => void }) {
+  const { can } = useMeta();
   const doc = docs[index]!;
   const { message } = App.useApp();
   const [ask, reasonDialog] = useReasonPrompt();
@@ -100,7 +102,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           <FileIcon doc={doc} size="large" />
           <h2>No preview for this file type</h2>
           <p>{fileTypeLabel(doc)} · {formatBytes(doc.size)}</p>
-          <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>
+          {can('feature.print') && <Button type="primary" icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
         </div>
       );
     }
@@ -139,8 +141,8 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
             </>
           )}
           <Button type="text" className="dx-preview-btn dx-preview-full" onClick={full}>Full screen</Button>
-          {(kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
-          {tool('Download', 'download', () => void download())}
+          {can('feature.print') && (kind === 'pdf' || kind === 'image' || kind === 'text') && tool('Print', 'print', () => void print(), !file)}
+          {can('feature.print') && tool('Download', 'download', () => void download())}
           {onDetails && tool('Details', 'info', () => onDetails(doc))}
         </span>
       </header>

@@ -3,6 +3,7 @@
 // Workflows follow docs/requirements/17-compliance.md. The leading products are RLDatix and Symplr for incidents and
 // grievances, and MRO and Epic Release of Information for records requests.
 // Nothing here appears on the member's chart or timeline: a complaint must not change how a member is treated.
+import { An } from '../lib/words.js';
 import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { mustBeFictional, platformInfo } from '../modules/platform-console/tenant-info.js';
@@ -345,9 +346,9 @@ defineObject({
   description: 'Policies and procedures', nameField: 'name',
   fields: [
     text('name', 'Policy', { required: true, searchable: true }), pick('area', 'Area', 'duty_area', { required: true }), num('version', 'Version', { default: 1, readOnly: true }), pick('status', 'Status', 'policy_status', { required: true, default: 'draft', readOnly: true }), date('effective_on', 'Effective date', { readOnly: true }), date('review_due', 'Next review date'),
-    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), multi('ack_roles', 'Only these roles', 'wf_role', { help: 'Leave empty to ask all staff.' }), bool('needs_ack', 'Staff must acknowledge', { default: true }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
+    user('assignee_id', 'Policy owner', { required: true, default: '$me' }), ref('document_id', 'Policy document', 'document'), area('summary', 'Summary'), multi('ack_roles', 'Only these roles', 'wf_role', { help: 'Leave empty to ask all staff.' }), bool('needs_ack', 'Staff must acknowledge', { default: true }), num('ack_days', 'Days to acknowledge', { min: 1, max: 365, visibleWhen: { field: 'needs_ack', in: ['true'] } }), bool('is_runbook', 'Incident runbook'), user('approved_by', 'Approved by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'ack_roles', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
+  sections: [{ key: 'main', label: 'Policy', columns: 2, fields: ['name', 'area', 'document_id', 'review_due', 'assignee_id', 'needs_ack', 'ack_days', 'ack_roles', 'is_runbook', 'summary', 'status', 'version', 'effective_on', 'approved_by'] }],
   listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });

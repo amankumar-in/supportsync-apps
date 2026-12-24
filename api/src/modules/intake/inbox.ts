@@ -1,3 +1,4 @@
+import { hasRole, holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 // The shared referral inbox (research CM-S03, CM-010; flow steps a_inbox, b_ident, b_elem, b_assign in
@@ -364,7 +365,7 @@ async function matchDecided(ctx: Ctx, id: string): Promise<void> {
 }
 /** Certain: the Medi-Cal ID agrees, or the name, birth date and phone all do and no other ID speaks against it. Everything else a supervisor decides (PROG-047). */
 export const certain = (m: Pick<MemberMatch, 'same' | 'cin'>, r: RecordRow): boolean => m.same.cin || (m.same.name && m.same.dob && m.same.phone && !(r.person_cin && m.cin));
-export const mayDecideMatch = (ctx: Ctx): boolean => ctx.user.id.startsWith('system') || ['supervisor', 'agency_admin'].includes(ctx.role.key);
+export const mayDecideMatch = (ctx: Ctx): boolean => ctx.user.id.startsWith('system') || hasRole(ctx, 'supervisor', 'agency_admin');
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
@@ -435,7 +436,7 @@ export async function escalateUnopened(): Promise<number> {
       `update o_episode e set assign_reminded_at = $2 from o_referral r where r.agency_id = e.agency_id and r.id = e.referral_id and e.agency_id = $1 and e.deleted_at is null and e.care_manager_id is null
           and e.assign_reminded_at is null and e.stage in ('referral', 'outreach') and agency_day($1, r.received_at) <= agency_day($1, $2::timestamptz) - $3::int returning e.id, e.supervisor_id, e.sensitive_tags as tags`, [agency.id, now(), assignDays]);
     if (unassigned.length) {
-      const [first] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [agency.id]);
+      const [first] = await holdersOf(agency.id, 'supervisor');
       for (const e of unassigned) {
         const [to] = await whoMayHear(agency.id, e.tags, [e.supervisor_id ?? first?.user_id].filter((x): x is string => Boolean(x)), today); if (!to) continue;
         await notify(agency.id, to, { event: 'referral.not_assigned', kind: 'warning', title: `A case has had no care manager for ${count(assignDays, 'day')} after its referral`, body: 'This is your agency’s own setting, not a plan deadline.', link: `/o/episode/${e.id}` });
@@ -456,7 +457,7 @@ export async function escalateUnopened(): Promise<number> {
           and coalesce(direction, 'in') <> 'out' and received_at < $3::timestamptz - ($4 || ' hours')::interval returning id, backup_owner_id, owner_id, sensitive_tags as tags`,
       [agency.id, CLOSED, now(), String(hours)]);
     if (!late.length) return;
-    const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [agency.id]);
+    const supervisors = await holdersOf(agency.id, 'supervisor');
     for (const r of late) {
       // The roles the referral's program names come before the agency's supervisors.
       const own = await query<{ user_id: string }>(`select m.user_id from o_referral f join o_program p on p.agency_id = f.agency_id and p.id = f.program_id join membership m on m.agency_id = f.agency_id and m.status = 'active' and p.supervisor_role_ids ? m.role_id::text where f.agency_id = $1 and f.id = $2`, [agency.id, r.id]);
@@ -484,7 +485,7 @@ defineAction({
       return { answered: i.answer };
     }
     const boss = (await supervisorsOn(ctx.agency.id, ctx.user.id, agencyToday(ctx)))[0]?.supervisor_id ?? null;
-    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'agency_admin') order by (m.user_id = $2) desc, (r.key = 'supervisor') desc, m.user_id limit 1`, [ctx.agency.id, boss]);
+    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and coalesce(r.based_on, r.key) in ('supervisor', 'agency_admin') order by (m.user_id = $2) desc, (coalesce(r.based_on, r.key) = 'supervisor') desc, m.user_id limit 1`, [ctx.agency.id, boss]);
     if ((await query(`select 1 from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, r.id, `referral:${r.id}:match:%`])).length) return { answered: i.answer };
     await createRecord(ctx, 'task', { subject: `Check whether referral ${String(r.number)} matches an existing member`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
     return { answered: i.answer };

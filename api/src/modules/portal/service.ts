@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { factOf, onlyFor } from '../../auth/devices.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
@@ -47,7 +48,7 @@ import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, sentAlready, st
 import './tables.js';
 import { canDisclose } from '../clinical/consents.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { approveAsked, askForApproval, mayApprove, withdrawApproval } from '../members/grant-approval.js';
+import { approveAsked, askForApproval, mayApprove, mayDoBoth, withdrawApproval } from '../members/grant-approval.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { fieldError } from '../../platform/actions.js';
@@ -257,12 +258,13 @@ export async function requireView(request: FastifyRequest): Promise<View> {
 }
 async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
+  if (onlyFor(await factOf(request.staff!.sessionId))) throw new HttpError(403, 'sso_elsewhere', 'Sign in with your own password or passkey to open the member website.');
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
   const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0];
   if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
-  const agency = account.agency;
+  const agency = account.agency; request.outsider = { agencyId: agency.id, id: user.id, name: user.name, kind: 'member website' };
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
   const today = todayIn(agency.timezone);
 
@@ -1175,7 +1177,9 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   // A change that lets the helper see more, or longer, is approved again. Taking something away is not.
   const widens = !existing || existing.basis !== basis || proof !== existing.proof || scopes.some((s) => !existing!.scopes.includes(s)) || expires > String(existing.expires_on) || starts < String(existing.starts_on)
     || (existing.episodes.length > 0 && (!episodes.length || episodes.some((e) => !existing!.episodes.includes(e)))) || episodes.some((e) => !existing!.episodes.includes(e));
-  const approval = !widens ? null : settings.two_people ? { at: null, by: null, name: null } : { at: now(), by: ctx.user.id, name: ctx.user.name };
+  // Always two people (PLAT-045). One person does both only at an agency that allows it, while nobody else who may approve is at work, and the audit trail says so.
+  const alone = widens && !settings.two_people && (await mayDoBoth(ctx));
+  const approval = !widens ? null : alone ? { at: now(), by: ctx.user.id, name: ctx.user.name } : { at: null, by: null, name: null };
   const at = now();
   let id = existing?.id ?? null;
   if (existing) {
@@ -1192,7 +1196,10 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
   }
   const waiting = Boolean(approval && !approval.at);
   if (waiting) await askForApproval(ctx, contact.id, `${BASIS_WORDS[basis]}. Proof: ${proof}. May see: ${scopes.map((s) => SCOPE_WORDS[s]).join(', ')}. Ends ${formatDay(expires)}.`.slice(0, 2000));
-  else if (approval) await withdrawApproval(ctx, contact.id);
+  else if (approval) {
+    await withdrawApproval(ctx, contact.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'approve', object: 'member', recordId: memberId, summary: 'One person checked the proof and approved a helper’s access, because nobody else who may approve it was on duty', reason: `${BASIS_WORDS[basis]}. Proof: ${proof}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  }
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member website`, reason: `${BASIS_WORDS[basis]}. Proof: ${proof}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: existing ? 'grant_changed' : 'grant_created', detail: { grant: id, scopes, basis, expires_on: expires, episodes } });
   return { ok: true, id, note, waiting };
@@ -1495,6 +1502,17 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
           and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18:' || g.member_id)`, [agency.id, today]);
     for (const member of grown) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: member.lead, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`,
       description: 'Parent and guardian access to the member website has ended. Ask the member who may be told about their care and how, and have the member re-sign consents that were signed for them as a minor.' });
+    // Someone else's authority over an adult is looked at anew: a conservatorship or court order for a child does not go on by itself (PLAT-114).
+    const kept = await query<{ member_id: string; lead: string | null }>(`select distinct g.member_id, m.care_manager_id as lead from portal_grant g join o_member m on m.id = g.member_id and m.deleted_at is null
+        where g.agency_id = $1 and g.revoked_at is null and g.basis in ('conservator', 'court_order', 'conservator_or_court') and (m.date_of_birth + interval '18 years')::date between $2::date - 30 and $2::date
+          and g.created_at < (m.date_of_birth + interval '18 years') and not exists (select 1 from o_task t where t.agency_id = g.agency_id and t.source_key = 'turned_18_authority:' || g.member_id)`, [agency.id, today]);
+    for (const m of kept) await createTask(systemCtxFor(agency), { subject: 'Check the conservatorship or court order: the member turned 18', member_id: m.member_id, assignee_id: m.lead, due_date: today, source: 'Member website', source_key: `turned_18_authority:${m.member_id}`,
+      description: 'A helper still sees this member’s information under a conservatorship or court order from before the 18th birthday. Check that it applies to an adult. If it does not, end the helper’s access.' });
+    // Old enough for a sign-in of their own. A member born on 29 February has their birthday on 28 February in other years, as in every date the database counts by years.
+    const young = agencyHas(agency, 'portal') ? await query<{ member_id: string; lead: string | null }>(`select m.id as member_id, m.care_manager_id as lead from o_member m where m.agency_id = $1 and m.deleted_at is null and coalesce(m.status, 'active') not in ('inactive', 'deceased') and (m.date_of_birth + make_interval(years => $3))::date between $2::date - 30 and $2::date
+          and not exists (select 1 from portal_account pa where pa.agency_id = m.agency_id and pa.member_id = m.id) and not exists (select 1 from o_task t where t.agency_id = m.agency_id and t.source_key = 'own_login:' || m.id)`, [agency.id, today, portalSettings(agency).min_member_age]) : [];
+    for (const m of young) await createTask(systemCtxFor(agency), { subject: 'Offer the member their own sign-in to the member website', member_id: m.member_id, assignee_id: m.lead, due_date: addDays(today, 14), source: 'Member website', source_key: `own_login:${m.member_id}`,
+      description: 'The member is now old enough for a sign-in of their own. Talk with them alone about what a parent or guardian can see, and then invite them on the Member website tab.' });
     // A consent signed for a minor ends at 18: the adult member gets one to-do to sign again (PORT-006). The to-do names no form.
     const ended = await query<{ member_id: string }>(
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null

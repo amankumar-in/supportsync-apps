@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { MAY_BE_DELETED, useAskAdmin } from './denied';
 import { App, Badge, Button, Result, Select, Skeleton, Tabs } from 'antd';
+import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -40,7 +41,7 @@ export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
 export function RecordHistory({ object, id }: { object: string; id: string }) {
   const { meta } = useMeta();
   const def = meta?.objects.find((o) => o.key === object);
-  return def ? <HistoryTab def={def} id={id} /> : null;
+  return def ? <><HistoryTab def={def} id={id} /><AppliedSetup object={object} id={id} /></> : null;
 }
 
 const ACTION: Record<string, string> = { create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', activity: 'Activity added', export: 'Exported', sign: 'Signed', submit: 'Submitted' };
@@ -186,7 +187,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
                 ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
-                ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
+                ...(object === 'member' && can('feature.print') ? [...(can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : [])] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
                 ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
@@ -217,7 +218,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
-            { key: 'history', label: 'History', children: <HistoryTab def={def} id={id} /> },
+            { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
           ]}
         />
       </Columns>

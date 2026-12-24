@@ -4,11 +4,22 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
+import { agencyToday } from '../../lib/agency-date.js';
+import { holdersOf } from '../../platform/by-role.js';
+import { offOn, outNow } from '../tasks/away.js';
 import { decide, fixApprover, onApprovalDecided, recall, submitForApproval, type RequestRow } from '../workflow/approvals.js';
 
 export const GRANT_PROCESS = 'helper_access';
 const BODY = { steps: [{ label: 'Check the proof and approve', approver: { type: 'supervisor_of_submitter' } }], lockFields: [] };
-fixApprover(GRANT_PROCESS, ['supervisor', 'agency_admin', 'privacy_officer']);
+const APPROVERS = ['supervisor', 'agency_admin', 'privacy_officer'];
+fixApprover(GRANT_PROCESS, APPROVERS);
+
+/** One person may check the proof and approve it only if they may approve at all and nobody else who may is at work now. */
+export async function mayDoBoth(ctx: Ctx): Promise<boolean> {
+  const all = [...new Set((await holdersOf(ctx.agency.id, APPROVERS)).map((h) => h.user_id))]; if (!all.includes(ctx.user.id)) return false;
+  const others = all.filter((id) => id !== ctx.user.id); if (!others.length) return true;
+  const off = new Set([...(await outNow(ctx.agency.id, ctx.agency.timezone, others)), ...(await offOn(ctx.agency.id, ctx.agency.timezone, agencyToday(ctx), others))]); return others.every((id) => off.has(id));
+}
 
 const pending = async (agencyId: string, contactId: string): Promise<RequestRow | null> => (await query<RequestRow>(
   `select r.* from approval_request r join approval_process p on p.id = r.process_id and p.key = $3 where r.agency_id = $1 and r.record_id = $2 and r.status = 'pending'`, [agencyId, contactId, GRANT_PROCESS]))[0] ?? null;

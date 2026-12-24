@@ -258,9 +258,9 @@ export function noteContentHash(note: Record<string, unknown>): string {
 
 export interface CosignDecision { required: boolean; reason: string | null }
 /** Whether a note must wait for a supervisor's co-signature. */
-export function cosignRequirement(input: { roleKey: string; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
+export function cosignRequirement(input: { roleKey: string; /** The standard role this one is a copy of. */ roleKind?: string | null; noteType: string | null; personFlag?: boolean; requested?: boolean }, settings: Pick<ClinicalSettings, 'cosignRoles' | 'cosignNoteTypes'>): CosignDecision {
   // A trainee's note always waits, whatever the agency set for other roles.
-  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey)) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
+  if (input.roleKey === 'trainee' || settings.cosignRoles.includes(input.roleKey) || (input.roleKind && settings.cosignRoles.includes(input.roleKind))) return { required: true, reason: 'Notes written in this role need a supervisor’s co-signature.' };
   if (input.personFlag) return { required: true, reason: 'This person’s notes need a supervisor’s co-signature.' };
   if (input.noteType && settings.cosignNoteTypes.includes(input.noteType)) return { required: true, reason: 'This type of note needs a co-signature.' };
   if (input.requested) return { required: true, reason: 'The author asked for a co-signature.' };

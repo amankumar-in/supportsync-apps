@@ -60,7 +60,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];
   const [closed] = form ? await openTags('follow-up', () => query<{ number: string }>(`select number from o_plan_form where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, form])) : [];
   if (closed) input = { ...input, subject: `Open restricted plan form ${closed.number}`, description: null };
-  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Do what is due on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n') }; }
+  else if (input.words && input.episode_id) { const quiet = await quietCase(ctx.agency.id, input.episode_id); if (quiet) input = { ...input, subject: `Complete a task on ${quiet}`, description: [input.subject, input.description].filter(Boolean).join('\n\n') }; }
   return createRecord(ctx, 'task', {
     subject: usDays(input.subject).slice(0, 250), priority: input.priority, due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,

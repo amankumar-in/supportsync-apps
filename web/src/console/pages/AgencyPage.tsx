@@ -19,6 +19,7 @@ import { CellTable } from './ReadinessPage';
 import { STATUS } from '../status';
 import { PackageTab, type Entitlements } from './AgencyPackage';
 import { UsageTab } from './AgencyUsage';
+import { AdminRecovery } from './AdminRecovery';
 import { ClosingTab, SetupTab } from './AgencyLife';
 import { HealthTab } from './HealthPage';
 import { SendingTab } from './AgencySending';
@@ -119,6 +120,7 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
           </Section>
         </Col>
         {d.info.kind === 'production' && <Col span={24}><ServiceList id={d.agency.id} manage={keys.includes('operations.manage')} /></Col>}
+        {manage && <Col span={24}><AdminRecovery id={d.agency.id} /></Col>}
         <Col span={24}>
           <Section title="Administrators" >
             <DataTable<Detail['admins'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={d.admins} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No administrators' }} columns={[

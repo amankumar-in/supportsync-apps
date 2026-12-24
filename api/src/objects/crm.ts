@@ -165,7 +165,7 @@ defineObject({
       await stampConsent(ctx, next, existing);
       await ownLead(ctx, next, existing);
       if (next.other_ecm === 'reviewed' && existing?.other_ecm !== 'reviewed' && !ctx.system) {
-        const [may] = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and r.key in ('supervisor', 'agency_admin')`, [ctx.agencyId, ctx.userId]);
+        const [may] = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and held_role_keys(m.agency_id, m.user_id) && array['supervisor', 'agency_admin']`, [ctx.agencyId, ctx.userId]);
         if (!may) throw fieldError('other_ecm', 'A supervisor reviews this.');
       }
       if (next.do_not_contact === true && existing && existing.do_not_contact !== true && next.next_follow_up === undefined) next.next_follow_up = null;

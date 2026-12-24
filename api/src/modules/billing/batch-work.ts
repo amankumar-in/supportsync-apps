@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // Claim batches between "made" and "sent": what still waits in one, cancelling it, and where every file sent or received is found again.
 // A claim in a file that can still leave is locked: nothing else may change or send it until that batch went or was cancelled.
 import { z } from 'zod';
@@ -102,7 +103,7 @@ export async function batchClaims(ctx: Ctx, batchId: string): Promise<{ claims: 
 // ---------- Every file, sent and received ----------
 
 const KINDS = ['837', '999', 'ta1', '277ca', '835', '276', '277', '270', '271'] as const;
-export interface PayerFile { source: 'batch' | 'answer' | 'status_out' | 'status_in' | 'eligibility_out' | 'eligibility_in'; id: string; kind: string; direction: 'out' | 'in'; name: string | null; number: string | null; at: string; who: string | null; payer: string | null; result: string | null; attention: number; about: string | null; about_id: string | null }
+export interface PayerFile { source: 'batch' | 'answer' | 'status_out' | 'status_in' | 'eligibility_out' | 'eligibility_in' | 'eligibility_file'; id: string; kind: string; direction: 'out' | 'in'; name: string | null; number: string | null; at: string; who: string | null; payer: string | null; result: string | null; attention: number; about: string | null; about_id: string | null }
 
 /** One line for each kind of file and where it is kept. $1 is the agency. Eligibility files stand here only for a person who may run checks. */
 const filesSql = (eligibility: boolean) => `
@@ -121,7 +122,10 @@ const filesSql = (eligibility: boolean) => `
    where q.agency_id = $1 and q.deleted_at is null and case when d.way = 'out' then q.request_x12 else q.response_x12 end is not null
   ${eligibility ? `union all
   select case when d.way = 'out' then 'eligibility_out' else 'eligibility_in' end, e.id, case when d.way = 'out' then '270' else '271' end, d.way, null, e.number, e.created_at, e.created_by::text, e.payer_id, case when d.way = 'out' then 'Eligibility request' else 'Eligibility answer' end, 0, 'eligibility', e.id::text
-    from o_eligibility_check e cross join (values ('out'), ('in')) d(way) where e.agency_id = $1 and e.deleted_at is null and case when d.way = 'out' then e.request_x12 else e.response_x12 end is not null` : ''}`;
+    from o_eligibility_check e cross join (values ('out'), ('in')) d(way) where e.agency_id = $1 and e.deleted_at is null and case when d.way = 'out' then e.request_x12 else e.response_x12 end is not null and coalesce(e.method, '') <> 'batch_file'
+  union all
+  select 'eligibility_file', m.id, m.kind, m.direction, m.file_name, m.kind, m.at, null, m.payer_id, case when m.unmatched is not null then 'Matched no question' when m.direction = 'out' then 'Eligibility batch file' else 'Came back for an eligibility batch' end, case when m.unmatched is not null and m.reviewed_at is null then 1 else 0 end, case when m.batch_id is not null then 'eligibility_batch' end, m.batch_id::text
+    from eligibility_message m where m.agency_id = $1` : ''}`;
 
 defineAction({
   name: 'list_payer_files', title: 'List payer files', effect: 'read', permission: ['claim.view'],
@@ -148,7 +152,12 @@ defineAction({
 /** One file as it was sent or received, for download. Files hold health information, so only people who submit or post claims get them. */
 export async function payerFile(ctx: Ctx, source: PayerFile['source'], id: string): Promise<{ object: string; number: string; name: string; text: string; sha256: string | null }> {
   if (!ctx.can('billing.submit') && !ctx.can('billing.post')) throw forbidden('Your role does not include payer files.'); wholeFile(ctx);
-  const from: Record<PayerFile['source'], [string, string, string]> = {
+  if (source === 'eligibility_file') {
+    if (!ctx.can('eligibility.run')) throw forbidden('Your role does not include eligibility files.');
+    const { messageContent } = await import('../eligibility/batch-files.js'); const m = await messageContent(ctx, id);
+    return { object: 'eligibility_batch', number: m.name, name: m.name, text: m.content, sha256: createHash('sha256').update(m.content, 'utf8').digest('hex') };
+  }
+  const from: Record<Exclude<PayerFile['source'], 'eligibility_file'>, [string, string, string]> = {
     batch: ['billing_batch', 'file_content', 'claims'], answer: ['edi_file', 'content', 'answer'], status_out: ['claim_status_inquiry', 'request_x12', '276'], status_in: ['claim_status_inquiry', 'response_x12', '277'], eligibility_out: ['eligibility_check', 'request_x12', '270'], eligibility_in: ['eligibility_check', 'response_x12', '271'],
   };
   const [object, field, word] = from[source]; if (object === 'eligibility_check' && !ctx.can('eligibility.run')) throw forbidden('Your role does not include eligibility files.');

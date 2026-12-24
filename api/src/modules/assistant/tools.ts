@@ -1,6 +1,7 @@
 // What the model is given to work with. Everything it does goes through the app's own routes with the person's own session
 // (TELE-241), so every permission, check and audit entry is the one a click would meet. A step that is final is not run here:
 // it is written down and waits for the person's click (run.ts).
+import { an } from '../../lib/words.js';
 import { cardDetails as cardFacts } from './card-facts.js';
 import type { CardLine } from './cards.js';
 import { marksOn } from './filled.js';
@@ -249,10 +250,10 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     case 'count_records': { const [fn, field] = String(args.metric ?? '').split(':'); return answer(await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }), `Counted ${plural}`); }
     case 'get_record': {
       const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) { b.pronouns = 'Not recorded. Write the name or “they”, never she or he.'; }
-      return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(b.lineage_id ?? args.id)] } } : {}) };
+      return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `${an(label)}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(b.lineage_id ?? args.id)] } } : {}) };
     }
-    case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Created ${label} ${b.number ?? b._name ?? ''}`) : `Tried to create a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Created' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
-    case 'update_record': { const r = await call(c, 'PATCH', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Changed ${label} ${b.number ?? b._name ?? ''}`) : `Tried to change a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Changed' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
+    case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Created ${label} ${b.number ?? b._name ?? ''}`) : `Tried to create ${an(label)}`, true), ...(r.status < 400 ? { did: { verb: 'Created' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
+    case 'update_record': { const r = await call(c, 'PATCH', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Changed ${label} ${b.number ?? b._name ?? ''}`) : `Tried to change ${an(label)}`, true), ...(r.status < 400 ? { did: { verb: 'Changed' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
     case 'find_staff': {
       const like = `%${String(args.search ?? '').trim().replace(/[%_\\]/g, '\\$&')}%`; const staff = await query(`select u.id as user_id, u.name, r.name as role, s.title from staff_account s join "user" u on u.id = s.user_id join role r on r.id = s.role_id where s.agency_id = $1 and s.status = 'active' and (u.name ilike $2 or r.name ilike $2 or coalesce(s.title, '') ilike $2) order by u.name limit 60`, [c.ctx.agency.id, like]);
       return { model: wrap({ staff }, zone), ok: true, title: `Found ${staff.length} staff` };

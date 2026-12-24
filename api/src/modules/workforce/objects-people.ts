@@ -18,6 +18,8 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 
 /** Writes made by the workforce module itself carry this marker so hooks can tell them from a person's edit. */
 export const INTERNAL = '__workforce';
+/** Health items hold a status and dates, and are read by HR and by the person. */
+export const HEALTH_TYPES = ['tb_test', 'immunization'];
 const takeInternal = (next: Record<string, unknown>) => { const own = next[INTERNAL] === true; delete next[INTERNAL]; return own; };
 const merged = (next: Record<string, unknown>, existing: Record<string, unknown> | null) => (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]);
 
@@ -57,13 +59,13 @@ list('wf_credential_subject', 'Subject', [c('staff', 'Staff member'), c('agency'
 list('wf_verification_status', 'Verification', [c('not_verified', 'Not verified', 'default'), c('pending', 'Pending verification', 'gold'), c('verified', 'Verified', 'green')], true);
 list('wf_screening_list', 'List checked', [
   c('oig_leie', 'OIG exclusion list (LEIE)'), c('sam', 'SAM.gov exclusions'), c('medi_cal_suspended', 'Medi-Cal Suspended and Ineligible Provider List'),
-  c('license_board', 'State license board'), c('npdb', 'National Practitioner Data Bank'), c('nppes', 'NPI registry (NPPES)'), c('other', 'Other'),
+  c('license_board', 'State license board'), c('npdb', 'National Practitioner Data Bank'), c('nppes', 'NPI registry (NPPES)'), c('dea', 'DEA registration'), c('board_certification', 'Board certification'), c('other', 'Other'),
 ]);
 list('wf_screening_result', 'Result', [c('clear', 'No match', 'green'), c('possible_match', 'Possible match', 'orange'), c('confirmed_match', 'Confirmed match', 'red'), c('not_a_match', 'Not a match', 'cyan')], true);
 list('wf_enrollment_status', 'Enrollment status', [c('not_started', 'Not started', 'default'), c('submitted', 'Submitted', 'blue'), c('in_process', 'In process', 'gold'), c('waitlisted', 'Waitlisted', 'gold'), c('approved', 'Approved', 'green'), c('suspended', 'Suspended', 'red'), c('denied', 'Denied', 'red', true), c('ended', 'Ended', 'default', true)], true);
-list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')]);
-list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')]);
-list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'The agency’s'), c('own', 'The staff member’s own')]);
+list('wf_payer_id_type', 'ID type on claims', [c('G2', 'Payer provider ID'), c('0B', 'State license number'), c('1G', 'UPIN'), c('LU', 'Location number')], true);
+list('wf_payer_assignment', 'Assignment', [c('A', 'Accepted'), c('B', 'Accepted for laboratory services only'), c('C', 'Not accepted')], true);
+list('wf_eligibility_npi', 'NPI on eligibility checks', [c('agency', 'Agency NPI'), c('own', 'Staff member’s NPI')], true);
 list('wf_enrollment_kind', 'Enrollment type', [c('individual', 'Individual'), c('group', 'Group'), c('site_addition', 'Site addition')]);
 list('wf_training_category', 'Training category', ['Platform basics', 'HIPAA privacy and security', 'Cultural competence', 'Mandated reporting', 'Harassment prevention', 'De-escalation and safety', 'Fraud, waste and abuse', 'Program and plan training', 'Clinical skills', 'Policy acknowledgment', 'Other']);
 list('wf_training_format', 'Format', [c('self_paced', 'Self-paced (video or PDF)'), c('instructor_led', 'Instructor-led session'), c('webinar', 'Live webinar'), c('external_link', 'External link'), c('skills_checklist', 'Skills checklist'), c('policy_ack', 'Policy acknowledgment')]);
@@ -182,12 +184,29 @@ defineObject({
   nameField: 'title',
   fields: [
     user('user_id', 'Staff member', { required: true }), text('title', 'Title', { required: true, searchable: true }), pick('category', 'Category', 'wf_document_category', { required: true }),
-    date('expires_on', 'Expires on'), bool('hr_only', 'Only HR and the person', { default: true }), area('notes', 'Notes'),
+    ref('document_id', 'File', 'document'), date('expires_on', 'Expires on'), bool('hr_only', 'Only HR and the person', { default: true }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'expires_on', 'hr_only', 'notes'] }],
-  listColumns: ['title', 'category', 'expires_on', 'hr_only'],
+  sections: [{ key: 'main', label: 'Document', columns: 2, fields: ['user_id', 'title', 'category', 'document_id', 'expires_on', 'hr_only', 'notes'] }],
+  listColumns: ['title', 'category', 'document_id', 'expires_on', 'hr_only'],
   defaultSort: { field: 'created_at', dir: 'desc' },
   rowFilter: (ctx, param) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or (t.hr_only is not true and t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)))`),
+});
+
+// ----- What a staff member holds that belongs to the agency (WORK-012). It is on the list of what to return when they leave. -----
+list('wf_equipment_type', 'Equipment type', ['Laptop', 'Phone', 'Tablet', 'Keys', 'Badge', 'Vehicle', 'Other']);
+defineObject({
+  key: 'staff_equipment', label: 'Equipment', plural: 'Equipment', group: 'workforce', icon: 'laptop', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'issued_on',
+  description: 'Equipment issued to a staff member',
+  nameField: 'name',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), pick('type', 'Type', 'wf_equipment_type', { required: true }), text('name', 'Item', { required: true, searchable: true }), text('asset_number', 'Asset or serial number', { searchable: true }),
+    date('issued_on', 'Issued on', { required: true, default: '$today' }), date('returned_on', 'Returned on', { dates: 'not_future' }), text('condition_note', 'Condition'),
+  ],
+  sections: [{ key: 'main', label: 'Equipment', columns: 2, fields: ['user_id', 'type', 'name', 'asset_number', 'issued_on', 'returned_on', 'condition_note'] }],
+  listColumns: ['name', 'type', 'asset_number', 'issued_on', 'returned_on'],
+  defaultSort: { field: 'issued_on', dir: 'desc' },
+  rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null))`),
+  hooks: { beforeSave: (_ctx, next, existing) => { const value = merged(next, existing); if (value('returned_on') && String(dayText(value('returned_on'))) < String(dayText(value('issued_on')))) throw fieldError('returned_on', 'Returned on cannot be earlier than the day it was issued.'); } },
 });
 
 // ----- The agency's own contracts and the duties they set (WORK-329, WORK-331). Each duty is a task with a due date. -----
@@ -322,8 +341,11 @@ defineObject({
   defaultSort: { field: 'expiry_date', dir: 'asc' },
   // A person sees their own items and those of the people they supervise. Background and health checks are among
   // them, so the whole list is for the people who manage credentialing or staff records.
-  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('credentialing.read') ? null
-    : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, 'credentials')})`),
+  rowFilter: (ctx, param) => {
+    if (ctx.can('workforce.hr')) return null;
+    const all = ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('credentialing.read'); const own = `t.user_id = ${param(ctx.user.id)}`;
+    return `(${own} or (coalesce(t.type, '') <> all(array['${HEALTH_TYPES.join("', '")}'])${all ? '' : ` and (false${supervised(ctx, param, 'credentials')})`}))`;
+  },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const own = takeInternal(next);
@@ -336,6 +358,7 @@ defineObject({
       if (value('subject') === 'staff' && !value('user_id')) throw badRequest('Choose the staff member this credential belongs to.');
       if (value('subject') === 'site' && !value('site_id')) throw badRequest('Choose the site this item belongs to.');
       if (value('issue_date') && value('expiry_date') && String(value('expiry_date')) < String(value('issue_date'))) throw badRequest('The expiry date cannot be before the issue date.');
+      if (HEALTH_TYPES.includes(String(value('type'))) && next.document_id) throw fieldError('document_id', 'Health records are not stored here. Record only the dates.');
       if (value('type') === 'background_check') {
         if (value('document_id')) throw badRequest('Background check reports are not stored here. Record only that the check was completed, the date, the vendor and whether the person is cleared to start.');
         if (value('identifier')) throw badRequest('Do not enter a report number for a background check. Record only the date, the vendor and whether the person is cleared to start.');
@@ -390,8 +413,8 @@ defineObject({
     pick('status', 'Status', 'wf_enrollment_status', { default: 'not_started', required: true }),
     date('application_date', 'Application date'), date('submitted_date', 'Submission date'), date('follow_up_date', 'Next follow-up date'), date('decision_date', 'Decision date'),
     date('effective_date', 'Effective date'), date('end_date', 'End date'), text('provider_number', 'Payer provider ID'), bool('on_claims', 'Send ID on claims'),
-    pick('id_type', 'ID type on claims', 'wf_payer_id_type', { default: 'G2', visibleWhen: { field: 'kind', in: ['individual'] } }), text('claim_taxonomy', 'Taxonomy code on claims', { maxLength: 10, placeholder: 'As on the staff profile', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('accept_assignment', 'Assignment', 'wf_payer_assignment', { default: 'A', visibleWhen: { field: 'kind', in: ['individual'] } }),
-    ref('billing_provider_id', 'Bill under', 'billing_provider', { help: 'Empty: the billing provider of the contract.', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('eligibility_npi', 'NPI on eligibility checks', 'wf_eligibility_npi', { default: 'agency', visibleWhen: { field: 'kind', in: ['individual'] } }),
+    pick('id_type', 'ID type on claims', 'wf_payer_id_type', { default: 'G2', visibleWhen: { field: 'kind', in: ['individual'] } }), text('claim_taxonomy', 'Taxonomy code on claims', { maxLength: 10, placeholder: 'From staff profile', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('accept_assignment', 'Accept assignment', 'wf_payer_assignment', { default: 'A', visibleWhen: { field: 'kind', in: ['individual'] } }),
+    ref('billing_provider_id', 'Billing provider', 'billing_provider', { help: 'When this is empty, the billing provider of the contract is used.', visibleWhen: { field: 'kind', in: ['individual'] } }), pick('eligibility_npi', 'NPI on eligibility checks', 'wf_eligibility_npi', { default: 'agency', visibleWhen: { field: 'kind', in: ['individual'] } }),
     date('recredentialing_due', 'Recredentialing due date'), date('revalidation_due', 'Revalidation due date'),
     text('payer_contact', 'Payer contact'), json('contact_log', 'Contact log', { }), ref('document_id', 'Document', 'document'),
     multi('counties', 'Counties', 'county_ca'),
@@ -445,7 +468,7 @@ defineObject({
     pick('owner_type', 'Owner type', 'wf_training_owner', { default: 'internal' }), pick('category', 'Category', 'wf_training_category'), multi('counts_for', 'Counts as training for', 'wf_worker_benefit'), pick('format', 'Format', 'wf_training_format', { default: 'self_paced' }),
     url('link', 'Link', { }), pick('language', 'Language', 'language', { default: 'english' }),
     num('hours', 'Duration (hours)', { min: 0, max: 200 }), num('credit_hours', 'Credit hours', { min: 0, max: 200, help: 'As printed by the issuer.' }), num('recurrence_months', 'Recurrence (months)', { min: 0, max: 120 }),
-    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Tick when saving a new version that everyone must take again.' }),
+    text('version', 'Version', { default: '1' }), bool('material_change', 'Material change', { help: 'Yes when everyone must take the new version again.' }),
     pick('status', 'Status', 'wf_course_status', { default: 'active', required: true }), area('description', 'Description'),
     ref('quiz_form_id', 'Quiz', 'form_definition', { }), num('pass_mark', 'Passing score (%)', { min: 0, max: 100 }), num('attempt_limit', 'Attempt limit', { min: 1, max: 20 }),
     text('pack', 'Training pack', { }), text('note', 'Learner note'), json('versions', 'Version history', { readOnly: true }),
@@ -468,8 +491,9 @@ defineObject({
       if (existing && next.version !== undefined && String(next.version) !== String(existing.version ?? '')) {
         const history = Array.isArray(existing.versions) ? [...(existing.versions as unknown[])] : [];
         history.push({ version: existing.version ?? null, until: now().toISOString(), changed_by: ctx.userName, material: Boolean(next.material_change ?? existing.material_change) });
-        next.versions = history;
-      }
+        // The tick is about this one version: left on, the next small correction would ask everybody again.
+        next.versions = history; next.material_change = false;
+      } else if (existing && next.material_change === true && existing.material_change !== true) throw fieldError('version', 'Enter the new version of the course. Everyone takes it again from that version on.');
     },
     beforeDelete: async (ctx, existing) => {
       const used = await ctx.query(`select 1 from o_training_completion where agency_id = $1 and course_id = $2 and deleted_at is null limit 1`, [ctx.agencyId, existing.id]);
@@ -695,9 +719,9 @@ defineObject({
   fields: [
     user('user_id', 'Staff member', { required: true }), text('subject_name', 'Name', { readOnly: true, searchable: true }), ref('template_id', 'Template', 'staff_checklist_template'), pick('kind', 'Type', 'wf_checklist_kind', { required: true }),
     date('anchor_date', 'Start date', { required: true }), pick('status', 'Status', 'wf_checklist_status', { default: 'in_progress' }), json('task_ids', 'Tasks', { readOnly: true }),
-    user('started_by', 'Started by', { default: '$me', readOnly: true }), date('completed_on', 'Completion date', { readOnly: true }), text('notes', 'Notes'),
+    user('takeover_id', 'Takes over the work'), user('started_by', 'Started by', { default: '$me', readOnly: true }), date('completed_on', 'Completion date', { readOnly: true }), text('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Checklist', columns: 3, fields: ['number', 'user_id', 'template_id', 'kind', 'anchor_date', 'status', 'started_by', 'completed_on', 'notes'] }],
+  sections: [{ key: 'main', label: 'Checklist', columns: 3, fields: ['number', 'user_id', 'template_id', 'kind', 'anchor_date', 'takeover_id', 'status', 'started_by', 'completed_on', 'notes'] }],
   listColumns: ['number', 'user_id', 'kind', 'anchor_date', 'status', 'started_by'],
   defaultSort: { field: 'anchor_date', dir: 'desc' },
   hooks: { beforeSave: (_ctx, next) => { takeInternal(next); } },

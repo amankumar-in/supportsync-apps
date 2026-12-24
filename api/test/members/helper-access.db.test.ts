@@ -75,6 +75,19 @@ describe.skipIf(!url)('helper access', () => {
     await db.query(`update portal_grant set basis = $2 where id = $1`, [grant!.id, grant!.basis]);
   });
 
+  it('asks staff to offer a child their own sign-in and to check a court order at 18, also for a birthday on 29 February', async () => {
+    const { remindEndingGrants } = await import('../../src/modules/portal/service.js'); const { setClockOffset } = await import('../../src/lib/clock.js');
+    const make = async (last: string, born: string) => (await db.query<{ id: string }>(`insert into o_member (agency_id, first_name, last_name, date_of_birth, status) values ($1, 'ZZTEST', $2, $3, 'active') returning id`, [admin.agency.id, last, born]))[0]!.id;
+    const leap = await make('Leap', '2016-02-29'); const grown = await make('Grown', '2010-03-01'); const older = await make('Older', '2015-01-05');
+    await db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, episodes, proof, created_by, created_by_name, created_at, updated_at) values ($1, $2, $3, '{todos}', 'court_order', '2026-01-01', '2029-01-01', '{}', 'ZZTEST', 'x', 'x', '2026-01-01', '2026-01-01')`, [admin.agency.id, grown, helperId]);
+    const has = async (key: string) => (await db.query(`select 1 from o_task where source_key = $1`, [key])).length;
+    try {
+      setClockOffset(new Date('2028-02-27T20:00:00Z').getTime() - Date.now()); await remindEndingGrants(admin.agency.id); expect(await has(`own_login:${leap}`)).toBe(0);
+      setClockOffset(new Date('2028-03-01T20:00:00Z').getTime() - Date.now()); await remindEndingGrants(admin.agency.id); await remindEndingGrants(admin.agency.id);
+      expect([await has(`own_login:${leap}`), await has(`own_login:${older}`), await has(`turned_18_authority:${grown}`)]).toEqual([1, 0, 1]);
+    } finally { setClockOffset(0); await db.query(`delete from portal_grant where member_id = $1`, [grown]); }
+  });
+
   it('keeps a sensitive Episode and an unnamed one out, and ends on the date', () => {
     const member = { id: memberId, date_of_birth: '1980-02-02', safety_hold: false, is_minor_consent: false };
     const contact = { id: helperId, member_id: memberId, is_guardian: false, may_discuss: true, may_schedule: true, may_receive_messages: false, may_sign: false, valid_from: null, valid_until: null, revoked_on: null, deleted: false };

@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { holdersOf } from '../../platform/by-role.js';
 import { usDay, usMonth } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { fieldError } from './access.js';
@@ -102,7 +103,7 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
   }
   if (existing[0]) return update(ctx, 'work_item', existing[0].id, data);
   // Every follow-up item has an owner: the agency's chosen follow-up owner, else the claim's preparer, else the first billing specialist (BILL-199).
-  const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'billing_specialist' and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id]))[0]?.user_id ?? null;
+  const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await holdersOf(ctx.agency.id, 'billing_specialist'))[0]?.user_id ?? null;
   return create(ctx, 'work_item', { type: input.type, status: 'open', priority: input.amount >= 500 ? 'high' : 'normal', claim_id: input.claim.id, service_line_id: input.lineId, member_id: input.claim.member_id, payer_id: input.claim.payer_id, ...data, assignee_id: owner, owner_id: null });
 }
 export { openWorkItem };

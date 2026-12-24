@@ -18,9 +18,10 @@ import { statusLabels } from '../modules/eligibility/changes.js';
 import { benefitCodes, rejectReasons, serviceTypes } from '../modules/eligibility/codes.js';
 import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js';
 import {
-  cancelBatch, createBatch, eligibilitySettings, isRealDate, recordManualCheck, retryBatch, runCheck, startEligibilityJobs, stopEligibilityJobs, todayIn, transportFor, type RunResult,
+  cancelBatch, createBatch, FILE_STATES, eligibilitySettings, isRealDate, recordManualCheck, retryBatch, runCheck, startEligibilityJobs, stopEligibilityJobs, todayIn, transportFor, type RunResult,
 } from '../modules/eligibility/service.js';
 import * as reviews from '../modules/eligibility/reviews.js';
+import { batchFiles, markFileSent, reviewUnmatched, takeEligibilityFile, unmatchedAnswers } from '../modules/eligibility/batch-files.js';
 import { coverageWarnings } from '../modules/eligibility/order.js';
 import { simulatorGuide } from '../modules/eligibility/simulator.js';
 
@@ -202,7 +203,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     assertCan(ctx, 'eligibility.run');
     const body = z.object({
       kind: z.enum(['members', 'appointments', 'unverified', 'monthly'], 'Choose which members to check.'), memberIds: z.array(z.string()).max(5000).optional(), days: z.number().int().min(1).max(365).optional(),
-      payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(), serviceTypes: serviceTypeCodes, title: z.string().max(120).nullish(),
+      payerId: uuid('a payer').nullish(), serviceDate: isoDate.nullish(), serviceTypes: serviceTypeCodes, title: z.string().max(120).nullish(), way: z.enum(['file', 'live']).nullish(),
     }).parse(request.body);
     const batch = await createBatch(ctx, body);
     reply.code(202);
@@ -221,7 +222,35 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const batch = await getRecord(ctx, 'eligibility_batch', request.params.id, { audit: false });
     const total = Number(batch.total) || 0;
     const done = Number(batch.done) || 0;
-    return { batch, progress: { total, done, percent: total ? Math.round((done / total) * 100) : 0, finished: !['queued', 'running'].includes(String(batch.status)) } };
+    return { batch, progress: { total, done, percent: total ? Math.round((done / total) * 100) : 0, finished: !['queued', 'running', ...FILE_STATES].includes(String(batch.status)) }, ...(await batchFiles(ctx, batch.id)) };
+  });
+
+  // ----- Batch files: what was sent, what came back, and answers that matched nothing -----
+  const running = async (request: Parameters<typeof requireMember>[0]) => { const ctx = await requireMember(request); assertCan(ctx, 'eligibility.run'); return ctx; };
+  app.post<{ Params: { id: string; file: string } }>('/api/eligibility/batches/:id/files/:file/sent', async (request) => {
+    const ctx = await running(request); await getRecord(ctx, 'eligibility_batch', request.params.id, { audit: false });
+    await markFileSent(ctx, z.uuid().parse(request.params.file));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'eligibility_batch', recordId: request.params.id, recordLabel: 'Eligibility batch', summary: 'Marked a batch file as uploaded to the payer', ip: ctx.ip, userAgent: ctx.userAgent });
+    return { ok: true };
+  });
+  app.post<{ Params: { id: string } }>('/api/eligibility/batches/:id/answers', { bodyLimit: 8 * 1024 * 1024 }, async (request) => {
+    const ctx = await running(request); await getRecord(ctx, 'eligibility_batch', request.params.id, { audit: false });
+    const body = z.object({ content: z.string().min(1, 'Choose the file.'), file_name: z.string().max(200).default('answer.x12'), payer_id: z.uuid('Choose the payer.') }).parse(request.body);
+    const taken = await takeEligibilityFile(ctx, body.content, { fileName: body.file_name, payerId: body.payer_id, route: 'uploaded' });
+    if (!taken) throw badRequest('This is not an eligibility answer (271) or an acknowledgment (999, TA1) of a file from here.');
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'eligibility_batch', recordId: request.params.id, recordLabel: 'Eligibility batch', summary: `Added an answer file: ${taken.message}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    return taken;
+  });
+  app.get<{ Querystring: { reviewed?: string } }>('/api/eligibility/unmatched', async (request) => {
+    const ctx = await running(request);
+    return { answers: await unmatchedAnswers(ctx, { reviewed: request.query.reviewed === 'true' }) };
+  });
+  app.post<{ Params: { id: string } }>('/api/eligibility/unmatched/:id/review', async (request) => {
+    const ctx = await running(request);
+    const body = z.object({ note: z.string().trim().min(1, 'What you did is required.').max(500) }).parse(request.body);
+    await reviewUnmatched(ctx, z.uuid().parse(request.params.id), body.note);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'eligibility_batch', recordId: request.params.id, recordLabel: 'Unmatched eligibility answer', summary: `Reviewed: ${body.note}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/eligibility/batches/:id/cancel', async (request) => {

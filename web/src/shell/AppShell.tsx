@@ -4,6 +4,7 @@ import { lockScreen } from '../lib/lock';
 import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
+import { OpeningReason } from '../modules/security/OpeningReason';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Dropdown, Input, Result, Spin, Tooltip, Watermark } from 'antd';
@@ -32,12 +33,14 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
+import { SetupWatch } from './SetupWatch';
 import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
 import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar } from './BulkBar';
+import { PausedServices } from './Paused';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
@@ -95,10 +98,10 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
+  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
   const closed = useMemo(() => { const paths = (list: typeof areas) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const mine = new Set(paths(areas)); return new Set(paths(buildAreas(meta.objects, () => true, isCompany(meta))).filter((p) => !mine.has(p))); }, [areas, meta]);
-  const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
+  const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
   const admin = isAdmin(can);
   const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
@@ -180,7 +183,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><ServiceLines notice={service} /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><ServiceLines notice={service} /><PausedServices /><SetupWatch /><SupportBar /><RestrictedBar /><RunBar /><BulkBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -208,7 +211,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <TitleMark value={mark}>
           {/* A trainee's screens carry their name, so that a picture of one shows whose screen it was (WORK-133). */}
-          <TraineeMark name={meta.role.key === 'trainee' ? meta.user.name : null}>
+          <TraineeMark name={meta.role.trainee ? meta.user.name : null}>
           <PrintedBy />
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
@@ -227,6 +230,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
+      <OpeningReason />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}
@@ -237,5 +241,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 }
 
 function TraineeMark({ name, children }: { name: string | null; children: ReactNode }) {
+  // The browser's own Print gives a sheet without the page (app.css).
+  useEffect(() => { document.body.classList.toggle('ss-no-paper', Boolean(name)); return () => document.body.classList.remove('ss-no-paper'); }, [name]);
   return name ? <Watermark content={[name, 'Trainee']}>{children}</Watermark> : <>{children}</>;
 }

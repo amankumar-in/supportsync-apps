@@ -36,7 +36,7 @@ export function RulePanel({ rule, programId, plan, today, canEdit, onClose }: { 
         </Folds>
       )}>
       <p className="pr-lead">{plan ? `For ${plan.name}` : 'For every plan that has no value of its own'} {standing(rule)}</p>
-      {!own && rule.source && <p className="pr-lead pr-quiet">{rule.from === 'start' ? 'Starting value from' : 'Value for every plan from'} {rule.source}</p>}
+      {!own && rule.source && <p className="pr-lead pr-quiet">{rule.from === 'start' ? 'Default' : 'Value for all health plans'}. Source: {rule.source}</p>}
       <Fields rule={rule} today={today} started={own?.from ?? null} />
     </FormPanel>
   );

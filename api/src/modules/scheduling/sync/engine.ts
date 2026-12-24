@@ -4,6 +4,7 @@
 // without member names or notes) unless the person turned "send details" on for the connection.
 // SupportSync stays the record for appointments: an edit made outside never moves an appointment. It becomes a proposed
 // change that a person accepts or turns down (outside-changes.ts).
+import { assertNotOff, switchedOff } from '../../platform-console/switches.js';
 import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
@@ -504,7 +505,7 @@ export async function syncNow(ctx: Ctx, id: string): Promise<SyncResult> {
   const connection = await ownConnection(ctx, id);
   assertAllowed(ctx, connection.provider);
   adapterFor(connection.provider);
-  if (!connection.external_calendar_id) throw badRequest('Choose a calendar first.');
+  if (!connection.external_calendar_id) throw badRequest('Choose a calendar first.'); await assertNotOff('calendars', connection.agency_id);
   try { return await openTags('calendar', () => syncConnection(connection)); }
   catch (error) { throw badRequest(await recordFailure(connection, error)); }
 }
@@ -521,6 +522,7 @@ export async function syncAll(use: Record<string, CalendarAdapter> = adapters): 
     // The job runs every two minutes; an agency may ask for a longer time between two exchanges.
     const wait = schedulingSettings({ settings: connection.settings }).sync_minutes * 60_000;
     if (connection.last_synced_at && now().getTime() - new Date(connection.last_synced_at).getTime() < wait - 60_000) continue;
+    if (await switchedOff('calendars', connection.agency_id)) continue;
     if (!adapter?.configured() || !providerAllowed({ settings: connection.settings }, connection.role_key ?? '', connection.provider as OutsideProvider)) continue;
     await inAgency(connection.agency_id, async () => { try { await syncConnection(connection, adapter); done++; } catch (error) { await recordFailure(connection, error); } });
   }

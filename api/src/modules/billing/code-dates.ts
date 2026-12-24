@@ -7,11 +7,13 @@ import type { Ctx } from '../../lib/context.js';
 import { usDay } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { registerHiddenOptions } from '../../platform/hidden-options.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { codeOn, codeProblem } from '../clinical/icd10.js';
 import { defineAction, fieldError } from './access.js';
 import { CODE_SETS, codeListed, primeCodeSets } from './code-sets.js';
 import { isoDate, rows, type Row } from './store.js';
+
+registerSetupItem({ kind: 'code_table', label: 'Code table', permission: 'setup.agency' });
 
 registerDdl(`create table if not exists hidden_code (agency_id uuid not null references agency(id) on delete cascade, code_set text not null, code text not null, hidden_by text, hidden_at timestamptz not null, primary key (agency_id, code_set, code))`);
 

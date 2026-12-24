@@ -8,12 +8,12 @@ import { ApiError } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import { Notice } from '../../../ui/Page';
-import { LookupInput } from '../../../platform/FieldInput';
 import { useWrongDisclosure } from '../../compliance/useWrongDisclosure';
 import { FileField, type ProofFile } from '../../planforms/ProofFields';
 import { Part2Notice } from '../../clinical/consents/Part2Notice';
 import { act, errorText, type DocumentRow } from '../api';
 import { useOverview, useRefreshDocuments } from './data';
+import { FaxNumber } from './FaxNumber';
 
 const ROUTES = [{ value: 'portal', label: 'Uploaded to a portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'mail', label: 'Mail' }, { value: 'sftp', label: 'Secure file transfer' }, { value: 'hand', label: 'Hand delivery' }, { value: 'fax', label: 'Fax, sent from another machine' }, { value: 'other', label: 'Other' }];
 
@@ -31,7 +31,6 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
   const corrections = useQuery({ queryKey: ['document', 'corrections', doc.id], enabled: mode === 'record' && can('document_send.create'), queryFn: () => act<{ corrections: Array<{ number: string; document_id: string | null }> }>('get_document_corrections', { document_id: doc.id }) });
   const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
 
-  const payer = Form.useWatch('payer_id', form) as string | undefined;
   const save = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
@@ -55,8 +54,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
           <Form.Item name="recipient" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
           {mode === 'fax' ? (
             <>
-              <Form.Item name="number" required={!payer} label="Fax number" extra="For a health plan, choose it below instead."><Input maxLength={30} inputMode="tel" /></Form.Item>
-              <Form.Item name="payer_id" label="Health plan"><LookupInput object="payer" placeholder="Search health plans" /></Form.Item>
+              <Form.Item name="number" label="Fax number" extra="To add a number, open the organization and add a referral route." rules={[{ required: true, message: 'Fax number is required.' }]}><FaxNumber onPick={(f) => { if (f) form.setFieldValue('recipient', f.name); }} /></Form.Item>
             </>
           ) : (
             <>

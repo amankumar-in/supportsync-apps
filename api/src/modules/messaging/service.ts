@@ -1,6 +1,8 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { withinClause } from '../../platform/within.js';
+import { an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { detailsAllowed } from './text-details.js';
@@ -86,6 +88,8 @@ export function visibleSql(ctx: Ctx, params: unknown[]): string {
     params.push(ctx.membership.team_id);
     return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
+  // Held to some programs and sites: beside their own, the conversations about members there.
+  if (reachOf(ctx, 'conversation') === 'within' && ctx.within && ctx.can('member.view')) return `${kept ? `${kept} and ` : ''}${open} and (${mine} or (t.member_id is not null and ${withinClause(getObject('conversation')!, 't', ctx.within, ctx.agency.id, (v) => `$${params.push(v)}`)}))`;
   return `${kept ? `${kept} and ` : ''}${open} and ${mine}`;
 }
 
@@ -1091,7 +1095,7 @@ export async function unlinkThread(ctx: Ctx, id: string, object: string, recordI
   const thread = await threadFor(ctx, id, 'edit');
   await query(`delete from msg_thread_link where thread_id = $1 and object = $2 and record_id = $3`, [id, object, recordId]);
   if (thread.linked_object === object && thread.linked_id === recordId) await query(`update ${T} set linked_object = null, linked_id = null, linked_name = null where id = $1`, [id]);
-  await addEvent(ctx.agency.id, id, `${ctx.user.name} removed a link to a ${getObject(object)?.label.toLowerCase() ?? 'record'}.`, { id: ctx.user.id, name: ctx.user.name });
+  await addEvent(ctx.agency.id, id, `${ctx.user.name} removed a link to ${an(getObject(object)?.label.toLowerCase() ?? 'record')}.`, { id: ctx.user.id, name: ctx.user.name });
 }
 
 /** Moves every message, person and link from the other conversations into the target; the others close and point to it. */

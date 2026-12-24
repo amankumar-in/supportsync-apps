@@ -22,6 +22,11 @@ export interface CalendarSettings {
   settings: { overrideRoles?: string[]; defaultReminderDays?: number[]; escalateAfterDays?: number; formObjects?: unknown[] };
 }
 
+/** Workflows that start by themselves for the same records as this one: a new record gets all of them (the server starts every one that fits equally well). */
+export function sameStart(rows: DefinitionRow[], d: Pick<DefinitionRow, 'id' | 'subject_object' | 'program_id' | 'payer_id'>): string | null {
+  const names = rows.filter((r) => r.id !== d.id && r.status === 'active' && r.auto_start && r.published_version && r.subject_object === d.subject_object && r.program_id === d.program_id && r.payer_id === d.payer_id).map((r) => `“${r.name}”`);
+  return names.length ? `${new Intl.ListFormat('en').format(names)} also ${names.length === 1 ? 'starts' : 'start'} by ${names.length === 1 ? 'itself' : 'themselves'} for the same records, so each new record gets ${names.length === 1 ? 'both' : 'all of them'}.` : null;
+}
 export const useDefinitions = () => useQuery({ queryKey: ['workflow', 'definitions'], queryFn: () => api<{ definitions: DefinitionRow[] }>('/api/workflow/definitions') });
 export const useTemplates = () => useQuery({ queryKey: ['workflow', 'templates'], queryFn: () => api<{ templates: TemplateSummary[] }>('/api/workflow/templates') });
 export const useDefinition = (id: string) => useQuery({ queryKey: ['workflow', 'definition', id], queryFn: () => api<Detail>(`/api/workflow/definitions/${id}`) });
@@ -109,6 +114,8 @@ export function softChecks(body: WorkflowBody): Check[] {
   for (const step of body.steps) for (const branch of step.next) if (branch.kind !== 'reference') incoming.add(branch.to);
   for (const phase of body.phases) for (const key of phase.entry) incoming.add(key);
   for (const rule of body.start ?? []) if (rule.step) incoming.add(rule.step);
+  const named = new Map<string, number>(); for (const s of body.steps) named.set(`${s.phase}:${s.title.trim().toLowerCase()}`, (named.get(`${s.phase}:${s.title.trim().toLowerCase()}`) ?? 0) + 1);
+  for (const s of body.steps) { const at = `${s.phase}:${s.title.trim().toLowerCase()}`; if ((named.get(at) ?? 0) > 1) { out.push({ step: s.key, message: `${named.get(at)} steps in one phase are called “${s.title}”. Give each its own title, so that staff can tell them apart.` }); named.delete(at); } }
   const resolvers = new Map(body.responsibilities.map((r) => [r.key, r]));
   for (const step of body.steps) {
     if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” cannot be reached. No step, phase or starting point leads to it.` });

@@ -11,6 +11,7 @@ import { GoalFields } from './GoalFields';
 import { PlanSets } from './PlanSets';
 import { queryRows, removeRow, saveRow, type TemplateRow } from './data';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status } from '../../../ui/Page';
 import { PlanSettings } from './PlanSettings';
@@ -49,6 +50,7 @@ function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: bool
 }
 
 export function GoalLibraryPage() {
+  const origin = useOrigin<TemplateRow>('care_goals', (r) => r.title);
   const { can, picklist } = useMeta();
   const { message, modal } = App.useApp();
   const label = usePickLabel();
@@ -101,6 +103,7 @@ export function GoalLibraryPage() {
               { title: 'Care domain', dataIndex: 'domain', width: 200, render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
               { title: 'Holds', key: 'with', width: 170, render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length === 1 ? '1 action' : `${(t.interventions ?? []).length} actions`}${t.target_days ? `, ${t.target_days === 1 ? '1 day' : `${t.target_days} days`}` : ''}` : t.frequency ?? '') },
               { title: 'Status', dataIndex: 'status', width: 110, render: (v: string) => (v === 'inactive' ? <Status tone="none">Retired</Status> : <Status tone="good">Active</Status>) },
+              ...origin,
               ...(canEdit ? [{
                 title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 56,
                 render: (_: unknown, t: TemplateRow) => (

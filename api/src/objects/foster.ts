@@ -3,6 +3,7 @@
 // Homes follow Binti (licensing file and matching); the child's side follows Streamline SmartCare (placement, court, siblings);
 // money follows extendedReach (placement days to a county statement and a family payment).
 // A home's file never names a child, and a child's record never holds the family's file.
+import { An } from '../lib/words.js';
 import { isSystemWrite } from './clinical.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';

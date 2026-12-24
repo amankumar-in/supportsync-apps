@@ -4,6 +4,7 @@
 import { Button, Progress, Skeleton } from 'antd';
 import { useCallback, type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api';
+import { clearSealed, dropSealed, keepSealed, readSealed } from '../../../lib/sealed-store';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Notice } from '../../../ui/Page';
 import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from '../FormRenderer';
@@ -15,11 +16,12 @@ export interface FormTheme { accent: string; background: string; logo?: string |
 export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
 export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
 
-/** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
-const PREFIX = 'ss-form-waiting:';
-export const clearWaitingForms = () => { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(PREFIX)) localStorage.removeItem(k); } };
-const read = (key: string): Answers | null => { if (!key) return null; try { return JSON.parse(localStorage.getItem(PREFIX + key) ?? 'null') as Answers | null; } catch { return null; } };
-const keep = (key: string, answers: Answers | null) => { if (!key) return; try { if (answers) localStorage.setItem(PREFIX + key, JSON.stringify(answers)); else localStorage.removeItem(PREFIX + key); } catch { /* a full or closed store only means no offline copy */ } };
+/** Answers waiting for a connection, encrypted on the device. Nothing else is kept there, and this goes once they are sent. */
+const PREFIX = 'form:';
+// Copies of an earlier version were readable: they go when this page is next opened.
+const dropOld = () => { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith('ss-form-waiting:')) localStorage.removeItem(k); } };
+export const clearWaitingForms = () => { dropOld(); void clearSealed(PREFIX); };
+const keep = (key: string, answers: Answers | null) => { if (key) void (answers ? keepSealed(PREFIX + key, answers) : dropSealed(PREFIX + key)); };
 
 export interface FillingProps {
   view: FillView;
@@ -46,9 +48,17 @@ export interface FillingProps {
 type Words = Record<'saved' | 'saving' | 'offline' | 'review' | 'send' | 'next' | 'back' | 'edit' | 'done' | 'doneSub' | 'sign' | 'print' | 'fix' | 'expires' | 'checkTitle' | 'step' | 'carried' | 'confirmed' | 'yes', string>;
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, shared, transient, lang, save, upload, findAddress, assets, onSent, onSign, after }: FillingProps) {
+/** What waits on this device is read before the form shows, so that nothing typed earlier is missing from it. */
+export function Filling(props: FillingProps) {
+  const [waiting, setWaiting] = useState<{ answers: Answers | null } | null>(props.storageKey ? null : { answers: null }); const name = props.storageKey;
+  useEffect(() => { if (!name) return; let on = true; dropOld(); void readSealed<Answers>(PREFIX + name).then((answers) => { if (on) setWaiting({ answers }); }); return () => { on = false; }; }, [name]);
+  return waiting ? <FillingOpen {...props} waiting={waiting.answers} /> : <Skeleton active />;
+}
+
+function FillingOpen({ waiting, view, storageKey, shared, transient, lang, save, upload, findAddress, assets, onSent, onSign, after }: FillingProps & { waiting: Answers | null }) {
+  const kept = useRef(waiting !== null);
   const def = view.definition; const t = useMemo(() => formWords(def, lang) as Words, [def, lang]);
-  const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
+  const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...waiting }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
   const [at, setAt] = useState(0);
   const [review, setReview] = useState(false);
@@ -71,11 +81,11 @@ export function Filling({ view, storageKey, shared, transient, lang, save, uploa
   useEffect(() => {
     if (placed.current || !evaluation || steps.length < 2) return;
     placed.current = true;
-    const own = new Set(Object.keys({ ...view.answers, ...read(storageKey) }).filter((k) => !(k in (view.carried ?? {}))));
+    const own = new Set(Object.keys({ ...view.answers, ...waiting }).filter((k) => !(k in (view.carried ?? {}))));
     const has = steps.map((s) => (s.def ? own.has(s.key) : def.pages.find((p) => p.key === s.key)?.sections.some((x) => x.fields.some((f) => own.has(f.key)))));
     const last = has.lastIndexOf(true);
     if (last >= 0) setAt(Math.min(steps.length - 1, oneByOne ? last + 1 : last));
-  }, [evaluation, steps, view, storageKey, def, oneByOne]);
+  }, [evaluation, steps, view, waiting, def, oneByOne]);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const confirmedNow = useRef(confirmed);
   // "Is this still right?": Yes notes it, Change goes to the answer. Said once, on any device.
@@ -89,10 +99,10 @@ export function Filling({ view, storageKey, shared, transient, lang, save, uploa
   const unsaved = useRef(false);
   const store = useCallback(async () => {
     setState('saving');
-    try { const sending = latest.current; await save(sending, false, confirmedNow.current); if (sending === latest.current) unsaved.current = false; keep(storageKey, null); setState('saved'); }
-    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { keep(storageKey, latest.current); setState('offline'); } }
+    try { const sending = latest.current; await save(sending, false, confirmedNow.current); if (sending === latest.current) { unsaved.current = false; kept.current = false; keep(storageKey, null); } setState('saved'); }
+    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { kept.current = true; keep(storageKey, latest.current); setState('offline'); } }
   }, [save, storageKey]);
-  const onChange = (next: Answers) => { setAnswers(next); latest.current = next; unsaved.current = true; setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
+  const onChange = (next: Answers) => { setAnswers(next); latest.current = next; unsaved.current = true; kept.current = true; keep(storageKey, next); setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
   // "Still right" is saved at once, with the answers as they stand.
   useEffect(() => {
     if (confirmed.length === confirmedNow.current.length) return;
@@ -100,12 +110,11 @@ export function Filling({ view, storageKey, shared, transient, lang, save, uploa
     timer.current = window.setTimeout(() => void store(), 0);
   }, [confirmed, store]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  // Closing the page right after typing must not lose the answer: what is not yet saved is kept on the device and sent next time.
-  useEffect(() => { const leaving = () => { if (unsaved.current) keep(storageKey, latest.current); }; window.addEventListener('pagehide', leaving); return () => window.removeEventListener('pagehide', leaving); }, [storageKey]);
-  useEffect(() => { const again = () => { if (read(storageKey)) void store(); }; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [store, storageKey]);
+  // Closing the page right after typing must not lose the answer: each change is kept on the device until it is saved, and sent next time.
+  useEffect(() => { const again = () => { if (kept.current) void store(); }; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [store]);
   // Answers kept from a page that was closed too soon are sent on opening it again.
   const resent = useRef(false);
-  useEffect(() => { if (resent.current || !read(storageKey)) return; resent.current = true; timer.current = window.setTimeout(() => void store(), 0); }, [store, storageKey]);
+  useEffect(() => { if (resent.current || !waiting) return; resent.current = true; timer.current = window.setTimeout(() => void store(), 0); }, [store, waiting]);
   // A server that was starting again sends no "online": try again every few seconds until it goes through.
   useEffect(() => { if (state !== 'offline') return; const every = window.setInterval(() => void store(), 8000); return () => window.clearInterval(every); }, [state, store]);
 

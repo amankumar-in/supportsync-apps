@@ -143,7 +143,7 @@ describe.skipIf(!url)('workforce: people', () => {
     if (row.status === 'pending_verification') await people.verifyCompletion(admin, row.id, { accept: true });
     expect((await people.trainingMatrix(admin)).rows.find((r) => r.name === 'Cara Manager')!.cells[String(course.id)]!.status).toBe('complete');
     const report = await people.complianceReport(admin);
-    expect(report[0]).toEqual(['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by']);
+    expect(report[0]).toEqual(['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by', 'Source checked']);
     expect(report.some((l) => l[0] === 'Cara Manager' && l[3] === 'ZZTEST Privacy basics')).toBe(true);
     expect(people.toCsv(report)).toContain('ZZTEST Privacy basics');
     expect((await checks.trainingGate(admin.agency.id, cara.user.id)).allowed).toBe(true);
@@ -349,18 +349,34 @@ describe.skipIf(!url)('workforce: people', () => {
     expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: '00000000-0000-0000-0000-000000000000' }))).message).toMatch(/Select a role/);
     const auditor = await role('auditor');
     expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: auditor, profile: { is_external: true } }))).message).toMatch(/Organization is required/);
-    const outside = await access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: auditor, profile: { is_external: true, external_organization: 'ZZTEST Audit Firm' } });
+    const outside = await access.addStaffMember(admin, { name: 'ZZTEST Outside', email: `zztest.out.${stamp}@example.test`, roleId: auditor, access_ends_on: '2099-12-31', profile: { is_external: true, external_organization: 'ZZTEST Audit Firm', start_date: '2026-01-05', supervisor_id: admin.user.id } });
     expect((await people.directory(admin)).people.find((p) => p.user_id === outside.user_id)).toMatchObject({ is_external: true, external_organization: 'ZZTEST Audit Firm' });
     await access.cancelInvitation(admin, { userId: outside.user_id });
     expect(await access.staffAccess(admin, outside.user_id)).toMatchObject({ status: 'deactivated', invitation: null, never_joined: true });
     expect((await error(() => access.readInvitation(outside.token))).statusCode).toBe(404);
-    expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Badnpi', email: `zztest.bad.${stamp}@example.test`, roleId: auditor, profile: { npi: '1234567890' } }))).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Badnpi', email: `zztest.bad.${stamp}@example.test`, roleId: auditor, access_ends_on: '2099-12-31', profile: { npi: '1234567890', start_date: '2026-01-05', supervisor_id: admin.user.id } }))).statusCode).toBeGreaterThanOrEqual(400);
     expect((await people.directory(admin)).people.some((p) => p.name === 'ZZTEST Badnpi')).toBe(false);
     // Someone who may add staff but not manage roles cannot create an administrator.
     const permissions = new Set([...sam.permissions, 'setup.users']);
     const inviter: Ctx = { ...sam, permissions, can: (p: string) => permissions.has(p) };
     expect((await error(async () => access.addStaffMember(inviter, { name: 'ZZTEST Takeover', email: `zztest.admin.${stamp}@example.test`, roleId: await role('agency_admin') }))).message).toMatch(/permissions you do not have/);
     expect((await error(() => access.addStaffMember(cara, { name: 'ZZTEST No', email: `zztest.no.${stamp}@example.test`, roleId: auditor }))).statusCode).toBe(403);
+  });
+
+  it('asks for dates and a named person for a trainee, takes every detail at once, and lists and exports what changed', async () => {
+    const access = await import('../../src/modules/workforce/access.js'); const { runAction } = await import('../../src/platform/actions.js'); const act = async (ctx: Ctx, name: string, input: unknown) => (await runAction(ctx, name, input)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    const role = async (key: string) => (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = $2`, [admin.agency.id, key]))[0]!.id; const stamp = Date.now(); const trainee = await role('trainee'); const email = `zztest.full.${stamp}@example.test`;
+    // Every one of the three facts is asked for, and an end before the start is refused.
+    const facts = { start_date: plus(0), supervisor_id: sam.user.id }; for (const [profile, ends, said] of [[{ supervisor_id: sam.user.id }, plus(60), /Start date/], [facts, null, /Last day of access/], [{ start_date: plus(0) }, plus(60), /supervisor or approver/], [facts, plus(-1), /before the start date/]] as const) expect((await error(() => access.addStaffMember(admin, { name: 'ZZTEST Trainee', email: `zztest.tr.${stamp}@example.test`, roleId: trainee, access_ends_on: ends, profile }))).message).toMatch(said);
+    expect((await error(async () => access.addStaffMember(admin, { name: 'ZZTEST Trainee', email: `zztest.tr.${stamp}@example.test`, roleId: trainee, moreRoleIds: [await role('care_manager')], access_ends_on: plus(60), profile: facts }))).message).toMatch(/one role only/);
+    const added = await access.addStaffMember(admin, { name: 'ZZTEST Fia Full', email, roleId: await role('care_manager'), moreRoleIds: [await role('intake_coordinator')], access_ends_on: plus(90), time_zone: 'America/New_York', mobile_phone: '805-555-0143', license: { license_type: 'lcsw', identifier: 'ZZ123', state: 'CA', expiry_date: plus(300) }, profile: { legal_name: 'ZZTEST Fiona Full', start_date: plus(0) } });
+    const listed = (await people.directory(admin)).people.find((p) => p.user_id === added.user_id)!; expect(listed).toMatchObject({ legal_name: 'ZZTEST Fiona Full', more_roles: ['Intake Coordinator'] });
+    expect((await db.query(`select 1 from membership where agency_id = $1 and user_id = $2 and access_ends_on = $3::date`, [admin.agency.id, added.user_id, plus(90)])).length).toBe(1);
+    // The export holds the people asked for and nobody else, and is itself on the trail. Without the right to export it is refused.
+    const file = await act(admin, 'export_staff_list', { user_ids: [added.user_id] }); expect(file.lines).toBe(1); expect(file.csv).toContain('ZZTEST Fia Full'); expect(file.csv).toContain('Intake Coordinator'); expect(file.csv).not.toContain('Cara Manager'); expect((await error(() => act(cara, 'export_staff_list', {}))).statusCode).toBe(403);
+    expect((await db.query(`select 1 from audit_log where agency_id = $1 and action = 'export' and summary like 'Exported the staff list (1 %'`, [admin.agency.id])).length).toBe(1);
+    const history = await act(admin, 'list_access_history', { user_id: added.user_id }); expect(history.entries.length).toBeGreaterThan(0); expect(history.entries.every((e: { user_name: string }) => e.user_name === 'Avery Admin')).toBe(true); expect((await error(() => act(cara, 'list_access_history', { user_id: added.user_id }))).statusCode).toBe(403);
+    expect((await error(() => act(admin, 'list_access_history', { user_id: 'nobody' }))).statusCode).toBe(404);
   });
 
   it('shows a person their work, and refuses someone who neither supervises nor manages them', async () => {

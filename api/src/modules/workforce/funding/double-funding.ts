@@ -1,6 +1,7 @@
 // A service that a health plan is billed for and a grant counts or pays too (BILL-261, 262). The check raises a flag, also when the plan pays after a report
 // went to the funder. One person proposes one of four outcomes and a second person decides. The product changes no claim and moves no money by itself: a claim to
 // void is voided by billing on its page, and an overpayment is the case that billing already works with.
+import { holdersOf } from '../../../platform/by-role.js';
 import { isTrainee } from '../../../platform/staff-roles.js';
 import { query } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
@@ -148,7 +149,7 @@ export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: 
 async function finishVoid(ctx: Ctx, flag: RecordRow, ask = false): Promise<RecordRow> {
   const [claim] = await query<{ id: string; number: string; status: string; voided_at: string | null; payer_id: string; member_id: string; paid: number }>(`select c.id, c.number, c.status, c.voided_at, c.payer_id, c.member_id, coalesce(s.paid, 0)::float as paid from o_claim c left join o_service_line s on s.id = $3 where c.agency_id = $1 and c.id = $2`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);
   if (claim && !claimIsVoid(claim)) {
-    if (ask) { const [biller] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'billing_specialist' order by m.created_at limit 1`, [ctx.agency.id]); await createTask(ctx, { subject: `Void claim ${claim.number}`, description: 'Approved: the grant pays for this service, not the health plan. Void the claim on the claim page. The plan’s payment becomes an overpayment case.', assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
+    if (ask) { const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist'); await createTask(ctx, { subject: `Void claim ${claim.number}`, description: 'Approved: the grant pays for this service, not the health plan. Void the claim on the claim page. The plan’s payment becomes an overpayment case.', assignee_id: biller?.user_id ?? null, source: 'Funding', source_key: voidKey(flag) }); }
     return flag;
   }
   let [found] = await query<{ id: string }>(`select id from o_overpayment_case where agency_id = $1 and deleted_at is null and (claim_id = $2 or service_line_id = $3) order by created_at desc limit 1`, [ctx.agency.id, flag.claim_id, flag.service_line_id]);

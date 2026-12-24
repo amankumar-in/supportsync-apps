@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { holdersOf } from '../../platform/by-role.js';
 import { hasAgreed } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
@@ -608,7 +609,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 /** The person who owns a hold's fix, from the owner named on the finding (BILL-089). */
 async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined): Promise<string | null> {
   const episode = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
-  const byRole = async (role: string) => (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = $2 and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id, role]))[0]?.user_id ?? null;
+  const byRole = async (role: string) => (await holdersOf(ctx.agency.id, role))[0]?.user_id ?? null;
   const o = String(owner ?? '').toLowerCase();
   if (o.includes('wrote the note') || o.includes('staff member who')) return (line.rendering_user_id as string) ?? null;
   if (o.includes('care manager')) return (episode?.care_manager_id as string) ?? await byRole('care_manager');

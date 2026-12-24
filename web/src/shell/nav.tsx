@@ -75,7 +75,7 @@ const AREAS: AreaDef[] = [
 /** Admin: the organization's configuration, for administrators only, with its own menu (like Salesforce Setup or Google Admin). */
 const ADMIN: AdminGroupDef[] = [
   { key: 'organization', label: 'Organization', icon: 'office', description: 'Agency profile, programs, sites, teams, roles', pages: [
-    { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Package', path: '/setup/package', permission: 'setup.agency', keywords: 'modules plan subscription included ended' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
+    { label: 'Agency profile', path: '/setup/agency', keywords: 'NPI tax ID EIN address logo branding name time zone' }, { label: 'Starter packages', path: '/setup/packages', permission: 'setup.customize', keywords: 'ECM Community Supports CRM referral template install update pack library' }, { label: 'Features', path: '/setup/features', permission: 'setup.customize', keywords: 'turn on off switch program site enable disable availability' }, { label: 'Agency defaults', path: '/setup/defaults', permission: 'setup.agency', keywords: 'default format week numbering late cancellation reminder statement' }, { label: 'Package', path: '/setup/package', permission: 'setup.agency', keywords: 'modules plan subscription included ended' }, { label: 'Programs', object: 'program', keywords: 'ECM Community Supports service lines queues' }, { label: 'Sites', object: 'site', keywords: 'locations offices addresses' }, { label: 'Teams', path: '/setup/teams', keywords: 'teams team lead groups' }, { label: 'Roles and permissions', path: '/setup/roles', keywords: 'access security profiles permission sets RBAC' },
     { label: 'Assistant', path: '/admin/assistant', permission: 'setup.agency', keywords: 'AI assistant chat DeepSeek limit activity off' }, { label: 'Member website', path: '/admin/member-app', permission: 'setup.agency', keywords: 'portal member app settings invitations quick exit response time refill' }, { label: 'Getting started', path: '/getting-started', permission: 'setup.agency', keywords: 'onboarding plan questionnaire implementation' }, { label: 'Foster care settings', path: '/admin/foster-care', keywords: 'foster family agency license resource family requirements rates' }, { label: 'Health plans and go-live', path: '/readiness', permission: 'setup.agency', keywords: 'readiness contract portal users checklist approval lawyer consent notice' },
   ] },
   { key: 'scheduling', label: 'Scheduling', icon: 'calendar', description: 'Scheduling rules, appointment types, rooms, holidays, calendars', pages: [
@@ -107,7 +107,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: 'shield', description: 'Security, audit log, disclosure log', pages: [
-    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Support access', path: '/admin/support-access', permission: 'setup.users', keywords: 'SupportSync support vendor access approve ticket operator lockbox' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach incident types mandated reports health plan requirements' }, { label: 'Data export', path: '/admin/data-export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Setup history', path: '/setup/history', permission: 'setup.customize', keywords: 'configuration changes versions restore undo who changed setup audit trail' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' },
+    { label: 'Security', path: '/admin/security', keywords: 'two-step verification MFA 2FA password policy session timeout sign-in history sign out' }, { label: 'Protected rules', path: '/setup/protected-rules', keywords: 'guardrails cannot change law limits HIPAA Part 2 source' }, { label: 'Support access', path: '/admin/support-access', permission: 'setup.users', keywords: 'SupportSync support vendor access approve ticket operator lockbox' }, { label: 'Compliance settings', path: '/admin/compliance', permission: 'compliance.manage', keywords: 'privacy officer grievance deadlines records request fees breach incident types mandated reports health plan requirements' }, { label: 'Data export', path: '/admin/data-export', keywords: 'backup export all records download CSV FHIR bulk leave' }, { label: 'Setup history', path: '/setup/history', permission: 'setup.customize', keywords: 'configuration changes versions restore undo who changed setup audit trail' }, { label: 'Audit log', path: '/setup/audit', keywords: 'audit trail logs history HIPAA access log' },
   ] },
 ];
 
@@ -132,7 +132,8 @@ const norm = (p: string) => (p.startsWith('/') ? p : `/${p}`);
 const routed = (path: string) => moduleRoutes().some((r) => { const rp = norm(r.path); return rp === path || (rp.endsWith('/*') && (path === rp.slice(0, -2) || path.startsWith(rp.slice(0, -1)))); });
 
 /** Resolves a page to a path the person may open, or null. */
-function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) => boolean): NavPage | null {
+function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) => boolean, off: string[] = []): NavPage | null {
+  const about = page.object ?? (page.permission?.endsWith('.view') ? page.permission.slice(0, -5) : ''); if (off.includes(about)) return null;
   const def = page.object ? objects.find((o) => o.key === page.object) : undefined;
   if (page.object && !def) return null;
   if (def && !can(`${def.key}.view`)) return null;
@@ -163,17 +164,17 @@ const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),
 ];
 
-export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false): NavArea[] {
+export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false, off: string[] = []): NavArea[] {
   return (company ? SALES_AREAS : AREAS).map((area) => {
-    const pages = area.pages.map((p) => resolve(p, objects, can)).filter((p): p is NavPage => p !== null);
+    const pages = area.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
     return { key: area.key, label: w(area.label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
   }).filter((a) => a.pages.length > 0);
 }
 
-export function buildAdmin(objects: ObjectDef[], can: (permission: string) => boolean): AdminGroup[] {
+export function buildAdmin(objects: ObjectDef[], can: (permission: string) => boolean, off: string[] = []): AdminGroup[] {
   if (!isAdmin(can)) return [];
   return ADMIN.map((g) => {
-    const pages = g.pages.map((p) => resolve(p, objects, can)).filter((p): p is NavPage => p !== null);
+    const pages = g.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
     return { key: g.key, label: g.label, icon: g.icon, description: g.description, pages, prefixes: prefixesOf(pages, g.pages, objects) };
   }).filter((g) => g.pages.length > 0);
 }

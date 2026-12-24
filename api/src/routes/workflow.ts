@@ -1,5 +1,7 @@
 // Workflows, automation rules and approvals: everything the visual builder, the record page's
 // timeline, My Work and the supervisor's view need. The contract is written up in docs/api/workflow.md.
+import { markTaken, takenBefore } from '../modules/integrations/repeated-calls.js';
+import { hasRole } from '../platform/by-role.js';
 import '../modules/workflow/seed.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -367,7 +369,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const definition = await getDefinition(ctx.agency.id, body.definitionId);
     canEdit(ctx, definition.subject_object);
     await getRecord(ctx, definition.subject_object, body.recordId);
-    if (body.atStep && !ctx.can('setup.customize') && !(await agencySetup(ctx.agency.id)).settings.overrideRoles.includes(ctx.role.key)) throw forbidden('Only a supervisor can start a workflow part-way through.');
+    if (body.atStep && !ctx.can('setup.customize') && !hasRole(ctx, ...(await agencySetup(ctx.agency.id)).settings.overrideRoles)) throw forbidden('Only a supervisor can start a workflow part-way through.');
     const result = await startInstance(definition, body.recordId, actorOf(ctx), { atStep: body.atStep, note: 'Started manually.' });
     if (!result.started) throw badRequest(result.reason ?? 'The workflow could not be started.');
     await idle();
@@ -464,7 +466,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const access = ctx.role.record_access;
     let scope = (q.scope ?? 'me') as 'me' | 'user' | 'team' | 'all';
     if (access === 'own') scope = 'me';
-    if (access === 'team' && (scope === 'all' || scope === 'user')) scope = 'team';
+    if ((access === 'team' || access === 'within') && (scope === 'all' || scope === 'user')) scope = 'team';
     const where = [`s.agency_id = $1`, `i.status = 'active'`, `s.status in ('available', 'in_progress', 'blocked')`, `not s.routine`];
     const params: unknown[] = [ctx.agency.id];
     const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
@@ -623,7 +625,9 @@ export async function workflowRoutes(app: FastifyInstance) {
     const key = /^Bearer (.{20,200})$/.exec(request.headers.authorization ?? '')?.[1] ?? ''; const named = z.object({ record: z.string().trim().min(1).max(80) }).safeParse(request.body);
     const [rule] = isUuid(request.params.id) ? await queryAs<Awaited<ReturnType<typeof getRule>>>('public', `select * from auto_rule where id = $1 and deleted_at is null and ${moduleOn('agency_id', 'workflow')}`, [request.params.id]) : [];
     if (!callAllowed(rule, key)) throw new HttpError(401, 'not_accepted', 'This call was not accepted.');
-    enterAgency(rule!.agency_id); await callRule(rule!, named.success ? named.data.record : ''); return { ok: true };
+    // The other system may name each call, so that one it sends twice starts the rule once.
+    const once = String(request.headers['idempotency-key'] ?? '').trim().slice(0, 200); if (once && await takenBefore('hook', rule!.id, once)) return { ok: true };
+    enterAgency(rule!.agency_id); await callRule(rule!, named.success ? named.data.record : ''); if (once) await markTaken('hook', rule!.id, once); return { ok: true };
   });
 
   app.post('/api/automation/starter', async (request) => {

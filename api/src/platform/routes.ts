@@ -2,6 +2,7 @@
 import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
+import { objectsOff } from './features.js';
 import { assertExport } from './record-rights.js';
 import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
@@ -29,6 +30,7 @@ import {
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
+import { formatsOf } from '../modules/setup/formats.js';
 import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
 import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
@@ -100,11 +102,13 @@ export async function platformRoutes(app: FastifyInstance) {
       agencies: ctx.support ? [{ id: ctx.agency.id, name: ctx.agency.name, slug: ctx.agency.slug }, ...agencies] : agencies,
       membership: ctx.membership,
       role: ctx.role,
-      ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends } } : {}),
+      ...(ctx.support ? { support: { name: ctx.support.name, id: ctx.support.id, ends: ctx.support.ends, setup: ctx.support.setup === true } } : {}),
       notCleared: ctx.notCleared ?? null,
       permissions: [...ctx.permissions, ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
+      /** Record types of features that the agency turned off: they leave the menu, their records stay. */
+      off: objectsOff(ctx.agency), formats: formatsOf(ctx),
       people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */

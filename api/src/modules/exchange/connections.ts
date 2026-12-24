@@ -1,7 +1,7 @@
 // A plan's connection beyond its address: the password or key, the server's own key, file encryption and whether files may leave by themselves.
 // Precedent: the managed file transfer of an integration engine (Rhapsody): a credential is written and never read back, a changed server key
 // stops the route until an administrator accepts it, and every use is on the connection's log.
-import { createMessage, encrypt, readKey, type PublicKey } from 'openpgp';
+import { createMessage, decrypt, encrypt, generateKey, readKey, readMessage, readPrivateKey, type PublicKey } from 'openpgp';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -76,6 +76,33 @@ export async function readPlanKey(armored: string): Promise<{ key: PublicKey; fi
 export async function encryptForPlan(armored: string, data: Buffer): Promise<Buffer> {
   const { key } = await readPlanKey(armored); return Buffer.from(await encrypt({ message: await createMessage({ binary: new Uint8Array(data), date: now() }), encryptionKeys: key, format: 'binary', date: now() }) as Uint8Array);
 }
+
+// ---------- our own key, for files the plan sends us encrypted ----------
+/** Opens a file the plan encrypted to our key. A file that is not encrypted comes back as it is; one that cannot be opened stays as it came, for a person. */
+export async function openFromPlan(c: RecordRow, data: Buffer): Promise<Buffer> {
+  const armored = data.subarray(0, 27).toString('latin1') === '-----BEGIN PGP MESSAGE-----';
+  if (!armored && !((data[0] ?? 0) & 0x80)) return data;
+  const [row] = await query<{ sealed: Buffer }>(`select sealed from exchange_file_key where agency_id = $1 and connection_id = $2`, [c.agency_id, c.id]);
+  if (!row) return data;
+  try {
+    const key = await readPrivateKey({ armoredKey: unseal(await agencyKey(String(c.agency_id)), row.sealed).toString('utf8') });
+    const message = armored ? await readMessage({ armoredMessage: data.toString('utf8') }) : await readMessage({ binaryMessage: new Uint8Array(data) });
+    const opened = await decrypt({ message, decryptionKeys: key, format: 'binary', date: now() });
+    return Buffer.from(opened.data as Uint8Array);
+  } catch { return data; }
+}
+defineAction({
+  name: 'make_our_file_key', title: 'Make our key for encrypted files', effect: 'final', permission: ['exchange_connection.edit', 'plan_files.manage'], description: 'Makes the key pair a health plan uses to encrypt the files it sends us on this connection. The private half stays here, encrypted; the public half is shown to send to the plan. Making a new one replaces the old.',
+  input: z.object({ connection_id: z.uuid().describe('The connection.') }),
+  run: async (ctx, i) => {
+    const c = await getRecord(ctx, 'exchange_connection', i.connection_id);
+    const { privateKey, publicKey } = await generateKey({ type: 'rsa', rsaBits: 3072, userIDs: [{ name: `${ctx.agency.name} eligibility and claim files` }], format: 'armored', date: now() });
+    await query(`insert into exchange_file_key (connection_id, agency_id, sealed, made_by, made_at) values ($1,$2,$3,$4,$5) on conflict (connection_id) do update set sealed = excluded.sealed, made_by = excluded.made_by, made_at = excluded.made_at`, [c.id, ctx.agency.id, seal(await agencyKey(ctx.agency.id), Buffer.from(privateKey, 'utf8')), ctx.user.id, now()]);
+    await sysUpdate(ctx, 'exchange_connection', c.id, { our_public_key: publicKey });
+    await changed(ctx, c, 'file_key_made', 'Our key for encrypted files was made');
+    return { public_key: publicKey };
+  },
+});
 
 // ---------- what a save of the connection may change ----------
 const ROUTE = ['host', 'port', 'username', 'auth', 'outbound_folder', 'route', 'file_encryption', 'pgp_key', 'payer_id'] as const;

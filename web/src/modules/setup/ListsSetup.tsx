@@ -11,6 +11,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { PicklistOption } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { useOrigin } from '../../platform/origin';
 import { DateInput } from '../../platform/FieldInput';
 import '../../styles/crm.css';
 import '../../styles/setup.css';
@@ -33,6 +34,7 @@ const pageOf = (l: { key: string; stages: string | null }) => l.stages ?? `/setu
 
 export function ListsSetup() {
   const [params, setParams] = useSearchParams(); const [search, setSearch] = useState(''); const query = useQuery({ queryKey: ['picklists'], queryFn: () => act<{ lists: ListRow[] }>('list_picklists', {}) }); const old = params.get('list');
+  const origin = useOrigin<ListRow>('picklists', (l) => l.key, 'shipped');
   if (old) return <Navigate to={`/setup/lists/${encodeURIComponent(old)}`} replace />;
   const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
   return <Page>
@@ -44,7 +46,7 @@ export function ListsSetup() {
       { title: 'Picklist', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, l) => <Link className="ss-row-link" to={pageOf(l)}>{l.label}</Link> },
       { title: 'Used in', key: 'used', className: 'fs-words', render: (_, l) => (l.used_in.length > 3 ? `${l.used_in.slice(0, 2).join(', ')} and ${l.used_in.length - 2} more` : l.used_in.join(', ')) },
       { title: 'Active values', dataIndex: 'values', align: 'right', sorter: (a, b) => a.values - b.values },
-      ...(locked ? [] : [{ title: 'Type', key: 'type', filters: [{ text: 'Standard', value: 'standard' }, { text: 'Standard, changed', value: 'changed' }, { text: 'Custom', value: 'own' }], onFilter: (v: unknown, l: ListRow) => v === (l.own ? 'own' : l.changed ? 'changed' : 'standard'), render: (_: unknown, l: ListRow) => (l.own ? 'Custom' : l.changed ? 'Standard, changed' : 'Standard') }]),
+      ...(locked ? [] : origin),
     ]} />
   </Page>;
 }
@@ -116,7 +118,7 @@ function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: 
   return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', icon: o.icon ?? 'none', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, tells: o.tells, counts_as: o.counts_as ?? null, moves_to: o.moves_to ?? [], required: o.required ?? [], roles: o.roles ?? [], in_stage: o.in_stage ?? null }} onValuesChange={() => setDirty(true)}
-      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.with_words ? { tells: v.tells?.trim() || null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.with_words ? { tells: v.tells?.trim() || null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
       <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
       {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
       {data.counts_as && o.own && <CountsAs of={data.counts_as} />}

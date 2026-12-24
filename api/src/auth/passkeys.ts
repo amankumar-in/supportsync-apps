@@ -6,7 +6,7 @@ import { queryAs } from '../db/client.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { countryOf, placeOf, recordSignIn } from './events.js';
-import { type From, abroad, mayChangeWays, tellStaff, waysOf, worksHere } from './devices.js';
+import { type From, abroad, factOf, mayChangeWays, onlyFor, tellStaff, waysOf, worksHere } from './devices.js';
 import { policyOf } from './policy.js';
 
 
@@ -62,9 +62,12 @@ async function staffBefore(c: Ctx, found: { session: { id: string; createdAt: Da
   const problem = await mayChangeWays({ id: found.session.id, userId: found.user.id }); if (problem) refuse('SIGN_IN_AGAIN', problem);
   if (!c.path.startsWith('/passkey/')) return; // The others ask for the password themselves.
   const { provenIn } = await import('../modules/security/signing.js'); const [asked] = await queryAs('sign-in', `select 1 from pc_confirm where user_id = $1 and session_id = $2 and at > $3`, [found.user.id, found.session.id, new Date(now().getTime() - 10 * 60_000)]); // The console asks for the password in its own dialog.
-  if (!asked && !(await provenIn(found.user.id, found.session))) refuse('identity_needed', 'Enter your password or use your passkey to go on.');
+  // The first passkey right after signing in through the agency's provider, which may be the only way this person has.
+  const first = c.path !== '/passkey/delete-passkey' && onlyFor(await factOf(found.session.id)) && new Date(found.session.createdAt).getTime() > now().getTime() - 15 * 60_000;
+  if (!asked && !first && !(await provenIn(found.user.id, found.session))) refuse('identity_needed', 'Enter your password or use your passkey to go on.');
   if (c.path !== '/passkey/delete-passkey' || (await waysOf(found.user.id)).passkeys > 1) return;
   const agencies = await queryAs<{ settings: Record<string, unknown> }>('sign-in', `select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [found.user.id]);
+  if (agencies.some((a) => policyOf(a).ssoRequired && policyOf(a).ssoLocalAdmins.includes(found.user.id))) refuse('LAST_PASSKEY', 'Your agency counts on this passkey when its single sign-on is down. Add another one before you remove it.');
   if (agencies.some((a) => !policyOf(a).passwordSignIn)) refuse('LAST_PASSKEY', 'This is your only passkey. Add another one before you remove it.');
 }
 
@@ -83,7 +86,7 @@ export async function passkeyAfter(ctx: unknown, from: From): Promise<void> {
   if (await isStaff(session.user.id)) {
     const added = c.path === '/passkey/verify-registration';
     // The person has just used the new passkey here, so this sign-in counts as one with it.
-    if (added) await queryAs('sign-in', `update session_fact set method = 'passkey', key_bound = (select device_type = 'singleDevice' from passkey where user_id = $2 order by created_at desc limit 1) where session_id = $1`, [session.session.id, session.user.id]);
+    if (added) await queryAs('sign-in', `update session_fact set method = case when method = 'sso' then method else 'passkey' end, second = case when method = 'sso' then 'passkey' else second end, key_bound = (select device_type = 'singleDevice' from passkey where user_id = $2 order by created_at desc limit 1) where session_id = $1`, [session.session.id, session.user.id]);
     await tellStaff(session.user.id, added ? 'Added a passkey' : 'Removed a passkey', added ? 'A passkey was added to your account' : 'A passkey was removed from your account', from).catch((error: unknown) => console.error('A passkey change could not be told', error));
   }
   // Told and recorded by the member website (modules/portal/security.ts); loaded here so that sign-in does not depend on it at start.
