@@ -105,12 +105,12 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
     case 'sftp': case 'availity': {
       try {
         const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'));
-        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Placed in the ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. The payer’s acknowledgment (999) comes back in its folder.` };
+        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Uploaded to ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. Awaiting the payer’s 999 acknowledgment.` };
       } catch (error) { result = { ok: false, route: p.route, reference: null, message: (error as Error).message }; }
       break;
     }
     case 'core': result = await sendCore(p, file.text, transaction); break;
-    case 'stedi': result = { ok: false, route: 'stedi', reference: null, message: 'Use the Stedi transport for this transaction (claims and eligibility have their own Stedi calls).' }; break;
+    case 'stedi': result = { ok: false, route: 'stedi', reference: null, message: 'Select Stedi as the connection type for this transaction.' }; break;
     default: result = { ok: true, route: 'manual', reference: null, message: 'Download the file and upload it on the payer’s portal, then record the confirmation.' };
   }
   await query(`insert into edi_transfer (agency_id, payer_id, connection_id, transaction, direction, route, file_name, sha256, ok, message, reference, at) values ($1,$2,$3,$4,'out',$5,$6,$7,$8,$9,$10,$11)`,
@@ -152,7 +152,7 @@ export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ n
   for (const f of files) {
     const text = f.data.toString('utf8');
     const kind = text.startsWith('ISA') ? inboundKind(text) : null;
-    let result = 'Kept for a person to look at.';
+    let result = 'Held for review';
     try {
       if (kind && ['999', '277', '835'].includes(kind)) {
         const { importEdi } = await import('../billing/inbound.js');
