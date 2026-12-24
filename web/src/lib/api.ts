@@ -4,8 +4,8 @@ import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { lost, reached } from './connection';
-import { once, onlyAsks } from './once';
 import { announceChange, fillsPanel } from './refresh';
+import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
 

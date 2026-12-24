@@ -46,7 +46,7 @@ interface Detail {
   member: { id: string; number: string; name: string; status: string } | null;
   source: { fileId: string; fileNumber: string; receivedAt: string; row: number; raw: Record<string, string> } | null;
   planValues: Record<string, string>; conflicts: Array<{ field: string; memberField: string; label: string; referral: unknown; member: unknown }>;
-  settings: { notOpenedHours: number | null };
+  settings: { notOpenedHours: number | null; notEligibleReport: string | null };
   eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null; minor: boolean; dual?: string | null;
   careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
 }
@@ -307,6 +307,7 @@ export function ReferralPage() {
         <Typography.Paragraph>The reason goes back to the referrer and the plan.</Typography.Paragraph>
         <Segmented block vertical value={outcome} onChange={setOutcome} options={(picklist('decision_outcome')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Decline reason" />
+        <Typography.Text type="secondary">What to report to the plan if the member is not eligible: {d.settings.notEligibleReport ?? 'Not confirmed'}</Typography.Text>
       </Modal>
       <Modal title="Link member" open={dialog === 'member'} onCancel={() => setDialog(null)} width={860} footer={null} destroyOnHidden>
         <div className="ri-match">

@@ -66,6 +66,8 @@ const BATCH_KINDS: Record<string, string> = { members: 'Selected members', appoi
 export const batchKindLabel = (kind: string) => BATCH_KINDS[kind] ?? kind;
 const BATCH_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Queued', color: 'default' }, running: { label: 'Running', color: 'blue' }, completed: { label: 'Completed', color: 'green' },
+  built: { label: 'Built, not sent', color: 'default' }, sent: { label: 'Sent to payer', color: 'blue' }, envelope_acknowledged: { label: 'Envelope accepted', color: 'blue' }, format_accepted: { label: 'Format accepted', color: 'blue' },
+  partly_answered: { label: 'Partly answered', color: 'blue' }, answer_overdue: { label: 'Answer overdue', color: 'orange' }, rejected_envelope: { label: 'Rejected at envelope', color: 'red' }, rejected: { label: 'Rejected', color: 'red' }, failed: { label: 'Not sent', color: 'red' },
   completed_with_problems: { label: 'Not all checked', color: 'orange' }, cancelled: { label: 'Canceled', color: 'default' },
 };
 export function BatchStatusTag({ status }: { status: string }) { const m = BATCH_STATUS[status]; return <Status tone={toneOf(m?.color)}>{m?.label ?? status}</Status>; }
