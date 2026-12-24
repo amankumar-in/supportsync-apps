@@ -287,6 +287,8 @@ td .bl-needs { min-width: 16rem; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under { margin-inline-start: 0; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-needs > .bl-under::before { content: ', '; }
 
 .bl-packet-wide { overflow-x: auto; }
 .bl-closed { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }

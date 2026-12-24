@@ -17,7 +17,7 @@ describe.skipIf(!url)('agency profile', () => {
   beforeAll(async () => { at = await setupAgency('Profile'); admin = await at.person('Avery Admin', 'agency_admin'); worker = await at.person('Casey Worker', 'care_manager'); const { keepLogo } = await import('../../src/modules/setup/brand.js'); logo = await keepLogo(at.agency.id, await picture(1600, 400)); }, 120_000);
   afterAll(async () => { await at?.db.pool.end(); });
 
-  it('opens only for those who manage the agency', async () => { await expect(at.act(worker, 'get_agency_profile', {})).rejects.toThrow(/does not allow/); await expect(at.act(worker, 'save_agency_profile', { profile: { name: 'ZZTEST Other' } })).rejects.toThrow(/permission/); });
+  it('opens only for those who manage the agency', async () => { await expect(at.act(worker, 'get_agency_profile', {})).rejects.toThrow(/does not allow/); await expect(at.act(worker, 'save_agency_profile', { profile: { name: 'ZZTEST Other' } })).rejects.toThrow(/does not allow/); });
   it('names every wrong value at its own field and saves nothing', async () => {
     expect(await refused({ name: '', npi: '1234567890', tax_id: '12', phone: '805 555', website: 'nowhere', timezone: 'Mars/Base', address: { zip: '934', state: 'ZZ' }, mailing: { street: '1 Example St' }, color: '#5fc7d1', logo_url: 'https://pictures.example.test/a.png' }))
       .toEqual(['name', 'npi', 'tax_id', 'timezone', 'phone', 'website', 'address.state', 'address.zip', 'mailing.city', 'mailing.state', 'mailing.zip', 'color', 'logo_url']); await reload(); expect(admin.agency.npi).toBeNull();
