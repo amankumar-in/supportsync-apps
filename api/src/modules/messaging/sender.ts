@@ -191,8 +191,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (channel === 'email' && !html && !discreet) {
     const agency = ownLook; if (agency && !product) body = withNotice(agency, body);
     // The words of a conversation are a letter from one person to another: no title stands over them. A notice that something waits has one.
-    const letter = row.kind === 'template_test' || (row.kind === 'conversation' && row.meta.secret !== true && !['secure_prompt', 'sensitive'].includes(String(row.meta.purpose ?? '')));
-    html = agency ? emailHtml(agency, body, publicApiUrl(), { product, mail: (row.meta.mail as Mail | undefined) ?? null, title: letter ? null : subject }) : null;
+    const test = row.kind === 'template_test'; const letter = (row.kind === 'conversation' && row.meta.secret !== true && !['secure_prompt', 'sensitive'].includes(String(row.meta.purpose ?? '')));
+    html = agency ? emailHtml(agency, body, publicApiUrl(), { product, mail: (row.meta.mail as Mail | undefined) ?? null, title: test ? (row.meta.title as string | null | undefined) ?? null : letter ? null : subject }) : null;
   }
   // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
   if (channel === 'sms' || adapter.live) {

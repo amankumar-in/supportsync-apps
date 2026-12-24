@@ -85,6 +85,10 @@ describe.skipIf(!url)('message templates', () => {
     const mailed = await template({ name: 'ZZTEST letter', channel: 'email', subject: 'Hello {{person.first_name}}', body: 'We are here.' }); expect((await act('preview_message_template', { template_id: mailed.id })).body.shown.html).toMatch(/We are here/);
     expect((await act('send_template_test', { template_id: mailed.id })).body).toEqual({ sent_to: `avery@${slug}.test` });
     expect(await db.query(`select "to", subject, member_id from outbox_message where agency_id = $1 and kind = 'template_test'`, [agencyId])).toEqual([{ to: `avery@${slug}.test`, subject: 'Test: Hello Rosa', member_id: null }]);
+    // The agency's own head is added as the email leaves: the test does not carry it a second time.
+    await db.query(`update agency set branding = coalesce(branding, '{}'::jsonb) || '{"emailHeader": "Care close to home"}'::jsonb where id = $1`, [agencyId]); expect((await act('send_template_test', { template_id: mailed.id })).code).toBe(200);
+    expect((await db.query<{ body: string }>(`select body from outbox_message where agency_id = $1 and kind = 'template_test' order by created_at desc limit 1`, [agencyId]))[0]!.body).not.toContain('Care close to home'); expect((await act('preview_message_template', { template_id: mailed.id })).body.shown.html.split('Care close to home')).toHaveLength(2);
+    await db.query(`update agency set branding = branding - 'emailHeader' where id = $1`, [agencyId]);
     expect((await act('send_template_test', { template_id: t.id })).body.message).toMatch(/work phone/); await as('casey'); expect((await act('send_template_test', { template_id: mailed.id })).body).toEqual({ sent_to: `casey@${slug}.test` });
   });
   it('refuses to approve words that name a wrong way to stop or tell a detail', async () => {

@@ -3,7 +3,7 @@ import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { count } from '../../lib/words.js';
+import { count, phoneText } from '../../lib/words.js';
 import { recordSetupChange, sameState } from '../../platform/setup-history.js';
 import type { RichDoc } from './rich-text.js';
 import type { OfficeHours } from './hours.js';
@@ -55,7 +55,7 @@ export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
 export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
   const saved = ((agency.settings ?? {}) as Record<string, unknown>).messaging as Partial<MessagingSettings> | undefined;
   const merged = { ...DEFAULT_SETTINGS, displayName: agency.name, helpPhone: agency.phone ?? null, ...(saved ?? {}) };
-  return { ...merged, helpPhone: merged.helpPhone || (agency.phone ?? null), secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
+  return { ...merged, helpPhone: phoneText(merged.helpPhone || agency.phone) || null, secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
 }
 
 /** Saves some settings and writes the old and the new values of those into the setup history. */

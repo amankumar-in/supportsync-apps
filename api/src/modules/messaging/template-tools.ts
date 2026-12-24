@@ -87,8 +87,11 @@ const SAMPLE: Person = { object: 'member', id: '00000000-0000-4000-8000-00000000
 /** A made-up appointment three days from now. */
 const sampleAppointment = (agency: AgencyRow, lang: 'en' | 'es', me: string) => { const at = new Date(now().getTime() + 3 * 86_400_000); const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: agency.timezone, ...o }).format(at); return { date: f({ weekday: 'long', month: 'long', day: 'numeric' }), time: lang === 'es' ? '10:00 a. m.' : '10:00 AM', staff: me, location: '100 Example Street' }; };
 
+/** A notice carries its subject as a title, a letter from a person to another does not. The same as in sender.ts, so that the preview and the test look like the email. */
+const titled = (usedFor: unknown, purpose: Purpose) => Boolean(usedFor) || purpose === 'secure_prompt' || purpose === 'sensitive';
+
 export interface Shown { subject: string | null; body: string; html: string | null; segments: number | null; characters: number | null }
-export async function sampleOf(ctx: Ctx, templateId: string, draft: boolean): Promise<{ shown: Shown; name: string; channel: string; language: string }> {
+export async function sampleOf(ctx: Ctx, templateId: string, draft: boolean): Promise<{ shown: Shown; name: string; channel: string; language: string; /** An email before its head is added, which the last door does itself. */ leaves?: { body: string; title: string | null } }> {
   const t = await getRecord(ctx, 'message_template', templateId); const agency = (await loadAgency(ctx.agency.id)) ?? ctx.agency; const s = messagingSettings(agency); const lang = langOf(t.language as string | null);
   const [waiting] = draft ? await query<{ subject: string | null; body: string; purpose: Purpose }>(`select subject, body, purpose from msg_template_version where agency_id = $1 and template_id = $2 and state = 'waiting' order by number desc limit 1`, [ctx.agency.id, t.id]) : [];
   const words = waiting ?? { subject: (t.subject as string | null) ?? null, body: String(t.body), purpose: (t.purpose ?? 'operational') as Purpose }; const link = s.secureLink ?? `${publicApiUrl()}/my`;
@@ -98,7 +101,7 @@ export async function sampleOf(ctx: Ctx, templateId: string, draft: boolean): Pr
   const about = { name: String(t.name), channel, language: String(t.language ?? 'english') };
   if (channel === 'push') return { ...about, shown: { subject, body, html: null, segments: null, characters: null } };
   if (channel !== 'email' && channel !== 'sms' && channel !== 'any') return { ...about, shown: { subject, body, html: null, segments: null, characters: null } };
-  if (channel === 'email') { const out = composeOutside('email', words.purpose, body, { agencyName: s.displayName, link, lang, subject, notice: s.emailNotice }); return { ...about, shown: { subject: out.subject, body: withHeader(agency, out.body), html: emailHtml(agency, withNotice(agency, out.body), publicApiUrl()), segments: null, characters: null } }; }
+  if (channel === 'email') { const out = composeOutside('email', words.purpose, body, { agencyName: s.displayName, link, lang, subject, notice: s.emailNotice }); const title = titled(t.used_for, words.purpose) ? out.subject : null; return { ...about, leaves: { body: out.body, title }, shown: { subject: out.subject, body: withHeader(agency, out.body), html: emailHtml(agency, withNotice(agency, out.body), publicApiUrl(), { title }), segments: null, characters: null } }; }
   const out = composeOutside('sms', words.purpose, body, { agencyName: s.displayName, link, lang }); return { ...about, shown: { subject: null, body: out.body, html: null, segments: smsSegments(out.body).segments, characters: out.body.length } };
 }
 
@@ -123,7 +126,7 @@ defineAction({
   name: 'send_template_test', title: 'Send yourself a test', effect: 'final', permission: ['message_template.edit'], input: z.object({ template_id, draft }),
   description: 'Sends one message template, filled in for a made-up person, to the person’s own email address, work phone or browsers, to see how it arrives. It never goes to anybody else.',
   run: async (ctx, i) => {
-    const { shown, name, channel, language } = await sampleOf(ctx, i.template_id, i.draft); const at = now(); const say = (to: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'message_template', recordId: i.template_id, recordLabel: name, summary: `Sent a test to ${to}`, ip: ctx.ip });
+    const { shown, name, channel, language, leaves } = await sampleOf(ctx, i.template_id, i.draft); const at = now(); const say = (to: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'message_template', recordId: i.template_id, recordLabel: name, summary: `Sent a test to ${to}`, ip: ctx.ip });
     const [{ n }] = await query<{ n: number }>(`select count(*)::int as n from outbox_message where agency_id = $1 and user_id = $2 and kind = 'template_test' and created_at > $3`, [ctx.agency.id, ctx.user.id, new Date(at.getTime() - 3_600_000)]) as [{ n: number }];
     if (n >= 20) throw badRequest('You sent 20 tests in the last hour. Wait before you send another.');
     if (channel === 'push') {
@@ -131,7 +134,7 @@ defineAction({
       const went = (await Promise.all(mine.map((s) => sendPush(s.endpoint)))).filter(Boolean).length; if (!went) throw badRequest('No browser of yours could be reached.'); await say('their own browsers'); return { sent_to: count(went, 'browser') };
     }
     const me = await ownReach(ctx);
-    if (channel === 'email') { await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: me.email, subject: `Test: ${shown.subject ?? name}`, body: (await sampleOf(ctx, i.template_id, i.draft)).shown.body, userId: ctx.user.id, kind: 'template_test', meta: { staff: true, test: true }, at }); await say('their own email address'); return { sent_to: me.email }; }
+    if (channel === 'email') { await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: me.email, subject: `Test: ${shown.subject ?? name}`, body: leaves?.body ?? shown.body, userId: ctx.user.id, kind: 'template_test', meta: { staff: true, test: true, title: leaves?.title ?? null }, at }); await say('their own email address'); return { sent_to: me.email }; }
     if (channel === 'sms' || channel === 'any') {
       if (!me.phone) throw fieldError('phone', 'Add a work phone to your staff profile first.');
       await queueOutbox({ agencyId: ctx.agency.id, channel: 'sms', to: me.phone, body: shown.body, language: langOf(language), userId: ctx.user.id, kind: 'template_test', meta: { staff: true, test: true }, at }); await say('their own phone'); return { sent_to: me.phone };
