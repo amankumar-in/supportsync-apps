@@ -64,6 +64,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'clinical_settings') return '/setup/review?tab=settings';
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'resource') return id === 'verify' ? '/directory?tab=review' : `/directory/${id}`;
+  if (kind === 'offline') return '/offline';
   if (kind === 'form_entry') return `/forms?tab=received&entry=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if (kind === 'restricted_opening') return '/compliance?tab=restricted-access';

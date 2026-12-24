@@ -24,7 +24,8 @@ export interface Menu {
 }
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
-const BarSlot = createContext<HTMLElement | null>(null);
+/** Where the way back is drawn. A page outside the app's frame that has one gives its own place. */
+export const BarSlot = createContext<HTMLElement | null>(null);
 /** The area and the page of the menu that hold the page on screen: the first steps of the way to it. */
 const KeptSlot = createContext<HTMLElement | null>(null);
 /** Who or what the page is about, in one line under the top bar, once the head of the page has scrolled away. It stands in the head and watches its own place. */

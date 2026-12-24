@@ -4,6 +4,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
+import { keepTags, saveTagged } from '../../lib/tagged-pdf.js';
 import { PDFDocument, StandardFonts, rgb } from '@cantoo/pdf-lib';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -164,9 +165,9 @@ export async function arrangeUnfiled(ctx: Ctx, documentId: string, pages: Array<
   for (const p of pages) if (p.page > from.getPageCount()) throw badRequest(`There is no page ${p.page}.`);
   const { degrees } = await import('@cantoo/pdf-lib');
   const out = await PDFDocument.create();
-  const copied = await out.copyPages(from, pages.map((p) => p.page - 1));
+  keepTags(from); const copied = await out.copyPages(from, pages.map((p) => p.page - 1));
   copied.forEach((page, i) => { if (pages[i]!.rotate) page.setRotation(degrees((page.getRotation().angle + pages[i]!.rotate!) % 360)); out.addPage(page); });
-  const bytes = await out.save();
+  const bytes = await saveTagged(out);
   const kept = await keepBuffer(ctx.agency.id, bytes, 'application/pdf');
   return addVersion(ctx, documentId, { ...kept, mime: 'application/pdf', name: doc.name }, 'Pages arranged');
 }

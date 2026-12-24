@@ -14,7 +14,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { changeStatus, createEvent, groupSession, readRow, startNote } from '../scheduling/actions.js';
+import { changeStatus, createEvent, groupSession, NOTE_CONTACT, readRow, startNote } from '../scheduling/actions.js';
 import { ensurePersonalCalendar } from '../scheduling/access.js';
 import { asInstance, expandRows, loadRows, parseInstanceId, presentAll, TABLE, type EventRow } from '../scheduling/events.js';
 import type { RosterEntry } from '../scheduling/event-rules.js';
@@ -41,6 +41,9 @@ async function load(ctx: Ctx, id: string): Promise<{ doc: RecordRow; row: EventR
 }
 const mayWrite = (ctx: Ctx, row: EventRow, doc: RecordRow): boolean => ctx.can('note.create') && ctx.can('group_session.edit') && (row.staff_id === ctx.user.id || doc.created_by === ctx.user.id || (row.attendees ?? []).some((a) => a.user_id === ctx.user.id) || ctx.can('notes.cosign'));
 
+/** How the group met: what staff wrote with the notes, else where the calendar entry says it took place. Every note about the session starts with it. */
+const METHODS = ['in_person', 'video', 'phone'] as const;
+const methodOf = (doc: RecordRow, row: EventRow): string | null => (doc.contact_method as string | null) ?? NOTE_CONTACT[row.location_type ?? ''] ?? null;
 export async function groupNotesView(ctx: Ctx, id: string) {
   const { doc, row } = await load(ctx, id); const [event] = await presentAll(ctx, [asInstance(row)]); if (!event) throw notFound('Group session');
   const roster = enrolled(row); const ids = roster.map((e) => e.member_id); const names = ((event._labels as Row | undefined)?.members ?? {}) as Record<string, string>;
@@ -54,7 +57,7 @@ export async function groupNotesView(ctx: Ctx, id: string) {
   return {
     id, version: doc.updated_at, number: doc.number, event, shared: { narrative: (doc.shared_narrative as string | null) ?? null, content: (doc.shared_content ?? {}) as Answers }, template_form_id: doc.template_form_id ?? null, template: template ? { definition: template.definition, version: template.version } : null,
     core_services: (doc.core_services ?? []) as string[], /** Someone on the roster has an open ECM case, whose notes need a core service. */ ecm: ids.length > 0 && (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = any($2::uuid[]) and e.deleted_at is null and e.closed_on is null and ${isEcmSql('p')} limit 1`, [ctx.agency.id, ids])).length > 0,
-    time: { start: doc.start_time ? String(doc.start_time).slice(0, 5) : null, end: doc.end_time ? String(doc.end_time).slice(0, 5) : null },
+    time: { start: doc.start_time ? String(doc.start_time).slice(0, 5) : null, end: doc.end_time ? String(doc.end_time).slice(0, 5) : null }, contact_method: methodOf(doc, row),
     people, /** Written about someone who is not on the roster any more: kept, and said. */ off_roster: own.filter((o) => (o.individual_narrative || Object.keys(o.individual_content ?? {}).length) && !ids.includes(o.member_id)).length,
     over: row.end_at <= now(), roll_call: { open: started && !CLOSED.includes(row.status), done: marked, at: (row as unknown as Row).roll_call_at ?? null }, canceled: CLOSED.includes(row.status), can: { write: mayWrite(ctx, row, doc), roll: ctx.can('calendar_event.edit') && event.can_edit === true },
   };
@@ -81,16 +84,17 @@ defineAction({
   name: 'save_group_notes', title: 'Save group notes', effect: 'change', permission: ['group_session.edit', 'note.create'], description: 'Saves the shared part and people’s own parts of a group session before the notes are made. The shared part names no member.',
   input: z.object({
     id: record, version: z.string().max(60).optional().describe('The version of the notes when they were opened.'), narrative: z.string().max(20_000).nullish().describe('What the group did. Goes to every person’s note, so it names nobody.'), content: answers.optional().describe('Answers to the shared section of the template.'),
-    start: CLOCK.nullish().describe('When the group started, as HH:MM. Written by staff.'), end: CLOCK.nullish().describe('When the group ended, as HH:MM. Written by staff.'),
+    start: CLOCK.nullish().describe('When the group started, as HH:MM. Written by staff.'), end: CLOCK.nullish().describe('When the group ended, as HH:MM. Written by staff.'), contact_method: z.enum(METHODS).nullish().describe('How the group met.'),
     template_form_id: z.uuid().nullish().describe('The note template.'), core_services: z.array(z.string().max(80)).max(20).optional().describe('ECM core services the session was, from the picklist. They go to the notes of people in an ECM case.'), people: z.array(z.object({ member_id: z.uuid().describe('A member on the roster.'), narrative: z.string().max(20_000).nullish().describe('How this person took part.'), content: answers.optional().describe('Answers to this person’s part of the template.'), minutes: z.number().int().min(0).max(1440).nullish().describe('Minutes, when they differ from the session.') })).max(300).optional().describe('The people whose part changed.'),
   }),
   run: async (ctx, i) => {
     const { doc, row } = await load(ctx, i.id); if (!mayWrite(ctx, row, doc)) throw forbidden('Only the people who led the session, or a supervisor, write its notes.');
     if (i.version && new Date(i.version).getTime() !== new Date(doc.updated_at as string).getTime()) throw conflict('Someone else changed these notes. Open them again.');
     const patch: Row = {}; const parts = [...((doc.attendees ?? []) as OwnPart[])]; const ids = enrolled(row).map((e) => e.member_id); const [made] = await query(`select 1 from o_note where agency_id = $1 and group_session_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, i.id]);
-    if (made && (i.narrative !== undefined || i.content !== undefined || i.template_form_id !== undefined || i.core_services !== undefined || i.start !== undefined || i.end !== undefined)) throw conflict('The shared part has already been added to the notes. Edit each person’s note instead.');
+    if (made && (i.narrative !== undefined || i.content !== undefined || i.template_form_id !== undefined || i.core_services !== undefined || i.start !== undefined || i.end !== undefined || i.contact_method !== undefined)) throw conflict('The shared part has already been added to the notes. Edit each person’s note instead.');
     if (i.narrative !== undefined) patch.shared_narrative = i.narrative?.trim() ? i.narrative : null; if (i.content !== undefined) patch.shared_content = i.content; if (i.template_form_id !== undefined) patch.template_form_id = i.template_form_id ?? null;
     if (i.start !== undefined) patch.start_time = i.start; if (i.end !== undefined) patch.end_time = i.end; const long = minutesOf(patch.start_time ?? doc.start_time, patch.end_time ?? doc.end_time); if (long !== null && long <= 0) throw fieldError('end', 'The end time is before the start time.');
+    if (i.contact_method !== undefined) patch.contact_method = i.contact_method ?? null;
     if (i.core_services !== undefined) patch.core_services = i.core_services;
     for (const [n, p] of (i.people ?? []).entries()) {
       if (!ids.includes(p.member_id)) throw fieldError(`people.${n}.member_id`, 'This person is not on the roster of the session.'); const at = parts.findIndex((x) => x.member_id === p.member_id); const was = at < 0 ? { member_id: p.member_id } : parts[at]!;
@@ -106,12 +110,13 @@ export async function createGroupNotes(ctx: Ctx, id: string) {
   const roster = enrolled(row); if (!roster.length) throw badRequest('No one is on the roster of this session.'); const unmarked = roster.filter((e) => !e.attendance); if (unmarked.length) throw badRequest(`Take attendance first: ${count(unmarked.length, 'person', 'people')} ${unmarked.length === 1 ? 'has' : 'have'} no attendance.`);
   const came = roster.filter(cameToSession); if (!came.length) throw badRequest('No one came to this session, so there are no notes to make.');
   const length = minutesOf(doc.start_time, doc.end_time); if (settingsOf(ctx).logNoteTimes && !length) throw badRequest('Add when the session started and ended first.');
+  const method = methodOf(doc, row); if (!method) throw badRequest('Choose the contact method first.');
   if (row.status !== 'completed') { if (row.end_at > now()) throw badRequest('Notes are made after the session has ended.'); await changeStatus(ctx, row.id, 'complete'); }
   const own = (doc.attendees ?? []) as OwnPart[]; const template = (doc.template_form_id as string | null) ?? null; const shared = (doc.shared_content ?? {}) as Answers; const made: Array<{ id: string; member_id: string }> = [];
   for (const e of came) {
     const part = own.find((o) => o.member_id === e.member_id); const { note, created } = await startNote(ctx, row.id, { member_id: e.member_id }); if (note.status !== 'draft') continue; const [linked] = await query(`select 1 from o_note where id = $1 and group_session_id = $2`, [note.id, id]); if (!created && linked) continue;
     await sysUpdate(ctx, 'note', String(note.id), { group_session_id: id }); const [ecm] = await query(`select 1 from o_note n join o_episode x on x.id = n.episode_id join o_program p on p.id = x.program_id where n.id = $1 and ${isEcmSql('p')}`, [note.id]);
-    await saveDraft(ctx, String(note.id), { type: 'group_session', participants: null, ...(ecm && (doc.core_services as string[] | null)?.length ? { core_services: doc.core_services } : {}), shared_section: doc.shared_narrative ?? null, ...(part?.individual_narrative ? { narrative: part.individual_narrative } : {}), ...(length ? (part?.minutes && part.minutes !== length ? { start_time: String(doc.start_time).slice(0, 5), end_time: null, duration_minutes: part.minutes } : { start_time: String(doc.start_time).slice(0, 5), end_time: String(doc.end_time).slice(0, 5), duration_minutes: length }) : part?.minutes ? { duration_minutes: part.minutes } : {}), ...(template ? { template_form_id: template, content: { ...shared, ...(part?.individual_content ?? {}) } } : {}) }, { keepVersion: true });
+    await saveDraft(ctx, String(note.id), { type: 'group_session', contact_method: method, participants: null, ...(ecm && (doc.core_services as string[] | null)?.length ? { core_services: doc.core_services } : {}), shared_section: doc.shared_narrative ?? null, ...(part?.individual_narrative ? { narrative: part.individual_narrative } : {}), ...(length ? (part?.minutes && part.minutes !== length ? { start_time: String(doc.start_time).slice(0, 5), end_time: null, duration_minutes: part.minutes } : { start_time: String(doc.start_time).slice(0, 5), end_time: String(doc.end_time).slice(0, 5), duration_minutes: length }) : part?.minutes ? { duration_minutes: part.minutes } : {}), ...(template ? { template_form_id: template, content: { ...shared, ...(part?.individual_content ?? {}) } } : {}) }, { keepVersion: true });
     made.push({ id: String(note.id), member_id: e.member_id });
   }
   await sysUpdate(ctx, 'group_session', id, { status: 'notes_created', ...(doc.notes_created_at ? {} : { notes_created_at: now().toISOString() }) }); return { created: made.length, notes: made };
@@ -136,12 +141,12 @@ defineAction({
 });
 defineAction({
   name: 'record_past_group_session', title: 'Record a group session that was not on the calendar', effect: 'change', permission: ['calendar_event.create'], description: 'Puts a group session that already took place on the calendar with its members, so that the roll call and the notes can follow.',
-  input: z.object({ title: z.string().trim().min(1, 'Group name is required.').max(200).describe('Name of the group.'), date: z.iso.date('Date is required.').describe('The day it took place.'), start: z.string().regex(/^\d{2}:\d{2}$/, 'Start time is required.').describe('Start, as HH:MM.'), end: z.string().regex(/^\d{2}:\d{2}$/, 'End time is required.').describe('End, as HH:MM.'), program_id: z.uuid().nullish().describe('Program.'), staff_id: z.string().max(80).nullish().describe('Who led it. Left out: the person who records it.'), member_ids: z.array(z.uuid()).min(1, 'Members is required.').max(200).describe('Who was expected.') }),
+  input: z.object({ title: z.string().trim().min(1, 'Group name is required.').max(200).describe('Name of the group.'), date: z.iso.date('Date is required.').describe('The day it took place.'), start: z.string().regex(/^\d{2}:\d{2}$/, 'Start time is required.').describe('Start, as HH:MM.'), end: z.string().regex(/^\d{2}:\d{2}$/, 'End time is required.').describe('End, as HH:MM.'), contact_method: z.enum(METHODS, 'Contact method is required.').describe('How the group met.'), program_id: z.uuid().nullish().describe('Program.'), staff_id: z.string().max(80).nullish().describe('Who led it. Left out: the person who records it.'), member_ids: z.array(z.uuid()).min(1, 'Members is required.').max(200).describe('Who was expected.') }),
   run: async (ctx, i) => {
     if (i.date > agencyToday(ctx)) throw fieldError('date', 'Schedule an upcoming session on the calendar instead.'); const at = (t: string) => fromLocal({ ...parseDate(i.date), ...parseTime(t) }, ctx.agency.timezone); const [start, end] = [at(i.start), at(i.end)]; if (end <= start) throw fieldError('end', 'The end time is before the start time.'); if (start > now()) throw fieldError('start', 'This session has not started yet. Put it on the calendar instead.');
     const r = await createEvent(ctx, { kind: 'appointment', is_group: true, title: i.title, start_at: start.toISOString(), end_at: end.toISOString(), program_id: i.program_id ?? null, staff_id: i.staff_id ?? ctx.user.id, roster: i.member_ids.map((member_id) => ({ member_id })) }, { notify: false, override_reason: 'Recorded after it took place' }); const instance = String(r.event?.instance_id ?? r.event?.id);
     // Staff wrote these times, so the notes start with them.
-    const { id } = await openNotes(ctx, instance); await sysUpdate(ctx, 'group_session', id, { start_time: i.start, end_time: i.end }); return { instance_id: instance, id };
+    const { id } = await openNotes(ctx, instance); await sysUpdate(ctx, 'group_session', id, { start_time: i.start, end_time: i.end, contact_method: i.contact_method }); return { instance_id: instance, id };
   },
 });
 

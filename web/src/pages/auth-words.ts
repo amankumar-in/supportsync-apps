@@ -16,7 +16,7 @@ const en = {
   choosePassword: 'Choose a new password', newPassword: 'New password', passwordRule: 'At least 12 characters.', passwordLong: '128 characters at most.', confirm: 'Type it again', confirmNeeded: 'Type the password again.', different: 'The passwords do not match.',
   changePassword: 'Change password', changed: 'Password changed', changedWhy: 'Other devices are signed out.', linkDead: 'This link has expired', linkDeadWhy: 'Links work once, for 30 minutes.', newLink: 'Send a new link', changeFailed: 'Could not change the password. Try again.',
   choose: 'Where do you want to go?', staff: 'Staff workspace', staffWhy: 'Work for your agency', member: 'Member website', memberWhy: 'Your own care, or someone you help', console: 'SupportSync console', consoleWhy: 'Run SupportSync', switchLater: 'You can switch later from your account menu.', signOut: 'Sign out',
-  security: 'Security', privacy: 'Health information is private.', language: 'Language',
+  security: 'Security', accessibility: 'Accessibility', privacy: 'Health information is private.', language: 'Language',
 };
 const es: typeof en = {
   greeting: 'Qué gusto verle de nuevo',
@@ -33,7 +33,7 @@ const es: typeof en = {
   choosePassword: 'Elija una contraseña nueva', newPassword: 'Contraseña nueva', passwordRule: 'Al menos 12 caracteres.', passwordLong: 'Máximo 128 caracteres.', confirm: 'Escríbala otra vez', confirmNeeded: 'Escriba la contraseña otra vez.', different: 'Las contraseñas no son iguales.',
   changePassword: 'Cambiar contraseña', changed: 'Su contraseña cambió', changedWhy: 'Se cerró la sesión en otros dispositivos.', linkDead: 'Este enlace venció', linkDeadWhy: 'Los enlaces sirven una vez, por 30 minutos.', newLink: 'Enviar otro enlace', changeFailed: 'No se pudo cambiar la contraseña. Intente de nuevo.',
   choose: '¿A dónde quiere ir?', staff: 'Área del personal', staffWhy: 'Su trabajo en la agencia', member: 'Sitio web para miembros', memberWhy: 'Su propio atención, o alguien a quien ayuda', console: 'Consola de SupportSync', consoleWhy: 'Administrar SupportSync', switchLater: 'Puede cambiar después en el menú de su cuenta.', signOut: 'Cerrar sesión',
-  security: 'Seguridad', privacy: 'La información de salud es privada.', language: 'Idioma',
+  security: 'Seguridad', accessibility: 'Accesibilidad', privacy: 'La información de salud es privada.', language: 'Idioma',
 };
 export type Lang = 'en' | 'es';
 

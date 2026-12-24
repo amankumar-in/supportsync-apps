@@ -1,6 +1,7 @@
 // What people do on a member's health record besides adding a line: stop a medication with its reason, record that there are no medications or no known
 // allergies, read how a line changed, hand out material, and choose which parts a program uses. Precedents: athenahealth's chart sections, Epic's medication
 // list ("Discontinue" with a reason, "Mark as reviewed").
+import { growthReady } from './growth.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -36,7 +37,9 @@ export async function vitalsView(ctx: Ctx, member: Record<string, unknown>, vita
   const dob = toDay(member.date_of_birth); const all = rangesFor(ctx); const sex = String(member.sex_at_birth ?? '');
   const day = (v: Record<string, unknown>) => dayIn(ctx.agency.timezone, new Date(v.taken_at as string));
   const months = dob ? monthsOn(dob, todayOf(ctx)) : null;
+  if (dob && months !== null && months < 240) await growthReady();
   const growth = dob && months !== null && months < 240 && ['F', 'M'].includes(sex) ? await query<{ chart: string; months: number; l: number; m: number; s: number; source: string }>(`select chart, months::float8 as months, l::float8 as l, m::float8 as m, s::float8 as s, source from growth_reference where sex = $1`, [sex]) : [];
+  const near = months === null ? undefined : growth.find((g) => Math.abs(g.months - months) <= 1);
   const centile = (chart: string, at: number, value: unknown) => {
     if (value === null || value === undefined) return null; const rows = growth.filter((g) => g.chart === chart); if (!rows.length) return null;
     const near = rows.reduce((a, b) => (Math.abs(b.months - at) < Math.abs(a.months - at) ? b : a)); if (Math.abs(near.months - at) > 1) return null;
@@ -44,8 +47,7 @@ export async function vitalsView(ctx: Ctx, member: Record<string, unknown>, vita
   };
   return {
     ranges: rangesAt(all, months), ranges_confirmed: Boolean(settingsOf(ctx).vitalRanges), minor: months !== null && months < 240,
-    /** The published tables are loaded once for the server. Until then a child's growth is shown without a percentile. */
-    growth_loaded: growth.length > 0, growth_source: growth[0]?.source ?? null,
+    growth_source: near?.source ?? null, /** Why a child has no percentiles. */ growth_missing: months === null || months >= 240 || near ? null : ['F', 'M'].includes(sex) ? 'age' : 'sex',
     readings: Object.fromEntries(vitals.map((v) => {
       const at = dob ? monthsOn(dob, day(v)) : null; const then = rangesAt(all, at);
       return [String(v.id), {

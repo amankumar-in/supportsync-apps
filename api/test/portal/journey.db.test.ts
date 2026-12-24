@@ -982,7 +982,8 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await list()).toMatchObject({ notes: [], held: [{ id: note.id }] });
     expect((await call('GET', `/api/portal/notes/${note.id}/file`, member)).statusCode).toBeGreaterThanOrEqual(400);
     expect((await call('POST', `/api/portal/notes/${note.id}/review`, member, {})).statusCode).toBe(200);
-    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `note_hold_review:${note.id}`])).toHaveLength(1);
+    expect((await call('POST', `/api/portal/notes/${note.id}/review`, member, {})).statusCode).toBe(200); // asked twice, opened once
+    expect(await db.query(`select 1 from o_records_request r join records_request_item i on i.request_id = r.id where r.member_id = $1 and r.second_review_on is not null and i.record_id = $2 and i.state = 'withheld'`, [memberId, note.id])).toHaveLength(1);
     expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
     expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
     });

@@ -11,6 +11,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, listRecords, picklistOptions } from '../../platform/engine.js';
 import { mostSensitive, type MemberContact } from '../scheduling/notify.js';
+import { formToStart } from '../clinical/forms.js';
 import { getEvent } from '../scheduling/queries.js';
 import { addressLines, memberReach } from '../members/contact-use.js';
 import { safeContactProblem } from '../programs/safe-contact.js';
@@ -23,9 +24,9 @@ type Rec = Record<string, unknown>;
 const text = (v: unknown): string | null => { const t = String(v ?? '').trim(); return t || null; };
 
 /** What the device keeps for one visit. Everything is asked with the person's own rights and with tagged records closed, also when the person has them open on the screen. */
-export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | null) {
+export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | null, formIds: string[] = []) {
   return closedTags(async () => {
-    const { event } = await getEvent(ctx, eventId, occurrence); const e = event as Rec; const time = { event_id: eventId, occurrence, start_at: e.start_at as string, end_at: e.end_at as string };
+    const { event } = await getEvent(ctx, eventId, occurrence); const e = event as Rec; const time = { time_zone: ctx.agency.timezone, event_id: eventId, occurrence, start_at: e.start_at as string, end_at: e.end_at as string };
     if (e.access !== 'details' || e.kind !== 'appointment') throw badRequest('Only an appointment you can open can be made available offline.');
     if (typeof e.member_id !== 'string') throw badRequest('This appointment has no member, so there’s nothing to make available offline.');
     if (Date.parse(String(e.end_at)) < now().getTime() - PACK_HOURS * 3_600_000 || Date.parse(String(e.start_at)) > now().getTime() + PACK_HOURS * 3_600_000) throw badRequest('Make a visit available offline within 24 hours of its start.');
@@ -33,18 +34,21 @@ export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | 
     if (m.safety_hold === true || mostSensitive(m as unknown as MemberContact) || (await safeContactProblem(ctx.agency.id, String(m.id), agencyToday(ctx)))) return { member_id: String(m.id), content: { ...time, check_online: CHECK_ONLINE } };
     const reach = memberReach(m, 'plan_file'); const list = async (object: string, fields: string[], filters: Array<{ field: string; op: string; value: unknown }>) => (ctx.can(`${object}.view`)
       ? (await listRecords(ctx, object, { pageSize: 100, filters: [{ field: 'member_id', op: 'eq', value: m.id }, ...filters] } as never)).records.filter((r) => (r as Rec).sensitive !== true).map((r) => Object.fromEntries(['id', ...fields].map((f) => [f, (r as Rec)[f] ?? null]))) : null);
+    // The forms the person chose, in the edition that counts today. A form that cannot be started for this member is refused now, not at the visit.
+    const episode_id = typeof e.episode_id === 'string' ? e.episode_id : null; const forms = [];
+    for (const formId of ctx.can('form_response.create') ? formIds : []) { const f = await formToStart(ctx, { formId, memberId: String(m.id), episodeId: episode_id }); forms.push({ id: formId, name: String(f.formRecord.name), definition: f.def, facts: { member: { age: f.age, sex_at_birth: m.sex_at_birth ?? null } } }); }
     const options = async (key: string) => (await picklistOptions(ctx.agency.id, key)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
     const content = {
       ...time, title: text(e.title), location: text(e.address) && m.confidential_address !== true ? text(e.address) : null, location_type: text(e.location_type), location_notes: text(e.location_notes), interpreter_needed: e.interpreter_needed === true || m.interpreter_needed === true,
       member: {
-        id: String(m.id), name: String(m._name ?? ''), preferred_name: text(m.preferred_name), pronouns: text(m.pronouns), date_of_birth: text(m.date_of_birth), language: text(m.spoken_language),
+        id: String(m.id), name: String(m._name ?? ''), preferred_name: text(m.preferred_name), pronouns: text(m.pronouns), date_of_birth: text(m.date_of_birth), language: (await options('language')).find((o) => o.value === m.spoken_language)?.label ?? null,
         phone: reach.phone, phone_no_calls: m.phone_no_calls === true, ok_voicemail: m.ok_voicemail === true, phone_alt: reach.phoneAlt, phone_alt_no_calls: m.phone_alt_no_calls === true, phone_why: reach.phoneWhy ?? null,
         address: reach.address ? addressLines(reach.address) : null, address_why: reach.addressWhy ?? null, location_notes: reach.address ? text(m.location_notes) : null, safety_flags: (m.safety_flags as string[] | null) ?? [], safety_notes: text(m.safety_notes),
       },
       allergies: await list('allergy', ['allergen', 'reaction', 'severity'], [{ field: 'status', op: 'eq', value: 'active' }]), medications: await list('medication', ['name', 'dose', 'frequency'], [{ field: 'status', op: 'eq', value: 'active' }]),
-      goals: await list('care_plan_goal', ['goal', 'status', 'target_date'], []).catch(ifMissing(null)),
+      episode_id, forms, goals: await list('care_plan_goal', ['goal', 'status', 'target_date'], []).catch(ifMissing(null)),
       may: { outreach: ctx.can('outreach_attempt.create'), note: ctx.can('note.create'), form: ctx.can('form_response.create'), photo: ctx.can('document.create') },
-      options: { outreach_method: (await options('outreach_method')).filter((o) => o.value !== 'mass'), outreach_outcome: await options('outreach_outcome'), place_of_service: await options('place_of_service'), safety_flag: await options('safety_flag') },
+      options: { note_type: await options('note_type'), outreach_method: (await options('outreach_method')).filter((o) => o.value !== 'mass'), outreach_outcome: await options('outreach_outcome'), place_of_service: await options('place_of_service'), safety_flag: await options('safety_flag') },
     };
     return { member_id: String(m.id), content };
   });
@@ -52,9 +56,9 @@ export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | 
 
 defineAction({
   name: 'make_visit_available_offline', title: 'Make a visit available offline', effect: 'change', permission: ['offline.use'], description: 'Prepares what one visit needs for the person’s own device, for 24 hours at most. For a member who must be checked first it holds only the time of the visit.',
-  input: z.object({ ...deviceInput, event_id: z.uuid().describe('The appointment.'), occurrence: z.string().max(40).nullish().describe('The day of a repeating appointment.') }),
+  input: z.object({ ...deviceInput, event_id: z.uuid().describe('The appointment.'), occurrence: z.string().max(40).nullish().describe('The day of a repeating appointment.'), form_ids: z.array(z.uuid()).max(10, 'Choose at most 10 forms.').optional().describe('Blank forms to take along.') }),
   run: async (ctx, i) => {
-    assertMayKeep(ctx); const d = await myDevice(ctx, i.device_id, i.device_token); const { member_id, content } = await buildPack(ctx, i.event_id, i.occurrence ?? null); const at = now(); const ends = new Date(at.getTime() + PACK_HOURS * 3_600_000);
+    assertMayKeep(ctx); const d = await myDevice(ctx, i.device_id, i.device_token); const { member_id, content } = await buildPack(ctx, i.event_id, i.occurrence ?? null, i.form_ids); const at = now(); const ends = new Date(at.getTime() + PACK_HOURS * 3_600_000);
     await query(`update offline_pack set ended_at = $4 where device_id = $1 and event_id = $2 and occurrence is not distinct from $3 and ended_at is null`, [d.id, i.event_id, i.occurrence ?? null, at]);
     const [p] = await query<{ id: string }>(`insert into offline_pack (agency_id, device_id, user_id, event_id, occurrence, member_id, made_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, d.id, ctx.user.id, i.event_id, i.occurrence ?? null, member_id, at, ends]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'member', recordId: member_id, recordLabel: null, summary: `Made a visit available offline on ${d.name} until ${ends.toISOString()}`, ip: ctx.ip });

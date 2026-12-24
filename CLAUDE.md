@@ -130,6 +130,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Work without a connection** (`modules/offline`): one store, one outbox and one list of received items for the whole product; no module keeps its own copy on a device. What can be made offline is a kind (`registerOfflineKind` in `offline/kinds.ts`)
   that runs the function of its screen inside one transaction with its line in the list, so each item counts exactly once. What cannot be saved is never dropped: changed meanwhile goes to its author, no longer allowed goes to a supervisor. A device keeps only a visit the person
   chose, for 24 hours, and never a tagged record, a confidential address or a safety hold (`offline/pack.ts`). The role needs `offline.use`, which no role has by itself; a trainee never. Whatever ends a person's access calls `removeDevices`. Signatures and care tasks need a connection.
+  In the browser the store is `web/src/lib/offline` (`keep` puts something in the outbox; no screen stores anything itself) and its pages are `modules/offline`. The device opens with the person's passkey or an offline password of its own (`vault.ts`): 24 hours after the last
+  sign-in, asleep after signing out, gone after ten wrong tries. An open note keeps its words on the device when the connection drops (`useNoteDraft`).
 - **A person's own record** (`ctx.ownMembers`, their own and that of whoever they act for on the member website) opens to nobody through their staff role, whatever the role, and they change nothing in it: the engine asks (`accessSql`, `mayPutMembers`). A list written by hand gets it with `openSql`.
 - A safety hold is lifted only by a supervisor or the Safety Administrator (`lockOf` in `platform/staff-roles.ts`). Contact details do not change on the member website while it stands.
 - Every address that answers without a sign-in is named in `OPEN` (`app.ts`). Any other one that sends an answer without having asked who is there is stopped by `refuseUnrecognized`.
@@ -154,6 +156,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
   Code that writes its own access filter instead of using the engine must add it or leave the record closed.
+- **A confidential address** is kept apart: lists, reports, exports and the audit trail leave it out by `apartRows` and `withoutAddresses` (`platform/confidential-address.ts`). Code that writes its own list or file asks them too.
+- **An outside auditor** (`modules/compliance/auditors.ts`) reads the approved programs and days until the approved end and nothing else: `ctx.auditor`, and `auditorClause` (`platform/auditor-scope.ts`) in a query of your own.
+- **Paper**: printing and exporting need `feature.print`, and a route that makes a paper calls `refusePaper(ctx)` (trainees). `PrintedBy` puts who printed, for which agency and when on every sheet. Several parts of a chart are printed by `clinical/chart-paper.ts`.
+- **Work while the system is down** is `modules/compliance/downtime.ts`: a new daily list or log that staff cannot do without is a part of its kit.
 - The sign-in cookie counts for a change, and for a live connection, only when the request came from the app itself (`lib/same-site.ts`, one check for every route). A new address of the app goes into `WEB_ORIGINS`; the cookie belongs to the server's own host, never to the whole domain.
 - A link in an email proves nothing by itself: joining, and a new password for staff, also need a code that an administrator hands over (`joinCode`, `recoveryCode` in `workforce/access.ts`) or the person's authenticator app (`staffProof` in `portal/recovery.ts`). An agency of kind `production` always has two-step sign-in (only our own sales workspace, which holds no members, follows `OPERATOR_TWO_STEP=off` with the console: `policyHere` in `platform-console/two-step.ts`). A step that exports, or changes a role, an account or security, is listed in `STEP_UP_ROUTES` or `STEP_UP_ACTIONS` (`security/signing.ts`).
 - **Signing in** (`auth/devices.ts`, `auth/policy.ts`, `auth/sessions.ts`): staff of a real agency use a passkey, or a password with an authenticator where the administrator allows it (`signInLacks`). A screen of staff locks after its idle time and keeps the session: a locked session opens
@@ -247,6 +253,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
 - **Events**: react to a save with `onRecordEvent(listener)`. Listeners run after the save, must be safe to run twice,
   and must not fail the save. Tests wait for them with `expect.poll`.
+- **Events for other systems** (`modules/developer`): what another system may want to hear is told with one line, `await publish(agencyId, 'eligibility.recorded', { object: 'eligibility_check', id })`, after the save. The event is named in `EVENTS` (`developer/events.ts`), holds
+  the record type, ID and time and never a word about a person; webhooks, retries, the delivery log and `/api/v1/events` do the rest. Added, changed and deleted records are told by themselves.
+- **The agency's API** (`/api/v1`, page Admin, API) offers every record type by itself, through the engine and with the access of its key; what is only read or left out, and why, is in `developer/catalog.ts`. The reference comes from the same code (`openapi.ts`).
+  A change of what an answer holds is a line in `CHANGES` (`versions.ts`) in the same commit; a field is removed only in a new version.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
@@ -316,6 +326,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
+- **What withholds a record** is a license on the staff record that is verified, in force and full (`workforce/license.ts`, through `compliance/license.ts`); a typed number never counts. A review the member asks for, also of one held note (`compliance/note-review.ts`), is a records request with a second reviewer.
+- **The next date of a compliance item** comes from `DUE_SQL` and `clockFields` (`compliance/clocks.ts`), worked out when it is read. A new register adds its line there and its dates reach the open items, the filters and the compliance calendar.
+- **Outside contacts of a member**: a message or call about care to somebody who works elsewhere asks `careTeamProblem` (`clinical/care-team-contact.ts`), and a send to an organization goes only to a confirmed address or number (`confirmedRoute` in `partners/agreements.ts`).
+- **Which consents a case needs** is `expectedConsents`, whether housing details need one `housingNeedsPermission`, and whether a visit crosses the state line `outsideCalifornia` (`consents/policy.ts`). A paper signed by a representative names the contact (`signer_contact_id`).
+- **Location of a visit** (`scheduling/visit-location.ts`): off until the program's rule is confirmed with its document and a second person approved the notice to members. The browser is asked only when the person presses the button, and never for a protected member. No other place in the product asks for a location.
 - **Compliance letters** (`modules/compliance/letters.ts`): a step that must tell a person in writing asks for its letter with `letterAsks` and sends it with `sendLetter`, which checks safe contact and the
   mailing address, files the PDF, shares it on the member website when chosen and keeps the line on the item. The text comes from the server by the answer given (`Ask.drafts`), with its legal source beside it; text in square brackets stops the step.
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
@@ -416,6 +431,8 @@ the consent record. Do not build a second signing or consent path. Wording that 
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
 
 Every address of the member website that we send carries the agency's short name (`portal/links.ts`, `memberLink`), so that the pages before sign-in show its help line. They name the agency only when it chose that (Member website settings).
+
+The Spanish of the product about a member's rights is shown at a real agency only after a named person read exactly those words (console, Spanish wording; `web/src/portal/rights-words.ts` lists them). A new text about rights is added to that list.
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is

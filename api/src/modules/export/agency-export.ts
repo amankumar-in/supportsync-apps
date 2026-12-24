@@ -38,7 +38,7 @@ registerDdl(
 );
 export const PARTS = { records: 'Records (CSV)', documents: 'Documents', health: 'Health records (FHIR)', audit: 'Audit log (CSV)' } as const; export type Part = keyof typeof PARTS;
 export interface ExportFile { name: string; type: string; count: number; sha256: string; size: number; mime: string; /** Sensitive tags of what it holds. Only a person approved for all of them sees and gets it. */ tags?: string[]; /** Only who holds this permission sees and gets it. */ needs?: string; /** The files inside, for the manifest. */ holds?: Array<{ file: string; rows?: number; sha256: string }> }
-export interface ExportRow { id: string; agency_id: string; kind: 'agency' | 'bulk'; state: 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired'; parts: Part[]; group_id: string | null; reason: string | null; app_id: string | null; options: Record<string, unknown>; requested_by: string | null; requested_name: string | null; requested_at: Date; decided_by: string | null; decided_name: string | null; progress: string | null; files: ExportFile[]; problem: string | null; started_at: Date | null; finished_at: Date | null; expires_at: Date | null }
+export interface ExportRow { id: string; agency_id: string; kind: 'agency' | 'bulk' | 'api'; state: 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired'; parts: Part[]; group_id: string | null; reason: string | null; app_id: string | null; options: Record<string, unknown>; requested_by: string | null; requested_name: string | null; requested_at: Date; decided_by: string | null; decided_name: string | null; progress: string | null; files: ExportFile[]; problem: string | null; decline_reason: string | null; started_at: Date | null; finished_at: Date | null; expires_at: Date | null }
 export const KEEP_DAYS = 7; const PART_BYTES = 200 * 1024 * 1024; const PAGE = 1000;
 
 const SECRET = /(hash|secret|token)/; // Never leaves the server, even in a full export.
@@ -160,13 +160,17 @@ async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
 // ---------- The line ----------
 type BulkReader = (ctx: Ctx, row: ExportRow) => Promise<{ members: string[]; only: string[] | null; read: (id: string) => Promise<Resource[]> }>;
 let bulkReader: BulkReader | null = null; export const setBulkReader = (r: BulkReader) => { bulkReader = r; };
+/** An extract that a system asked for with its API key (modules/developer/jobs.ts). */
+type ApiReader = (ctx: Ctx, row: ExportRow, step: Step, keepFile: (name: string, type: string, count: number, data: Buffer, mime: string) => Promise<ExportFile>) => Promise<ExportFile[]>;
+let apiReader: ApiReader | null = null; export const setApiReader = (r: ApiReader) => { apiReader = r; };
 export async function runExport(id: string): Promise<void> {
   const [row] = await query<ExportRow>(`update data_export set state = 'running', started_at = $2, progress = null, problem = null where id = $1 and state = 'queued' returning *`, [id, now()]); if (!row) return; const ctx = await systemCtx(row.agency_id);
   const step: Step = async (words) => { const [on] = await query<{ state: string }>(`update data_export set progress = $2, started_at = $3 where id = $1 and state = 'running' returning state`, [id, words, now()]); if (!on) throw new Error('cancelled'); }; const files: ExportFile[] = [];
   try {
     // Tagged records stand in none of these files. A connected system never gets them; the agency gets them in a file of their own.
     await closedTags(async () => {
-    if (row.kind === 'bulk') { const b = await bulkReader!(ctx, row); files.push(...await healthFiles(ctx, b.members, step, b.only, b.read)); }
+    if (row.kind === 'api') files.push(...await apiReader!(ctx, row, step, (...f) => keep(ctx, ...f)));
+    else if (row.kind === 'bulk') { const b = await bulkReader!(ctx, row); files.push(...await healthFiles(ctx, b.members, step, b.only, b.read)); }
     else { if (row.parts.includes('records')) files.push(await recordsZip(ctx, row, step)); if (row.parts.includes('documents')) files.push(...await documentZips(ctx, row, step)); if (row.parts.includes('health')) { const made = await healthFiles(ctx, await memberIds(ctx, row), step, null); if (made.length) { const inside = await Promise.all(made.map(async (f) => ({ name: f.name, data: await readBlob(ctx.agency.id, f.sha256), rows: f.count }))); files.push(await zipFile(ctx, 'health-records-fhir.zip', 'Health records', made.reduce((n, f) => n + f.count, 0), inside)); for (const f of made) await dropBuffer(ctx.agency.id, f.sha256); } } if (row.parts.includes('audit')) files.push(await auditCsv(ctx, step)); }
     });
     const apart = row.kind === 'agency' && !scopeOf(row).sent_to ? await openTags('export', () => restrictedZip(ctx, row, step)) : null; const homes = row.kind === 'agency' && !scopeOf(row).sent_to ? await closedTags(() => addressZip(ctx, row, step)) : null; if (homes) { files.push(homes); await sealBlobs(ctx.agency.id, [homes.sha256]); } if (apart) { files.push(apart); await sealBlobs(ctx.agency.id, [apart.sha256]); }
@@ -244,7 +248,7 @@ defineAction({
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     const [r] = await query<ExportRow>(`insert into data_export (agency_id, kind, state, parts, reason, options, requested_by, requested_name, requested_at) values ($1,'agency','queued',$2,$3,$4,$5,$6,$7) returning *`, [ctx.agency.id, ['records', 'documents', 'health'], i.reason, optionsOf({ member_id: i.member_id, sent_to: i.sent_to ?? undefined }), ctx.user.id, ctx.user.name, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
+    await audit({ rows: 1, agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'member', recordId: i.member_id, summary: 'Exported the member’s health information', reason: i.reason, ip: ctx.ip, userAgent: ctx.userAgent }); return { export_id: r!.id, state: r!.state };
   },
 });
 defineAction({
@@ -274,7 +278,8 @@ defineAction({
   name: 'decide_data_export', title: 'Approve or decline a data export', effect: 'final', permission: [], description: 'Approves or declines an export another person asked for. Nobody approves their own.', input: z.object({ export_id: z.uuid('Data export is required.').describe('The export.'), approve: z.boolean().describe('true: make it. false: decline.'), reason: z.string().trim().max(500).optional().describe('Why it was declined.') }),
   run: async (ctx, i) => {
     if (!decides(ctx)) throw forbidden(); const r = await exportOf(ctx, i.export_id); if (r.state !== 'waiting') throw conflict('This export was already decided.'); if (r.requested_by === ctx.user.id) throw forbidden('Another person must approve an export you asked for.');
-    await query(`update data_export set state = $2, decided_by = $3, decided_name = $4, decided_at = $5, decline_reason = $6 where id = $1`, [r.id, i.approve ? 'queued' : 'declined', ctx.user.id, ctx.user.name, now(), i.approve ? null : i.reason ?? null]); await note(ctx, r.id, i.approve ? 'Approved a data export' : 'Declined a data export', i.reason); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); await notify(ctx, r.requested_by, i.approve ? 'Your data export was approved' : 'Your data export was declined', i.approve ? 'We’ll notify you when it’s ready.' : 'Open it to see why.', '/admin/data-export'); return { state: i.approve ? 'queued' : 'declined' };
+    if (r.kind === 'api' && (await query(`select 1 from api_key where id = $1 and created_by = $2`, [r.app_id, ctx.user.id])).length) throw forbidden('Another person must approve an extract for a key that you made.');
+    await query(`update data_export set state = $2, decided_by = $3, decided_name = $4, decided_at = $5, decline_reason = $6 where id = $1`, [r.id, i.approve ? 'queued' : 'declined', ctx.user.id, ctx.user.name, now(), i.approve ? null : i.reason ?? null]); await note(ctx, r.id, i.approve ? 'Approved a data export' : 'Declined a data export', i.reason); await closeTask(await systemCtx(ctx.agency.id), `data_export:${r.id}:decide`); if (r.requested_by) await notify(ctx, r.requested_by, i.approve ? 'Your data export was approved' : 'Your data export was declined', i.approve ? 'We’ll notify you when it’s ready.' : 'Open it to see why.', '/admin/data-export'); return { state: i.approve ? 'queued' : 'declined' };
   },
 });
 defineAction({

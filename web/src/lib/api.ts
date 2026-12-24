@@ -3,6 +3,7 @@ import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
+import { lost, reached } from './connection';
 import { once, onlyAsks } from './once';
 import { announceChange, fillsPanel } from './refresh';
 import { noteClosed } from './closed';
@@ -55,9 +56,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       headers: headers(json !== undefined, key ? { ...(extra as Record<string, string> | undefined), 'x-request-key': key } : extra),
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
-  } catch {
-    throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  } catch (e) {
+    lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  reached();
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -65,7 +67,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+      window.dispatchEvent(new Event('supportsync:ended')); location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
