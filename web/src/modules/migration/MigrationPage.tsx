@@ -33,7 +33,7 @@ export function MigrationPage() {
   const wanted = params.get('tab') ?? (d && reached !== 'planned' ? { inventory: 'files', mapping: 'mapping', rehearsal: 'runs', reconciling: 'report', signed_off: 'signoff', cut_over: 'signoff', closed: 'signoff' }[reached] : undefined) ?? 'setup'; const tab = items.some((i) => i.key === wanted) ? wanted : 'setup';
   return (
     <Page>
-      <Head back={{ to: '/migrations', label: 'Migrations' }} title={p.name} status={<Space size={4}><StageTag stage={p.stage} label={v.stages[place]?.label ?? 'Removed stage'} />{p.kind === 'fictional' && <Tag tone="none">Fictional data</Tag>}</Space>} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
+      <Head back={{ to: '/migrations', label: 'Prior system migration' }} title={p.name} status={<Space size={4}><StageTag stage={p.stage} label={v.stages[place]?.label ?? 'Removed stage'} />{p.kind === 'fictional' && <Tag tone="none">Fictional data</Tag>}</Space>} about={[p.source_system, p.cutover_on ? `Cutover ${formatDate(p.cutover_on)}` : null, p.lead].filter(Boolean).join(' · ')} />
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <Stages label="Stage" at={p.stage === 'closed' ? v.stages.length : Math.max(0, place)} items={v.stages.map((s) => ({ key: s.key, label: s.label, onPick: lead && s.key !== p.stage && v.stage_choices.includes(s.key) ? () => void step('set_migration_stage', { stage: s.key }) : undefined }))} />
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} />

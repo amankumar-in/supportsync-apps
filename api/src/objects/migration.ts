@@ -24,7 +24,7 @@ const kept = (type: string, what: string): ObjectHooks => ({
 });
 
 defineObject({
-  key: 'legacy_record', label: 'Prior system record', plural: 'Prior system records', group: 'documents', icon: 'history', numberPrefix: 'PSR', phi: true, noClone: true, route: '/documents/prior-system', restrictedField: 'restricted', dateField: 'service_date',
+  key: 'legacy_record', label: 'Prior system record', plural: 'Prior system records', group: 'documents', icon: 'history', numberPrefix: 'PSR', phi: true, addOnly: true, kept: true, noClone: true, route: '/documents/prior-system', restrictedField: 'restricted', dateField: 'service_date',
   description: 'Signed notes and documents from the prior system', nameTemplate: '{title}',
   fields: [
     ref('member_id', 'Member', 'member'), pick('type', 'Type', 'legacy_record_type', { required: true }), text('title', 'Title', { required: true, searchable: true, maxLength: 250 }), text('author_name', 'Author', { searchable: true, maxLength: 200 }), user('author_user_id', 'Staff'),
@@ -44,7 +44,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'legacy_claim', label: 'Prior system claim', plural: 'Prior system claims', group: 'billing', icon: 'history', numberPrefix: 'PSC', phi: true, noClone: true, dateField: 'service_date',
+  key: 'legacy_claim', label: 'Prior system claim', plural: 'Prior system claims', group: 'billing', icon: 'history', numberPrefix: 'PSC', phi: true, addOnly: true, kept: true, noClone: true, dateField: 'service_date',
   description: 'Claims sent before the change of system', nameTemplate: '{number} {claim_number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer'), text('claim_number', 'Claim number', { searchable: true, maxLength: 60 }), text('payer_claim_number', 'Payer claim number', { searchable: true, maxLength: 60 }), pick('status', 'Status at cutover', 'legacy_claim_status', { required: true, default: 'open' }),
@@ -56,7 +56,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'legacy_open_item', label: 'Prior system open item', plural: 'Prior system open items', group: 'billing', icon: 'exception', numberPrefix: 'POI', phi: true, noClone: true, stageField: 'status', dateField: 'service_date',
+  key: 'legacy_open_item', label: 'Prior system open item', plural: 'Prior system open items', group: 'billing', icon: 'exception', numberPrefix: 'POI', phi: true, kept: true, noClone: true, stageField: 'status', dateField: 'service_date',
   description: 'Visits, claims, denials and balances still open at cutover', nameTemplate: '{number}',
   fields: [
     pick('type', 'Type', 'legacy_item_type', { required: true, readOnly: true }), pick('status', 'Status', 'legacy_item_status', { required: true, default: 'open' }), ref('member_id', 'Member', 'member', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { readOnly: true }), ref('legacy_claim_id', 'Prior system claim', 'legacy_claim', { readOnly: true }), text('reference', 'Prior system reference', { readOnly: true, searchable: true, maxLength: 200 }),

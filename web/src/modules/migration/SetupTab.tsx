@@ -27,7 +27,7 @@ export function SetupTab({ view }: { view: View }) {
     <>
       {!dialog && problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       {view.upload_blocked && <Alert type="warning" showIcon className="ss-gap-bottom" title={view.upload_blocked} />}
-      <Row gutter={[16, 8]}>
+      <Row gutter={[32, 8]}>
         <Col xs={24} xl={12}><Section title="Approval" extra={edit && <Button size="small" onClick={() => open('approval')}>Edit</Button>}><Facts columns={2} items={[{ label: 'Approved by', value: p.approval?.by_name }, { label: 'Reference', value: p.approval?.reference }, { label: 'Date', value: formatDate(p.approval?.on) }, { label: 'Right to export', value: p.export_right ? `Confirmed by ${p.export_right.by_name}` : 'Not confirmed' }]} /></Section></Col>
         <Col xs={24} xl={12}><Section title="Migration" extra={edit && <Space><Button size="small" onClick={() => open('details')}>Edit</Button>{p.kind === 'fictional' && <Button size="small" onClick={real}>Turn on real data</Button>}</Space>}><Facts columns={2} items={[{ label: 'Data', value: p.kind === 'real' ? 'Real' : 'Fictional' }, { label: 'Business associate agreement', value: view.baa ? 'On file' : 'Not on file' }, { label: 'Cutover date', value: formatDate(p.cutover_on) }, { label: 'Time zone of the prior system', value: zoneLabel(p.source_zone) }, { label: 'Lead', value: p.lead }]} /></Section></Col>
         <Col xs={24} xl={12}><Section title="Approvers" extra={edit && <Button size="small" onClick={() => open('approvers')}>Edit</Button>}><Facts columns={2} items={view.slots.map((x) => ({ label: x.label, value: x.name }))} /></Section></Col>

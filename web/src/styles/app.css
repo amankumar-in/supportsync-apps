@@ -660,6 +660,7 @@ td .pg-nothing p { margin-inline: auto; }
 /* Everything pressed on a phone is at least 32 pixels: the clear mark in a field and the month arrows of the calendar (design rules §10). */
 @media (max-width: 600px) {
   .ant-picker .ant-picker-clear, .ant-select .ant-select-clear { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ss-32); min-height: var(--ss-32); }
+  .ant-select .ant-select-clear { margin-block-start: calc(var(--ss-32) / -2); }
   .ant-picker-dropdown .ant-picker-header > button { width: var(--ss-32); height: var(--ss-32); min-width: var(--ss-32); }
   .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
   .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }

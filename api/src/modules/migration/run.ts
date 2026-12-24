@@ -31,6 +31,8 @@ export interface Candidate { id: string; name: string; reasons: string[] }
 interface Result { file_id: string; n: number; object: string; external_id: string | null; member_key: string | null; state: ResultState; reason: string | null; detail: string | null; record_id: string | null; before: Record<string, unknown> | null }
 interface Made { action: string; record_id: string; saved: { in: Record<string, unknown>; out: Record<string, unknown> }; row_hash: string }
 interface Unit { sheet: SheetMap; file: FileRow; order: number[]; headers: string[]; rows: string[][]; fields: FieldDef[]; all: FieldDef[]; reader: RowReader }
+/** “Same Medi-Cal ID (CIN), phone number, name and date of birth” from the single reasons. */
+const whyAlike = (list: string[]): string => { const all = [...new Set(list)]; const same = all.filter((r) => r.startsWith('Same ')).map((r, i) => (i ? r.slice(5) : r)); return [same.join(', '), ...all.filter((r) => !r.startsWith('Same '))].filter(Boolean).join('. '); };
 interface W { ctx: Ctx; p: Project; run: Run; m: Mapping; dry: boolean; units: Unit[]; seen: Map<string, ResultState>; items: Map<string, { reason: Reason; decision: Decision | null }>; docs: Map<string, FileRow[]>; used: Set<string> }
 
 const tidy = (v: unknown): string => JSON.stringify(v ?? null);
@@ -132,7 +134,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const known = said?.do ? null : await knownById(w, object, ext); if (known) link = known;
   if (target.identity && !link) {
     if (said?.do === 'link' && said.id) link = said.id; else if (said?.do !== 'create') {
-      link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', [...new Set(found.flatMap((c) => c.reasons))].join(', '), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
+      link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', whyAlike(found.flatMap((c) => c.reasons)), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
     }
   }
   const reason = why(w, file, n);

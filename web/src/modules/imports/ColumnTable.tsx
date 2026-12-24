@@ -41,7 +41,7 @@ export function ColumnTable({ columns, fields, options, rows, busy, readOnly, re
   return (
     <DataTable<MatchColumn> rowKey="column" size="middle" pagination={false} loading={busy} opens={null} dataSource={columns} expandable={{ showExpandColumn: false, expandedRowKeys: columns.filter(isShown).map((c) => c.column), expandedRowRender: words }} columns={[
       { title: 'Column', render: (_, c) => <><strong>{c.column}</strong><div className="im-sample">{c.samples.join(', ') || 'Empty'}</div>{!wide && <div className="im-stack">{fieldOf(c)}{formatOf(c)}</div>}</> },
-      { title: '', width: 32, responsive: ['md'], render: () => <Icon name="next" className="im-arrow" /> }, { title: 'Field', width: 300, responsive: ['md'], render: (_, c) => fieldOf(c) }, { title: 'Format and values', width: 300, responsive: ['md'], render: (_, c) => formatOf(c) },
+      ...(wide ? [{ title: '', width: 32, render: () => <Icon name="next" className="im-arrow" /> }, { title: 'Field', width: 300, render: (_: unknown, c: MatchColumn) => fieldOf(c) }, { title: 'Format and values', width: 300, render: (_: unknown, c: MatchColumn) => formatOf(c) }] : []),
       { title: 'Filled', align: 'right', width: 90, responsive: ['md'], render: (_, c) => <Tooltip title={`${c.distinct} different`}>{rows ? `${Math.round((100 * c.filled) / rows)}%` : ''}</Tooltip> },
     ]} />
   );

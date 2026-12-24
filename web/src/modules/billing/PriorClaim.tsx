@@ -67,7 +67,7 @@ function Correct({ id, onClose }: { id: string; onClose: () => void }) {
                 <Form.Item name={[row.name, 'service_code']} label="Procedure code" rules={[{ required: true, pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character code.' }]}><Input maxLength={5} className="bl-mono" disabled={off} /></Form.Item>
                 <Form.Item name={[row.name, 'modifiers']} label="Modifiers" rules={[modifierRule]}><ModifierInput /></Form.Item>
                 <Form.Item name={[row.name, 'units']} label="Units" rules={[required('Units')]}><InputNumber min={0.01} max={999} className="ss-full" disabled={off} /></Form.Item>
-                <Form.Item name={[row.name, 'charge']} label="Charge amount" rules={kind === 'void' ? [required('Charge amount')] : []}><InputNumber min={0} precision={2} prefix="$" className="ss-full" disabled={off} placeholder={kind === 'void' ? undefined : 'From the contract'} /></Form.Item>
+                <Form.Item name={[row.name, 'charge']} label="Charge" rules={kind === 'void' ? [required('Charge')] : []}><InputNumber min={0} precision={2} prefix="$" className="ss-full" disabled={off} placeholder={kind === 'void' ? undefined : 'From the contract'} /></Form.Item>
               </div>
               {kind === 'replace' && rows.length > 1 && <Form.Item name={[row.name, 'remove']} valuePropName="checked"><Checkbox>Leave off the replacement</Checkbox></Form.Item>}
             </section>); })}</Form.List>
