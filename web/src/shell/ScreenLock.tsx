@@ -18,7 +18,7 @@ export function ScreenLock() {
   const locked = useLocked(); const alone = useAlone(); const minutes = useRef(15); const warn = useRef(60); const [left, setLeft] = useState<number | null>(null); const ends = useRef<number | null>(null); const told = useRef(0); const [ending, setEnding] = useState<number | null>(null);
   useEffect(() => {
     watchActivity(); if (!isLocked()) markActivity();
-    void api<{ idle_minutes: number; warn_seconds?: number; ends_at?: string | null; typed_key: string; ends_at?: string | null }>('/api/session').then((s) => { void holdTyped(s.typed_key, activeAgency.get() ?? '').catch(() => undefined); minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; ends.current = s.ends_at ? new Date(s.ends_at).getTime() : null; localStorage.setItem('supportsync.idle', String(s.idle_minutes)); }).catch(() => undefined);
+    void api<{ idle_minutes: number; warn_seconds?: number; typed_key: string; ends_at?: string | null }>('/api/session').then((s) => { void holdTyped(s.typed_key, activeAgency.get() ?? '').catch(() => undefined); minutes.current = s.idle_minutes; warn.current = s.warn_seconds ?? 60; ends.current = s.ends_at ? new Date(s.ends_at).getTime() : null; localStorage.setItem('supportsync.idle', String(s.idle_minutes)); }).catch(() => undefined);
     const timer = window.setInterval(() => {
       // The end after the longest time comes whatever the person does: told 10 minutes before, and once more at 2.
       const until = ends.current === null ? null : Math.ceil((ends.current - Date.now()) / 60_000); const step = until === null || until > 10 ? 0 : until > 2 ? 1 : 2;

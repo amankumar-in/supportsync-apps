@@ -1,7 +1,6 @@
 // The member website's first screen and each thing on it. A list of what to do comes first, one row each; a row opens a
 // page with that one thing on it and one button to finish it. Precedents: MyChart "To Do" and the GOV.UK task list and
 // "one thing per page" patterns. A button is never grayed out: pressing it says what is missing.
-import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
 import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Input, Progress, Tag } from 'antd';
@@ -11,7 +10,8 @@ import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
 import { formatPhone } from '../lib/format';
-import { HAS_PASSKEY, papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
+import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
+import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
 import { BackLink, Card } from './parts';
@@ -37,12 +37,11 @@ export function Row({ to, onClick, icon, title, line, tag, busy }: { to?: string
 
 /** "Not now" hides the offer on this device; the choice stays under Settings. */
 const LATER_TEXTS = 'ss-portal-texts-later';
-const LATER_PASSKEY = 'ss-portal-passkey-later';
 
 /** Offered once on a device with no passkey, so that signing in with a face or fingerprint becomes the usual way (PORT-023). */
 function PasskeyOffer() {
   const { t } = usePortal();
-  const [hidden, setHidden] = useState(() => !browserSupportsWebAuthn() || localStorage.getItem(HAS_PASSKEY) === '1' || localStorage.getItem(LATER_PASSKEY) === '1');
+  const [hidden, setHidden] = useState(() => !passkeysHere() || passkeyNote() !== null);
   const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<unknown[]>('/api/auth/passkey/list-user-passkeys'), enabled: !hidden });
   if (hidden || !q.data || q.data.length) return null;
   return (
@@ -50,7 +49,7 @@ function PasskeyOffer() {
       <h2 className="pt-section">{t.passkeyOffer}</h2>
       <p>{t.passkeyOfferWhy}</p>
       <Link to="/my/settings/sign-in"><Button size="large">{t.passkeyAdd}</Button></Link>
-      <Button size="large" type="link" onClick={() => { localStorage.setItem(LATER_PASSKEY, '1'); setHidden(true); }}>{t.notNow}</Button>
+      <Button size="large" type="link" onClick={() => { notePasskey('declined'); setHidden(true); }}>{t.notNow}</Button>
     </Card>
   );
 }

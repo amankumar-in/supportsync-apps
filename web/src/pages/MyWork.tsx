@@ -7,6 +7,7 @@ import { Alert, App, Button, Skeleton, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
@@ -21,7 +22,7 @@ type Row = Record<string, string | null | boolean | number>;
 interface Work {
   today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
   encounters: { members: number; average: number } | null;
-  sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[] };
+  sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[]; proxies: Row[]; missed: Row[]; gaps?: Row[] };
   week: Row[];
 }
 type Key = keyof Work['sections'];
@@ -35,6 +36,9 @@ const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'noContact', label: 'Contact due', empty: 'No members' },
   { key: 'consents', label: 'Consents expiring', empty: 'No consents expiring' },
   { key: 'authorizations', label: 'Authorizations ending', empty: 'No authorizations ending' },
+  { key: 'proxies', label: 'Representative access ending', empty: 'No representative access ending' },
+  { key: 'missed', label: 'Missed appointments', empty: 'No missed appointments' },
+  { key: 'gaps', label: 'Care gaps', empty: 'No care gaps' },
 ];
 const LABELS: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Plan', AGENCY: 'Agency', NOT_CONFIRMED: 'Not confirmed' };
 const name = (r: Row, privacy: boolean) => {
@@ -75,12 +79,14 @@ export function MyWork() {
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
+  const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), staleTime: 15 * 60_000 });
   const work = useMyWork();
   if (work.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (work.error || !work.data) return <Alert type="error" showIcon title="My Work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} />;
   const w = work.data;
   const today = w.today;
-  const items = (key: Key): Item[] => w.sections[key].map((r) => {
+  const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : w.sections[key] ?? []).map((r) => {
     const who = name(r, privacy);
     switch (key) {
       case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: String(r.due_date) < today ? 'Overdue' : 'Today', row: r };
@@ -88,6 +94,9 @@ export function MyWork() {
       case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who: privacy ? who : `${String(r.last_name ?? '')}, ${String(r.first_name ?? '')}`, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
       case 'responses': return { key: `r:${r.id}`, section: key, title: String(r.title), who, when: String(r.responded_on), tone: null, tag: 'Unverified', row: r };
       case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact', who, when: null, tone: Number(r.contact_overdue_days) > 0 ? 'bad' : null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : Number(r.contact_overdue_days) > 0 ? `${count(Number(r.contact_overdue_days), 'day')} overdue` : null, row: r };
+      case 'proxies': return { key: `p:${r.id}`, section: key, title: 'Representative access ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
+      case 'missed': return { key: `m:${r.id}`, section: key, title: `Missed ${String(r.title ?? 'appointment')}`, who, when: String(r.day), tone: null, tag: 'Missed', row: r };
+      case 'gaps': return { key: `g:${r.member_id}:${r.measure}`, section: key, title: String(r.measure), who, when: null, tone: null, tag: null, row: r };
       case 'consents': return { key: `s:${r.id}`, section: key, title: 'Consent ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
       default: return { key: `u:${r.id}`, section: key, title: `Authorization ${String(r.number ?? '')} ends`, who, when: String(r.end_date), tone: dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 7 ? 'bad' : dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 14 ? 'warn' : null, tag: null, row: r };
     }

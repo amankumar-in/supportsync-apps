@@ -486,9 +486,12 @@ defineAction({
       return { answered: i.answer };
     }
     const boss = (await supervisorsOn(ctx.agency.id, ctx.user.id, agencyToday(ctx)))[0]?.supervisor_id ?? null;
+    // The program of the referral may name who confirms identity; otherwise a supervisor does.
+    const [named] = r.program_id ? await query<{ roles: string[] | null }>(`select steward_role_ids as roles from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, r.program_id]) : [];
+    const steward = named?.roles?.length ? (await holdersOf(ctx.agency.id, { ids: named.roles }))[0] : undefined;
     const deciders = await holdersOf(ctx.agency.id, ['supervisor', 'agency_admin']); const supervisor = deciders.find((p) => p.user_id === boss) ?? deciders[0];
     if ((await query(`select 1 from o_task where agency_id = $1 and referral_id = $2 and source_key like $3 and status not in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, r.id, `referral:${r.id}:match:%`])).length) return { answered: i.answer };
-    await createRecord(ctx, 'task', { subject: `Check whether referral ${String(r.number)} matches an existing member`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
+    await createRecord(ctx, 'task', { subject: `Check whether referral ${String(r.number)} matches an existing member`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: steward?.user_id ?? supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
     return { answered: i.answer };
   },
 });

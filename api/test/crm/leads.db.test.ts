@@ -45,6 +45,9 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const held = await make('member', { first_name: 'ZZTEST Ivo', last_name: 'Heldstone', date_of_birth: '1982-04-04', ...address, safety_hold: true, safety_hold_reason: 'ZZTEST' });
     const addressAfter = async (member: RecordRow) => { const l = await lead({ email: null, phone: null }); const r = await convert.convertLead(admin, l.id, { mode: 'member', existingMemberId: member.id, programId }); return (await get('referral', r.referralId!)).person_address; };
     expect(await addressAfter(open)).toContain('12 Harbor Way'); expect(await addressAfter(hidden)).toBeNull(); expect(await addressAfter(held)).toBeNull();
+    // A lead from the website form keeps that on its referral (MEMB-078).
+    const web = await lead({ email: null, phone: null, source: 'website_form' }); const made = await convert.convertLead(admin, web.id, { mode: 'member', existingMemberId: open.id, programId });
+    expect((await get('referral', made.referralId!)).arrived_by).toBe('web_form');
   });
 
   it('keeps what the person agreed to with the contact, and the sending rules read it', async () => {

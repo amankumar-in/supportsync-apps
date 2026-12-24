@@ -14,6 +14,7 @@ import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { auditorClause } from './auditor-scope.js';
+import { programLimitSql } from './program-limit.js';
 import { recordLimitSql } from './record-limits.js';
 import { careTeamClause, emergencyClause, programOfReferralSql, traineeHoldClause } from './care-access.js';
 import { reasonFor } from './opening-reason.js';
@@ -469,6 +470,8 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
 export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   let reach = reachSql(ctx, sql, def, alias, asIf);
+  // Programs kept apart, where the agency turned that on: on top of whatever the role reaches.
+  if (!asIf && !ctx.support && !ctx.auditor && def && !AGENCY_WIDE.has(def.key)) { const apart = programLimitSql(ctx, def, sql, alias); if (apart) reach = reach ? `(${reach} and ${apart})` : apart; }
   // An administrator's limit on whose leads and referrals a person sees holds whatever the role reaches.
   if (!asIf && !ctx.support && !ctx.auditor && (def?.key === 'lead' || def?.key === 'referral')) { const limit = recordLimitSql(def.key, alias, sql.p(ctx.user.id)); reach = reach ? `(${reach} and ${limit})` : limit; }
   if (!ctx.ownMembers?.length || !def) return reach;

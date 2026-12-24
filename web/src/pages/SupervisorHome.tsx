@@ -14,7 +14,7 @@ import '../styles/home.css';
 interface Data {
   today: string; scope: 'team' | 'all'; hasTeam: boolean; program_id: string | null; programs: Array<{ id: string; name: string }>; site_id: string | null; sites: Array<{ id: string; name: string }>;
   lists: Record<string, string[]>; counts: Record<string, number>; rejected: Array<{ cause: string | null; n: number }>;
-  workload: Array<{ user_id: string; caseload: number; high_acuity: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number }>;
+  workload: Array<{ user_id: string; caseload: number; high_acuity: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number; clocks_at_risk: number; holds: number }>;
   clocks: Array<{ label: string | null; confirmed: boolean; at_risk: number; due: number; overdue: number; met: number; missed: number }>;
   returnFile: { id: string; status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
 }
@@ -94,6 +94,8 @@ export function SupervisorHome() {
             { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
             { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
             { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
+            { title: 'Deadlines at risk', key: 'clocks', align: 'right', render: (_, w) => (w.clocks_at_risk ? <Count n={w.clocks_at_risk} tone="late" /> : 0) },
+            { title: 'Holds', dataIndex: 'holds', align: 'right' },
           ]}
         />
       </Section>

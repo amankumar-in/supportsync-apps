@@ -449,6 +449,9 @@ describe.skipIf(!url)('member app journey', () => {
     await aged('-'); await db.query(`delete from portal_step_up`);
     expect(await place()).toMatchObject({ where: null, place_locked: true });
     expect((await call('POST', '/api/portal/appointments/unlock', member, {})).statusCode).toBe(403);
+    // Once the proof is older than the limit, documents and the health record ask again too (PORT-028, 149).
+    for (const path of ['documents', 'care-plan', 'notes', 'health', 'health/outside']) expect((await call('GET', `/api/portal/${path}`, member)).json().code, path).toBe('prove_again');
+    expect((await call('GET', '/api/portal/home', member)).statusCode).toBe(200);
     await aged('+');
     // "I'm here" is offered only for an in-person visit that starts within the hour.
     expect([of(soon).can_check_in, of(later).can_check_in, of(video).can_check_in]).toEqual([true, false, false]);
