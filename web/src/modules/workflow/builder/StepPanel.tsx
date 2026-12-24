@@ -109,8 +109,8 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     if (wrong) { if (wrong.part) setOpen((o) => [...new Set([...o, wrong.part!])]); message.error(wrong.text); return; }
     const next = clean(step);
     if (creating) {
-      next.key = makeKey(next.title, body.steps.map((s) => s.key)); const inPhase = body.steps.filter((s) => s.phase === next.phase);
-      if (!next.layout) next.layout = { col: Math.max(-1, ...inPhase.filter((s) => s.lane === next.lane).map((s) => s.layout?.col ?? 0)) + 1, row: 0 };
+      // It has no position of its own until somebody drags it: the chart places it after the steps that lead to it.
+      next.key = makeKey(next.title, body.steps.map((s) => s.key));
     }
     if (next.evidence) { const taken = next.evidence.map((e) => e.key).filter(Boolean); next.evidence = next.evidence.map((e) => { if (e.key) return e; const key = makeKey(e.label, taken, 'e'); taken.push(key); return { ...e, key }; }); }
     setBusy(true); const ok = await editor.savePart('steps', next); setBusy(false);

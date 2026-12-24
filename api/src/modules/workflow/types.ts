@@ -450,11 +450,11 @@ export function validateBody(body: WorkflowBody): string[] {
     if (!phases.has(step.phase)) problems.push(`${name} is in a phase that does not exist.`);
     if (!lanes.has(step.lane)) problems.push(`${name} is in a lane that does not exist.`);
     if (step.role && !roles.has(step.role)) problems.push(`${name} names a responsibility that does not exist. Choose who is responsible.`);
-    for (const branch of step.next) if (!steps.has(branch.to)) problems.push(`${name} leads to a step that does not exist${branch.label ? ` on the outcome “${branch.label}”` : ''}.`);
+    for (const branch of step.next) if (!steps.has(branch.to)) problems.push(`${name} leads to a step that does not exist${branch.label ? ` on the answer “${branch.label}”` : ''}.`);
     const clock = step.deadline?.clock ?? step.clock;
     if (clock && !clocks.has(clock)) problems.push(`${name} uses a deadline that does not exist.`);
     for (const variant of step.deadline?.variants ?? []) if (!clocks.has(variant.clock)) problems.push(`${name} uses a deadline that does not exist.`);
-    if ((step.kind === 'decision' || step.exclusive) && !step.informational && step.next.filter((b) => b.kind !== 'reference').length < 2) problems.push(`${name} is a decision with fewer than two outcomes.`);
+    if ((step.kind === 'decision' || step.exclusive) && !step.informational && step.next.filter((b) => b.kind !== 'reference').length < 2) problems.push(`${name} is a decision with fewer than two answers.`);
     if (step.completion.mode === 'record_event' && !step.completion.event) problems.push(`${name} waits for a record event but none is chosen.`);
     if (step.completion.mode === 'field_value' && !step.completion.field) problems.push(`${name} waits for a field value but none is chosen.`);
     if (step.completion.mode === 'form_signed' && !step.completion.form) problems.push(`${name} waits for a signed form but none is chosen.`);

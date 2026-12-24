@@ -119,6 +119,15 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect((await runtime.startInstance(definition, episode.id, runtime.actorOf(admin))).started).toBe(false);
   });
 
+  it('records the way in that the referral came by, and leaves no step of it open', async () => {
+    for (const [origin, done, not] of [['plan_assignment_file', ['a_start', 'a_recv', 'a_conf', 'a_import'], ['a_manual', 'a_alt']], ['plan_portal', ['a_start', 'a_recv', 'a_conf', 'a_manual'], ['a_import', 'a_alt']], ['hospital', ['a_alt', 'a_refrec', 'a_altkey'], ['a_start', 'a_recv']]] as const) {
+      const { instance } = await newCase('referral', {}, origin); const rows = await steps(instance.id);
+      for (const key of [...done, 'a_inbox']) expect(rows.get(key)!.status, `${origin}: ${key}`).toBe('done');
+      for (const key of not) expect(rows.get(key)!.status, `${origin}: ${key}`).toBe('skipped');
+      expect(rows.get('b_dup')!.status).toBe('available');
+    }
+  });
+
   it('keeps a step and its task in step, both ways', async () => {
     const { instance, referral } = await newCase('referral');
     const referralId = referral.id;
@@ -634,6 +643,9 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     expect(tasks.length).toBeGreaterThan(0);
     for (const t of tasks) expect(['Law or DHCS policy', 'Plan document', 'Agency setting', 'Not confirmed']).toContain(t.deadline_label);
     for (const t of tasks.filter((x) => x.deadline_label === 'Not confirmed')) expect(t.due_date_basis).toMatch(/^Deadline unverified/);
+    // A step without a deadline says nothing about one, also when another step led to it.
+    const free = await db.query<{ deadline_label: string | null; due_date_basis: string | null; description: string | null }>(`select t.deadline_label, t.due_date_basis, t.description from o_task t join wf_step s on s.task_id::text = t.id::text where t.agency_id = $1 and s.deadline ? 'from' and not (s.deadline ? 'label')`, [agencyId]);
+    expect(free.length).toBeGreaterThan(0); for (const t of free) { expect(t.deadline_label).toBeNull(); expect(`${t.due_date_basis} ${t.description}`).not.toMatch(/unverified/i); }
     const member = await make('member', { first_name: 'ZZTEST Backup', last_name: 'Example', date_of_birth: '1970-02-03', status: 'active' });
     const episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'referral', care_manager_id: careManager.user.id, backup_care_manager_id: intakeB.user.id, supervisor_id: supervisor.user.id });
     await settle();

@@ -63,17 +63,27 @@ function buildLayout(body: WorkflowBody, shown: string[], subject: string, words
   const roles = new Map(body.responsibilities.map((r) => [r.key, r.label]));
   const titles = new Map(body.steps.map((s) => [s.key, s.title]));
 
-  // Place each step in its phase: column and row come from its saved position; steps without one go after the others.
+  // Place each step in its phase: column and row come from its saved position. A step nobody moved stands one column after the steps that lead to it, so a workflow reads from left to right however it was built.
   const cell = new Map<string, { col: number; row: number }>();
   const phaseCols = new Map<string, number>();
   const laneRows = new Map<string, number>();
   for (const phase of phases) {
     const taken = new Set<string>();
     const mine = steps.filter((s) => s.phase === phase.key);
-    let nextCol = Math.max(-1, ...mine.map((s) => s.layout?.col ?? -1)) + 1;
+    const before = new Map(mine.map((s) => [s.key, mine.filter((p) => p.key !== s.key && p.next.some((b) => b.to === s.key && b.kind === 'flow'))]));
+    const cols = new Map<string, number | null>();
+    const colOf = (step: StepDef): number | null => {
+      if (step.layout?.col !== undefined) return Math.max(0, Math.round(step.layout.col));
+      if (cols.has(step.key)) return cols.get(step.key)!;
+      cols.set(step.key, null);
+      const led = before.get(step.key)!.map(colOf).filter((c) => c !== null);
+      const col = led.length ? Math.max(...led) + 1 : phase.entry.includes(step.key) ? 0 : null;
+      cols.set(step.key, col); return col;
+    };
+    let nextCol = Math.max(-1, ...mine.map((s) => colOf(s) ?? -1)) + 1;
     let maxCol = 0;
     for (const step of mine) {
-      const col = Math.max(0, Math.round(step.layout?.col ?? nextCol++));
+      const col = colOf(step) ?? nextCol++;
       let row = Math.max(0, Math.round(step.layout?.row ?? 0));
       while (taken.has(`${step.lane}:${col}:${row}`)) row += 1;
       taken.add(`${step.lane}:${col}:${row}`);

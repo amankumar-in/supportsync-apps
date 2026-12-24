@@ -66,7 +66,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
           Boolean(step.deadline?.anchor) && ['Counted from', `${step.deadline!.anchor!.what}${step.deadline!.anchor!.on ? `, ${formatDate(step.deadline!.anchor!.on)}` : ''}`],
           Boolean(step.ruleVersion) && ['Rule version', step.ruleVersion!],
           Boolean(step.deadline?.was?.length) && ['Earlier dates', <span key="was">{step.deadline!.was!.map((w, i) => <div key={i}>{`${formatDate(w.date)}, replaced ${formatDate(w.replaced)}${w.passed ? ' after it had passed' : ''}`}</div>)}</span>],
-          !ended && !step.deadline && !step.dueDate && !step.routine && !step.informational && ['Deadline', 'Not yet researched'],
+          !ended && !step.deadline && !step.dueDate && !step.routine && !step.informational && !(step.confirmed && step.labels.every((l) => l === 'AGENCY' || l === 'SS')) && ['Deadline', 'Not yet researched'],
           !ended && Boolean(step.target?.basis) && !step.dueDate && ['Why this date', step.target!.basis],
           !ended && Boolean(step.deadline?.overridden) && ['Date', 'Changed by a supervisor. The deadline itself is unchanged.'],
           !ended && Boolean(step.deadline?.weekendsOnly) && ['Holidays', 'Not skipped, because the agency has no holiday list yet.'],

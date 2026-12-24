@@ -463,7 +463,8 @@ export class Run {
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
     const { subject } = await this.context();
     if (!subject) return;
-    const deadline = row.deadline;
+    // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
+    const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
     const lines = [quiet ? named : null, def.description];
@@ -988,7 +989,7 @@ export class Run {
     if (!reason.trim()) throw badRequest('Give a reason for changing the due date.');
     if (!isOpen(row)) throw badRequest('Only an open step has a due date to change.');
     const previous = row.due_date;
-    const base = row.deadline ?? ({ clock: null, name: null, label: 'AGENCY', text: 'Set by a supervisor.', confirmed: true, amount: null, unit: 'calendar_days', direction: 'after', party: 'agency', date: dueDate, at: null, reminders: this.setup.settings.defaultReminderDays, escalateAfterDays: this.setup.settings.escalateAfterDays, escalateTo: this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null } satisfies StoredDeadline);
+    const base = row.deadline?.label ? row.deadline : ({ ...(row.deadline ?? {}), clock: null, name: null, label: 'AGENCY', text: 'Set by a supervisor.', confirmed: true, amount: null, unit: 'calendar_days', direction: 'after', party: 'agency', date: dueDate, at: null, reminders: this.setup.settings.defaultReminderDays, escalateAfterDays: this.setup.settings.escalateAfterDays, escalateTo: this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null } satisfies StoredDeadline);
     row.deadline = { ...base, overridden: { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), reason, previous } };
     row.due_date = dueDate; row.due_at = null; row.reminders_sent = []; row.escalated_at = null;
     await this.save(row);
