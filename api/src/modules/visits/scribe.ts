@@ -13,6 +13,7 @@ import { audit } from '../../platform/audit.js';
 import { registerNotificationEvent } from '../messaging/notify.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { closedToAi, readerOf } from '../ai/generate.js';
+import { forDraft } from '../ai/log.js';
 import { memberFor } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
@@ -106,7 +107,7 @@ async function finish(reader: Ctx, c: Content, memberId: string | null): Promise
   return c;
 }
 
-const compose = (ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: { passages: Passage[]; simulated: boolean }, only?: { section: string; member: string | null; look: Look }): Promise<Content> => closedToAi(() => composed(ctx, d, visit, words, only));
+const compose = (ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: { passages: Passage[]; simulated: boolean }, only?: { section: string; member: string | null; look: Look }): Promise<Content> => forDraft('visit_scribe', d.id, () => closedToAi(() => composed(ctx, d, visit, words, only)));
 async function composed(ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: { passages: Passage[]; simulated: boolean }, only?: { section: string; member: string | null; look: Look }): Promise<Content> {
   if (leftover(ctx, words.simulated)) throw conflict(TEST_TEXT);
   const reader = readerOf(ctx); const s = visitSettings(ctx.agency).scribe; const { def } = await definitionOf(ctx, d.template_form_id, d.template_version); const look = only?.look ?? lookFor(ctx, d.options); const leave = s.leaveOut[d.template_form_id ?? 'none'] ?? [];

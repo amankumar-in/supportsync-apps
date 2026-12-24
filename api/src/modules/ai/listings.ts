@@ -1,5 +1,6 @@
 // "Suggest organizations" on a new referral: the listings of the agency's own directory that meet the need, the best fits first, each with the words of the
 // listing that speak for it. The directory search finds them; the AI only orders and explains. A person chooses. Precedent: the program matching of findhelp and Unite Us.
+import { assertAiOn } from './gate.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { forbidden } from '../../lib/errors.js';
@@ -7,7 +8,6 @@ import { defineAction } from '../../platform/actions.js';
 import { ownNeedsOf } from '../resources/needs.js';
 import { searchDirectory } from '../resources/directory.js';
 import { closedToAi, generate, readerOf } from './generate.js';
-import { aiSettings } from './settings.js';
 import { memberFor, newNumbers } from './write.js';
 import { aiText } from './texts.js';
 
@@ -17,7 +17,7 @@ defineAction({
   name: 'suggest_listings', title: 'Suggest organizations', effect: 'read', permission: ['referral_out.create', 'resource.view', 'member.view'], description: 'Proposes up to three listings of the resource directory for a referral, each with the reason and the words of the listing it rests on. Nothing is saved: the person chooses.',
   input: z.object({ member_id: z.uuid().describe('The member who is referred.'), service: z.string().max(120).describe('The service of the referral.'), words: z.string().max(4000).nullish().describe('The reason and details written so far.') }),
   run: async (ctx, i) => closedToAi(async () => {
-    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off')); const reader = readerOf(ctx); const { member } = await memberFor(reader, i.member_id);
+    await assertAiOn(ctx.agency.id, 'writing'); const reader = readerOf(ctx); const { member } = await memberFor(reader, i.member_id);
     const needs = await ownNeedsOf(ctx.agency.id, i.service); if (!needs.length) return { listings: [], found: 0 };
     const all = (await searchDirectory(reader, { needs, member_id: i.member_id, page: 1 })).listings.filter((l) => l.accepting !== 'no'); if (!all.length) return { listings: [], found: 0 };
     const more = new Map((await query<{ id: string; eligibility: string | null }>(`select id::text, eligibility from o_resource where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, all.map((l) => l.id)])).map((r) => [r.id, r]));

@@ -13,8 +13,13 @@ registerDdl(
   `create table if not exists pc_switch (id uuid primary key default gen_random_uuid(), key text not null, agency_id uuid references agency(id) on delete cascade, reason text not null, on_at timestamptz not null, on_by_name text not null, off_at timestamptz, off_by_name text, off_reason text)`,
   // One AI feature, and one health plan and program of an agency, can be switched off without the rest (TELE-252).
   `alter table pc_switch add column if not exists feature text, add column if not exists plan_id text, add column if not exists program text`,
-  `drop index if exists pc_switch_on_idx`,
-  `create unique index if not exists pc_switch_one_idx on pc_switch (key, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(feature, ''), coalesce(plan_id, ''), coalesce(program, '')) where off_at is null`,
+  // The agency's own choice, made in Admin, stands beside ours and is ended only by the agency (PLAT-261).
+  `alter table pc_switch add column if not exists own boolean not null default false`,
+  `drop index if exists pc_switch_on_idx, pc_switch_one_idx`,
+  `create unique index if not exists pc_switch_each_idx on pc_switch (key, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(feature, ''), coalesce(plan_id, ''), coalesce(program, ''), own) where off_at is null`,
+  // “Write with AI” was a setting of its own before; an agency that had turned it off keeps it off.
+  `insert into pc_switch (key, agency_id, feature, reason, on_at, on_by_name, own) select 'ai', id, 'writing', 'Turned off by the agency', updated_at, 'Earlier setting', true from agency where settings->'ai'->>'buttons' = 'false' on conflict do nothing`,
+  `update agency set settings = settings #- '{ai,buttons}' where settings->'ai' ? 'buttons'`,
   `create table if not exists pc_flag (key text primary key, name text not null, description text, type text not null, owner_name text not null, on_for_all boolean not null default false, percent integer not null default 0, remove_by date, created_at timestamptz not null, created_by_name text not null, archived_at timestamptz)`,
   `create table if not exists pc_flag_rule (flag text not null references pc_flag(key) on delete cascade, scope text not null, value text not null, is_on boolean not null, primary key (flag, scope, value))`,
 );
@@ -35,17 +40,17 @@ export const FLAG_SCOPES = { agency: 'Agency', cell: 'Health plan and program', 
 /** Rules that protect people. No flag, package, setting or switch may be named for one of them. */
 export const PROTECTED = ['authorization', 'audit', 'sensitive_segregation', 'minor_consent', 'out_of_state', 'safety_hold', 'confidential_address', 'part2', 'consent', 'records_request', 'break_glass', 'legal_hold', 'staff_signature'];
 
-interface On { key: SwitchKey; agency_id: string | null; reason: string; feature: AiFeature | null; plan_id: string | null; program: string | null }
+interface On { key: SwitchKey; agency_id: string | null; reason: string; feature: AiFeature | null; plan_id: string | null; program: string | null; own: boolean }
 /** How long an answer is kept in memory. A change is felt everywhere within this time, and at once on the server that made it. */
 export const FRESH_MS = 15_000;
 let cache: { at: number; on: On[]; flags: Map<string, FlagState> } | null = null;
 interface FlagState { on_for_all: boolean; percent: number; rules: Array<{ scope: string; value: string; is_on: boolean }> }
 export const forgetSwitches = () => { cache = null; };
 async function state() {
-  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason, feature, plan_id, program from pc_switch where off_at is null`), queryAs<{ key: string; on_for_all: boolean; percent: number }>('controls', `select key, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
+  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason, feature, plan_id, program, own from pc_switch where off_at is null`), queryAs<{ key: string; on_for_all: boolean; percent: number }>('controls', `select key, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
   cache = { at: Date.now(), on, flags: new Map(flags.map((f) => [f.key, { ...f, rules: rules.filter((r) => r.flag === f.key) }])) }; return cache;
 }
-const words = (s: On): string => `${s.feature ? AI_FEATURES[s.feature][1] : SWITCHES[s.key][1]}: ${s.reason}`;
+const words = (s: On): string => s.own ? `${AI_FEATURES[s.feature!][1].replace(/paused$/, 'turned off')} by your agency${s.plan_id ? ' for this health plan and program' : ''}.` : `${s.feature ? AI_FEATURES[s.feature][1] : SWITCHES[s.key][1]}: ${s.reason}`;
 /** The switch that is on for this agency, or for everyone. With a feature, one that is only for that feature counts too. A switch for one health plan and program is asked for with `cellSwitches`. */
 export async function switchedOff(key: SwitchKey, agencyId: string | null, feature?: AiFeature): Promise<{ message: string } | null> { const hit = (await state()).on.find((s) => s.key === key && (s.agency_id === null || s.agency_id === agencyId) && !s.plan_id && (!s.feature || s.feature === feature)); return hit ? { message: words(hit) } : null; }
 /** The health plans and programs of this agency for which it is off. */
@@ -69,10 +74,18 @@ export async function setSwitch(o: Operator, key: SwitchKey, input: { agencyId: 
   const plan = cell ? planById(cell.plan_id) : null; const program = cell ? programByKey(cell.program) : null; if (cell && (!plan || !program)) throw badRequest('Choose a health plan and program from the list.');
   const name = feature ? AI_FEATURES[feature][0] : SWITCHES[key][0]; const where = `${agency?.name ?? 'all agencies'}${cell ? `, ${plan!.shortName}, ${program!.name}` : ''}`; const which = [key, input.agencyId, feature, cell?.plan_id ?? null, cell?.program ?? null];
   if (input.on) { const rows = await query(`insert into pc_switch (key, agency_id, feature, plan_id, program, reason, on_at, on_by_name) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning 1`, [...which, reason, now(), o.user.name]); if (!rows.length) throw conflict(`${name} is already off.`); }
-  else { const rows = await query(`update pc_switch set off_at = $6, off_by_name = $7, off_reason = $8 where key = $1 and agency_id is not distinct from $2 and feature is not distinct from $3 and plan_id is not distinct from $4 and program is not distinct from $5 and off_at is null returning 1`, [...which, now(), o.user.name, reason]); if (!rows.length) throw conflict(`${name} is not off.`); }
+  else { const rows = await query(`update pc_switch set off_at = $6, off_by_name = $7, off_reason = $8 where key = $1 and agency_id is not distinct from $2 and feature is not distinct from $3 and plan_id is not distinct from $4 and program is not distinct from $5 and not own and off_at is null returning 1`, [...which, now(), o.user.name, reason]); if (!rows.length) throw conflict(`${name} is not off.`); }
   forgetSwitches(); await consoleAudit(o, { action: input.on ? 'switch.off' : 'switch.on', area: 'switches', agencyId: input.agencyId, target: [key, feature, cell?.plan_id, cell?.program].filter(Boolean).join(':'), summary: `${name} turned ${input.on ? 'off' : 'back on'} for ${where}.`, reason, agencySummary: input.agencyId ? `SupportSync turned ${name.toLowerCase().replace(/\bai\b/g, 'AI')} ${input.on ? 'off' : 'back on'}${cell ? ` for ${plan!.shortName}, ${program!.name}` : ''}: ${reason}` : null });
 }
-export const listSwitches = () => query<{ id: string; key: string; feature: string | null; plan_id: string | null; program: string | null; agency_id: string | null; agency: string | null; reason: string; on_at: Date; on_by_name: string; off_at: Date | null; off_by_name: string | null; off_reason: string | null }>(`select s.*, a.name as agency from pc_switch s left join agency a on a.id = s.agency_id order by s.off_at is not null, s.on_at desc limit 500`);
+/** What the agency itself turned off among the AI features, and what SupportSync did, for its settings page. */
+export async function aiSwitchesOf(agencyId: string): Promise<Array<{ feature: AiFeature | null; plan_id: string | null; program: string | null; own: boolean; reason: string }>> { return (await state()).on.filter((s) => s.key === 'ai' && (s.agency_id === null || s.agency_id === agencyId)).map(({ feature, plan_id, program, own, reason }) => ({ feature, plan_id, program, own, reason })); }
+/** The agency turns one AI feature off, wholly or for some of its health plans and programs, or on again. Our own switches stay as they are. */
+export async function setOwnAiSwitch(agencyId: string, by: string, feature: AiFeature, off: boolean, cells: Array<{ plan_id: string; program: string }>): Promise<void> {
+  const want = off ? [{ plan_id: null, program: null }] : cells; await query(`update pc_switch set off_at = $3, off_by_name = $4 where agency_id = $1 and feature = $2 and key = 'ai' and own and off_at is null and not (coalesce(plan_id, '') || ':' || coalesce(program, '') = any($5::text[]))`, [agencyId, feature, now(), by, want.map((w) => `${w.plan_id ?? ''}:${w.program ?? ''}`)]);
+  for (const w of want) await query(`insert into pc_switch (key, agency_id, feature, plan_id, program, reason, on_at, on_by_name, own) values ('ai',$1,$2,$3,$4,'Turned off by the agency',$5,$6,true) on conflict do nothing`, [agencyId, feature, w.plan_id, w.program, now(), by]);
+  forgetSwitches();
+}
+export const listSwitches = () => query<{ id: string; key: string; feature: string | null; plan_id: string | null; program: string | null; agency_id: string | null; agency: string | null; reason: string; on_at: Date; on_by_name: string; off_at: Date | null; off_by_name: string | null; off_reason: string | null; own: boolean }>(`select s.*, a.name as agency from pc_switch s left join agency a on a.id = s.agency_id order by s.off_at is not null, s.on_at desc limit 500`);
 
 export interface FlagInput { name: string; description?: string | null; type: keyof typeof FLAG_TYPES; owner_name: string; on_for_all: boolean; percent: number; remove_by?: string | null; rules: Array<{ scope: keyof typeof FLAG_SCOPES; value: string; is_on: boolean }> }
 export async function saveFlag(o: Operator, key: string, input: FlagInput, fresh: boolean): Promise<void> {

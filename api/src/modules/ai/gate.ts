@@ -39,6 +39,8 @@ const about = new AsyncLocalStorage<Set<string>>();
 /** Keeps the members whose records are read while an AI text is prepared, so that the call itself can ask about each of them. */
 export const noting = <T>(run: () => T): T => about.run(new Set(), run);
 export const readAbout = (...ids: unknown[]): void => { const at = about.getStore(); if (at) for (const id of ids) if (typeof id === 'string' && id) at.add(id); };
+/** Whose records this AI text was made from, for the log. */
+export const membersRead = (): string[] => [...(about.getStore() ?? [])];
 export async function assertMembersOn(agencyId: string, feature: AiFeature): Promise<void> { const ids = [...(about.getStore() ?? [])]; const [first] = (await pausedMembers(agencyId, ids, feature)).values(); if (first) throw stop(first); }
 
 // ---------- What the assistant read ----------

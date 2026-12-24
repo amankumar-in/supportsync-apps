@@ -5,10 +5,9 @@ import type { Ctx } from '../../lib/context.js';
 import { agencyToday, addDays } from '../../lib/agency-date.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
-import { pausedMembers } from './gate.js';
+import { assertAiOn, pausedMembers } from './gate.js';
 import { listRecords } from '../../platform/engine.js';
 import { closedToAi, generate, readerOf } from './generate.js';
-import { aiSettings } from './settings.js';
 import { newNumbers } from './write.js';
 import { aiText } from './texts.js';
 
@@ -27,7 +26,7 @@ defineAction({
   name: 'summarize_tasks', title: 'Summarize tasks with AI', effect: 'read', permission: ['task.view'], description: 'Says what needs a person first and why, or writes a handover summary of somebody’s open tasks. The order is by due date and priority. Nothing is saved or changed.',
   input: z.object({ purpose: z.enum(['first', 'handover']).describe('What needs me first, or a handover to a colleague.'), user_id: z.string().max(64).nullish().describe('Whose tasks, for a handover. Without it, your own.') }),
   run: async (ctx, i) => closedToAi(async () => {
-    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off'));
+    await assertAiOn(ctx.agency.id, 'writing');
     const reader = readerOf(ctx); const who = i.purpose === 'handover' && i.user_id ? i.user_id : ctx.user.id; const today = agencyToday(ctx);
     const due = await tasksDue(reader, who, i.purpose === 'first' ? today : addDays(today, 14)); const paused = await pausedMembers(ctx.agency.id, due.flatMap((t) => (t.member_id ? [String(t.member_id)] : [])), 'writing');
     const rows = due.filter((t) => !paused.has(String(t.member_id))).slice(0, i.purpose === 'first' ? 8 : 30);

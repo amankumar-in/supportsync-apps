@@ -1,6 +1,7 @@
 // AI in the Inbox: a short account of a long conversation, and a translation of what a person typed
 // or received (Front's AI summaries and translation). Read by a person, never sent or saved by itself.
 // A conversation marked as sensitive stays closed to it.
+import { assertAiOn } from './gate.js';
 import { aiMayRead } from './opened.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -8,14 +9,13 @@ import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { threadFor } from '../messaging/service.js';
 import { closedToAi, generate, readerOf } from './generate.js';
-import { aiSettings } from './settings.js';
 import { memberFor, newNumbers } from './write.js';
 import { aiText } from './texts.js';
 
 const LAST = 60;
 
 async function open(ctx: Parameters<typeof readerOf>[0], threadId: string) {
-  if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off'));
+  await assertAiOn(ctx.agency.id, 'writing');
   const reader = readerOf(ctx); const thread = await threadFor(reader, threadId);
   if (thread.sensitive && !aiMayRead(thread)) throw forbidden(aiText('restricted_conversation'));
   return { reader, thread, who: await memberFor(reader, thread.member_id) };

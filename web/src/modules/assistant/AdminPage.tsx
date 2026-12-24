@@ -1,71 +1,85 @@
-// Admin › Assistant: on or off, for whom, how much, and what it did. Precedent: Microsoft 365 admin center, Copilot settings and usage.
-import { useAiSettings } from '../ai/WriteWithAi';
+// Admin › Assistant: each AI feature on or off and for which health plans, for whom, how much, and what it did. Precedent: Microsoft 365 admin center, Copilot settings and usage.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Form, InputNumber, Progress, Select, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Descriptions, Form, InputNumber, Modal, Progress, Select, Switch, Tabs, Tag } from 'antd';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
-import { formatDateTime } from '../../lib/format';
+import { Link, useSearchParams } from 'react-router';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
+import { LeftOut } from '../../platform/LeftOut';
+import { searchBox } from '../../ui/Choose';
+import { Head, Notice, Page, Section, Status } from '../../ui/Page';
+import { useAiSettings } from '../ai/WriteWithAi';
 import { act } from '../cards/data';
 import { LoadError } from '../clinical/shared';
 import '../../styles/assistant.css';
 
 interface Settings { on: boolean; roles_off: string[]; monthly_tokens: number }
-interface Setup { settings: Settings; problem: string | null; used: number; roles: Array<{ key: string; name: string }>; people: Array<{ name: string | null; tokens: number; requests: number }>; features: Array<{ name: string; tokens: number; requests: number }>; provider: { name: string; model: string; region: string; approvedForMemberData: boolean }; fictional_only: boolean }
-interface Run { id: string; person: string | null; started_at: string; ended_at: string | null; status: string; used_for: string; model: string | null; tokens: number; steps: Array<{ title: string; effect: string; status: string; at: string }> }
+interface Feature { key: string; name: string; on: boolean; off_cells: string[]; paused: string | null; paused_cells: string[]; tokens: number; requests: number }
+interface Setup { settings: Settings; problem: string | null; used: number; version: string; roles: Array<{ key: string; name: string }>; people: Array<{ name: string | null; tokens: number; requests: number }>; features: Feature[]; cells: Array<{ value: string; label: string }>; provider: { name: string; model: string; region: string; approvedForMemberData: boolean }; fictional_only: boolean }
+interface Run { id: string; person: string | null; role: string | null; started_at: string; outcome: string; used_for: string; model: string | null; config: string | null; knowledge: string | null; member: { id: string; name: string } | null; members: number; restricted: boolean; cells: Array<{ plan: string; program: string }>; sources: Array<{ title: string; page: number | null; cited: boolean }>; draft: { status: string; by: string | null } | null; steps: Array<{ title: string; effect: string; status: string; at: string }> }
 
-const millions = (n: number) => `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} million`;
-const RUN: Record<string, { label: string; color?: string }> = { done: { label: 'Answered' }, asked: { label: 'Asked a question' }, waiting: { label: 'Awaiting confirmation' }, stopped: { label: 'Stopped', color: 'gold' }, failed: { label: 'Failed', color: 'red' }, running: { label: 'Working', color: 'blue' } };
+const millions = (n: number) => (n < 100_000 ? n.toLocaleString('en-US') : `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} million`);
+const ENDED: Record<string, { label: string; tone: 'none' | 'warn' | 'bad' | 'info' }> = { answered: { label: 'Answered', tone: 'none' }, fallback: { label: 'Not in the library', tone: 'warn' }, refused: { label: 'Declined', tone: 'warn' }, asked: { label: 'Asked a question', tone: 'none' }, waiting: { label: 'Awaiting confirmation', tone: 'none' }, stopped: { label: 'Stopped', tone: 'warn' }, failed: { label: 'Failed', tone: 'bad' }, running: { label: 'Working', tone: 'info' } };
 const STEP: Record<string, { label: string; color?: string }> = { done: { label: 'Done' }, failed: { label: 'Refused or failed', color: 'red' }, waiting: { label: 'Not confirmed', color: 'gold' }, cancelled: { label: 'Canceled' }, expired: { label: 'Not confirmed' }, running: { label: 'Working', color: 'blue' } };
 
 export function AssistantAdminPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const setup = can('setup.agency'); const log = can('audit.view'); const tab = params.get('tab') === 'activity' && log ? 'activity' : setup ? 'settings' : 'activity';
   const items = [...(setup ? [{ key: 'settings', label: 'Settings', children: <SettingsTab /> }] : []), ...(log ? [{ key: 'activity', label: 'Activity', children: <ActivityTab /> }] : [])];
-  return <div className="ss-page"><header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Assistant</Typography.Title></header><Tabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></div>;
+  return <Page><Head title="Assistant" /><Tabs activeKey={tab} onChange={(t) => setParams(t === 'settings' ? {} : { tab: t }, { replace: true })} items={items} /></Page>;
 }
 
 function SettingsTab() {
-  const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ on: boolean; roles: string[]; millions: number }>();
+  const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ on: boolean; roles: string[]; millions: number }>(); const [open, setOpen] = useState<Feature | null>(null);
   const { data, error, refetch } = useQuery({ queryKey: ['assistant', 'settings'], queryFn: () => act<Setup>('get_assistant_settings', {}) });
   if (error) return <LoadError error={error} onRetry={() => void refetch()} />; if (!data) return <div aria-busy="true" />;
-  const s = data.settings; const share = Math.min(100, Math.round((data.used / s.monthly_tokens) * 100));
+  const s = data.settings; const share = Math.min(100, Math.round((data.used / s.monthly_tokens) * 100)); const cell = (c: string) => data.cells.find((x) => x.value === c)?.label ?? c;
   const save = async (v: { on: boolean; roles: string[]; millions: number }) => { setBusy(true); try { await act('save_assistant_settings', { on: v.on, roles_off: data.roles.map((r) => r.key).filter((k) => !v.roles.includes(k)), monthly_tokens: Math.round(v.millions * 1_000_000) }); await client.invalidateQueries({ queryKey: ['assistant'] }); message.success('Assistant settings saved'); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
     <div className="as-admin">
-      {data.problem && s.on && <Alert type="warning" showIcon title={data.problem} className="ss-gap-bottom" />}
-      <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
-        <Card className="ss-gap-bottom">
-          <Form.Item name="on" label="Assistant" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
-          <Form.Item name="roles" label="Roles that can use it"><Checkbox.Group className="as-roles" options={data.roles.map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
-          <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]}><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
-          <Typography.Text type="secondary">Used this month: {millions(data.used)}</Typography.Text><Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" />
+      {data.problem && s.on && <Notice of={[{ tone: 'warn', title: data.problem }]} />}
+      <Section title="Use">
+        <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
+          <Form.Item name="on" label="All AI features" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
+          <Form.Item name="roles" label="Roles that can use them"><Checkbox.Group className="as-roles" options={data.roles.map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
+          <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]} extra="Prepared drafts stop at 90% of the limit, writing with AI at 95%, everything else at 100%."><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
+          <p className="ss-quiet">Used this month: {millions(data.used)} tokens</p><Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" />
           <Button type="primary" htmlType="submit" loading={busy} className="ss-gap-top">Save</Button>
-        </Card>
-      </Form>
-      <InScreens />
-      <Card title="AI provider" className="ss-gap-bottom">
-        <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[{ key: 'n', label: 'Provider', children: data.provider.name }, { key: 'm', label: 'Model', children: data.provider.model }, { key: 'r', label: 'Processed in', children: data.provider.region }, { key: 'a', label: 'Agreement for member data', children: data.provider.approvedForMemberData ? <Tag color="green">On file</Tag> : <Tag color="gold">None</Tag> }]} />
-        {!data.provider.approvedForMemberData && <Typography.Paragraph type="secondary" className="as-note">Without an agreement, the assistant works only for agencies that hold fictional records.</Typography.Paragraph>}
-        <Typography.Paragraph type="secondary" className="as-note">Restricted records and Social Security numbers are never sent.</Typography.Paragraph>
-      </Card>
-      {data.features.length > 0 && <Card title="Use this month by feature" className="ss-gap-bottom"><DataTable opens={null} size="small" rowKey="name" dataSource={data.features} pagination={false} columns={[{ title: 'Feature', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
-      {data.people.length > 0 && <Card title="Use this month by staff"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Card>}
+        </Form>
+      </Section>
+      <Section title="AI features">
+        <DataTable<Feature> cards={['State', 'Off for']} opens={{ run: setOpen }} rowKey="key" dataSource={data.features} pagination={false} scroll={{ x: 'max-content' }} columns={[
+          { title: 'Feature', render: (_, f) => <strong>{f.name}</strong> }, { title: 'State', render: (_, f) => (f.paused ? <Status tone="warn">Paused by SupportSync</Status> : <Status tone={f.on && s.on ? 'good' : 'none'}>{f.on && s.on ? 'On' : 'Off'}</Status>) },
+          ...(data.features.some((f) => f.off_cells.length + f.paused_cells.length) ? [{ title: 'Off for', render: (_: unknown, f: Feature) => [...new Set([...f.off_cells, ...f.paused_cells])].map(cell).join('; ') }] : []), { title: 'Requests this month', align: 'right', render: (_, f) => f.requests || '' }, { title: 'Tokens', align: 'right', render: (_, f) => (f.tokens ? millions(f.tokens) : '') }]} />
+      </Section>
+      {open && <FeatureDialog f={open} cells={data.cells} onClose={() => setOpen(null)} />}
+      <Section title="AI provider">
+        <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[{ key: 'n', label: 'Provider', children: data.provider.name }, { key: 'm', label: 'Model', children: data.provider.model }, { key: 'r', label: 'Processed in', children: data.provider.region }, { key: 'v', label: 'Version', children: data.version }, { key: 'a', label: 'Agreement for member data', children: data.provider.approvedForMemberData ? <Status tone="good">On file</Status> : <Status tone="warn">None</Status> }]} />
+        {!data.provider.approvedForMemberData && <p className="ss-quiet">Without an agreement, the assistant works only for agencies that hold fictional records.</p>}
+        <p className="ss-quiet">Social Security numbers are never sent. Restricted records are sent only for tags where the privacy officer allows AI.</p>
+      </Section>
+      {data.people.length > 0 && <Section title="Use this month by staff"><DataTable opens={null} size="small" rowKey={(r) => r.name ?? '-'} dataSource={data.people} pagination={false} columns={[{ title: 'Staff', render: (_, r) => <strong>{r.name ?? 'Former user'}</strong> }, { title: 'Requests', align: 'right', dataIndex: 'requests' }, { title: 'Tokens', align: 'right', render: (_, r) => millions(r.tokens) }]} /></Section>}
     </div>
   );
 }
 
-/** The buttons in forms and each kind of draft prepared ahead, apart from the chat. */
-function InScreens() {
-  const { message } = App.useApp(); const client = useQueryClient(); const q = useAiSettings(); const [busy, setBusy] = useState(false); if (!q.data) return null; const d = q.data;
-  const save = async (v: { buttons: boolean; drafts: string[] }) => { setBusy(true); try { await act('save_ai_settings', v); await client.invalidateQueries({ queryKey: ['assistant'] }); void message.success('Settings saved'); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
+/** One feature: on or off, for which health plans and programs not, and for prepared drafts which kinds. */
+function FeatureDialog({ f, cells, onClose }: { f: Feature; cells: Setup['cells']; onClose: () => void }) {
+  const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm<{ on: boolean; off: string[]; kinds?: string[] }>(); const on = Form.useWatch('on', form) ?? f.on; const kinds = useAiSettings().data; const [busy, setBusy] = useState(false); const drafts = f.key === 'drafts' && kinds;
+  const save = async (v: { on: boolean; off?: string[]; kinds?: string[] }) => {
+    setBusy(true); try { await act('save_ai_feature', { feature: f.key, on: v.on, off_for: v.on ? v.off ?? [] : [] }); if (drafts && v.on && v.kinds) await act('save_ai_settings', { drafts: v.kinds }); await client.invalidateQueries({ queryKey: ['assistant'] }); void message.success('Settings saved'); onClose(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
+  };
   return (
-    <Card title="AI in screens" className="ss-gap-bottom"><Form layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ buttons: d.buttons, drafts: d.kinds.map((k) => k.key).filter((k) => d.drafts[k]) }}>
-      <Form.Item name="buttons" label="Write with AI" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
-      <Form.Item name="drafts" label="Drafts prepared ahead"><Checkbox.Group className="as-roles" options={d.kinds.map((k) => ({ value: k.key, label: k.label }))} /></Form.Item>
-      <Button type="primary" htmlType="submit" loading={busy}>Save</Button>
-    </Form></Card>
+    <Modal open title={f.name} okText="Save" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
+      {f.paused && <Notice of={[{ tone: 'warn', title: 'Paused by SupportSync', why: f.paused }]} />}
+      <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: f.on, off: f.off_cells }}>
+        <Form.Item name="on" label="Staff can use it" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
+        {on && cells.length > 0 && <Form.Item name="off" label="Off for these health plans and programs"><Select mode="multiple" allowClear placeholder="None" options={cells} showSearch={searchBox(cells.length)} /></Form.Item>}
+        {on && drafts && <Form.Item name="kinds" label="Kinds of drafts" initialValue={kinds.kinds.map((k) => k.key).filter((k) => kinds.drafts[k])}><Checkbox.Group className="as-roles" options={kinds.kinds.map((k) => ({ value: k.key, label: k.label }))} /></Form.Item>}
+      </Form>
+    </Modal>
   );
 }
 
@@ -77,10 +91,22 @@ function ActivityTab() {
     <>
       <div className="as-filters"><UserInput value={user ?? undefined} onChange={(v) => { setUser((v as string) ?? null); setPage(1); }} placeholder="Staff" /><Select value={days} aria-label="Period" onChange={(v) => { setDays(v); setPage(1); }} options={[{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }]} /></div>
       <DataTable<Run>
-        opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-        expandable={{ rowExpandable: (r) => r.steps.length > 0, expandedRowRender: (r) => <ul className="as-steps">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul> }}
-        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', dataIndex: 'used_for' }, { title: 'Result', render: (_, r) => <Tag color={RUN[r.status]?.color} variant="filled">{RUN[r.status]?.label ?? r.status}</Tag> }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }, { title: 'Steps', align: 'right', render: (_, r) => r.steps.length || '' }, { title: 'Model', dataIndex: 'model' }]}
+        cards={['Time', 'Used for', 'Member', 'Result']} opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+        expandable={{ expandedRowRender: (r) => <Details r={r} /> }}
+        columns={[{ title: 'Staff', render: (_, r) => <strong>{r.person ?? 'Former user'}</strong> }, { title: 'Role', render: (_, r) => r.role ?? '' }, { title: 'Time', render: (_, r) => formatDateTime(r.started_at) }, { title: 'Used for', dataIndex: 'used_for' }, { title: 'Member', render: (_, r) => (r.restricted ? 'Restricted' : r.member ? <Link to={`/o/member/${r.member.id}`}>{r.member.name}</Link> : r.members ? `${r.members} members` : '') }, { title: 'Result', render: (_, r) => <Status tone={ENDED[r.outcome]?.tone ?? 'none'}>{ENDED[r.outcome]?.label ?? r.outcome}</Status> }, { title: 'Draft', render: (_, r) => r.draft?.status ?? '' }, { title: 'Changes', align: 'right', render: (_, r) => r.steps.filter((s) => s.effect !== 'read' && s.status === 'done').length || '' }]}
       />
+      <LeftOut what="Requests about members you can’t open aren’t shown." />
+    </>
+  );
+}
+function Details({ r }: { r: Run }) {
+  return (
+    <>
+      <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[
+        ...(r.cells.length ? [{ key: 'c', label: 'Health plan and program', children: r.cells.map((c) => `${c.plan}, ${c.program}`).join('; ') }] : []), ...(r.draft?.by ? [{ key: 'd', label: 'Draft', children: `${r.draft.status}, ${r.draft.by}` }] : []),
+        { key: 'm', label: 'Model', children: r.model ?? 'Not recorded' }, { key: 'v', label: 'Version', children: r.config ?? 'Not recorded' }, ...(r.knowledge ? [{ key: 'k', label: 'Guidance library of', children: formatDate(r.knowledge) }] : [])]} />
+      {r.sources.length > 0 && <ul className="as-steps ss-gap-top">{r.sources.map((s, i) => <li key={i}><span>{s.title}{s.page ? `, p. ${s.page}` : ''}</span><Tag>{s.cited ? 'Cited' : 'Read'}</Tag></li>)}</ul>}
+      {r.steps.length > 0 && <ul className="as-steps ss-gap-top">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul>}
     </>
   );
 }

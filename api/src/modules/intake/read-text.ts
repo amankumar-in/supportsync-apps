@@ -1,5 +1,6 @@
 // Proposed values from a referral that arrived as text (an email, a fax read aloud, a pasted letter). Precedent: Salesforce Intelligent Form Reader
 // and Epic's referral intake from documents: each value stands beside the words it came from, a person keeps or removes it, and nothing is saved.
+import { assertAiOn } from '../ai/gate.js';
 import { z } from 'zod';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
@@ -7,7 +8,6 @@ import { getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { assistantScope } from '../assistant/scope.js';
 import { closedToAi, generate, readerOf } from '../ai/generate.js';
-import { aiSettings } from '../ai/settings.js';
 import { aiText } from '../ai/texts.js';
 
 export const READ_FIELDS = ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_address', 'referrer_name', 'referrer_phone', 'referrer_email', 'reason', 'needs'] as const;
@@ -32,7 +32,7 @@ defineAction({
   input: z.object({ referral_id: z.uuid('Referral is required.').describe('The referral.'), text: z.string().trim().min(20, 'Paste the text of the referral.').max(8000, 'This is too long. Paste at most 8,000 characters.').describe('The text that came in.') }),
   run: async (ctx, i) => closedToAi(async () => {
     if (assistantScope()) throw forbidden('A person pastes the text on the referral’s page.');
-    if (!aiSettings(ctx.agency).buttons) throw forbidden(aiText('writing_off'));
+    await assertAiOn(ctx.agency.id, 'writing');
     const reader = readerOf(ctx); const r = await getRecord(reader, 'referral', i.referral_id);
     if (r.sensitive_tags) throw forbidden('Restricted referrals are never sent to the AI.');
     const label = (key: string) => getObject('referral')!.fields.find((f) => f.key === key)?.label ?? key;
