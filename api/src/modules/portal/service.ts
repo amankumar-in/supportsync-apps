@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
@@ -733,7 +734,7 @@ export async function markMessagesRead(view: View, proven = true) {
 const LANGUAGE_CODES: Record<string, string> = { en: 'english', es: 'spanish' };
 
 /** The languages a member can ask to be called in: the agency's own list. */
-export const languageChoices = async (agencyId: string) => (await picklistOptions(agencyId, 'language')).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+export const languageChoices = async (agencyId: string, lang?: 'en' | 'es') => (await optionsIn(agencyId, 'language', screenLanguage(lang))).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label, own: o.own }));
 /** Reading in the app's language also sets what documents come in, unless the member reads another language on paper. */
 const readingWith = (lang: 'en' | 'es', now: string | null) => ([null, '', 'english', 'spanish'].includes(now) ? (lang === 'es' ? 'spanish' : 'english') : now);
 
@@ -755,7 +756,7 @@ export async function getPrefs(view: View) {
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
     discreet: m.discreet_notices === true, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id),
+    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id, view.lang),
   };
 }
 

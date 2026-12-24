@@ -44,9 +44,9 @@ export async function previewText(ctx: Ctx, body: string, subject: MergeSubject,
   return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'>, subject: MergeSubject, withoutHeld = false, sample = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
-  const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, subject)) as Record<string, unknown>;
+  const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);

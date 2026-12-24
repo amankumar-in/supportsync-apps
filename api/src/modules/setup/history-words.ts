@@ -1,4 +1,5 @@
 // What a change of setup says in words: one line for each thing that differs, with the names people see and no stored code. The shape is that of the history of records.
+import { translationNames } from './translations.js';
 import { count, usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -92,6 +93,7 @@ export async function changeWords(ctx: Ctx, kind: string, item: string, before: 
   if (kind === 'field') return fieldLines(ctx, item, before, after); if (kind === 'record_layout') return layoutLines(ctx, item, before, after); if (kind === 'record_type') return typeLines(ctx, item, before, after); if (kind === 'picklist') return listLines(item, before, after); if (kind === 'role') return roleLines(before, after);
   if (kind === 'team') { const people = (s: Bag | null) => (Array.isArray(s?.people) ? s.people as string[] : []); const ids = [before?.lead_user_id, after?.lead_user_id, ...people(before), ...people(after)].filter(Boolean); const who = new Map((ids.length ? await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [ids]) : []).map((u) => [u.id, u.name])); const named = (s: Bag | null) => s && { ...s, ...(s.people ? { people: people(s).map((id) => who.get(id) ?? 'A person who left') } : {}) }; const out = plainLines(named(before), named(after)); return out.map((l) => (l.field === 'lead_user_id' ? { ...l, label: 'Lead', from: who.get(String(before?.lead_user_id)) ?? null, to: who.get(String(after?.lead_user_id)) ?? null } : l)); }
   if (kind === 'names') return plainLines(before, after, (k) => (k === 'one' ? 'Singular name' : 'Plural name'));
+  if (kind === 'translation') { const names = await translationNames(ctx); return plainLines(before, after, (k) => names.get(k) ?? 'A label no longer in use'); }
   if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (PICTURES[l.field] ? { ...l, from: l.from ? `Earlier ${PICTURES[l.field]}` : null, to: l.to ? `New ${PICTURES[l.field]}` : null } : l));
   return plainLines(before, after);
 }

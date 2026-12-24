@@ -50,6 +50,7 @@ import '../modules/setup/record-types.js';
 import '../modules/setup/picklist-actions.js';
 import '../modules/setup/agency-actions.js';
 import '../modules/setup/names.js';
+import '../modules/setup/translations.js';
 import { type Branding, brandPicture, keepLogo } from '../modules/setup/brand.js';
 import { limitTries } from '../lib/tries.js';
 // Loaded with the server, so its table is made at start.
