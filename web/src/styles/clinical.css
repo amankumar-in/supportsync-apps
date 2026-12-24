@@ -57,7 +57,7 @@
 .cl-form-page + .cl-form-page { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cl-form-page-title.ant-typography { margin: 0 0 12px; }
 .cl-form-section { margin-bottom: 20px; }
-.cl-form-section-title.ant-typography { margin: 0 0 4px; }
+.cl-form-section-title.ant-typography { margin: 0 0 var(--ss-12); }
 .cl-form-section-desc.ant-typography { margin-bottom: 8px; }
 .cl-form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .cl-span-1 { grid-column: span 1; }

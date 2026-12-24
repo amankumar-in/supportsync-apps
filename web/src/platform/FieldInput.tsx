@@ -76,7 +76,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative }: InputProps<string | string[]> & { /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, 'aria-label': name }: InputProps<string | string[]> & { 'aria-label'?: string; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -84,6 +84,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
   return (
     <Select
       id={id}
+      aria-label={name}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(people.length)}

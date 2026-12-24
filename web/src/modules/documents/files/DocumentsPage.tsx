@@ -18,7 +18,7 @@ import { count, useOverview, useRefreshDocuments, type Scope } from './data';
 import { Details } from './Details';
 import { FolderIcon } from './FileIcon';
 import { folderTree } from './MoveDialog';
-import { HomeFiles } from './HomeFiles';
+import { Suggested } from './Suggested';
 import { RecordFiles } from './RecordFiles';
 import { RequestDialog } from './Share';
 import { Unfiled } from './Unfiled';
@@ -108,7 +108,7 @@ export function DocumentsPage() {
               </ol>
             )}
             {here?.description && <p className="dx-quiet">{here.description}</p>}
-            {key === 'home' ? <HomeFiles onAll={() => go('recent')} /> : key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
+            {key === 'home' ? <Browser key="home" scope={{ view: 'recent' }} target={{ folderId: null, label: 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} intro={<Suggested />} /> : key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
               <>
                 <div className="dx-member-pick"><LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Search members" /></div>
                 {member ? <RecordFiles key={member} object="member" id={member} label="Member" /> : <Nothing title="Select a member" />}

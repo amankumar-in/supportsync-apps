@@ -44,7 +44,7 @@ export function SharedFilePage() {
     <PublicFrame agency={agency} tools={info.data?.can_download && file.data ? <Button onClick={() => saveBytes(file.data!.slice(0), info.data!.mime, info.data!.name)}>Download</Button> : undefined}>
       <div className={`dx-public${info.data && !info.data.can_download ? ' is-kept' : ''}`} {...(info.data && !info.data.can_download ? KEPT : {})}>
         {info.isLoading ? <Skeleton active /> : code === 'email_needed' ? <Confirm token={token!} onDone={(key) => { sessionStorage.setItem(`ss.shared.${token}`, key); setGuest(key); }} /> : code === 'password_needed' || code === 'wrong_password' ? (
-          <form className="dx-public-drop" onSubmit={(e) => { e.preventDefault(); setPassword(typed); }}>
+          <form className="dx-public-ask" onSubmit={(e) => { e.preventDefault(); setPassword(typed); }}>
             <h1>Password required</h1>
             <Input.Password value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Password" autoFocus />
             {code === 'wrong_password' && <p className="dx-problem" role="alert">{info.error!.message}</p>}
@@ -74,7 +74,7 @@ function Confirm({ token, onDone }: { token: string; onDone: (guest: string) => 
   const send = () => run(async () => { await call(`/api/public/files/${token}/code`, { email }); setCode(''); });
   const check = () => run(async () => onDone(((await (await call(`/api/public/files/${token}/confirm`, { email, code: code ?? '' })).json()) as { guest: string }).guest));
   return (
-    <form className="dx-public-drop" onSubmit={(e) => { e.preventDefault(); void (code === null ? send() : check()); }}>
+    <form className="dx-public-ask" onSubmit={(e) => { e.preventDefault(); void (code === null ? send() : check()); }}>
       {code === null ? (
         <>
           <h1>Confirm your email</h1>

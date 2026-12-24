@@ -66,11 +66,13 @@ export interface BrowserProps {
   compact?: boolean;
   emptyText?: ReactNode;
   toolbarExtra?: ReactNode;
+  /** Stands under the search, and steps aside while somebody searches or filters. */
+  intro?: ReactNode;
   /** Only these categories, chosen from a record's folders. */
   categories?: string[];
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, categories }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, intro, categories }: BrowserProps) {
   const { message, modal } = App.useApp();
   const { can, option, picklist, personName } = useMeta();
   const phone = useSize() === 'phone';
@@ -370,6 +372,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         </div>
       )}
 
+      {intro && !Object.values(filters).some(Boolean) && !selected.length && intro}
       <BoxSelect on={!phone && docs.length > 0} selected={selected} onSelect={setSelected}>
       {layout === 'list' ? (
         <RowMenus.Provider value={(key) => { const row = rows.find((r) => r.id === key); return row ? menuOf(row) ?? null : null; }}>

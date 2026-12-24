@@ -150,7 +150,6 @@
 .dx-level { color: var(--ant-color-text-secondary); }
 .dx-level-pick { min-width: calc(var(--ss-col) * 2.71); }
 .dx-switch { display: flex; align-items: center; gap: 8px; }
-.dx-link-form { border-top: 1px solid var(--ant-color-border-secondary); padding-top: 12px; }
 .dx-comments { display: grid; gap: 16px; }
 .dx-comments section.is-resolved { opacity: 0.6; }
 .dx-comment p { margin: 2px 0 0; white-space: pre-wrap; }
@@ -214,6 +213,8 @@
 .dx-member-pick { max-width: calc(var(--ss-col) * 7.5); margin-bottom: 12px; }
 .dx-public { display: grid; gap: 16px; max-width: calc(var(--ss-col) * 18.75); margin: 0 auto; padding: 24px 16px; }
 .dx-public-drop { display: grid; justify-items: center; gap: 8px; padding: 32px 16px; border: 2px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); }
+.dx-public-ask { display: grid; justify-items: start; gap: 12px; width: 100%; max-width: calc(var(--ss-col) * 8.33); margin: 0 auto; padding: 32px 0; }
+.dx-part { margin: 16px 0 8px; font-size: var(--ss-text-section); font-weight: 600; }
 .dx-admin-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 8px; }
 .dx-admin-row > span:first-child { min-width: calc(var(--ss-col) * 4.17); }
 

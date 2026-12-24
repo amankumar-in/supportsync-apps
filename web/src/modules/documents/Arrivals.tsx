@@ -46,7 +46,7 @@ export function Scanners() {
           { title: '', align: 'right', render: (_, k) => (k.revoked_at ? <Status tone="none">Disconnected {formatDate(k.revoked_at)}</Status> : <Button size="small" onClick={() => off(k)}>Disconnect</Button>) },
         ]} />
       )}
-      <p className="dx-quiet">For a scanner that saves to a folder, run the Windows program on the computer that can open the folder.</p>
+      <p className="dx-quiet ss-gap-top">For a scanner that saves to a folder, run the Windows program on the computer that can open the folder.</p>
       <Button onClick={program}>Download the Windows program</Button>
       <Modal open={adding} title="Connect a scanner or fax service" okText="Connect" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setAdding(false)} destroyOnHidden>
         {problem && <p className="dx-problem" role="alert">{problem}</p>}

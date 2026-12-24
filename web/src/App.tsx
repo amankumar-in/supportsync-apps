@@ -62,6 +62,9 @@ const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.P
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
+// A button that is only a picture has a name too, or a screen reader says nothing but “button”.
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <><Icon name="search" /><span className="ss-sr-only">Search</span></> };
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <><Icon name="more" /><span className="ss-sr-only">More tabs</span></> } };
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
@@ -137,7 +140,7 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>

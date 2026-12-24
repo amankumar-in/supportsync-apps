@@ -80,10 +80,12 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
 
   const choices = who === 'role' ? overview.data?.roles ?? [] : overview.data?.teams ?? [];
   return (
-    <Modal open title={`Share ${target.name}`} width={640} onCancel={onClose} footer={<Button onClick={onClose}>Close</Button>} destroyOnHidden>
+    <Modal open title={link === 'invite' ? `Invite people to ${target.name}` : link === 'view' ? `Link to ${target.name}` : link === 'request' ? `Request files for ${target.name}` : `Share ${target.name}`} width={640} onCancel={onClose} footer={link ? null : <Button onClick={onClose}>Close</Button>} destroyOnHidden>
       {q.isLoading ? <Skeleton active /> : q.error || !data ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
         <div className="dx-share">
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
+          {/* One thing at a time: while a link is made, the dialog holds only that. */}
+          {!link && (<>
           {data.requests.map((r) => (
             <div key={r.id} className="dx-asking">
               <span><b>{r.name}</b> asks for access{r.note ? `: ${r.note}` : ''}</span>
@@ -94,7 +96,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
           {data.may_share && (
             <div className="dx-share-add">
               <Select value={who} onChange={(v) => { setWho(v); setWhoId(undefined); }} aria-label="Share with" options={[{ value: 'user', label: 'Person' }, { value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'agency', label: 'Everyone' }]} />
-              {who === 'user' ? <UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" /> : who === 'agency' ? <span className="dx-level">Everyone in the agency</span>
+              {who === 'user' ? <UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" aria-label="Name" /> : who === 'agency' ? <span className="dx-level">Everyone in the agency</span>
                 : <Select value={whoId} onChange={setWhoId} placeholder="Select" options={choices.map((c) => ({ value: c.id, label: c.name }))} showSearch={choices.length > 7 ? { optionFilterProp: 'label' } : false} aria-label={who === 'role' ? 'Role' : 'Team'} />}
               <Select value={level} onChange={setLevel} options={levels} aria-label="Access" popupMatchSelectWidth={false} />
               <Button type="primary" loading={busy} disabled={who !== 'agency' && !whoId} onClick={() => void share({ who_type: who, who_id: whoId ?? '' }, level, 'Shared').then((ok) => { if (ok) setWhoId(undefined); })}>Share</Button>
@@ -125,18 +127,19 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
               </Fold>
               {target.type === 'file' && data.owner && (
                 <Fold title="Owner" summary={data.owner.name}>
-                  <UserInput placeholder="New owner" onChange={(v) => { const id = v as string | undefined; if (id) modal.confirm({ title: 'Transfer ownership?', content: 'The new owner manages this document. You keep editor access.', okText: 'Transfer ownership', onOk: () => run(() => act('transfer_document_ownership', { document_id: target.id, user_id: id }), 'Ownership transferred') }); }} />
+                  <UserInput placeholder="New owner" aria-label="New owner" onChange={(v) => { const id = v as string | undefined; if (id) modal.confirm({ title: 'Transfer ownership?', content: 'The new owner manages this document. You keep editor access.', okText: 'Transfer ownership', onOk: () => run(() => act('transfer_document_ownership', { document_id: target.id, user_id: id }), 'Ownership transferred') }); }} />
                 </Fold>
               )}
             </Folds>
           )}
+          </>)}
           {link && (
             <div className="dx-link-form">
               {made ? (
                 <>
                   <p>Copy the link now. It is not shown again.</p>
                   <Input readOnly value={made} aria-label="Link" onFocus={(e) => e.target.select()} />
-                  <div className="dx-row-end"><Button onClick={() => { setLink(null); setMade(null); }}>Close link</Button><Button type="primary" onClick={() => void navigator.clipboard.writeText(made).then(() => message.success('Link copied'))}>Copy link</Button></div>
+                  <div className="dx-row-end"><Button onClick={() => { setLink(null); setMade(null); }}>Done</Button><Button type="primary" onClick={() => void navigator.clipboard.writeText(made).then(() => message.success('Link copied'))}>Copy link</Button></div>
                 </>
               ) : (
                 <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
