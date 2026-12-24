@@ -25,8 +25,8 @@ const readSite = (folder) => new Map(readdirSync(folder, { recursive: true, with
   }]
 }))
 
-export function createSite({ folder, env = process.env, fetch: post = fetch, log = console }) {
-  const files = readSite(folder); const forms = createForms({ env, fetch: post, log })
+export function createSite({ folder, env = process.env, fetch: post = fetch, log = console, wait }) {
+  const files = readSite(folder); const forms = createForms({ env, fetch: post, log, wait })
   const home = env.SITE_URL ? new URL(env.SITE_URL) : null
   const answer = (response, status, headers = {}, body = '') => { response.writeHead(status, { ...SAFE, 'cache-control': 'no-store', ...headers }); response.end(body) }
   const page = (request, response, status, file) => {
@@ -55,7 +55,7 @@ export function createSite({ folder, env = process.env, fetch: post = fetch, log
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const site = createSite({ folder: join(dirname(fileURLToPath(import.meta.url)), '..', 'dist') })
-  site.requestTimeout = 20_000
+  site.requestTimeout = 30_000
   site.listen(Number(process.env.PORT) || 8080, () => console.log('The website is running'))
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => site.close(() => process.exit(0)))
 }

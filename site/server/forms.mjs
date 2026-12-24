@@ -1,6 +1,10 @@
 // The contact form and the demo request: checked here once more, limited against spam, and sent as one email through ZeptoMail.
 // Nothing is stored, and the log never holds what a visitor wrote.
 import { randomUUID } from 'node:crypto'
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
+
+// Node gives each address of the email service a quarter of a second to answer, too little across an ocean.
+setDefaultAutoSelectFamilyAttemptTimeout(3000)
 
 const LIMITS = [{ messages: 5, minutes: 10 }, { messages: 15, minutes: 24 * 60 }] // from one visitor
 const ALL = { messages: 200, minutes: 24 * 60 } // from everybody, so that nobody can fill the mailbox
@@ -51,6 +55,7 @@ const visitorOf = (request) => String(request.headers['cf-connecting-ip'] ?? Str
 const network = (address) => (address.includes(':') && !address.includes('.') ? address.split(':').slice(0, 4).join(':') : address)
 
 const fromForm = (body) => { const given = new URLSearchParams(body); return { ...Object.fromEntries(given), days: given.getAll('days'), times: given.getAll('times'), consent: given.has('consent') } }
+const reason = (error) => (error.name === 'TimeoutError' ? 'the email service did not answer' : [error.message, error.cause?.code ?? error.cause?.errors?.[0]?.code].filter(Boolean).join(', '))
 const readBody = (request) => new Promise((resolve, reject) => {
   const parts = []; let size = 0
   request.on('data', (part) => { size += part.length; if (size <= MAX_BYTES) parts.push(part) })
@@ -58,7 +63,7 @@ const readBody = (request) => new Promise((resolve, reject) => {
   request.on('error', reject)
 })
 
-export function createForms({ env, fetch: post, log }) {
+export function createForms({ env, fetch: post, log, wait = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
   const { MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL } = env
   const missing = Object.entries({ MAIL_TO, MAIL_FROM, ZEPTOMAIL_TOKEN, ZEPTOMAIL_API_URL }).filter(([, value]) => !value?.trim()).map(([name]) => name)
   if (missing.length) log.error(`The forms cannot send email. Missing settings: ${missing.join(', ')}`)
@@ -77,14 +82,20 @@ export function createForms({ env, fetch: post, log }) {
 
   const send = async (message) => {
     const { name, subject, text } = letter(message)
-    const response = await post(ZEPTOMAIL_API_URL.trim(), {
-      method: 'POST', signal: AbortSignal.timeout(15_000),
+    const deliver = () => post(ZEPTOMAIL_API_URL.trim(), {
+      method: 'POST', signal: AbortSignal.timeout(8_000),
       headers: { authorization: `Zoho-enczapikey ${ZEPTOMAIL_TOKEN.trim().replace(/^zoho-enczapikey\s+/i, '')}`, 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({
         from: { address: MAIL_FROM.trim(), name: 'SupportSync website' }, to: [{ email_address: { address: MAIL_TO.trim() } }],
         reply_to: [{ address: message.facts.email, name }], subject, textbody: text, client_reference: randomUUID(), track_opens: false, track_clicks: false,
       }),
     })
+    // A second copy in our own mailbox does no harm, a lost message does: so every failure that may pass is tried again.
+    let response
+    for (const pause of [500, 1500, null]) {
+      try { response = await deliver(); if (response.status !== 429 && response.status < 500) break } catch (error) { if (pause === null) throw error; log.error(`Trying again: ${reason(error)}`) }
+      if (pause !== null) await wait(pause)
+    }
     if (!response.ok) { const said = await response.json().catch(() => null); throw new Error(`The email service answered ${response.status} ${said?.error?.code ?? ''} ${said?.error?.details?.[0]?.code ?? ''}`.trim()) }
   }
 
@@ -109,7 +120,7 @@ export function createForms({ env, fetch: post, log }) {
       log.info(`Sent one ${message.kind} message`)
       return answer(200, { ok: true })
     } catch (error) {
-      log.error(`A form message was not sent: ${error.name === 'TimeoutError' ? 'the email service did not answer' : error.message}`)
+      log.error(`A form message was not sent: ${reason(error)}`)
       return answer(502, { message: 'The message could not be sent.' })
     }
   }

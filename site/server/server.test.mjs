@@ -11,10 +11,10 @@ mkdirSync(join(folder, 'product', 'crm'), { recursive: true })
 writeFileSync(join(folder, 'index.html'), 'home'); writeFileSync(join(folder, '404.html'), 'not found'); writeFileSync(join(folder, 'product', 'crm', 'index.html'), 'crm'); writeFileSync(join(folder, 'styles.css'), 'a{}')
 const env = { SITE_URL: 'https://site.test', MAIL_TO: 'team@example.test', MAIL_FROM: 'noreply@example.test', ZEPTOMAIL_TOKEN: 'secret', ZEPTOMAIL_API_URL: 'https://mail.test/v1.1/email' }
 const good = { first_name: 'Pat', last_name: 'O’Brien', email: 'pat@agency.test', phone: '(805) 555-0142', company: 'ZZTEST Harbor Care', job_title: '', need: 'Hello\nthere', consent: true }
-let site; let port; let mails; let works; let logged
+let site; let port; let mails; let works; let logged; let fail = 0
 const listen = (over = {}) => new Promise((resolve) => {
-  mails = []; works = true; logged = []
-  site = createSite({ folder, env: { ...env, ...over }, log: { info: (t) => logged.push(t), error: (t) => logged.push(t) }, fetch: async (url, init) => { mails.push({ url, ...init, body: JSON.parse(init.body) }); return { ok: works, status: works ? 201 : 401, json: async () => ({ error: { code: 'X' } }) } } })
+  mails = []; works = true; logged = []; fail = 0
+  site = createSite({ folder, wait: async () => {}, env: { ...env, ...over }, log: { info: (t) => logged.push(t), error: (t) => logged.push(t) }, fetch: async (url, init) => { if (fail) { fail--; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ETIMEDOUT' } }) } mails.push({ url, ...init, body: JSON.parse(init.body) }); return { ok: works, status: works ? 201 : 401, json: async () => ({ error: { code: 'X' } }) } } })
   site.listen(0, () => { port = site.address().port; resolve() })
 })
 const call = (path, { method = 'GET', headers = {}, body } = {}) => new Promise((resolve, reject) => {
@@ -80,6 +80,10 @@ test('robots, other websites and floods', async () => {
   assert.deepEqual(got, [200, 200, 200, 200, 200, 429, 429]); assert.equal((await send()).status, 200)
   for (let i = 0; i < 200; i++) await send({}, { 'cf-connecting-ip': `192.0.2.${i}` })
   assert.equal(mails.length, 200)
+})
+test('a connection that breaks is tried again', async () => {
+  fail = 2; assert.equal((await send()).status, 200); assert.equal(mails.length, 1); assert.match(logged[0], /ETIMEDOUT/)
+  fail = 3; assert.equal((await send()).status, 502); assert.equal(mails.length, 1)
 })
 test('a failure is told to the visitor and logged without their words', async () => {
   works = false; const a = await send(); assert.equal(a.status, 502); assert.match(logged.at(-1), /answered 401/); assert.ok(!/Pat|pat@/.test(logged.join()))
