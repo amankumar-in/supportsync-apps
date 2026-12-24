@@ -105,7 +105,7 @@ export async function sendFile(ctx: Ctx, payerId: string, transaction: EdiTransa
     case 'sftp': case 'availity': {
       try {
         const remotePath = await pushFile(p.connection, file.name, Buffer.from(file.text, 'utf8'));
-        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Uploaded to ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. Awaiting the payer’s 999 acknowledgment.` };
+        result = { ok: true, route: p.route, reference: remotePath, remotePath, message: `Placed in the ${p.route === 'availity' ? 'Availity mailbox' : 'payer’s folder'} as ${file.name}. The payer’s acknowledgment (999) comes back in its folder.` };
       } catch (error) { result = { ok: false, route: p.route, reference: null, message: (error as Error).message }; }
       break;
     }

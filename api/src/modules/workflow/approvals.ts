@@ -221,7 +221,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   if (!step.approverIds.includes(ctx.user.id)) throw forbidden('You are not an approver for this step.');
   if (process.body.noSelfApproval && request.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own request.');
   if (step.decisions.some((d) => d.by === ctx.user.id)) throw badRequest('You have already decided on this step.');
-  if (decision === 'reject' && !comment?.trim()) throw badRequest('Say why you are rejecting it, so the person who asked knows what to change.');
+  if (decision === 'reject' && !comment?.trim()) throw badRequest('Enter why you’re rejecting it, so the requester knows what to change.');
   const system = systemCtxFor(ctx.agency);
   const record = await getRecord(system, request.object, request.record_id, { system: true });
   step.decisions.push({ by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), decision: decision === 'approve' ? 'approved' : 'rejected', comment: comment?.trim() || null });

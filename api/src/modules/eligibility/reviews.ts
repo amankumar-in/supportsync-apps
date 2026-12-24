@@ -131,7 +131,7 @@ export const changeSteps: Step<S>[] = [
     asks: (r) => openProposals(r).map((p) => ({ ...bool(p.key, `${p.label}: ${p.to}`, { help: `Now ${p.from ?? 'empty'}` }), initial: true })),
     run: async (ctx, r, v) => {
       const list = (r.proposals as Proposal[]).map((p): Proposal => (p.state !== 'open' ? p : { ...p, state: v[p.key] === true ? 'accepted' : 'declined', by: ctx.user.name, at: now().toISOString() })); const taken = list.filter((p) => v[p.key] === true);
-      if (!taken.length) throw badRequest('Select at least one detail, or resolve without changes.');
+      if (!taken.length) throw badRequest('Choose at least one detail, or resolve the change instead.');
       for (const on of ['coverage', 'member'] as const) { const patch = Object.fromEntries(taken.filter((p) => p.on === on).map((p) => [p.field, p.field === 'share_of_cost' ? Number(p.to) : p.to])); if (Object.keys(patch).length) await updateRecord(ctx, on, String(on === 'member' ? r.member_id : r.coverage_id), patch, { reason: `Accepted from the payer’s answer, ${String(r.number)}` }); }
       const note = `Accepted: ${taken.map((p) => p.label).join(', ')}`; const only = kindsOf(r).every((k) => ['details', 'aid_code_changed', 'pcp_changed', 'share_of_cost'].includes(k));
       if (only) { const out = await resolve(ctx, { ...r, proposals: list }, 'confirmed', note); return out; }

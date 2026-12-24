@@ -34,7 +34,7 @@ export async function programLimits(ctx: Ctx, line: Row, programType: string | n
   // Doula work and ECM for the same hour: compared by time only. The message names no record of the other program (PROG-165).
   if ((programType === 'doula' || isEcmType(programType)) && line.start_time && line.end_time) {
     const [other] = await query<Row>(`select 1 from o_service_line l join o_program p on p.id = l.program_id where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.voided_at is null and l.status <> 'non_billable' and p.type = any($3::text[]) and l.service_date = $4::date and l.start_time < $6::time and l.end_time > $5::time limit 1`, [ctx.agency.id, line.member_id, programType === 'doula' ? ECM_TYPES : ['doula'], on, line.start_time, line.end_time]);
-    if (other) hold('doula_ecm_same_time', 'Another program recorded work with this member at the same time. Someone must confirm these are separate services.');
+    if (other) hold('doula_ecm_same_time', 'Another program recorded work with this member at the same time. A person checks that both are separate services.');
   }
   return out.length ? out : null;
 }

@@ -28,7 +28,7 @@ interface Item { key: string; section: Key; title: string; who: string | null; w
 
 const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'tasks', label: 'Due today and overdue', empty: 'No tasks' },
-  { key: 'clocks', label: 'Clocks at risk', empty: 'No clocks at risk' },
+  { key: 'clocks', label: 'Deadlines at risk', empty: 'No deadlines at risk' },
   { key: 'acknowledge', label: 'Assignments to acknowledge', empty: 'No assignments' },
   { key: 'responses', label: 'Member responses to verify', empty: 'No member responses' },
   { key: 'noContact', label: 'Contact due', empty: 'No members' },

@@ -54,5 +54,5 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   const [names] = await query<{ program: string | null; payer: string | null }>(`select (select name from o_program where id = $1) as program, (select name from o_payer where id = $2) as payer`, [record.program_id ?? null, record.payer_id ?? null]); if (!names?.program) return;
   const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(r.permissions) order by (r.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id]);
   // One task per program and plan, not one per case.
-  await createTask(ctx, { subject: `Steps for ${names.program} aren’t available yet${names.payer ? ` with ${names.payer}` : ''}`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow` });
+  await createTask(ctx, { subject: `Not yet researched: steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}`, assignee_id: admin?.user_id ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow` });
 });

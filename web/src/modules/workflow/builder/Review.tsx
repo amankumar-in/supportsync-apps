@@ -79,7 +79,7 @@ export function Review({ review, problems, soft, onTab }: { review: ReviewState;
     <>
       {problems.length > 0 && <Section title="To fix first" count={problems.length}><ul className="wfb-todo">{problems.map((p) => <li key={p}>{p}</li>)}</ul></Section>}
       <Section title="Approval">
-        {a ? <Facts items={[['Status', said], ['Asked by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
+        {a ? <Facts items={[['Status', said], ['Requested by', `${a.askedBy}, ${formatDateTime(a.askedAt)}`], ['Approver', a.approver.name], a.note && ['What changed and why', a.note], a.decidedAt && ['Answered', formatDateTime(a.decidedAt)], a.comment && ['Comment', a.comment]]} />
           : <p className="wfb-say">{problems.length ? 'You can request approval once everything is fixed and tested.' : !review.tested ? 'You can request approval after the test.' : c.approvers.length ? 'Not requested.' : 'Nobody else in the agency may approve workflows, so you can publish this one yourself.'}</p>}
       </Section>
       <Section title="Test on made-up cases" extra={test && !problems.length && (review.tested || review.waiting) && <Button loading={review.busy} onClick={review.test}>Test again</Button>}>

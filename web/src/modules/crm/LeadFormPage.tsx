@@ -38,7 +38,7 @@ function QuestionPanel({ q, before, fields, onSave, onClose }: { q: Question; be
         {q.key !== 'source_detail' && !['phone', 'email'].includes(q.key) && <Form.Item><Checkbox checked={draft.hidden ?? false} onChange={(e) => set(e.target.checked ? { hidden: true, required: undefined, showIf: undefined, once: undefined } : { hidden: undefined, value: undefined, param: undefined })}>Hidden</Checkbox></Form.Item>}
         {draft.hidden && <>
           <Form.Item label="Value" htmlFor="q-value">{field.options ? <Select id="q-value" allowClear value={draft.value} onChange={(value) => set({ value })} showSearch={searchBox(field.options.length)} options={field.options} /> : <Input id="q-value" value={draft.value ?? ''} maxLength={200} onChange={(e) => set({ value: e.target.value || undefined })} />}</Form.Item>
-          <Form.Item label="Or from this part of the web address" htmlFor="q-param"><Input id="q-param" value={draft.param ?? ''} placeholder="utm_source" maxLength={40} onChange={(e) => set({ param: e.target.value.trim() || undefined })} /></Form.Item>
+          <Form.Item label="URL parameter" htmlFor="q-param"><Input id="q-param" value={draft.param ?? ''} placeholder="utm_source" maxLength={40} onChange={(e) => set({ param: e.target.value.trim() || undefined })} /></Form.Item>
         </>}
       </Form>
     </Drawer>

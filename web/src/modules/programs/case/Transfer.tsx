@@ -13,7 +13,7 @@ export function RequestTransfer({ d, onClose }: { d: CaseWorkView; onClose: () =
   return (
     <Ask title="Request transfer" ok="Save request" done="Transfer request saved" onClose={onClose} initial={{ to_program_id: to.length === 1 ? to[0]!.id : undefined, owner_user_id: d.episode.care_manager_id ?? undefined }}
       run={(v) => act('request_program_transfer', { episode_id: d.episode.id, to_program_id: v.to_program_id, reason: v.reason, owner_user_id: v.owner_user_id })}>
-      <p className="pr-lead">{d.program!.name} goes on until the plan accepts in writing. Send the request to the plan yourself.</p>
+      <p className="pr-lead">{d.program!.name} continues until the plan accepts in writing. Send the request to the plan yourself.</p>
       <Form.Item name="to_program_id" label="Transfer to" rules={need('Transfer to')}><Choose options={to.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
       <Form.Item name="reason" label="Reason" rules={need('Reason')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>
       <Form.Item name="owner_user_id" label="Responsible until the plan answers" rules={need('Responsible person')}><UserInput /></Form.Item>

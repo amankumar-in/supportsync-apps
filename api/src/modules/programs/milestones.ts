@@ -19,7 +19,7 @@ export async function askAtAge21(agencyId?: string): Promise<number> {
   let n = 0;
   for (const r of rows) await inAgency(r.agency_id, async () => {
     const ctx = await systemCtx(r.agency_id); const today = dayIn(ctx.agency.timezone, now()); const lead = ruleNumber(await ruleFor(query, r.agency_id, r, 'adult_forms_lead_days', today)) ?? 60; if ((Date.parse(r.turns) - Date.parse(today)) / 86_400_000 > lead) return;
-    await createTask(ctx, { subject: 'Adult forms and screening tools apply from age 21', assignee_id: r.lead, member_id: r.member_id, episode_id: r.id, due_date: r.turns, source: 'Case', source_key: `episode:${r.id}:age21`, description: `The member turns 21 on ${r.turns.slice(5, 7)}/${r.turns.slice(8, 10)}/${r.turns.slice(0, 4)}. Ask the plan how to handle a member who turns 21 during an open stage.${r.form ? ` “${r.form}” is in progress and stays as it is until the plan answers.` : ''}` }); n += 1;
+    await createTask(ctx, { subject: 'Adult forms and screening tools apply from age 21', assignee_id: r.lead, member_id: r.member_id, episode_id: r.id, due_date: r.turns, source: 'Case', source_key: `episode:${r.id}:age21`, description: `The member turns 21 on ${r.turns.slice(5, 7)}/${r.turns.slice(8, 10)}/${r.turns.slice(0, 4)}. Ask the plan how it treats a member who turns 21 during an open stage.${r.form ? ` “${r.form}” is in progress and stays as it is until the plan answers.` : ''}` }); n += 1;
   });
   return n;
 }

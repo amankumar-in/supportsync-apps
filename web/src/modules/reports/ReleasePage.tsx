@@ -48,7 +48,7 @@ export function ReleasePage() {
       ]} />
       {!c ? <Nothing title="No copy on file">This request was made before copies were kept.</Nothing> : (
         <Columns side={<>
-          <Side title="Request"><Facts items={[['For', r.recipient], ['Purpose', r.purpose], ['Period', c.period_text ?? 'All time'], ['Asked by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Valid until', formatDate(r.expires_on)]]} /></Side>
+          <Side title="Request"><Facts items={[['For', r.recipient], ['Purpose', r.purpose], ['Period', c.period_text ?? 'All time'], ['Requested by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Valid until', formatDate(r.expires_on)]]} /></Side>
           <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Data as of', formatDateTime(c.cutoff)]]} /></Side>
         </>}>
           {c.description && <p className="rp-means">{c.description}</p>}

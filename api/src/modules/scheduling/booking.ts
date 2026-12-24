@@ -479,7 +479,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
   const facts = await callFacts(agency.id, memberId);
   const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
-    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one appointment that was reminded, or a repeating one, so nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
+    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one reminded appointment, or a repeating one. Nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
     assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
   });
   if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
@@ -491,7 +491,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
     }
   }
   if (kind === 'confirm') {
-    await task('Text reply: the member replied 1 (confirm), and it could not be applied by itself', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
+    await task('Member replied 1 (confirm). Confirm the appointment manually.', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
     return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de cuidado se comunicará con usted.');
   }
   await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
@@ -590,7 +590,7 @@ export async function bookingAnalytics(ctx: Ctx, pageId: string, days = 90) {
 export interface OfferSlot { start_at: string; end_at: string; staff_id: string; appointment_type_id?: string | null; calendar_id?: string | null; site_id?: string | null; location_type?: string | null }
 
 export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, channel?: 'sms' | 'email') {
-  if (!ctx.can('waitlist_entry.edit')) throw forbidden('Your role does not allow you to work the waitlist.');
+  if (!ctx.can('waitlist_entry.edit')) throw forbidden('You don’t have permission to manage the waitlist.');
   await ensureSchedulingTables();
   const start = new Date(slot.start_at); const end = new Date(slot.end_at);
   if (Number.isNaN(start.getTime()) || end <= start || start <= now()) throw badRequest('Choose an open time in the future.');

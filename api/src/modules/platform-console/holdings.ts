@@ -97,4 +97,4 @@ export const jobMayRun = (agency: AgencyLike, module: string): boolean => (agenc
 export const moduleOn = (idColumn: string, module: string): string => `module_on(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`;
 /** Whether a job that watches over open work may go on: also while an ended module is being finished. */
 export const jobMayFinish = (agency: AgencyLike, module: string): boolean => (agency.status ?? 'active') === 'active' && ['held', 'closing'].includes(holding(agency, module));
-export const moduleOpen = (idColumn: string, module: string): string => { if (!(module in CLOSING)) throw new Error(`${module} has no work to finish`); return `module_open(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`; };
+export const moduleOpen = (idColumn: string, module: string): string => { if (!(module in CLOSING)) throw new Error(`${module} has no open work`); return `module_open(${idColumn}, '${module}', '${now().toISOString()}'::timestamptz)`; };

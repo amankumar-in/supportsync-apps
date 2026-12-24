@@ -102,7 +102,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !/^\/api\/(?!portal\b|public\b|console\b)/.test(request.url) ? payload : hideProgramIds(payload, async () => seesCodes(await requireMember(request)))));
   // Rates, expected and paid amounts leave billing's answers for people without "Rates: view".
   app.addHook('preSerialization', async (request, reply, payload) => (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldRates(request.url) ? payload : hideRates(() => requireMember(request), payload)));
-  app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('This shows billed amounts, and your role does not show rates and amounts.'); });
+  app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('Your role can’t view rates and amounts, so you can’t see billed amounts.'); });
 
   // The host asks here whether this server may take traffic: the database answers and files can be written.
   app.get('/health', async () => {

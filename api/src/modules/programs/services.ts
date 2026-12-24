@@ -27,7 +27,7 @@ export async function serviceAnswer(q: Q, agencyId: string, ask: ServiceAsk): Pr
   const lines = await q<ServiceLine & { contract_ok: boolean }>(
     `select ${COLUMNS}, exists (select 1 from o_payer_contract c where c.id = s.contract_id and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_from <= $4::date and (c.effective_to is null or c.effective_to >= $4::date)) as contract_ok
        from o_program_service s join o_payer p on p.id = s.payer_id where s.agency_id = $1 and s.service = $2 and s.payer_id = $3 and s.deleted_at is null and (s.product is null or s.product = p.type)`, [agencyId, service, ask.payer_id, ask.on]);
-  const given = lines.filter((l) => l.mode !== 'referral_only'); if (!given.length) return no(`no contract record shows the agency provides ${name}. Refer it out`);
+  const given = lines.filter((l) => l.mode !== 'referral_only'); if (!given.length) return no(`no contract record says the agency gives ${name}. It can be referred out`);
   const here = given.filter((l) => !l.counties?.length || (ask.county && l.counties.includes(ask.county))); if (!here.length) return no(ask.county ? `the contract for ${name} does not cover the member’s county` : `the member’s county is not recorded, and the contract for ${name} names its counties`);
   const site = here.filter((l) => !l.site_id || l.site_id === ask.site_id); if (!site.length) return no(`the contract for ${name} is for another site`);
   const dated = site.filter((l) => (!l.effective_from || l.effective_from <= ask.on) && (!l.effective_to || l.effective_to >= ask.on)); if (!dated.length) return no(`the contract for ${name} is not in effect on ${usDay(ask.on)}`);

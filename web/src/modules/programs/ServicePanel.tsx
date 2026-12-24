@@ -38,12 +38,12 @@ function Fields({ line, choices }: { line: Line | null; choices: Array<{ value: 
     <>
       <Form.Item name="service" label="Service" rules={need('Service')}><Select placeholder="Select" showSearch={searchBox(choices.length)} options={choices} /></Form.Item>
       <Form.Item name="payer_id" label="Health plan or payer" rules={need('Health plan or payer')}><LookupInput object="payer" initialLabel={line?.payer} onPick={() => form.setFieldValue('contract_id', undefined)} /></Form.Item>
-      <Form.Item name="mode" label="Service provider" rules={need('Service provider')}><Choose options={[{ value: 'direct', label: 'Agency' }, { value: 'subcontract', label: 'Subcontractor' }, { value: 'referral_only', label: 'Referral only' }]} /></Form.Item>
+      <Form.Item name="mode" label="Who gives the service" rules={need('Who gives the service')}><Choose options={[{ value: 'direct', label: 'Agency' }, { value: 'subcontract', label: 'Subcontractor' }, { value: 'referral_only', label: 'Referral only' }]} /></Form.Item>
       {given && (
         <>
           {v.mode === 'subcontract' && <Form.Item name="subcontractor" label="Subcontractor" rules={need('Subcontractor')}><Input maxLength={160} /></Form.Item>}
           <Form.Item name="contract_id" label="Contract" rules={need('Contract')} extra={v.payer_id ? undefined : 'Select the health plan first.'}><LookupInput key={v.payer_id ?? 'none'} disabled={!v.payer_id} object="payer_contract" initialLabel={line?.payer_id === v.payer_id ? line?.contract ?? undefined : undefined} filters={[{ field: 'payer_id', op: 'eq', value: v.payer_id }]} /></Form.Item>
-          <Form.Item name="contract_evidence" label="Contract clause" rules={need('Contract clause')}><Input maxLength={200} placeholder="Document, section or amendment" /></Form.Item>
+          <Form.Item name="contract_evidence" label="Where the contract names this service" rules={need('Where the contract names this service')}><Input maxLength={200} placeholder="Document, section or amendment" /></Form.Item>
           <Form.Item name="approval_reference" label="Plan approval reference"><Input maxLength={120} /></Form.Item>
           <div className="pr-pair"><Form.Item name="effective_from" label="Effective from" rules={need('Effective from')}>{f('effective_from')}</Form.Item><Form.Item name="effective_to" label="Effective to" rules={[{ validator: (_, to) => (to && v.effective_from && to < v.effective_from ? Promise.reject(new Error('Effective to can’t be before Effective from.')) : Promise.resolve()) }]}>{f('effective_to')}</Form.Item></div>
           <Form.Item name="counties" label="Counties" extra="Leave empty when the contract names no county.">{f('counties')}</Form.Item>

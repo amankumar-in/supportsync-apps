@@ -126,7 +126,7 @@ export async function listProjects() {
 async function find(where: { agencyId?: string; token?: string }): Promise<ProjectRow> {
   const [row] = where.token !== undefined ? (where.token.length >= 20 ? await query<ProjectRow>(`${SELECT} where p.token = $1`, [where.token]) : [])
     : await query<ProjectRow>(`${SELECT} where p.agency_id = $1`, [where.agencyId ?? null]);
-  if (!row) throw notFound(where.token !== undefined ? 'This link is not valid any more. Ask SupportSync for a new one. Onboarding project' : 'Onboarding project');
+  if (!row) throw notFound(where.token !== undefined ? 'This link is no longer valid. Ask SupportSync for a new one. Onboarding project' : 'Onboarding project');
   if (where.token !== undefined) enterAgency(row.agency_id);
   return row;
 }
