@@ -16,7 +16,7 @@ import { UsageTab } from './UsageTab';
 
 interface Module { key: string; name: string; description: string; always: boolean; state: 'held' | 'closing' | 'read_only' | 'absent'; ends: string | null }
 interface Data { package: string | null; status: string; status_label: string; reason: string | null; next: { from: string; ends: string[] } | null; may_ask: boolean; modules: Module[]; endings: Array<{ module: string; ended_on: string; open: Array<{ label: string; path: string; n: number }> }> }
-const Status = ({ m }: { m: Module }) => (m.state === 'held' ? <Tag tone="good">{m.always ? 'Always included' : 'Included'}</Tag> : m.state === 'closing' ? <Tag tone="warn">Ended, open work being finished</Tag> : m.state === 'read_only' ? <Tag tone="warn">Ended, readable</Tag> : <Tag tone="none">Not included</Tag>);
+const Status = ({ m }: { m: Module }) => (m.state === 'held' ? <Tag tone="good">{m.always ? 'Always included' : 'Included'}</Tag> : m.state === 'closing' ? <Tag tone="warn">Ended, finishing open work</Tag> : m.state === 'read_only' ? <Tag tone="warn">Ended, readable</Tag> : <Tag tone="none">Not included</Tag>);
 function Left({ m, d }: { m: Module; d: Data }) { const e = d.endings.find((x) => x.module === m.key); return !e ? null : !e.open.length ? <div>None open</div> : <>{e.open.map((o) => <div key={o.label}><a href={o.path}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}</a></div>)}</>; }
 function ModulesTab({ asking, onClose }: { asking: boolean; onClose: () => void }) {
   const wide = Grid.useBreakpoint().md !== false;

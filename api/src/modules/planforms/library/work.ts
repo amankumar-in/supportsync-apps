@@ -134,7 +134,7 @@ export async function submit(o: Operator, id: string, note?: string | null): Pro
   await query(`update pf_map set status = 'review', submitted_at = $2, submitted_by = $3, submitted_by_name = $4, returned_note = null, note = coalesce($5, note) where id = $1`, [m.id, now(), o.user.id, o.user.name, note?.trim() || null]); await log(id, o.user.name, 'submitted', `Map version ${m.version} submitted for approval`); await say(o, 'submit', `Submitted the map of ${named(t)} for approval`, id);
 }
 export async function sendBack(o: Operator, id: string, note: string): Promise<void> {
-  const { t, m } = await working(id, 'review'); if (!note.trim()) throw badRequest('Say what needs to change.'); if (m.submitted_by !== o.user.id && !o.can('forms.approve')) throw forbidden('Your Operator account cannot approve form maps.');
+  const { t, m } = await working(id, 'review'); if (!note.trim()) throw badRequest('Enter what needs to change.'); if (m.submitted_by !== o.user.id && !o.can('forms.approve')) throw forbidden('Your Operator account cannot approve form maps.');
   await query(`update pf_map set status = 'draft', returned_note = $2 where id = $1`, [m.id, note.trim()]); await log(id, o.user.name, 'returned', `Map version ${m.version} returned: ${note.trim()}`); await say(o, 'return', `Returned the map of ${named(t)}`, id, note.trim());
 }
 /** Approves a map and puts the edition in use for every agency of the plan. The edition before it stays readable: drafts on it say that a newer one is there, signed copies never change. */

@@ -949,7 +949,7 @@ export class Run {
     const { row, def } = this.step(stepKey);
     if (!isOpen(row)) throw badRequest('Only an open step can be given to someone else.');
     if (row.owner_id !== ctx.user.id && !(await this.canOverride(ctx))) throw forbidden('Only the owner of the step or a supervisor can give it to someone else.');
-    if (!(await agencyPeople(this.inst.agency_id)).some((p) => p.user_id === userId)) throw badRequest('Choose a person in this agency.');
+    if (!(await agencyPeople(this.inst.agency_id)).some((p) => p.user_id === userId)) throw badRequest('Choose a staff member.');
     const previous = row.owner_id;
     row.owner_id = userId; row.owner_note = 'manual';
     await this.save(row);

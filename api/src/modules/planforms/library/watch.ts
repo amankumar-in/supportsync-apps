@@ -29,7 +29,7 @@ export async function check(o: Operator, id: string): Promise<{ found: Found; id
   // One request for each file a day, whoever asks.
   const [ran] = await query(`select 1 from pf_log where template_id = $1 and kind in ('unchanged', 'found', 'person_needed') and at > $2`, [id, new Date(now().getTime() - 20 * 3_600_000)]); if (ran) throw conflict('This file was already checked today.');
   let a: Answer; try { a = await fetcher(t.url); } catch { await log(id, o.user.name, 'person_needed', 'The site couldn’t be reached. Open it in a browser.'); return { found: 'person_needed', id: null, why: 'The site could not be reached' }; }
-  const why = notTheFile(t.url, a); const facts = { address: t.url, final: a.url, status: a.status, size: a.bytes.length }; if (why) { await log(id, o.user.name, 'person_needed', `${why}. Look in a browser.`, facts); return { found: 'person_needed', id: null, why }; } return take(o, t, a.bytes, 'automatic', facts);
+  const why = notTheFile(t.url, a); const facts = { address: t.url, final: a.url, status: a.status, size: a.bytes.length }; if (why) { await log(id, o.user.name, 'person_needed', `${why}. Open it in a browser to check.`, facts); return { found: 'person_needed', id: null, why }; } return take(o, t, a.bytes, 'automatic', facts);
 }
 /** The file a person saved in an ordinary browser. */
 export const compareFile = async (o: Operator, id: string, bytes: Buffer) => { const t = await template(id); if (t.status !== 'active') throw conflict('Only a form in use is checked.'); if (!isPdf(bytes)) throw badRequest('That file is not a PDF.'); return take(o, t, bytes, 'person', { size: bytes.length }); };

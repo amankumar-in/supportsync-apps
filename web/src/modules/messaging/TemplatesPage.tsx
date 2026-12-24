@@ -60,7 +60,7 @@ export function TemplatesPage() {
             { title: 'Languages', render: (_, t) => versions(t).map((v) => language(v.language)).join(', ') },
             { title: 'Status', render: (_, t) => status(worst(t)) },
             { title: 'Used', dataIndex: 'use_count', align: 'right', render: (v: number | null) => v ?? 0 },
-            ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Take out of use', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
+            ...(can('message_template.edit') ? [{ title: '', key: 'more', width: 48, render: (_: unknown, t: TemplateRow) => <Dropdown trigger={['click']} menu={{ items: [t.active === false ? { key: 'on', label: 'Put in use', onClick: () => void setActive(t, true) } : { key: 'off', label: 'Retire', onClick: () => void setActive(t, false) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${t.name}`} /></Dropdown> }] : []),
           ]} />
         </>
       )}

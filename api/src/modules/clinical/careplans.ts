@@ -277,7 +277,7 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
-  if (comment.trim().length < 3) throw badRequest('Say what needs to change.');
+  if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim() });
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
   await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });

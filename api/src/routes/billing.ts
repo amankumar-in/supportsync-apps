@@ -911,7 +911,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/billing/follow-up/:id/amendment', async (request, reply) => {
     const ctx = await member(request, 'work_item.edit');
     reply.code(201);
-    return denials.askForAmendment(ctx, params(request), z.object({ what: z.string().trim().min(10, 'Say what needs to change.').max(1000) }).parse(request.body).what);
+    return denials.askForAmendment(ctx, params(request), z.object({ what: z.string().trim().min(10, 'Enter what needs to change.').max(1000) }).parse(request.body).what);
   });
   app.post<{ Params: { id: string } }>('/api/billing/write-offs/:id/reverse', async (request) => ({ entry: await posting.reverseWriteOff(await member(request, 'billing.write_off'), params(request), z.object({ reason }).parse(request.body).reason) }));
 

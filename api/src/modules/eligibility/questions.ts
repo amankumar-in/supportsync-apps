@@ -41,7 +41,7 @@ defineAction({
   input: z.object({ batch_id: z.uuid('Run is required.').describe('The run.'), member_ids: z.array(z.uuid()).min(1, 'Choose at least one member.').max(500).describe('The members.'), assignee_id: z.string().max(80).nullish().describe('Who gets the tasks. The member’s care manager when left out.') }),
   run: async (ctx, i) => {
     const batch = await getRecord(ctx, 'eligibility_batch', i.batch_id, { audit: false }); const items = (batch.items ?? []) as BatchItem[]; let made = 0;
-    if (i.assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw badRequest('Choose a person in this agency.');
+    if (i.assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw badRequest('Choose a staff member.');
     for (const id of new Set(i.member_ids)) {
       const item = items.find((x) => x.member_id === id); if (!item) throw badRequest('Choose members of this run.'); const member = await getRecord(ctx, 'member', id, { audit: false }).catch(ifMissing(null)); if (!member) continue;
       const [episode] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, id]); const key = `eligibility_run:${i.batch_id}:${id}`;

@@ -93,7 +93,7 @@ export function TemplatePage() {
     <Page>
       <Head back={back} tab="Message template" title={root.name} status={<Status tone={place.tone}>{place.label}</Status>} about={[CHANNEL_NAME[root.channel], root.used_for ? `Sent for: ${option('template_use', root.used_for)?.label ?? ''}` : root.channel === 'todo' ? option('todo_kind', root.todo_kind ?? '')?.label : PURPOSE_LABELS[root.purpose]].filter(Boolean).join(' · ')} actions={<>
         <MoreActions items={[
-          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Take out of use', onClick: () => void change({ active: false }, 'Template retired') }] : []),
+          ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Retire', onClick: () => void change({ active: false }, 'Template retired') }] : []),
           ...(mayDecide && t.approved && !waiting ? [{ key: 'withdraw', label: 'Withdraw approval', onClick: () => setDeciding('withdraw') }] : []),
           ...(can('message_template.delete') ? [...(t !== root ? [{ key: 'language', label: `Delete ${language(t)}`, danger: true, onClick: () => erase(t) }] : []), { key: 'delete', label: 'Delete template', danger: true, onClick: () => erase(root) }] : []),
         ]}>{edit && <Button onClick={() => setForm({ record: t })}>Edit</Button>}</MoreActions>

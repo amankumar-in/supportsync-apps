@@ -623,7 +623,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
   if (response.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (response.completed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (response.signed_by === ctx.user.id) throw forbidden('You cannot review your own work.');
-  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Say what needs to change.');
+  if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'approved' && response.category === 'assessment' && response.episode_id) {
