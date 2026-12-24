@@ -15,7 +15,7 @@ import { Phases, PhasePanel, newPhase } from './Phases';
 const Chart = lazy(() => import('./FlowCanvas').then((m) => ({ default: m.FlowCanvas })));
 type View = 'chart' | 'phases' | 'list';
 type Show = 'open' | 'deadline' | 'decision' | 'nobody' | 'auto';
-const SHOW: Array<{ value: Show; label: string }> = [{ value: 'open', label: 'Not confirmed' }, { value: 'deadline', label: 'With a deadline' }, { value: 'decision', label: 'Decisions' }, { value: 'nobody', label: 'Nobody responsible' }, { value: 'auto', label: 'With automatic actions' }];
+const SHOW: Array<{ value: Show; label: string }> = [{ value: 'open', label: 'Not confirmed' }, { value: 'deadline', label: 'With a deadline' }, { value: 'decision', label: 'Decisions' }, { value: 'nobody', label: 'Unassigned' }, { value: 'auto', label: 'With automatic actions' }];
 const fits: Record<Show, (s: StepDef) => boolean> = { open: (s) => !s.source.confirmed, deadline: (s) => Boolean(s.deadline), decision: (s) => s.kind === 'decision', nobody: (s) => !s.role && !s.informational, auto: (s) => Boolean(s.onEnter?.length || s.onComplete?.length) };
 
 function List({ rows }: { rows: StepDef[] }) {

@@ -66,7 +66,7 @@ export function MonthClosePage() {
         <Notice of={[
           nobody,
           outOfOrder && { tone: 'info', title: `Close ${monthName(outOfOrder)} first`, action: <Button type="link" onClick={() => set({ month: outOfOrder })}>Go to {monthName(outOfOrder)}</Button> },
-          canClose && left > 0 && { tone: 'warn', title: `${count(left, 'item')} to work or accept before ${name} can close` },
+          canClose && left > 0 && { tone: 'warn', title: `Resolve or accept ${count(left, 'item')} before ${name} can close` },
           closed && { tone: 'info', title: `Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`, why: c.acceptedExceptions ?? undefined },
           c.closed_with && { tone: 'info', title: `Closed with ${monthName(c.closed_with)}`, action: <Button type="link" onClick={() => set({ month: c.closed_with })}>Go to {monthName(c.closed_with)}</Button> },
           !over && picked?.reopen_reason && { tone: 'info', title: 'This month was reopened', why: picked.reopen_reason },
@@ -86,7 +86,7 @@ export function MonthClosePage() {
         <AiText place="month" name="comment" label="Comment for the packet" max={2000} canStartEmpty around={() => ({ period: period ?? '' })} /></FormDialog>}
       {asking?.kind === 'year' && <FormDialog<{ first_month: number; late_entries: 'refuse' | 'move' }> title="Financial year" ok="Save" initial={{ first_month: months.data?.financial_year_start ?? 1, late_entries: months.data?.late_entries ?? 'refuse' }} onClose={() => setAsking(null)} onSave={async (v) => { await act('save_financial_year', v); done('Financial year saved'); }}>
         <Form.Item name="first_month" label="First month" extra="Each month is one period." rules={[required('First month')]}><Select options={Array.from({ length: 12 }, (_, i) => ({ value: i + 1, label: monthName(`2026-${String(i + 1).padStart(2, '0')}`).split(' ')[0] }))} /></Form.Item>
-        <Form.Item name="late_entries" label="Entries dated in a closed month"><Choose options={[{ value: 'refuse', label: 'Refuse' }, { value: 'move', label: 'Move to the open month' }]} /></Form.Item></FormDialog>}
+        <Form.Item name="late_entries" label="Entries dated in a closed month"><Choose options={[{ value: 'refuse', label: 'Do not allow' }, { value: 'move', label: 'Post to the open month' }]} /></Form.Item></FormDialog>}
       {asking?.kind === 'export' && period && <ExportDialog period={period} onClose={() => setAsking(null)} onAccounts={() => setAsking({ kind: 'accounts' })} />}
       {asking?.kind === 'accounts' && <AccountsDialog onClose={() => setAsking(null)} onSaved={() => done('Accounts saved')} />}
     </Page>

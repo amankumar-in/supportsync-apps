@@ -26,7 +26,7 @@ import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../plat
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { NOT_A_CONTACT } from '../clinical/note-rules.js';
-import { isMemberContact } from './standing.js';
+import { isMemberContact, provenContactSql } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
@@ -266,7 +266,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
   // A correction may take back the very contact the case shows as its last one. What is on file then says which day it is.
-  if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
+  if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = (await query<{ on: string | null }>(`select to_char(${provenContactSql('e')}, 'YYYY-MM-DD') as on from o_episode e where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episode.id]))[0]?.on ?? null; }
   // A mass mailing, or a contact without consent, does not begin the outreach.
   if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   // “Currently in outreach” is only suggested on the case; a person confirms it (MEMB-202).

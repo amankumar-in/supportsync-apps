@@ -4,10 +4,12 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { count } from '../../lib/words.js';
-import { recordSetupChange, sameState } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem, sameState } from '../../platform/setup-history.js';
 import type { RichDoc } from './rich-text.js';
 import type { OfficeHours } from './hours.js';
 import type { OutOfOffice } from './rules.js';
+
+registerSetupItem({ kind: 'messaging', label: 'Texting and email', permission: 'setup.customize' });
 
 export interface MessagingSettings {
   /** The name every text starts with. Never a service type. */

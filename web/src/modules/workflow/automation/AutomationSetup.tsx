@@ -30,10 +30,10 @@ function Mine() {
     <>
       <div className="ss-list-toolbar"><Search value={search} onChange={setSearch} />
         <Select className="au-filter" allowClear placeholder="Record type" aria-label="Record type" value={object} options={types} showSearch={searchBox(types.length)} popupMatchSelectWidth={false} onChange={setObject} />
-        <Select className="au-filter" allowClear placeholder="Kind" aria-label="Kind" value={kind} options={CATEGORIES} showSearch={false} popupMatchSelectWidth={false} onChange={setKind} /></div>
+        <Select className="au-filter" allowClear placeholder="Category" aria-label="Category" value={kind} options={CATEGORIES} showSearch={false} popupMatchSelectWidth={false} onChange={setKind} /></div>
       <DataTable<Rule> opens={{ to: (r) => `/setup/automation/${r.id}` }} rowKey="id" loading={isLoading} dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['on', 'when', 'last']} locale={{ emptyText: <Nothing title={all.length ? 'No rules found' : 'No rules'} /> }} columns={[
         { title: 'Rule', key: 'name', width: '30%', render: (_, r) => <b>{r.name}</b> },
-        { title: 'Starts', key: 'when', width: '28%', render: (_, r) => r.triggerSummary },
+        { title: 'Trigger', key: 'when', width: '28%', render: (_, r) => r.triggerSummary },
         { title: 'Record type', key: 'type', render: (_, r) => r.objectLabel },
         { title: 'Last run', key: 'last', render: (_, r) => (r.last_run_at ? <>{formatDateTime(r.last_run_at)}{['failed', 'partial', 'stopped_loop', 'stopped_limit'].includes(r.last_status ?? '') && <> <Status tone="bad">{RUN_STATUS[r.last_status!]!.label}</Status></>}</> : null) },
         { title: 'Runs', key: 'runs', align: 'right', render: (_, r) => r.run_count },
@@ -78,7 +78,7 @@ function Home() {
     <Page>
       <Head title="Automation rules" actions={(tab === 'rules' || tab === 'ready') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate('/setup/automation/new')}>New rule</Button>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} destroyOnHidden items={[
-        { key: 'rules', label: <>Rules{rules && <Count n={rules.length} />}</>, children: <Mine /> }, { key: 'runs', label: 'Run history', children: <Runs /> }, { key: 'messages', label: 'Messages', children: <Messages /> }, { key: 'ready', label: 'Ready-made', children: <ReadyMade /> }, { key: 'reach', label: 'Destinations and access', children: <Reach /> },
+        { key: 'rules', label: <>Rules{rules && <Count n={rules.length} />}</>, children: <Mine /> }, { key: 'runs', label: 'Run history', children: <Runs /> }, { key: 'messages', label: 'Messages', children: <Messages /> }, { key: 'ready', label: 'Starter rules', children: <ReadyMade /> }, { key: 'reach', label: 'Destinations and access', children: <Reach /> },
       ]} />
     </Page>
   );

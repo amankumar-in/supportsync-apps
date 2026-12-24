@@ -36,7 +36,7 @@ export function SetupClaimBoxes() {
       locale={{ emptyText: <Nothing title={TABS.find(([k]) => k === show)![2]}>{show === 'current' ? 'Every box holds its usual value.' : undefined}</Nothing> }}
       columns={[
         { title: 'Box', key: 'b', render: (_, r) => <span className="bl-needs"><b>{r.box}</b><span className="bl-under">{r.label}</span></span> }, { title: 'Payer', key: 'p', render: (_, r) => r.payer },
-        { title: 'Value', key: 'v', render: (_, r) => <span className="bl-needs">{r.source === 'fixed' ? <span className="bl-code">{r.fixed}</span> : r.source_label}{(kind(r) || r.needed) && <span className="bl-under">{[kind(r), r.needed && 'Needed on every claim'].filter(Boolean).join(', ')}</span>}</span> },
+        { title: 'Value', key: 'v', render: (_, r) => <span className="bl-needs">{r.source === 'fixed' ? <span className="bl-code">{r.fixed}</span> : r.source_label}{(kind(r) || r.needed) && <span className="bl-under">{[kind(r), r.needed && 'Required'].filter(Boolean).join(', ')}</span>}</span> },
         { title: 'Claims', key: 'c', render: (_, r) => <span className="bl-needs">{FORMS[r.claim_type]}<span className="bl-under">{d?.orders.find((o) => o.value === r.payer_order)?.label}</span></span> }, { title: 'In effect', key: 'd', render: (_, r) => <span className="bl-nowrap">{datesOf(dated(r))}</span> },
       ]} />}
     {form && d && <PanelForm<BoxForm> title={row ? `Box ${row.box}, ${row.payer}` : 'Add claim box'} ok="Save" onClose={() => setForm(null)} extra={row && <Button danger type="text" onClick={() => remove(row)}>Remove</Button>}
@@ -51,11 +51,11 @@ export function SetupClaimBoxes() {
             <Form.Item name="box" label="Box" rules={[required('Box')]} extra={box && (box.file ? 'Also sent in the electronic claim.' : 'On paper claims and for the payer’s website. The electronic claim stays as it is.')}><Select placeholder="Select" showSearch={{ optionFilterProp: 'label' }} options={d.boxes.filter((b) => b.type === type).map((b) => ({ value: b.box, label: `${b.box} ${b.label}` }))} onChange={(v: string) => { const ids = d.boxes.find((b) => b.type === type && b.box === v)?.ids ?? []; f.setFieldValue('qualifier', ids.length ? ids[0]!.value : undefined); }} /></Form.Item>
             <Form.Item name="source" label="Value" rules={[required('Value')]}><Select placeholder="Select" options={d.sources} /></Form.Item>
             {source === 'fixed' && <Form.Item name="fixed" label="Text" rules={[required('Text')]}><Input className="bl-code" maxLength={box?.max ?? 80} /></Form.Item>}
-            {box && box.ids.length > 0 && source !== 'nothing' && <Form.Item name="qualifier" label="Kind of number" rules={[required('Kind of number')]}><Select placeholder="Select" options={box.ids} /></Form.Item>}
+            {box && box.ids.length > 0 && source !== 'nothing' && <Form.Item name="qualifier" label="ID type" rules={[required('ID type')]}><Select placeholder="Select" options={box.ids} /></Form.Item>}
             {source !== 'nothing' && <Form.Item name="needed" valuePropName="checked"><Checkbox>Do not send a claim without this value</Checkbox></Form.Item>}
           </>;
         }}</Form.Item>
-        <Form.Item name="payer_order" label="Used for"><Choose label="Used for" options={d.orders} /></Form.Item>
+        <Form.Item name="payer_order" label="Payer order"><Choose label="Payer order" options={d.orders} /></Form.Item>
         <div className="bl-form-row"><Form.Item name="effective_from" label="First day of service" rules={[required('First day of service')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="Last day of service" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
       </>}
     </PanelForm>}

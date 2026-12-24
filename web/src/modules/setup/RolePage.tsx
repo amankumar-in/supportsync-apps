@@ -82,7 +82,7 @@ function Editor({ role, from, newLocks, catalog, roles }: { role: Role | null; f
           <Form.Item label="Record access"><Choose label="Record access" disabled={closed} value={draft.reach} onChange={(reach) => setDraft({ ...draft, reach })} options={catalog.recordAccess.map((r) => ({ value: r.key, label: r.label, note: r.description }))} /></Form.Item>
         </Form>
         <Section title="Record types" className="rl-gap">
-          <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search record types and rights" aria-label="Search record types and rights" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+          <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search record types and permissions" aria-label="Search record types and permissions" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
           {found.length === 0 && <Nothing title="No record types found" />}
           <Folds>{found.map((g) => { const open = g.all.filter((o) => has(`${o.key}.view`)).length; return <Fold key={`${g.key}:${term ? 'found' : ''}`} open={Boolean(term)} title={g.label} summary={open ? `${open} of ${count(g.all.length, 'record type')}` : 'No access'}>
             {!term && !closed && <Form layout="vertical" component="div"><Form.Item label="Whole area"><Select className="rl-level" aria-label={`Whole area: ${g.label}`} placeholder="Differs by record type" value={levelOf(g.all)} options={LEVELS} showSearch={false} onChange={(level: string) => setArea(g.all, level)} /></Form.Item></Form>}

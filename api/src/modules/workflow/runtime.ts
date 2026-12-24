@@ -467,19 +467,19 @@ export class Run {
     // What a step of a restricted case is called stays inside the case: the details open with it.
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
     const lines = [quiet ? named : null, def.description];
-    if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
+    if (def.kind === 'decision' || def.exclusive) lines.push(`Select an outcome on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' or ')}.`);
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
-    if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
+    if (def.evidence?.some((e) => e.required)) lines.push(`Required to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
     const type = def.task?.taskType ?? (def.source.humanSignature ? 'signature_needed' : def.kind === 'decision' ? 'review' : def.kind === 'document' ? 'document_needed' : deadline?.confirmed && deadline.date ? 'deadline' : 'to_do');
     const remindAt = deadline && !deadline.confirmed && deadline.date ? new Date(startOfDayInZone(deadline.date, this.ctx.agency.timezone).getTime() + 9 * 3600_000).toISOString() : null;
     // The case's backup is the task's backup too (TASK-075).
     const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
       const task = await createRecord(this.ctx, 'task', {
-        subject: quiet ? `Do what is due on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
+        subject: quiet ? `Complete a task on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
         ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
@@ -979,7 +979,7 @@ export class Run {
     if (row.task_id) await this.syncTask(row, { assignee_id: userId, owner_id: userId });
     else if (this.needsTask(def)) await this.createTask(row, def);
     await this.log('step_reassigned', stepKey, { from: previous, to: userId, reason }, actorOf(ctx));
-    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'A workflow step was given to you' : `A workflow step was given to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
+    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'Workflow step assigned to you' : `Workflow step assigned to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
   }
 
   async changeDueDate(ctx: Ctx, stepKey: string, dueDate: string | null, reason: string): Promise<void> {

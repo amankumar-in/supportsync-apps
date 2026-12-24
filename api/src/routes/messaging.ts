@@ -43,8 +43,11 @@ import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
 import type { Ctx } from '../lib/context.js';
-import { recordSetupChange } from '../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../platform/setup-history.js';
 import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
+
+// The rules of the inbox in the setup history.
+registerSetupItem({ kind: 'inbox_rule', label: 'Inbox rule', permission: 'setup.customize' });
 
 const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);

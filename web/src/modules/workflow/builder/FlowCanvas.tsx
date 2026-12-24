@@ -37,7 +37,7 @@ const StepBox = memo(function StepBox({ data, selected }: NodeProps<StepNode>) {
       <Handle type="target" position={Position.Left} className="wfb-handle" />
       <div className="wfb-node-title"><Icon name={KIND_ICON[step.kind]} label={KIND_WORDS[step.kind]} /><span className="wfb-node-text">{step.title}</span></div>
       <div className="wfb-node-meta">
-        <span className="wfb-node-role">{role ?? (step.informational ? 'Only shown' : 'Nobody responsible')}</span>
+        <span className="wfb-node-role">{role ?? (step.informational ? 'Only shown' : 'Unassigned')}</span>
         {step.deadline && <Icon name="late" label="Has a deadline" />}
         {flagged && <Icon name="warning" label="Not confirmed" className="wfb-node-flag" />}
         {exits.length > 0 && <Icon name="next" label={`Goes on in another phase: ${exits.join(', ')}`} />}

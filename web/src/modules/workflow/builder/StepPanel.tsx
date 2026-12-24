@@ -143,7 +143,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
         <Form.Item label="Name" required {...bad(!item.label.trim(), 'Name is required.')}><Input maxLength={200} value={item.label} onChange={(e) => update({ ...item, label: e.target.value })} /></Form.Item>
         <Form.Item label="Kind" required><Select value={item.type} onChange={(type) => update({ ...item, type, picklist: type === 'choices' ? item.picklist : undefined })} options={EVIDENCE} /></Form.Item>
         {item.type === 'choices' && <Form.Item label="List" required {...bad(!item.picklist, 'List is required.')}><Select placeholder="List" value={item.picklist} onChange={(picklist: string) => update({ ...item, picklist })} options={(options?.picklists ?? []).map((p) => ({ value: p.key, label: p.label }))} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>}
-        <Checkbox checked={item.required} onChange={(e) => update({ ...item, required: e.target.checked })}>Needed to finish the step</Checkbox>
+        <Checkbox checked={item.required} onChange={(e) => update({ ...item, required: e.target.checked })}>Required to finish the step</Checkbox>
       </div>)} /></Form.Item>
   </>;
 

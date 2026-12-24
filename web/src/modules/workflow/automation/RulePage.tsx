@@ -59,13 +59,13 @@ function Trial({ draft, ruleId, problem }: { draft: Draft; ruleId?: string; prob
         <Button disabled={!record} loading={busy === 'test'} onClick={() => void go('test')}>Run test</Button>
         <p className="au-note au-gap-s">A test changes nothing and sends nothing.</p>
       </Side>
-      <Side title="Records it takes in now"><Button loading={busy === 'list'} onClick={() => void go('list')}>Show records</Button></Side>
+      <Side title="Matching records"><Button loading={busy === 'list'} onClick={() => void go('list')}>Show records</Button></Side>
       {result && <Drawer open size={640} title="Test result" onClose={() => setResult(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setResult(null)}>Close</Button></div>}>
         <Notice of={[!result.conditionsMet && { tone: 'info', title: 'The conditions are not met, so nothing would run' }, Boolean(result.unseen?.length) && { tone: 'info', title: 'Your role hides some values, so the real result can differ', why: result.unseen?.join(', ') }]} />
         {result.conditions.length > 0 && <Section title="Conditions"><ConditionResults object={draft.object} result={result} /></Section>}
         {result.conditionsMet && <Section title="Actions" className="au-gap"><ActionResults steps={result.results} /></Section>}
       </Drawer>}
-      {entries && <Drawer open size={640} title="Records it takes in now" onClose={() => setEntries(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setEntries(null)}>Close</Button></div>}>
+      {entries && <Drawer open size={640} title="Matching records" onClose={() => setEntries(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setEntries(null)}>Close</Button></div>}>
         <p className="wfb-say"><b>{count(entries.total, type?.label.toLowerCase() ?? 'record', type?.plural.toLowerCase())}</b>{entries.more ? ' among the first 1,000' : ''} {entries.total === 1 ? 'meets' : 'meet'} the conditions. {started ? 'The rule runs on them at its next check.' : 'The rule runs on one of them when it starts, not now.'}</p>
         <DataTable<{ id: string; name: string }> opens={{ to: (r) => `/o/${draft.object}/${r.id}` }} rowKey="id" pagination={false} dataSource={entries.records} locale={{ emptyText: <Nothing title={`No ${type?.plural.toLowerCase() ?? 'records'}`} /> }} columns={[{ title: type?.label ?? 'Record', key: 'name', render: (_, r) => <b>{r.name}</b> }]} />
         {entries.hidden > 0 && <p className="au-note au-gap-s">{count(entries.hidden, 'record')} you cannot open {entries.hidden === 1 ? 'is' : 'are'} counted but not listed.</p>}
@@ -99,7 +99,7 @@ function Versions({ rule, versions }: { rule: Rule; versions: RuleVersion[] }) {
         { title: 'Version', key: 'version', width: 110, render: (_, v) => <b>Version {v.version}</b> }, { title: 'State', key: 'state', render: (_, v) => stateOf(v) }, { title: 'Note', key: 'note', width: '36%', render: (_, v) => v.note }, { title: 'Saved by', key: 'by', render: (_, v) => v.created_by ?? 'SupportSync' }, { title: 'Saved', key: 'at', render: (_, v) => formatDateTime(v.created_at) },
       ]} />
       {open && <Drawer open size={640} title={`Version ${open.version}`} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button>{open.version !== rule.version && open.version !== rule.next_version && <Button type="primary" onClick={() => again(open)}>Use this version</Button>}</div>}>
-        <Facts items={[['Name', open.name], open.note && ['Note', open.note], ['Starts', [open.body.trigger, ...(open.body.more ?? [])].map((t) => words.trigger(rule.object, t)).join(', or ')], ['Only if', words.conditions(rule.object, open.body.conditions) || 'Always'], ['Saved', `${formatDateTime(open.created_at)}${open.created_by ? ` by ${open.created_by}` : ''}`]]} />
+        <Facts items={[['Name', open.name], open.note && ['Note', open.note], ['Trigger', [open.body.trigger, ...(open.body.more ?? [])].map((t) => words.trigger(rule.object, t)).join(', or ')], ['Only if', words.conditions(rule.object, open.body.conditions) || 'Always'], ['Saved', `${formatDateTime(open.created_at)}${open.created_by ? ` by ${open.created_by}` : ''}`]]} />
         <Section title="Actions" className="au-gap"><ol className="au-steps">{open.body.actions.map((a, i) => <li key={i}><i aria-hidden>{i + 1}</i><div><b>{words.action(rule.object, a)}</b></div></li>)}</ol></Section>
         {Boolean(open.body.otherwise?.length) && <Section title="Otherwise" className="au-gap"><ol className="au-steps">{open.body.otherwise!.map((a, i) => <li key={i}><i aria-hidden>{i + 1}</i><div><b>{words.action(rule.object, a)}</b></div></li>)}</ol></Section>}
       </Drawer>}
@@ -145,8 +145,8 @@ function Editor({ rule, versions }: { rule?: Rule; versions: RuleVersion[] }) {
       {def && options.data && <>
         <Section title="When"><TriggerForm def={def} value={draft.body.trigger} options={options.data} check={check} conditions={Boolean(cleanConditions(draft.body.conditions))} onChange={(trigger) => put({ trigger })} />
           {CHANGES.includes(draft.body.trigger.type) && <>
-            {(draft.body.more ?? []).map((t, i) => <div key={i} className="au-gap"><TriggerForm def={def} value={t} only={CHANGES} options={options.data!} check={check} conditions={false} onChange={(one) => put({ more: draft.body.more!.map((x, j) => (j === i ? one : x)) })} /><Button type="link" onClick={() => put({ more: draft.body.more!.filter((_, j) => j !== i) })}>Remove start</Button></div>)}
-            {(draft.body.more?.length ?? 0) < 4 && <Button className="ss-gap-top" onClick={() => put({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add another start</Button>}
+            {(draft.body.more ?? []).map((t, i) => <div key={i} className="au-gap"><TriggerForm def={def} value={t} only={CHANGES} options={options.data!} check={check} conditions={false} onChange={(one) => put({ more: draft.body.more!.map((x, j) => (j === i ? one : x)) })} /><Button type="link" onClick={() => put({ more: draft.body.more!.filter((_, j) => j !== i) })}>Remove trigger</Button></div>)}
+            {(draft.body.more?.length ?? 0) < 4 && <Button className="ss-gap-top" onClick={() => put({ more: [...(draft.body.more ?? []), { type: 'record_updated' }] })}>Add trigger</Button>}
           </>}
         </Section>
         {rule && !dirty && <CallAddress rule={rule} />}

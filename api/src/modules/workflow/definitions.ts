@@ -108,7 +108,7 @@ export async function updateDefinition(agencyId: string, id: string, actor: Acto
 }
 async function detailsOf(d: DefinitionRow): Promise<Record<string, string>> {
   const nameIn = async (table: 'o_program' | 'o_payer', id: string | null) => (id ? (await query<{ name: string }>(`select name from ${table} where agency_id = $1 and id = $2`, [d.agency_id, id]))[0]?.name ?? 'No longer exists' : 'Every one');
-  return { Name: d.name, Description: d.description ?? '', Program: await nameIn('o_program', d.program_id), 'Health plan': await nameIn('o_payer', d.payer_id), 'Starts by itself': d.auto_start ? 'Yes' : 'No', Status: d.status === 'archived' ? 'Archived' : 'In use' };
+  return { Name: d.name, Description: d.description ?? '', Program: await nameIn('o_program', d.program_id), 'Health plan': await nameIn('o_payer', d.payer_id), 'Starts automatically': d.auto_start ? 'Yes' : 'No', Status: d.status === 'archived' ? 'Archived' : 'In use' };
 }
 
 /** The draft being edited; created from the published version when there is none. */
