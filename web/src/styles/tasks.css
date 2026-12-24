@@ -66,6 +66,7 @@
 .tk-fields > div { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
 .tk-fields dt { font-size: 13px; color: var(--ant-color-text-secondary); }
 .tk-fields dd { margin: 0; }
+.tk-rests { display: block; color: var(--ant-color-text-secondary); }
 .tk-field.ant-select { min-width: 200px; }
 .tk-checklist { display: grid; gap: 4px; }
 .tk-check-item { display: flex; justify-content: space-between; align-items: center; }

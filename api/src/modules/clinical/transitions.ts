@@ -23,7 +23,7 @@ import { leadFor, startStay } from './tcs.js';
 export const ENDING_TYPES = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
 const STAY_TYPES = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
 
-export interface TemplateTask { subject: string; dueDays: number; priority?: 'normal' | 'high' }
+export interface TemplateTask { subject: string; dueDays: number; priority?: 'normal' | 'high'; /** For a date that is the plan’s or the state’s: what it is and where it comes from. */ label?: string; source?: string }
 /** Follow-up tasks made when a transition is recorded, unless the agency wrote its own for that kind. Due dates count from the day it happened. */
 export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
   custody_release: [{ subject: 'Contact the member after release from custody', dueDays: 2, priority: 'high' }, { subject: 'Check coverage is active again and help with reinstatement if it is not', dueDays: 5 }, { subject: 'Help the member with medicines, appointments and a place to stay', dueDays: 7 }],
@@ -32,7 +32,7 @@ export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
   coverage_loss: [{ subject: 'Confirm the loss of coverage with an eligibility check', dueDays: 2, priority: 'high' }, { subject: 'Help the member with renewal or reinstatement', dueDays: 5, priority: 'high' }],
   moved_away: [{ subject: 'Confirm the member’s new address and county', dueDays: 3, priority: 'high' }, { subject: 'Help the member connect with services where they now live', dueDays: 10 }],
   incarceration: [{ subject: 'Confirm the custody status and the expected release date, from a named source', dueDays: 3, priority: 'high' }],
-  provider_change: [{ subject: 'Confirm with the plan which ECM provider now serves the member', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', dueDays: 7 }],
+  provider_change: [{ subject: 'Confirm with the plan which ECM provider now serves the member', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', dueDays: 7 }, { subject: 'Check the plan has put the requested change of ECM provider in place', dueDays: 30, label: 'Plan’s deadline: change of ECM provider', source: 'State guidance: plans put a requested change of ECM provider in place within 30 days' }],
   death: [{ subject: 'Confirm the death from a named source and record the date', dueDays: 1, priority: 'high' }, { subject: 'Tell the care team, and cancel the member’s future appointments', dueDays: 1, priority: 'high' }],
   other: [{ subject: 'Follow up with the member after the change', dueDays: 3, priority: 'high' }],
 };
@@ -106,7 +106,7 @@ onRecordEvent(async (event) => {
   for (const [index, t] of templateFor(ctx, type).entries()) {
     if (stay && ((type === 'custody_release' && t.subject === RELEASE_CONTACT.subject) || (type === 'incarceration' && index === 0 && t.subject === DEFAULT_TASKS.incarceration![0]!.subject && stay.expected_release_on))) continue;
     const due = addDays(happened, t.dueDays);
-    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
+    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', ...(t.label && t.source ? { deadline: { label: t.label, source: t.source } } : {}), description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));
   }
   // A transition triggers a care plan review. Where the change may end ECM here, a person decides that first.

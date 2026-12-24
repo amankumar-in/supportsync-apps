@@ -57,7 +57,7 @@ export function ClaimPage() {
 type Ask = 'approve' | 'submission' | 'answer' | 'way' | 'edit' | 'status' | 'negative' | 'move' | 'attach' | 'facility' | 'extra' | null;
 
 function ClaimView({ detail }: { detail: ClaimDetail }) {
-  const { claim, lines, facility, submissions, workItems, remittanceLines, related, difference, way, findings, sources, attachments, route_missing } = detail;
+  const { claim, lines, facility, submissions, workItems, remittanceLines, related, difference, way, findings, sources, attachments, route_missing, plan_payment } = detail;
   const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? 'claim'; const tab: Tab = OLD[asked] ?? (TABS.includes(asked as Tab) ? (asked as Tab) : 'claim');
   const go = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === 'claim') n.delete('tab'); else n.set('tab', next); return n; }, { replace: true });
@@ -162,7 +162,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
           ]} /></Side>
           <Side title="Details"><Facts items={[
             ['Goes', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
-            ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
+            ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], plan_payment && ['Plan’s deadline to pay', <span key="pp">{formatDate(plan_payment.mostly_by)} for 9 of 10 clean claims, {formatDate(plan_payment.nearly_all_by)} for 99 of 100</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
             ['Prepared by', label(claim, 'prepared_by', '')], claim.approved_at && ['Approved by', label(claim, 'approved_by', '')], ...(claim.form === '837i' ? [] : extraFacts(claim, pick)), claim.notes && ['Notes', claim.notes], ['Tags', <ClaimTagPicker key="t" claim={claim} />],
           ]} /></Side>
           {others.length > 0 && <Side title="Related claims"><Facts items={others.map((r) => [RELATION[r.relation] ?? kindOf({ frequency: r.frequency, payer_rank: 1 }), <span key={r.id} className="bl-row"><Link to={paths.claim(r.id)}>{r.number}</Link><PickTag list="claim_status" value={r.status} /></span>])} /></Side>}
