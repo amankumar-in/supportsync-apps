@@ -2,7 +2,9 @@
 // sources. The type is checked, the agency's refused types apply, the bytes are scanned, and a repeat name is asked about.
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { appendFile, mkdir, open, stat, unlink } from 'node:fs/promises';
+import { appendFile, mkdir, open, readFile, stat, unlink } from 'node:fs/promises';
+import type { MultipartFile } from '@fastify/multipart';
+import type { FastifyRequest } from 'fastify';
 import path from 'node:path';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -77,8 +79,10 @@ export const PART_BYTES = 4 * 1024 * 1024;
 const partPath = (id: string) => path.join(path.resolve(env.UPLOAD_DIR), 'tmp', `up-${id}`);
 
 export async function startUpload(ctx: Ctx, name: string, size: number, fields: Record<string, string>) {
-  await uploadHome(ctx, fields);
-  if (size > MAX_FILE_BYTES) throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.');
+  // A file on its way to another part of the app (chat, data import, migration) is only held here; that part checks who may add it and how large it may be.
+  const held = fields.purpose === 'transfer';
+  if (!held) await uploadHome(ctx, fields);
+  if (size > (held ? MAX_HELD_BYTES : MAX_FILE_BYTES)) throw badRequest(`This file is larger than ${held ? 512 : 50} MB. Split it or reduce its size, then try again.`);
   if (size < 1) throw badRequest('This file is empty.');
   const [row] = await query<{ id: string }>(`insert into doc_upload (agency_id, user_id, name, size, fields, created_at) values ($1,$2,$3,$4,$5,$6) returning id`, [ctx.agency.id, ctx.user.id, cleanName(name), size, JSON.stringify(fields), now()]);
   await mkdir(path.dirname(partPath(row!.id)), { recursive: true });
@@ -107,6 +111,7 @@ export async function addPart(ctx: Ctx, id: string, offset: number, data: Buffer
 export async function finishUpload(ctx: Ctx, id: string, onDuplicate: string | undefined): Promise<UploadOutcome> {
   const upload = await ownUpload(ctx, id);
   if (upload.received !== upload.size) throw badRequest('The upload is not complete yet.');
+  if (upload.fields.purpose === 'transfer') throw badRequest('This file is not meant for the documents.');
   const hash = createHash('sha256');
   let head: Buffer = Buffer.alloc(0);
   for await (const chunk of createReadStream(partPath(id))) { hash.update(chunk as Buffer); if (head.length < 2048) head = Buffer.concat([head, (chunk as Buffer).subarray(0, 2048 - head.length)]); }
@@ -120,6 +125,20 @@ export async function finishUpload(ctx: Ctx, id: string, onDuplicate: string | u
   const outcome = await storeUpload(ctx, { name: upload.name, received: { tmpPath: partPath(id), sha256, size: upload.size, head, truncated: false } }, { ...upload.fields, on_duplicate: onDuplicate ?? 'ask' });
   await query(`delete from doc_upload where id = $1`, [id]);
   return outcome;
+}
+
+const MAX_HELD_BYTES = 512 * 1024 * 1024;
+export interface Incoming { filename: string; mimetype: string; fields: Record<string, { value?: string } | undefined>; file: { truncated: boolean }; toBuffer: () => Promise<Buffer> }
+/** The file of a request: sent with it, or sent before in parts, so that a dropped connection did not mean starting again (NFR-145). */
+export async function incomingFile(ctx: Ctx, request: FastifyRequest, limit: number, fields: Record<string, string> = {}): Promise<Incoming | undefined> {
+  if (request.isMultipart()) return (await request.file({ limits: { fileSize: limit } })) as MultipartFile as unknown as Incoming | undefined;
+  const id = (request.body as { upload_id?: unknown } | null | undefined)?.upload_id; if (!isUuid(id)) return undefined;
+  const upload = await ownUpload(ctx, id);
+  if (upload.received !== upload.size || upload.fields.purpose !== 'transfer') throw badRequest('The upload is not complete yet.');
+  const sent = request.body as Record<string, unknown>;
+  for (const [key, value] of Object.entries(sent)) if (key !== 'upload_id' && typeof value === 'string') fields[key] = value;
+  const data = await readFile(partPath(id)); await unlink(partPath(id)).catch(() => undefined); await query(`delete from doc_upload where id = $1`, [id]);
+  return { filename: upload.name, mimetype: upload.fields.mime || 'application/octet-stream', fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, { value: v }])), file: { truncated: data.length > limit }, toBuffer: async () => data };
 }
 
 export async function cancelUpload(ctx: Ctx, id: string) {

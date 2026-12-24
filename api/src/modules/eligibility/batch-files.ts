@@ -150,7 +150,7 @@ async function buildAndSend(ctx: Ctx, batch: Row, items: BatchItem[], payerId: s
     const gaps = readiness(partner, '270');
     if (gaps.length) stop = `The connection is not complete. Missing: ${gaps.join('; ')}.`;
     else if (!settings.simulatorAllowed) {
-      const { approvedRoute } = await import('../billing/route-register.js'); const route = await approvedRoute(ctx, payerId, 'eligibility');
+      const { sendingRoute } = await import('../billing/route-register.js'); const route = await sendingRoute(ctx, payerId, 'eligibility');
       if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) stop = 'No approved electronic eligibility route is on file for this payer. Complete it under Billing setup, Routes.';
     }
   }

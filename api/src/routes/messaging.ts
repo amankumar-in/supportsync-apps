@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { incomingFile } from '../modules/documents/uploads.js';
 import { markTaken, REPEATED, takenBefore } from '../modules/integrations/repeated-calls.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { settingWords } from '../lib/words.js';
@@ -442,7 +443,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.post('/api/messaging/files', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();
-    const file = await request.file();
+    const file = await incomingFile(ctx, request, 25 * 1024 * 1024);
     if (!file) throw badRequest('Choose a file.');
     if (refusedFile(file.filename)) throw badRequest('This kind of file cannot be shared.');
     const data = await file.toBuffer();

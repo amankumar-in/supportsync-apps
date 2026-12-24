@@ -31,7 +31,7 @@ export function RoutesTab() {
 export function SentTab() {
   const go = useNavigate(); const q = useQuery({ queryKey: ['sent-items'], queryFn: () => act<{ items: Sent[] }>('list_sent_items', {}) });
   if (q.error) return failedTo(q.error);
-  return <DataTable<Sent> rowKey="id" loading={q.isLoading} dataSource={q.data?.items ?? []} opens={{ run: (r) => void go(r.link) }} cards={['Receiver', 'Status', 'Time']} locale={{ emptyText: 'Nothing sent' }}
+  return <DataTable<Sent> rowKey="id" loading={q.isLoading} dataSource={q.data?.items ?? []} opens={{ run: (r) => void go(r.link) }} cards={['Receiver', 'Status', 'Time']} locale={{ emptyText: 'No sent items' }}
     columns={[{ title: 'Item', key: 'item', render: (_, r) => <><b>{r.kind} {r.number}</b></> }, { title: 'Receiver', dataIndex: 'receiver' }, { title: 'By', dataIndex: 'way' }, { title: 'Status', key: 'status', width: 130, render: (_, r) => <Status tone={TONE[r.status] ?? 'none'}>{r.status_label}</Status> }, { title: 'Time', dataIndex: 'at', width: 190, render: (v: string | null) => (v ? formatDateTime(v) : '') }]} />;
 }
 

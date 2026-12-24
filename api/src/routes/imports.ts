@@ -9,13 +9,14 @@ import { assertClean, sha256Of } from '../modules/documents/storage.js';
 import { writeCsv, writeXlsx } from '../modules/exchange/table.js';
 import { picklistOptions } from '../platform/engine.js';
 import '../modules/imports/actions.js';
+import { incomingFile } from '../modules/documents/uploads.js';
 import { assertMayImport, loadBatch, startBatch, startImportJobs, tableFromFile, type Row } from '../modules/imports/service.js';
 
 const guard = (v: string) => (/^[=+\-@\t]/.test(v) ? `'${v}` : v); // A spreadsheet program must never run a cell as a formula.
 export async function importRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string }; Querystring: { sheet?: string } }>('/api/imports/upload/:object', async (request, reply) => {
     const ctx = await requireMember(request); await assertMayImport(ctx, request.params.object);
-    const file = await request.file(); if (!file) throw badRequest('File is required.'); const data = await file.toBuffer(); if (file.file.truncated) throw badRequest('The file is larger than 50 MB.'); await assertClean(data);
+    const file = await incomingFile(ctx, request, 50 * 1024 * 1024); if (!file) throw badRequest('File is required.'); const data = await file.toBuffer(); if (file.file.truncated) throw badRequest('The file is larger than 50 MB.'); await assertClean(data);
     const table = await tableFromFile(data, file.filename, request.query.sheet); const b = await startBatch(ctx, { object: request.params.object, fileName: file.filename, table, sha256: sha256Of(data) });
     return reply.code(201).send({ import_id: b.id, sheets: table.sheetNames ?? [], sheet: table.sheet ?? null });
   });

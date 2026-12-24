@@ -1,4 +1,5 @@
 // The first step of an import: the record type and the file, or rows pasted from a spreadsheet.
+import { handOver } from '../documents/api';
 import { Alert, Button, Form, Input, Modal, Segmented, Select, Upload } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -11,7 +12,7 @@ import { Icon } from '../../ui/Icon';
 export function StartImport({ object: fixed, types, onClose }: { object?: string; types?: Array<{ key: string; plural: string }>; onClose: () => void }) {
   const navigate = useNavigate(); const [object, setObject] = useState<string | undefined>(fixed); const [how, setHow] = useState<'file' | 'paste'>('file'); const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const start = async (work: () => Promise<{ import_id: string }>) => { setBusy(true); setError(null); try { const r = await work(); onClose(); navigate(importPath(r.import_id)); } catch (e) { setError(errorText(e)); setBusy(false); } };
-  const upload = (file: File) => { const body = new FormData(); body.append('file', file); void start(() => api(`/api/imports/upload/${object}`, { method: 'POST', body })); };
+  const upload = (file: File) => { void start(async () => api(`/api/imports/upload/${object}`, { json: { upload_id: await handOver(file) } })); };
   const name = types?.find((t) => t.key === object)?.plural;
   return (
     <Modal open title={fixed && name ? `Import ${name.toLowerCase()}` : 'New import'} onCancel={onClose} width={560} destroyOnHidden

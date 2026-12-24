@@ -1,6 +1,6 @@
 // The limits of community health worker, doula and asthma services (src/modules/benefits/rules.ts). Fictional facts.
 import { describe, expect, it } from 'vitest';
-import { chwYear, limitsFor, type Benefit, type Evidence, type Facts, type Service } from '../../src/modules/benefits/rules.js';
+import { CHW, chwYear, DOULA, ASTHMA, limitsFor, type Benefit, type Evidence, type Facts, type Service } from '../../src/modules/benefits/rules.js';
 
 let n = 0;
 const svc = (on: string, code: string, x: Partial<Service> = {}): Service => ({ id: `s${++n}`, number: `CHG-${String(n).padStart(6, '0')}`, on, code, units: 1, minutes: 30, amount: 0, staff_id: 'a', supervisor_id: 'sup', pregnancy_id: null, group_size: null, address: null, ...x });
@@ -61,5 +61,13 @@ describe('asthma services', () => {
   });
   it('holds a fifth unit of education in a day and a third day in a year', () => {
     expect(codes('asthma', svc('2026-05-01', '98960', { units: 5 }))).toEqual(['asthma_day']); expect(codes('asthma', svc('2026-05-01', '98960'), [svc('2026-01-01', '98960'), svc('2026-02-01', '98961')])).toEqual(['asthma_occasions']); expect(codes('asthma', svc('2027-05-01', '98960'), [svc('2026-01-01', '98960'), svc('2026-02-01', '98961')])).toEqual([]);
+  });
+});
+
+describe('numbers that change over time', () => {
+  it('follows the numbers it is given in place of the built-in ones', () => {
+    const numbers = { chw: { ...CHW, dayUnits: 2 }, doula: DOULA, asthma: ASTHMA };
+    expect(codes('chw', svc('2026-03-01', '98960', { units: 3 }))).toEqual([]);
+    expect(codes('chw', svc('2026-03-01', '98960', { units: 3 }), [], { numbers })).toEqual(['chw_day']);
   });
 });

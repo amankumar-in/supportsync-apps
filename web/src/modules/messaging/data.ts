@@ -1,4 +1,5 @@
 // Shapes and small helpers shared by the communication screens.
+import { handOver } from '../documents/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import type { JSONContent } from '@tiptap/core';
@@ -153,11 +154,7 @@ export function smsCount(text: string): { length: number; segments: number; wide
 }
 
 export async function uploadFile(file: File, scope: 'conversation' | 'chat', recordId?: string | null): Promise<Attachment> {
-  const form = new FormData();
-  form.append('scope', scope);
-  if (recordId) form.append('recordId', recordId);
-  form.append('file', file);
-  return api<Attachment>('/api/messaging/files', { method: 'POST', body: form });
+  return api<Attachment>('/api/messaging/files', { json: { upload_id: await handOver(file), scope, ...(recordId ? { recordId } : {}) } });
 }
 
 /** One refusal at a time: the server puts first what stops everything, then what the person can put right. The next one shows when this one is solved; the preview lists every rule. */
