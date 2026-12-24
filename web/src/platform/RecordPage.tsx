@@ -28,6 +28,7 @@ import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
 import { isFilled, RecordDetails } from './RecordDetails';
 import { RecordForm } from './RecordForm';
+import { OrRestricted } from '../modules/security/RestrictedRecords';
 
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
@@ -66,6 +67,7 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   // Incoming referrals open on the referral page (research CM-S04).
   if ((props.object ?? params.object) === 'county_authorization' && params.id) return <Navigate to={`/county-referrals/${params.id}`} replace />;
   if ((props.object ?? params.object) === 'referral' && params.id) return <Navigate to={`/referrals/${params.id}`} replace />;
+  if ((props.object ?? params.object) === 'referral_out' && params.id) return <Navigate to={`/referrals-out/${params.id}`} replace />;
   // A document opens in the Documents workspace, on its details.
   if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
   // A plan form opens on the form itself.
@@ -109,17 +111,17 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   if (error || !record) {
     const status = error instanceof ApiError ? error.status : 500;
     return (
-      <Result
+      <OrRestricted object={object} id={id} status={error}><Result
         status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
         title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
         subTitle={status === 404 ? MAY_BE_DELETED : status === 403 ? askAdmin : error instanceof Error ? error.message : undefined}
         extra={<>{status !== 403 && status !== 404 && <Button type="primary" onClick={() => void refetch()}>Try again</Button>}<Link to={listPath(def)}><Button type={status === 403 || status === 404 ? 'primary' : 'default'}>Back to {def.plural.toLowerCase()}</Button></Link></>}
-      />
+      /></OrRestricted>
     );
   }
 
   const canEdit = can(`${object}.edit`) && !def.addOnly;
-  const canDelete = can(`${object}.delete`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,

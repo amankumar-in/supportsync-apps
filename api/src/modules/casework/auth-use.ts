@@ -1,10 +1,11 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { titleFor } from '../scheduling/access.js';
 import { isEcmSql } from './program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -62,7 +63,7 @@ export async function authUse(ctx: Ctx, id: string) {
   const [others, services, visits, flags] = await Promise.all([
     query<{ id: string; number: string; status: string; start: string | null; end: string | null; type: string | null; service_code: string | null }>(`select id, number, status, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", type, service_code from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null`, [ctx.agency.id, a.member_id, a.payer_id, id]),
     seesCharges ? query<{ id: string; number: string; on: string; units: number; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, status from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' order by service_date desc limit 200`, [ctx.agency.id, id]) : [],
-    query<{ id: string; at: string; title: string; status: string }>(`select id, start_at as at, title, status from o_calendar_event where agency_id = $1 and authorization_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'no_show') order by start_at limit 100`, [ctx.agency.id, id, now()]),
+    openTags('billing', () => query<{ id: string; at: string; title: string; status: string; kind: string; member_id: string | null; sensitive_tags: string[] | null }>(`select id, start_at as at, title, status, kind, member_id, sensitive_tags from o_calendar_event where agency_id = $1 and authorization_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'no_show') order by start_at limit 100`, [ctx.agency.id, id, now()])),
     couldCover(ctx, a),
   ]);
   const sameKind = others.filter((o) => ['approved', 'partial'].includes(o.status) && (o.type === 'outreach') === (a.type === 'outreach')); const isApproved = ['approved', 'partial'].includes(String(a.status));
@@ -73,7 +74,7 @@ export async function authUse(ctx: Ctx, id: string) {
   return {
     id, state, units: { approved, used, booked, left: approved === null ? null : Math.max(0, approved - used - (booked ?? 0)), type: a.unit_type ?? null }, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) : null, runs_out: runsOut(approved, used, start, today),
     overlaps: overlaps.map((o) => ({ id: o.id, number: o.number })), number_warning: a.plan_reference ? numberWarning(payer?.name ?? '', String(a.type ?? ''), String(a.plan_reference)) : null, coverage_ended_on: day(a.coverage_ended_on),
-    services, visits, flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
+    services, visits: visits.map((v) => ({ id: v.id, at: v.at, title: titleFor(v), status: v.status })), flags: isApproved ? flags : [], ecm: a.episode_id ? (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and ${isEcmSql('p')}`, [a.episode_id])).length > 0 : false, limits: { day: num(a.max_per_day), week: num(a.max_per_week), month: num(a.max_per_month), amount: num(a.amount_authorized) }, may_edit: ctx.can('authorization.edit'), can_link: ctx.can('authorization.edit'),
   };
 }
 

@@ -10,7 +10,7 @@ import { completedListeners, declinedListeners } from './sign-events.js';
 export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
-import { enterAgency, inAgency } from '../../db/scope.js';
+import { openTags, enterAgency, enterTagsBy, inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
@@ -153,7 +153,7 @@ export async function queueMessage(agencyId: string, signer: SignerRow, subject:
   if (signer.kind === 'member' || signer.kind === 'helper') {
     const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
     if (!to) return { sent: false, reasons: [`${signer.name} is not on the member’s record.`] };
-    const reach = signer.kind === 'member' && signer.member_id && (await query(`select 1 from o_signature_request where id = $1 and agency_id = $2 and (payload->>'own_part2')::boolean`, [requestId, agencyId])).length ? await (await import('../consents/send.js')).ownContact(agencyId, signer.member_id) : null;
+    const reach = signer.kind === 'member' && signer.member_id && (await query(`select 1 from o_signature_request where id = $1 and agency_id = $2 and (keys->>'own_part2')::boolean`, [requestId, agencyId])).length ? await (await import('../consents/send.js')).ownContact(agencyId, signer.member_id) : null;
     if (reach?.problem) return { sent: false, reasons: [reach.problem] };
     const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, subject, about, urgent });
     // Quiet hours only delay a message; they are not why it cannot go.
@@ -349,13 +349,15 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     expires_at: new Date(now().getTime() + settings.signing_expiry_days * 86400_000).toISOString(), remind_every_days: settings.reminder_days,
     first_reminder_days: settings.first_reminder_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: false, parts,
     require_explanation: false, explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal), category: template?.category ?? document.category ?? 'consent',
-    source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null,
+    source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null, keys: input.payload ? Object.fromEntries(REQUEST_KEYS.flatMap((k) => (input.payload![k] === undefined || input.payload![k] === null ? [] : [[k, input.payload![k]]]))) : null,
   }), { system: true })) as RequestRow;
   await record(ctx.agency.id, request.id, null, 'created', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, template_id: template?.id ?? null, template_version: template?.version ?? null });
   if (input.signers?.length) await saveSetup(ctx, request.id, { signers: input.signers });
   return getRequest(ctx, request.id);
 }
 
+/** What work looks for inside the payload, kept readable beside it. The rest of the payload holds words. */
+const REQUEST_KEYS = ['kind', 'form_key', 'packet', 'packet_position', 'revokes', 'own_part2', 'self_link'];
 export interface SetupInput {
   title?: string; order_mode?: 'sequential' | 'parallel'; identity_check?: 'none' | 'dob_phone' | 'code'; message?: string | null; expires_at?: string | null; remind_every_days?: number | null;
   require_explanation?: boolean; verbal_allowed?: boolean; category?: string | null; signers?: SignerInput[]; fields?: FieldInput[]; first_reminder_days?: number | null; expiry_warning_days?: number | null; may_pass_on?: boolean;
@@ -795,7 +797,11 @@ export async function inbox(ctx: Ctx) {
     }
     return rows;
   };
-  return { mine: await turnsFor(mine), waiting: await turnsFor(waiting), drafts, completed: done, closed };
+  // A request of a restricted case that this person sent or must sign, and did not open: its place in the list and its number, nothing else.
+  const shut = (await openTags('follow-up', () => query<Record<string, unknown> & { id: string; to_sign: boolean }>(`select r.id, r.number, r.status, r.progress, r.sent_at, r.expires_at, r.owner_id, exists (select 1 from sig_signer s where s.request_id = r.id and s.kind = 'staff' and s.user_id = $2 and s.status <> 'signed') as to_sign
+      from o_signature_request r where r.agency_id = $1 and r.deleted_at is null and r.sensitive_tags is not null and r.status in ${open} and (r.created_by = $2 or r.owner_id = $2 or exists (select 1 from sig_signer s where s.request_id = r.id and s.kind = 'staff' and s.user_id = $2 and s.status <> 'signed')) order by r.sent_at limit 100`, [ctx.agency.id, ctx.user.id])))
+    .filter((r) => ![...mine, ...waiting].some((x) => x.id === r.id)).map(({ to_sign, ...r }) => ({ to_sign, row: { ...r, title: 'Restricted signature request', member_id: null, member_name: null, consent_basis: null, waiting_on: [], signers: [], my_turn: false } }));
+  return { mine: [...await turnsFor(mine), ...shut.filter((x) => x.to_sign).map((x) => x.row)], waiting: [...await turnsFor(waiting), ...shut.map((x) => x.row)], drafts, completed: done, closed };
 }
 
 /** Checks the trail and the files behind a request: the chain is unbroken and each stored file still matches its fingerprint. */
@@ -842,7 +848,7 @@ async function session(token: string): Promise<Session> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
   const [signer] = await query<SignerRow>(`select * from sig_signer where token_hash = $1`, [hashToken(token)]);
   if (!signer) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
-  enterAgency(signer.agency_id);
+  enterAgency(signer.agency_id); enterTagsBy('own link');
   const [request] = await query<RequestRow>(`select * from o_signature_request where id = $1 and agency_id = $2 and deleted_at is null`, [signer.request_id, signer.agency_id]);
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [signer.agency_id]);
   if (!request || !agency) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
@@ -1132,12 +1138,12 @@ export async function publicSign(token: string, input: SignInput & { language?: 
 // ---------- Several documents at once ----------
 
 interface Packet { packet?: string; packet_position?: number }
-const packetOpen = (agencyId: string, packet: string) => query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and payload->>'packet' = $2 and status in ('sent','viewed','partly_signed') order by (payload->>'packet_position')::int`, [agencyId, packet]);
+const packetOpen = (agencyId: string, packet: string) => query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and keys->>'packet' = $2 and status in ('sent','viewed','partly_signed') order by (keys->>'packet_position')::int`, [agencyId, packet]);
 /** "Document 2 of 4" for documents sent together. */
 async function packetPlace(request: RequestRow): Promise<{ position: number; of: number } | null> {
   const packet = (request.payload as Packet | null)?.packet;
   if (!packet) return null;
-  const all = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and payload->>'packet' = $2 and status <> 'voided' order by (payload->>'packet_position')::int`, [request.agency_id, packet]);
+  const all = await query<{ id: string }>(`select id from o_signature_request where agency_id = $1 and deleted_at is null and keys->>'packet' = $2 and status <> 'voided' order by (keys->>'packet_position')::int`, [request.agency_id, packet]);
   return all.length > 1 ? { position: all.findIndex((r) => r.id === request.id) + 1, of: all.length } : null;
 }
 /** The same person's next document from the same packet: a new private link, given only to the session that just finished one. */
@@ -1169,7 +1175,7 @@ export async function publicAsk(token: string, ask: 'paper' | 'call', language: 
   if (first) await record(agency.id, request.id, signer.id, ask === 'paper' ? 'paper_requested' : 'call_requested', { language, ip });
   const manager = request.member_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [request.member_id, agency.id]))[0]?.care_manager_id : null;
   await createTask(ctx, {
-    subject: ask === 'paper' ? `Give a paper copy to sign: ${request.number}` : `Call the signer about ${request.number}`, type: ask === 'paper' ? 'signature_needed' : 'call', due_date: todayIn(agency.timezone), assignee_id: manager ?? (request.owner_id as string | null) ?? null,
+    subject: ask === 'paper' ? `Give a paper copy to sign: ${request.number}` : `Call the signer about ${request.number}`, type: ask === 'paper' ? 'signature_needed' : 'call', due_date: todayIn(agency.timezone), assignee_id: ((request as { sensitive_tags?: unknown }).sensitive_tags ? (request.owner_id as string | null) : null) ?? manager ?? (request.owner_id as string | null) ?? null,
     member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_${ask}:${request.id}`,
     description: `${signer.kind === 'member' ? 'The member' : signer.name} asked ${ask === 'paper' ? 'to sign on paper. Print the document, then record the paper signature on the request' : 'for a call before signing'}.${language === 'es' ? ' They are reading in Spanish.' : ''}`,
   });

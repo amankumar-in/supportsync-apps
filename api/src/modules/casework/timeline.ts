@@ -12,7 +12,9 @@ import { changeLines, lineWords, type ChangeLine } from '../../platform/readable
 import { getObject } from '../../platform/registry.js';
 
 const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreach_attempt', 'calendar_event', 'note', 'form_response', 'care_plan', 'task', 'authorization', 'document', 'consent', 'disclosure',
-  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item', 'plan_form'];
+  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item', 'plan_form',
+  // Each keeps its own circle of readers: the same row filter as its list, so a person without the right sees nothing of it (MEMB-213).
+  'grievance', 'clinical_order', 'med_order'];
 
 export interface TimelineFilters { before?: string | null; limit?: number; objects?: string[]; episodeId?: string | null; from?: string | null; to?: string | null; staff?: string | null; q?: string | null }
 
@@ -53,7 +55,7 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-  const top = rows.slice(0, limit); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
+  const top = rows.slice(0, limit); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, record_id: r.record_id, changes: r.summary || r.action !== 'update' ? null : changesFor(ctx, types.get(r.obj), r.changes) })));
   const entries: TimelineEntry[] = top.map((r, i) => ({
     id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name, source: sourceOf(r.user_agent),
   }));

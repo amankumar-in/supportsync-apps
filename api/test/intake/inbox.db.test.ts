@@ -70,6 +70,8 @@ describe.skipIf(!url)('referral inbox', () => {
     const row = page.rows.find((x) => x.id === r.id)!;
     expect(row).toMatchObject({ name: 'Nora Zztestvega', age_hours: 3 });
     expect(row.missing).toBeGreaterThan(0);
+    // The product itself asks for what is missing, naming who must supply it; it fills nothing in (MEMB-087).
+    await expect.poll(async () => (await db.query<{ description: string }>(`select description from o_task where referral_id = $1 and source_key = $2 and status = 'open'`, [r.id, `referral:${r.id}:missing`]))[0]?.description ?? '').toMatch(/^Ask .+ for: .*medi-cal/i);
     expect(page.counts.mine).toBeGreaterThanOrEqual(1);
     // A referral time in the future (a fast clock on someone's computer) is taken as now.
     const future = await hospitalReferral({ person_first_name: 'Tia', received_at: '2027-03-02T18:00:00Z' });
@@ -93,7 +95,7 @@ describe.skipIf(!url)('referral inbox', () => {
 
     await intake.requestInformation(intakeUser, r.id, { what: 'Medi-Cal ID and preferred language', dueDate: '2027-03-03' });
     expect((await engine.getRecord(intakeUser, 'referral', r.id)).status).toBe('waiting');
-    const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where referral_id = $1`, [r.id]);
+    const [task] = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where referral_id = $1 and status = 'open'`, [r.id]);
     expect(task).toMatchObject({ assignee_id: intakeUser.user.id });
     expect(task!.subject).toMatch(/Medi-Cal ID/);
 
@@ -118,6 +120,16 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(String(made.phone)).toMatch(/8055550170/);
     expect(await db.query(`select member_number_text from o_coverage where member_id = $1 and payer_id = $2`, [accepted.member_id, payer.id])).toEqual([{ member_number_text: '91234567Z' }]);
     expect((await intake.inbox(intakeUser, { view: 'decided' })).rows.map((x) => x.id)).toContain(r.id);
+  });
+
+  it('asks the supervisor instead of opening ECM beside Complex Care Management', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Cy', person_last_name: 'Zztestccm', person_phone: '8055550111', person_dob: '1970-01-01', person_cin: '95555556C', person_language: 'english', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550199' });
+    const ccm = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST Complex Care', type: 'ccm' }, { system: true });
+    await intake.linkMember(intakeUser, r.id, { create: true });
+    const member = String((await engine.getRecord(intakeUser, 'referral', r.id)).member_id);
+    await engine.createRecord(intakeUser, 'episode', { member_id: member, program_id: ccm.id, stage: 'enrolled', care_manager_id: supervisorId }, { system: true, incomplete: true });
+    await expect(intake.accept(intakeUser, r.id, { otherProgram: 'no' })).rejects.toThrow(/supervisor was asked/);
+    expect(await db.query(`select type from o_review_item where record_id = $1`, [r.id])).toHaveLength(1);
   });
 
   it('asks who consents before a child’s referral becomes a case', async () => {
@@ -186,6 +198,8 @@ describe.skipIf(!url)('referral inbox', () => {
   it('keeps a full program’s referrals in line by priority, and records why one is not taken on', async () => {
     const one = await hospitalReferral({ person_first_name: 'Uma', person_last_name: 'Zztestone' });
     const two = await hospitalReferral({ person_first_name: 'Vic', person_last_name: 'Zztesttwo' });
+    await expect(act('set_referral_waitlist', { referral_id: one.id, priority: 10, reason: 'No place yet' })).rejects.toThrow(/keeps no waitlist/);
+    await db.query(`update o_program set keeps_waitlist = true where id = $1`, [program.id]);
     await act('set_referral_waitlist', { referral_id: one.id, priority: 10, reason: 'No place yet' });
     await act('set_referral_waitlist', { referral_id: two.id, priority: 90, reason: 'No place yet' });
     const places = await intake.waitlistPositions(intakeUser.agency.id);

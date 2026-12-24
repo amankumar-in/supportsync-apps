@@ -94,6 +94,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
     await (await import('../../consents/forms.js')).ensureStarterConsentForms(id);
+    await (await import('../../resources/needs.js')).ensureNeeds(id);
     const { seedWorkflowDefaults } = await import('../../workflow/seed.js');
     // A test copy starts with the setup of its agency, and nothing beside it.
     if (!input.copyOf) await seedWorkflowDefaults(id);
@@ -167,7 +168,7 @@ export async function resetDemo(agencyId: string, confirmName: string, operator:
   await consoleAudit(operator, { action: 'tenant.reset', area: 'tenants', agencyId, summary: `The fictional records of "${agency.name}" were reset${left?.stuck ? ` (${left.stuck} tables kept rows)` : ''}.`, agencySummary: 'SupportSync reset the fictional records.' });
 }
 
-const AGREEMENT_WORDS: Record<keyof Agreements, string> = { baaSignedOn: 'date of the business associate agreement', baaExhibits: 'exhibits of the business associate agreement', servicesReference: 'services agreement', servicesSignedOn: 'date of the services agreement', part2Reference: 'Part 2 clause', part2SignedOn: 'date of the Part 2 clause' };
+const AGREEMENT_WORDS: Record<keyof Agreements, string> = { baaSignedOn: 'date of the business associate agreement', baaExhibits: 'exhibits of the business associate agreement', servicesReference: 'services agreement', servicesSignedOn: 'date of the services agreement', part2Reference: 'Part 2 clause', part2SignedOn: 'date of the Part 2 clause', textVendorSignedOn: 'date of the texting vendor agreement', textRegisteredOn: 'date the texting number was registered', textReviewedOn: 'date of the legal review of texting', emailVendorSignedOn: 'date of the email vendor agreement' };
 export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
@@ -197,7 +198,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   const clean = (v: string | null | undefined) => v?.trim() || null; const agreed = { ...info.agreements, ...Object.fromEntries(Object.entries(patch.agreements ?? {}).map(([k, v]) => [k, clean(v)])) } as Agreements;
   const changed = (Object.keys(AGREEMENT_WORDS) as Array<keyof Agreements>).filter((k) => agreed[k] !== info.agreements[k]);
   for (const [ref, on] of [['servicesReference', 'servicesSignedOn'], ['part2Reference', 'part2SignedOn']] as const) if (changed.some((k) => k === ref || k === on) && Boolean(agreed[ref]) !== Boolean(agreed[on])) throw fieldError(agreed[ref] ? on : ref, agreed[ref] ? 'Date signed is required.' : 'Reference is required.');
-  for (const k of ['baaSignedOn', 'servicesSignedOn', 'part2SignedOn'] as const) if (changed.includes(k) && agreed[k] && agreed[k]! > dayIn(agency.timezone, now())) throw fieldError(k, 'Date signed cannot be in the future.');
+  for (const k of ['baaSignedOn', 'servicesSignedOn', 'part2SignedOn', 'textVendorSignedOn', 'textRegisteredOn', 'textReviewedOn', 'emailVendorSignedOn'] as const) if (changed.includes(k) && agreed[k] && agreed[k]! > dayIn(agency.timezone, now())) throw fieldError(k, 'Date signed cannot be in the future.');
   if (changed.some((k) => info.agreements[k] && !agreed[k]) && !reason) throw badRequest('Reason is required to remove an agreement.');
   for (const k of changed) said.push(`${AGREEMENT_WORDS[k]} ${agreed[k] ? `set to ${k.endsWith('On') ? usDay(agreed[k]!) : agreed[k]}` : 'removed'}`);
   if (!said.length) return;

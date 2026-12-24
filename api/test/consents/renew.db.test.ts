@@ -12,7 +12,7 @@ describe.skipIf(!url)('a sharing form that is about to end', () => {
     const [c] = await db.query(`insert into o_consent (agency_id, number, member_id, type, criteria, signed_on, expires_on, method, determined_by, created_at, updated_at) values ($1,$2,$3,'ascmi_ab133','{"managed_care":true,"bh_services":false,"ji_prerelease":false}',$4,$5,'written',$6,now(),now()) returning id`, [agencyId, `ZZ-${n}`, m.id, dates.addDays(today, days - 365), dates.addDays(today, days), userId]);
     return { member: m.id as string, consent: c.id as string };
   };
-  const made = (member: string) => db.query(`select r.payload->>'renews' as renews, r.status from o_signature_request r where r.member_id = $1`, [member]);
+  const made = (member: string) => db.query(`select r.keys->>'renews' as renews, r.status from o_signature_request r where r.member_id = $1`, [member]);
 
   beforeAll(async () => {
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); await import('../../src/routes/index.js');

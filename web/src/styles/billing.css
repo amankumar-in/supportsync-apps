@@ -149,28 +149,16 @@
 .bl-fac-provider { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .bl-link-flat.ant-btn { padding-inline: 0; }
 
-.bl-close { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }
-.bl-close-months { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 70vh; overflow: auto; }
-.bl-close-months button { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
-.bl-close-months button:hover { background: var(--ant-color-fill-tertiary); }
-.bl-close-months .is-picked { background: var(--ant-color-primary-bg); font-weight: 600; }
-.bl-close-months .ant-tag { margin: 0; }
-.bl-close-ok { color: var(--ant-color-success); }
-.bl-close-open { color: var(--ant-color-warning); }
-.bl-close-totals { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
-.bl-close-totals dt { color: var(--ant-color-text-secondary); font-size: 13px; }
-.bl-close-totals dd { margin: 0; }
-.bl-close-accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 .bl-plain { margin: 0; padding-inline-start: 18px; }
 .bl-slip { display: none; }
-@media (max-width: 767px) { .bl-close { grid-template-columns: minmax(0, 1fr); } .bl-close-months { display: flex; overflow-x: auto; } .bl-close-months button { white-space: nowrap; } .bl-close-accounts { grid-template-columns: minmax(0, 1fr); } }
 @media print { body:has(.bl-slip) * { visibility: hidden; } .bl-slip, .bl-slip * { visibility: visible !important; } .bl-slip { display: block; position: fixed; inset: 0; padding: 24px; background: #fff; color: #000; } .bl-slip table { width: 100%; border-collapse: collapse; } .bl-slip th, .bl-slip td { padding: 6px 8px; border-bottom: 1px solid #999; text-align: start; } .bl-slip td:last-child, .bl-slip th:last-child { text-align: end; } .bl-slip tfoot td { font-weight: 600; } }
 
+.bl-month-name { min-width: 180px; white-space: normal; }
+.bl-month-item { display: grid; gap: 2px; white-space: normal; max-width: 420px; }
 .bl-extra-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
 .bl-extra-wide { grid-column: 1 / -1; }
 @media (max-width: 767px) { .bl-extra-form { grid-template-columns: minmax(0, 1fr); } }
 
-.bl-close-item { display: flex; align-items: baseline; gap: 8px; }
 
 .bl-code-option { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -401,3 +389,7 @@ td .bl-needs { min-width: 16rem; }
   .bl-tpl-line { padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-border-secondary); }
   .bl-missing { max-width: none; }
 }
+
+/* Naming a second person, inside a notice. */
+.bl-second { display: grid; gap: var(--ant-margin-xs); }
+.bl-second .bl-row > .ant-select { flex: 0 1 auto; min-width: min(100%, 50%); }

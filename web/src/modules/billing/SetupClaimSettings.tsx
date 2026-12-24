@@ -8,12 +8,13 @@ import { useMeta } from '../../lib/meta';
 import { PicklistInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Status } from '../../ui/Page';
+import { Status, Notice } from '../../ui/Page';
 import { billingPost, saveSettings, useReference, useSettings } from './data';
 import { FacilityDefaults } from './facilityShared';
 import { useDone } from './memberShared';
 import { facilityFacts } from './SetupContractTerms';
 import { EditableFacts, None, PanelForm, SetupPage, yes } from './setupShared';
+import { useSecondPerson } from './SecondPerson';
 import { count, errorText, Loaded, money, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import type { BillingSettings, SinglePersonException } from './types';
 
@@ -68,7 +69,7 @@ function GroupPanel({ group, saved, onClose }: { group: Group; saved: BillingSet
 }
 
 function SinglePerson({ exception, canEdit }: { exception: SinglePersonException; canEdit: boolean }) {
-  const { meta, can } = useMeta(); const { message } = App.useApp(); const done = useDone(); const [asking, setAsking] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const e = exception ?? { status: 'off' };
+  const { meta, can } = useMeta(); const { message } = App.useApp(); const done = useDone(); const [asking, setAsking] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const e = exception ?? { status: 'off' }; const nobody = useSecondPerson('exception', canEdit && (e.status === 'off' || (e.status === 'requested' && e.requestedBy === meta.user.id)));
   const run = async (path: string, said: string) => { setBusy(true); try { await done(billingPost(path, {}), said); } catch (x) { message.error(errorText(x)); } finally { setBusy(false); } }; const by = (who?: string | null) => who ?? 'someone';
   return (
     <span className="bl-needs">
@@ -79,7 +80,7 @@ function SinglePerson({ exception, canEdit }: { exception: SinglePersonException
         {canEdit && e.status === 'on' && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Exception turned off')}>Turn off</Button>}
       </span>
       <span className="bl-under">{e.status === 'off' ? 'Write-offs, refunds, returned overpayments, setup changes and reopening a month need two people.' : `Asked by ${by(e.requestedByName)}, ${e.status === 'on' ? `approved by ${by(e.approvedByName)}, ${formatDateTime(e.approvedAt)}` : formatDateTime(e.requestedAt)}. ${e.reason ?? ''}`}</span>
-      <ReasonModal request={asking} onClose={() => setAsking(null)} />
+      {canEdit && <Notice of={[nobody]} />}<ReasonModal request={asking} onClose={() => setAsking(null)} />
     </span>
   );
 }

@@ -463,6 +463,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const { logContact } = await import('../modules/casework/contact.js');
     const body = z.object({
       method: z.enum(['in_person', 'phone', 'text', 'email', 'mail', 'video', 'street', 'collateral']), outcome: z.string().min(1).max(60).describe('An outcome from the agency’s list “Outreach outcome”.'),
+      tookPlace: z.enum(['in_person', 'phone', 'electronic']).nullable().optional().describe('For a contact through a provider or family: how it took place.'),
       attemptedAt: z.string().datetime({ offset: true }).nullable().optional(), minutes: z.number().int().min(0).max(600).nullable().optional(), contactUsed: z.string().max(200).nullable().optional(),
       comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentBasis: z.string().max(60).nullable().optional(), consentException: z.string().max(2000).nullable().optional(), declinedBy: z.enum(['member', 'representative']).nullable().optional(), declinedContactId: z.uuid().nullable().optional(), wantsOtherPrograms: z.boolean().nullable().optional(), correctsId: z.uuid().nullable().optional(),
     }).parse(request.body);

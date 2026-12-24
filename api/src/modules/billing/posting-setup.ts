@@ -10,6 +10,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { defineAction, fieldError } from './access.js';
 import type { PostingAction } from './posting-rules.js';
 import { CARC, carcText } from './reference.js';
+import { deciderOf, needSecond } from './second-person.js';
 import { get, logBilling, today, twoPeopleRequired, type Row } from './store.js';
 
 registerDdl(
@@ -49,9 +50,9 @@ defineAction({
     const payer = await payerName(ctx, i.payer_id); if (!CARC[i.reason]) throw fieldError('reason', `${i.reason} is not on the list of adjustment reason codes.`);
     const same = await query<Row>(`select status, action from billing_posting_rule where agency_id = $1 and coalesce(payer_id::text, '') = $2 and reason = $3 and status in ('proposed', 'approved')`, [ctx.agency.id, i.payer_id ?? '', i.reason]);
     if (same.some((r) => r.status === 'proposed')) throw fieldError('reason', 'A rule for this code already waits for approval.'); if (same.some((r) => r.action === i.action)) throw fieldError('action', 'This rule is already in use.');
+    await needSecond(ctx, 'setup_change');
     const [made] = await query<{ id: string }>(`insert into billing_posting_rule (agency_id, payer_id, reason, action, note, asked_by, asked_by_name, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, i.payer_id ?? null, i.reason, i.action, i.note, ctx.user.id, ctx.user.name, now()]);
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'billing.write_off' = any(r.permissions) order by (r.key = 'billing_supervisor') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]);
-    await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, assignee_id: who?.user_id ?? null, due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
+    await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, assignee_id: await deciderOf(ctx, 'setup_change'), due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
     await logBilling(ctx, `Asked for a posting rule: ${about(i, payer)}`, 'payer', i.payer_id ?? made!.id); return { id: made!.id };
   },
 });

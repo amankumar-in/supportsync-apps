@@ -647,23 +647,25 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('checks what is shared, logs the disclosure, and tracks the loop to an outcome', async () => {
       const refused = await error(() => referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'substance_use_treatment', organization_name: 'Zztest Recovery Center', what_was_sent: 'Treatment history', shared_categories: ['sud_part2'] }));
       expect(refused.message).toMatch(/cannot include that information/); // the newer ASCMI form says No to Part 2
-      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', episode_id: episode.id, service: 'housing_navigation', organization_name: 'Zztest Housing Partners', what_was_sent: 'Referral form and housing history', route: 'fax', sent_on: daysAgo(3), shared_categories: ['housing'] });
-      expect(referral).toMatchObject({ loop_status: 'pending', consent_basis: 'ascmi', follow_up_count: 0 });
+      // By wire only to an organization with an agreement and a route that somebody confirmed.
+      const partner = await engine.createRecord(admin, 'organization', { name: 'Zztest Housing Partners' }, { system: true }); const send = (over: Record<string, unknown> = {}) => referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', episode_id: episode.id, service: 'housing_navigation', organization_id: partner.id, what_was_sent: 'Referral form and housing history', route: 'fax', sent_on: daysAgo(3), shared_categories: ['housing'], ...over });
+      expect((await error(() => send())).message).toMatch(/No agreement with this organization/); await engine.createRecord(admin, 'partner_agreement', { organization_id: partner.id, type: 'data_sharing', signed_on: daysAgo(400), expires_on: rules.addDays(today, 100) }, { system: true });
+      expect((await error(() => send())).message).toMatch(/No confirmed route/); await engine.createRecord(admin, 'partner_route', { organization_id: partner.id, kind: 'fax', value: '(805) 555-0142', confirmed_with: 'Zztest Front Desk', confirmed_on: daysAgo(20), status: 'active' }, { system: true });
+      const { referral } = await send();
+      expect(referral).toMatchObject({ status: 'sent', loop_status: null, consent_basis: 'ascmi', follow_up_count: 0 }); expect(referral.route_id).toBeTruthy(); expect(referral.need_id ?? null).toBeNull();
       expect(String(referral.follow_up_date)).toBe(rules.addDays(daysAgo(3), 14));
       expect(referral.disclosure_id).toBeTruthy(); expect(referral.follow_up_task_id).toBeTruthy();
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted', on: daysAgo(5) }))).message).toMatch(/earlier than the previous entry/);
-      const accepted = await referrals.addReferralStatus(manager, referral.id, { status: 'accepted', on: daysAgo(2) });
-      expect(accepted.referral).toMatchObject({ loop_status: 'accepted' });
-      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed' }))).message).toMatch(/Choose the reason/);
+      expect((await referrals.addReferralStatus(manager, referral.id, { status: 'accepted', on: daysAgo(2) })).referral).toMatchObject({ status: 'accepted' });
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'closed_unresolved' }))).message).toMatch(/Reason is required/);
       const followed = await referrals.recordReferralFollowUp(manager, referral.id, { note: 'Intake booked for next week.' });
       expect(followed.referral.follow_up_count).toBe(1);
-      const closed = await referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '1' });
-      expect(closed).toMatchObject({ closureReasonLabel: 'Services Received', referral: { loop_status: 'loop_closed', closure_reason: '1' } });
-      expect((closed.referral.status_history as unknown[]).length).toBe(3);
+      const closed = (await referrals.addReferralStatus(manager, referral.id, { status: 'closed_resolved' })).referral;
+      expect(closed).toMatchObject({ status: 'closed_resolved', closed_on: today, outcome: 'connected', outcome_source: 'staff', outcome_by: manager.user.name }); expect((closed.status_history as unknown[]).length).toBe(3);
       expect(await openTasks(`referral_out:${referral.id}:follow_up`)).toHaveLength(0);
-      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/loop is closed/);
-      const again = await referrals.reReferral(manager, referral.id);
-      expect(again.referral.prior_referral_id).toBe(referral.id); expect(again.referral.reason).toBe('ZZTEST: needs this service.');
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/referral is closed/);
+      const again = await referrals.reReferral(manager, referral.id); expect(again.referral).toMatchObject({ prior_referral_id: referral.id, reason: 'ZZTEST: needs this service.', status: 'draft', sent_on: null });
+      expect((await error(() => referrals.addReferralStatus(manager, again.referral.id, { status: 'accepted' }))).message).toMatch(/draft/); expect((await referrals.sendDraft(manager, again.referral.id, { route: 'phone' })).referral).toMatchObject({ status: 'sent', sent_on: today });
     });
 
     it('a plan-authorized service takes no status before the plan decides; other referrals take an outcome', async () => {
@@ -671,7 +673,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(referral.status_history ?? []).toEqual([]);
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/Record the plan’s decision/);
       expect((await error(() => referrals.recordReferralOutcome(manager, referral.id, { outcome: 'connected' }))).message).toMatch(/Record a status instead/);
-      await engine.updateRecord(manager, 'referral_out', referral.id, { authorization_decision_on: today });
+      const actions = await import('../../src/platform/actions.js'); const answer = (over: object) => actions.runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, received_on: today, source: 'ZZTEST letter', ...over }); await answer({ status: 'under_review' });
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/Record the plan’s decision/); await answer({ status: 'approved', decision_on: today }); expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'pending', authorization_status: 'approved' });
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'outreach_initiated', closureReason: '2' }))).message).toMatch(/only with Declined/);
       expect((await referrals.addReferralStatus(manager, referral.id, { status: 'declined' })).warnings).toHaveLength(1);
 
       const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'food_assistance', organization_name: 'Zztest Food Bank', sent_on: daysAgo(45), follow_up_date: daysAgo(31) });
@@ -690,20 +694,17 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('says what to expect from the plan, suggests a status from recorded work and lists what is unknown', async () => {
       const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, sent_on: daysAgo(12) });
       let guide = await referrals.referralGuide(manager, referral.id);
-      // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask.
-      expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'late', note: expect.stringMatching(/five business days/) });
-      expect(guide.planDuties.map((d) => d.key)).toEqual(['decision', 'notice', 'closure', 'inquiry']);
+      // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask. It is the plan's date, with its source.
+      expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'overdue', source: expect.stringMatching(/DHCS/) }); expect(guide.planDuties.map((d) => d.key)).toEqual(['decision', 'closure']);
       expect(guide.suggestion).toBeNull();
-      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted or declined/), expect.stringMatching(/received the service/)]));
-      // The plan's denial is recorded: the suggestion is to close the loop with that reason. Nothing is recorded by the suggestion.
-      await engine.updateRecord(manager, 'referral_out', referral.id, { authorization_decision_on: daysAgo(2), plan_denied: true });
-      guide = await referrals.referralGuide(manager, referral.id);
-      expect(guide.planDuties.find((d) => d.key === 'decision')!.state).toBe('done');
-      expect(guide.suggestion).toMatchObject({ status: 'loop_closed', closureReason: '7', why: expect.stringMatching(/denial is recorded/) });
-      expect((await engine.getRecord(manager, 'referral_out', referral.id)).loop_status).not.toBe('loop_closed');
-      await referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '7' });
-      guide = await referrals.referralGuide(manager, referral.id);
-      expect(guide).toMatchObject({ suggestion: null, unknown: [] });
+      expect(guide.unknown).toEqual(expect.arrayContaining([expect.stringMatching(/plan’s authorization decision/), expect.stringMatching(/accepted the referral/), expect.stringMatching(/received the service/)]));
+      expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'loop_closed', closureReason: '7' }))).message).toMatch(/plan/);
+      // The plan's denial closes the referral with that reason, set by the plan.
+      const { runAction } = await import('../../src/platform/actions.js'); await runAction(manager, 'record_plan_authorization_status', { object: 'referral_out', referral_id: referral.id, status: 'denied', received_on: daysAgo(1), decision_on: daysAgo(2), source: 'ZZTEST letter', denial_reason: 'Not eligible' });
+      expect(await engine.getRecord(manager, 'referral_out', referral.id)).toMatchObject({ loop_status: 'loop_closed', closure_reason: '7', closed_on: daysAgo(2) });
+      guide = await referrals.referralGuide(manager, referral.id); expect(guide).toMatchObject({ suggestion: null, unknown: [] }); expect(guide.planDuties.map((d) => d.state)).toEqual(['done', 'done']);
+      // Nobody is told of a closure when the family referred the member (EXCH-172).
+      const { referral: family } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, referrer_kind: 'family' }); expect((await referrals.referralGuide(manager, family.id)).planDuties.map((d) => d.key)).toEqual(['decision']);
       // A referral the plan does not track has no plan duties.
       const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'food_assistance', organization_name: 'Zztest Food Bank' });
       expect((await referrals.referralGuide(manager, plain.id)).planDuties).toEqual([]);

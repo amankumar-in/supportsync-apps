@@ -13,7 +13,7 @@ import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -309,8 +309,8 @@ async function claim(ctx: Ctx, key: string, clientKey: boolean, force: boolean, 
 
 /** A real payer is asked only about somebody the agency serves: a referral, a case, an appointment or a charge is on file (ELIG-035). */
 async function served(agencyId: string, memberId: string): Promise<boolean> {
-  return (await query(`select 1 where exists (select 1 from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, '') not in ('declined', 'duplicate')) or exists (select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null)
-      or exists (select 1 from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null)`, [agencyId, memberId])).length > 0;
+  return (await openTags('billing', () => query(`select 1 where exists (select 1 from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, '') not in ('declined', 'duplicate')) or exists (select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null)
+      or exists (select 1 from o_calendar_event where agency_id = $1 and member_id = $2 and deleted_at is null) or exists (select 1 from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null)`, [agencyId, memberId]))).length > 0;
 }
 /** Checks per minute for one agency and payer. Each call waits for its turn. */
 const turns = new Map<string, number>();
@@ -437,7 +437,11 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
 
 /** The checks made while the person was a lead become the member's, and the last answer fills in the coverage as if it had come today. */
 export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string): Promise<void> {
-  const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and lead_id = $2 and member_id is null and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId]);
+  const closed: string[] = [];
+  // The checks of a restricted lead stop being restricted here: from now on they are about the member, and the lead they came from is not named.
+  const { setTags } = await import('../security/sensitive-records.js');
+  for (const c of await openTags('inherit', () => query<{ id: string }>(`select id from o_eligibility_check where agency_id = $1 and lead_id = $2 and member_id is null and sensitive_tags is not null`, [ctx.agency.id, leadId]))) { await setTags(ctx, 'eligibility_check', c.id, []); await query(`update o_eligibility_check set member_id = $3, lead_id = null where agency_id = $1 and id = $2`, [ctx.agency.id, c.id, memberId]); closed.push(c.id); }
+  const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and (lead_id = $2 and member_id is null or id = any($4::uuid[])) and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId, closed]);
   const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort((a, b) => new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime())[0]; if (!last) return;
   const [member, payer] = await Promise.all([rawRecord('o_member', ctx.agency.id, memberId), rawRecord('o_payer', ctx.agency.id, String(last.payer_id))]);
   const coverage = await openCoverage(ctx, memberId, String(last.payer_id), dateOnly(last.service_date) ?? agencyToday(ctx));

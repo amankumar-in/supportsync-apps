@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { hideName, usePrivacy } from '../../lib/privacy';
 import { listRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 
@@ -17,7 +18,7 @@ async function openTasks(ids: string[]) {
 }
 
 export function useNextStep(ids: string[]) {
-  const { can } = useMeta(); const on = can('task.view');
+  const [privacy] = usePrivacy(); const { can } = useMeta(); const on = can('task.view');
   const tasks = useQuery({ queryKey: ['records', 'task', 'next-step', ids], queryFn: () => openTasks(ids), enabled: on && ids.length > 0, staleTime: 30_000 });
   if (!on) return null;
   const next = new Map<string, RecordRow>();
@@ -27,6 +28,6 @@ export function useNextStep(ids: string[]) {
     if (tasks.isError) return <span className="ss-quiet">Not loaded</span>;
     const t = next.get(id); if (!t) return tasks.data ? <span className="ss-quiet">None</span> : null;
     const due = t.due_date ? String(t.due_date).slice(0, 10) : null;
-    return <Link to={`/tasks?task=${t.id}`} className={`ls-next${due && due < today ? ' is-late' : due === today ? ' is-today' : ''}`}><span>{String(t.subject)}</span><small>{!due ? 'No due date' : due < today ? `Late, due ${formatDate(due).replace(/, \d{4}$/, '')}` : due === today ? 'Today' : formatDate(due).replace(/, \d{4}$/, '')}</small></Link>;
+    return <Link to={`/tasks?task=${t.id}`} className={`ls-next${due && due < today ? ' is-late' : due === today ? ' is-today' : ''}`}><span>{privacy ? hideName(String(t.subject), t._labels?.member_id) : String(t.subject)}</span><small>{!due ? 'No due date' : due < today ? `Late, due ${formatDate(due).replace(/, \d{4}$/, '')}` : due === today ? 'Today' : formatDate(due).replace(/, \d{4}$/, '')}</small></Link>;
   };
 }

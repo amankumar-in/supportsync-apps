@@ -230,7 +230,9 @@ defineObject({
 });
 
 defineObject({
-  key: 'calendar_event', label: 'Calendar entry', plural: 'Calendar', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
+  // Who is busy when, which link or outside entry belongs to it and how it repeats are asked by the calendar itself, so they stay readable. Titles, notes, places and answers do not.
+  key: 'calendar_event', taggable: true, noTagsFrom: ['note_id'], unsealed: ['rrule', 'exdates', 'attendees', 'member_ids', 'roster', 'resource_ids', 'reminders', 'guest_permissions', 'telehealth_room', 'confirm_token', 'ics_uid', 'external_source', 'external_etag', 'time_zone', 'end_time_zone', 'color', 'agency_status', 'confirmed_via'],
+  label: 'Calendar entry', plural: 'Calendar', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
   description: 'Appointments, meetings, time off and blocked time',
   nameField: 'title',
   fields: [
@@ -369,7 +371,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'waitlist_entry', label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
+  key: 'waitlist_entry', taggable: true, label: 'Waitlist entry', plural: 'Waitlist', group: 'scheduling', icon: 'hourglass', phi: true, stageField: 'status', route: '/calendar/waitlist',
   description: 'Appointment waitlist',
   nameTemplate: '{status}',
   fields: [
@@ -392,7 +394,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'recall', label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
+  key: 'recall', taggable: true, label: 'Recall', plural: 'Recall list', group: 'scheduling', icon: 'notification', phi: true, route: '/calendar/recalls', stageField: 'status', dateField: 'due_date',
   description: 'Follow-up recalls',
   nameTemplate: '{reason}',
   fields: [
@@ -408,7 +410,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'appointment_request', label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
+  key: 'appointment_request', taggable: true, label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
@@ -450,7 +452,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'visit_feedback', label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
+  key: 'visit_feedback', taggable: true, label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
   description: 'Ratings and comments after a visit',
   nameTemplate: '{rating}',
   fields: [

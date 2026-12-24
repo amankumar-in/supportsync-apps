@@ -29,7 +29,7 @@ defineAction({
       narrative: `Attended: ${i.attendees}\n\nDecided: ${i.decisions}${list ? `\n\nTo do:\n${list}` : ''}`,
     });
     for (const [n, a] of i.actions.entries()) {
-      await createTask(ctx, { subject: a.what, assignee_id: a.owner_id, due_date: a.due_date, member_id: String(episode.member_id), episode_id: episode.id, source: 'manual', source_key: `conference:${note.id}:${n}` });
+      await createTask(ctx, { subject: a.what, assignee_id: a.owner_id, due_date: a.due_date, member_id: String(episode.member_id), episode_id: episode.id, source: 'manual', source_key: `conference:${note.id}:${n}`, words: true });
     }
     return { note_id: note.id, tasks: i.actions.length };
   },

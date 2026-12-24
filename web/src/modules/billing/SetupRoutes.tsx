@@ -13,6 +13,7 @@ import { RecordFiles } from '../documents/files/RecordFiles';
 import { billingPatch, billingPost, useBilling } from './data';
 import { InvoiceTemplateDialog, type InvoiceTemplate } from './InvoiceTemplate';
 import { useDone } from './memberShared';
+import { useSecondPerson } from './SecondPerson';
 import { count, errorText, FormDialog, LoadError, paths, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 import { EditableFacts, None, PanelForm, SetupPage } from './setupShared';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -21,7 +22,7 @@ interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
   id: string; number: string; payer_id: string; transaction: string; route_type: string; status: string; owner_user_id: string | null; backup_user_id: string | null; clearinghouse_name: string | null;
   portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; destination: string | null; confirmation_reference: string | null; confirmed_on: string | null; notes: string | null; acceptance_evidence: string | null; invoice_template: InvoiceTemplate | null; printed_form: string | null; signature_wording: string | null;
-  onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null; gaps: string[]; electronic: boolean;
+  onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; prepared_by: string | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null; gaps: string[]; electronic: boolean;
 }
 interface Register { payers: Array<{ id: string; name: string; category?: string | null }>; routes: Route[]; onboarding: Step[]; allowed: Record<string, string[]>; can_edit: boolean; can_approve: boolean; two_people: boolean }
 interface Readiness { contracts: Array<{ contract_id: string; name: string; payer: string; program: string | null; ready: boolean; missing: Array<{ item: string; why: string; where: string }> }> }
@@ -76,8 +77,9 @@ function RoutePanel({ route: r, allowed, onClose }: { route: Route; allowed: str
 }
 
 export function RoutePage({ id }: { id: string }) {
-  const { can, personName } = useMeta(); const { message } = App.useApp(); const pick = usePickLabel(); const done = useDone(); const q = useRegister(); const d = q.data; const r = d?.routes.find((x) => x.id === id); const back = { to: paths.setupAt('routes'), label: 'Routes' };
+  const { can, meta, personName } = useMeta(); const { message } = App.useApp(); const pick = usePickLabel(); const done = useDone(); const q = useRegister(); const d = q.data; const r = d?.routes.find((x) => x.id === id); const back = { to: paths.setupAt('routes'), label: 'Routes' };
   const [editing, setEditing] = useState(false); const [layout, setLayout] = useState(false); const [step, setStep] = useState<Step | null>(null); const [ask, setAsk] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false);
+  const own = r?.status === 'draft' && !r.gaps.length && r.electronic && Boolean(d?.two_people) && r.prepared_by === meta.user.id; const nobody = useSecondPerson('route', own);
   if (!r || !d) return <Page><Head title="Route" back={back} />{q.isLoading ? null : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load this route" /> : <Nothing title="This route no longer exists" />}</Page>;
   const run = async (work: Promise<unknown>, said: string) => { setBusy(true); try { await done(work, said); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const live = r.status !== 'retired'; const edit = d.can_edit && live; const payer = d.payers.find((p) => p.id === r.payer_id)?.name ?? ''; const set = (v: unknown) => (v ? String(v) : <None>Not recorded</None>); const t = r.route_type; const edi = t === 'direct_edi' || t === 'clearinghouse'; const who = (u: string | null) => (u ? personName(u) : <None>Nobody</None>);
@@ -85,8 +87,8 @@ export function RoutePage({ id }: { id: string }) {
   return (
     <SetupPage title={`${payer}, ${pick('route_transaction', r.transaction).toLowerCase()}`} tab="Route" back={back} status={<Status tone={TONE[r.status] ?? 'none'}>{pick('route_status', r.status)}</Status>} about={`${r.number}. ${r.approved_at && r.status === 'approved' ? `Approved ${formatDate(r.approved_at)}. ` : ''}${r.last_used_at ? `Last used ${formatDateTime(r.last_used_at)}.` : 'Never used.'}`}
       actions={<><MoreActions label="More for this route" items={edit && r.status === 'approved' ? [{ key: 'stop', label: 'Suspend', onClick: () => setAsk({ title: 'Suspend this route', okText: 'Suspend', about: 'Nothing real goes out on it until it is approved again.', onSubmit: (reason) => done(billingPost(`/routes/${r.id}/status`, { status: 'suspended', reason }), 'Route suspended') }) }] : []} />
-        {edit && r.status === 'suspended' && <Button loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/status`, { status: 'draft', reason: '' }), 'Route opened again')}>Open again</Button>}{d.can_approve && r.status === 'draft' && <Button type="primary" disabled={r.gaps.length > 0} loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/approve`, {}), 'Route approved')}>Approve route</Button>}</>}>
-      <Notice of={[r.status === 'suspended' && { tone: 'bad', title: 'This route is suspended', why: r.status_reason ?? undefined }, r.status === 'draft' && r.gaps.length > 0 && { tone: 'warn', title: `${count(r.gaps.length, 'item')} missing before approval`, why: r.gaps.length > 4 ? 'What is not recorded or open below.' : r.gaps.join(' ') }, r.status === 'draft' && !r.gaps.length && d.two_people && r.electronic && { tone: 'info', title: 'Someone other than the person who entered the proof approves this route' }]} />
+        {edit && r.status === 'suspended' && <Button loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/status`, { status: 'draft', reason: '' }), 'Route opened again')}>Open again</Button>}{d.can_approve && r.status === 'draft' && !own && <Button type="primary" disabled={r.gaps.length > 0} loading={busy} onClick={() => void run(billingPost(`/routes/${r.id}/approve`, {}), 'Route approved')}>Approve route</Button>}</>}>
+      <Notice of={[nobody, r.status === 'suspended' && { tone: 'bad', title: 'This route is suspended', why: r.status_reason ?? undefined }, r.status === 'draft' && r.gaps.length > 0 && { tone: 'warn', title: `${count(r.gaps.length, 'item')} missing before approval`, why: r.gaps.length > 4 ? 'What is not recorded or open below.' : r.gaps.join(' ') }, r.status === 'draft' && !r.gaps.length && d.two_people && r.electronic && !nobody && { tone: 'info', title: 'Someone other than the person who entered the proof approves this route' }]} />
       <EditableFacts title="Route" onEdit={edit && (() => setEditing(true))} items={[
         ['Goes by', pick('route_type', t)], ['Owner', who(r.owner_user_id)], ['Backup', who(r.backup_user_id)], t === 'portal' && ['Who has a portal account', (r.portal_users ?? []).join(', ') || <None>Nobody recorded</None>],
         t === 'paper' && r.transaction === 'claims_out' && ['Claim forms printed by software', pick('printed_form', r.printed_form ?? 'not_confirmed')], t === 'paper' && r.signature_wording && ['Words in the signature boxes', r.signature_wording], t === 'invoice' && ['The plan’s written confirmation', set(r.acceptance_evidence)],

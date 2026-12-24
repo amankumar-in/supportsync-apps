@@ -64,17 +64,35 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
 }
 
 defineAction({
+  name: 'set_episode_waitlist', title: 'Put a case on the waitlist or take it off', effect: 'change', permission: ['episode.edit'], description: 'A case that waits for a place in its program. A higher priority is served first. Enhanced Care Management keeps no waitlist unless the program says it does.',
+  input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), priority: z.number().int().min(1).max(100).nullable().describe('1 to 100 to put it on the waitlist, higher first. Empty takes it off.'), reason: z.string().trim().min(1, 'Say why.').max(500).describe('Why.') }),
+  run: async (ctx, i) => {
+    const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('Only a case that is not yet enrolled can wait for a place.');
+    if (i.priority === null) { if (!e.waitlisted_on) throw badRequest('This case is not on the waitlist.'); } else await assertKeepsWaitlist(ctx, e.program_id);
+    await updateRecord(ctx, 'episode', e.id, { waitlist_priority: i.priority, waitlisted_on: i.priority === null ? null : e.waitlisted_on ?? agencyToday(ctx) }, { system: true, reason: i.reason });
+    return { waitlisted: i.priority !== null };
+  },
+});
+
+/** A waitlist is off for ECM unless the program turns it on (MEMB-152). */
+export async function assertKeepsWaitlist(ctx: Ctx, programId: unknown) {
+  if (!programId) return;
+  const [p] = await query<{ type: string | null; keeps_waitlist: boolean | null }>(`select type, keeps_waitlist from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, programId]);
+  if (p && isEcmType(p.type) && !p.keeps_waitlist) throw badRequest('This program keeps no waitlist. An admin can turn it on in the program.');
+}
+
+defineAction({
   name: 'confirm_enrollment', title: 'Confirm enrollment', effect: 'change', permission: ['episode.edit'], description: 'The lead care manager confirms that the member is enrolled: in ECM with the date of the first ECM service that is not outreach, in another program with the day its services start.',
   input: z.object({ episode_id: z.uuid('Episode is required.').describe('The episode.'), on: z.iso.date('Enter a date.').nullish().describe('Date of enrollment. When left out: in ECM the first signed ECM service, else today.'), without_service: z.boolean().optional().describe('Enroll although no billable ECM service is signed yet, after the warning.') }),
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); if (!['referral', 'outreach'].includes(String(e.stage ?? 'referral'))) throw conflict('This episode is already past outreach.');
     const { firstEcmService } = await import('./gates.js'); const rules = await rulesFor(query, ctx.agency.id, e.program_id);
     if (!rules.firstService) { const on = i.on ?? agencyToday(ctx); if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on }, { reason: 'Enrollment confirmed' }); return { enrolled_on: on }; }
-    const first = await firstEcmService(query, ctx.agency.id, e.id); const known = first?.service_date ?? day(e.benefit_start);
+    const first = await firstEcmService(query, ctx.agency.id, e.id); const known = day(e.benefit_start_suggested) ?? first?.service_date ?? day(e.benefit_start);
     // Only outreach so far: a person is warned, and what they chose is kept in the history (MEMB-206).
     if (!known && !i.without_service) throw new HttpError(409, 'no_billable_service', 'No billable ECM service is signed yet. Confirm to enroll anyway, or cancel.');
     const on = i.on ?? known ?? agencyToday(ctx);
     if (on > agencyToday(ctx)) throw fieldError('on', 'The enrollment date can’t be in the future.'); const from = [first?.service_date, day(e.benefit_start)].filter(Boolean).sort()[0]; if (first && from && on < from) throw fieldError('on', `The first signed ECM service is ${first.number} on ${first.service_date}. Enrollment can’t be earlier.`);
-    await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on, benefit_start: on }, { reason: first ? `Enrollment confirmed from ${first.number}` : known ? 'Enrollment confirmed' : 'Enrollment confirmed with no billable ECM service signed, after the warning' }); await closeTask(ctx, `episode:${e.id}:enroll`); return { enrolled_on: on };
+    await updateRecord(ctx, 'episode', e.id, { stage: 'enrolled', enrolled_on: on, benefit_start: on, benefit_start_suggested: null }, { reason: first ? `Enrollment confirmed from ${first.number}` : known ? 'Enrollment confirmed' : 'Enrollment confirmed with no billable ECM service signed, after the warning' }); await closeTask(ctx, `episode:${e.id}:enroll`); return { enrolled_on: on };
   },
 });

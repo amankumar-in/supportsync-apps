@@ -3,6 +3,7 @@ import { App, Form, Input, InputNumber, Select } from 'antd';
 import { useMeta } from '../../lib/meta';
 import { searchBox } from '../../ui/Choose';
 import { billingPost, useBillingRefresh } from './data';
+import { SecondPerson } from './SecondPerson';
 import { count, FormDialog, money, required } from './shared';
 
 export interface WriteOffTarget { claimId?: string; serviceLineId?: string; label: string; balance: number | null }
@@ -12,6 +13,7 @@ function Fields({ balance, one }: { balance: number | null; one: boolean }) {
   const { picklist } = useMeta(); const reasons = (picklist('write_off_reason')?.options ?? []).filter((o) => o.active !== false);
   return (
     <>
+      <SecondPerson step="write_off" />
       <Form.Item name="reason" label="Reason" rules={[required('Reason')]}><Select placeholder="Select" showSearch={searchBox(reasons.length)} options={reasons.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
       {one && <Form.Item name="amount" label="Amount" extra="Left empty, the whole balance."><InputNumber className="ss-full" min={0.01} max={balance ?? undefined} precision={2} prefix="$" placeholder={balance ? balance.toFixed(2) : undefined} /></Form.Item>}
       <Form.Item name="notes" label="Note to approver" rules={[required('Note to approver'), { min: 5, message: 'Say a little more.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} placeholder="What was tried, and why it stops here" /></Form.Item>

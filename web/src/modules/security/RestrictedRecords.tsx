@@ -15,12 +15,12 @@ import { Head, Lead, Page, Side } from '../../ui/Page';
 import { act } from '../cards/data';
 import '../../styles/security.css';
 
-interface Present { present: boolean; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
+interface Present { present: boolean; member_id?: string; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
 interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
 const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
 /** Where the opened records are, and where the person stands once they are closed. */
-const pathOf = (a: About) => ('member_id' in a ? `/restricted/${a.member_id}` : a.object === 'referral' ? `/referrals/${a.record_id}` : recordPath(a.object, a.record_id));
-const homeOf = (a: About) => ('member_id' in a ? `/o/member/${a.member_id}` : a.object === 'referral' ? '/referrals' : `/o/${a.object}`);
+const pathOf = (a: About) => ('member_id' in a ? `/restricted/${a.member_id}` : a.object === 'referral' ? `/referrals/${a.record_id}` : a.object === 'calendar_event' ? '/calendar' : recordPath(a.object, a.record_id));
+const homeOf = (a: About) => ('member_id' in a ? `/o/member/${a.member_id}` : a.object === 'referral' ? '/referrals' : a.object === 'calendar_event' ? '/calendar' : `/o/${a.object}`);
 const usePresent = (about: About, often = false) => useQuery({ queryKey: ['restricted-present', about], queryFn: () => act<Present>('get_restricted_records', about), retry: false, refetchInterval: often ? 60_000 : false });
 
 /** Nothing at all for somebody without an approval: not even that there could be something. */
@@ -35,24 +35,37 @@ export function RestrictedEntry({ memberId }: { memberId: string }) {
   );
 }
 
+/** The page of a record that could not be read. Whoever is approved for its tags gets the step that opens it, together with the member's other restricted records;
+ *  everybody else reads what stands there for a record that does not exist. A page of a taggable kind puts it around its "not found". */
+export function OrRestricted({ object, id, status, children }: { object: string; id: string | undefined; status: unknown; children: ReactNode }) {
+  const { object: objectOf } = useMeta(); const def = objectOf(object); const closed = Boolean(id && def?.fields.some((f) => f.key === 'sensitive_tags') && status instanceof ApiError && [403, 404].includes(status.status));
+  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : <>{children}</>;
+}
+
 /** The page of one restricted record before it is opened. `other` stands there for everybody else: the same words as for a record that does not exist. */
-export function RestrictedRecord({ object, id, title, back, other }: { object: string; id: string; title: string; back: { to: string; label: string }; other: ReactNode }) {
-  const about = { object, record_id: id }; const q = usePresent(about); const [asking, setAsking] = useState(false);
+export function RestrictedRecord({ object, id, title, back, other, whole }: { object: string; id: string; title: string; back?: { to: string; label: string }; other: ReactNode; whole?: boolean }) {
+  const one = { object, record_id: id }; const q = usePresent(one); const about: About = whole && q.data?.member_id ? { member_id: q.data.member_id } : one; const client = useQueryClient(); const [asking, setAsking] = useState(false);
   if (q.isLoading) return <Page><Skeleton active /></Page>; if (!q.data?.present) return <>{other}</>;
   return (
     <Page>
       <Head title={title} back={back} />
       <Lead icon="lock" title="Give a reason to open it" actions={<Button type="primary" onClick={() => setAsking(true)}>Open record</Button>} />
-      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+      {asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={whole ? () => void client.invalidateQueries() : undefined} />}
     </Page>
   );
 }
 
-function OpenDialog({ about, idle, onClose }: { about: About; idle: number; onClose: () => void }) {
+/** The step for a place that shows a restricted entry without its words (the calendar). The person stays where they are, and the entry fills in. */
+export function OpenHere({ about, onOpened }: { about: About; onOpened: () => void }) {
+  const q = usePresent(about); const [asking, setAsking] = useState(false); if (!q.data?.present) return null;
+  return <><Button icon={<Icon name="lock" />} onClick={() => setAsking(true)}>Open restricted records</Button>{asking && <OpenDialog about={about} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} onOpened={onOpened} />}</>;
+}
+
+function OpenDialog({ about, idle, onClose, onOpened }: { about: About; idle: number; onClose: () => void; onOpened?: () => void }) {
   const { picklist } = useMeta(); const go = useNavigate(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const open = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
-    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { ...about, ...v }); setRestrictedOpening({ id: o.id, about, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); go(pathOf(about)); }
+    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { ...about, ...v }); setRestrictedOpening({ id: o.id, about, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); if (onOpened) onOpened(); else go(pathOf(about)); }
     catch (e) { setError(text(e, 'Not opened. Try again.')); } finally { setBusy(false); }
   };
   return (

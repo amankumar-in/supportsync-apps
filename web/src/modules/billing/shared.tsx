@@ -18,7 +18,7 @@ import { toneOf } from '../../ui/tone';
 // ----- Words -----
 export const errorText = (error: unknown, fallback = 'Something went wrong. Try again.') => (error instanceof Error && error.message ? error.message : fallback);
 export const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
-export const money = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : formatMoney(value));
+export const money = (value: unknown) => (value === null || value === undefined || value === '' ? 'None' : formatMoney(value));
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 export const percent = (value: number | null | undefined) => (value === null || value === undefined ? 'Not enough data' : `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`);
 export const today = () => agencyToday();
@@ -32,7 +32,7 @@ export function Money({ value, strong, muted }: { value: unknown; strong?: boole
 export interface Coded { service_code?: unknown; revenue_code?: unknown; modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown; modifiers?: unknown }
 export const codeText = (row: Coded) =>
   [row.service_code || (row.revenue_code ? `Rev ${String(row.revenue_code)}` : null), row.modifier_1, row.modifier_2, row.modifier_3, row.modifier_4, Array.isArray(row.modifiers) ? row.modifiers.join(' ') : typeof row.modifiers === 'string' ? row.modifiers : null].filter(Boolean).join(' ');
-export const label = (row: RecordRow | null | undefined, field: string, fallback = '—') => row?._labels?.[field] ?? fallback;
+export const label = (row: RecordRow | null | undefined, field: string, fallback = 'None') => row?._labels?.[field] ?? fallback;
 
 // ----- Paths -----
 export const paths = {

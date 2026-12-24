@@ -75,8 +75,8 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
 
 /**
  * The first ECM service after the member agreed starts the benefit (the research dates enrollment from the first
- * billable service that is not outreach; DHCS reports it as the ECM benefit start). The episode becomes Enrolled on
- * that service date and a person is asked to confirm the date, as the workflow's "Confirm benefit start date" step says.
+ * billable service that is not outreach; DHCS reports it as the ECM benefit start). That date is kept as a suggestion and a
+ * person is asked to confirm it, as the workflow's "Confirm benefit start date" step says.
  */
 async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
   if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || !hasAgreed(episode)) return;
@@ -85,7 +85,8 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
   try {
     // Everything enrollment needs is there. The lead care manager confirms it: the software does not enroll anyone (flow p4 d_enroll).
     const { enrollmentGaps } = await import('./gates.js'); const gaps = await enrollmentGaps(query, ctx.agency.id, { ...episode, benefit_start: serviceDate }, serviceDate); if (gaps.length) throw new Error(`The episode cannot be Enrolled yet: ${gaps.join('; ')}.`);
-    await patchEpisode(ctx, episode, { benefit_start: serviceDate }, `First ECM service (${noteNumber}) after the member agreed`);
+    // Only a suggestion: the benefit start and the status take effect together when a person confirms (MEMB-205, PROG-063).
+    await patchEpisode(ctx, episode, { benefit_start_suggested: serviceDate }, `First ECM service (${noteNumber}) after the member agreed`);
   } catch (error) {
     // The enrollment gate refused (no consent choice, coverage or authorization): say what is missing, once.
     const reason = (error as Error).message;
@@ -110,7 +111,7 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
     // Nothing is missing any more: only the confirmation is left.
-    if ((await getRecord(ctx, 'episode', id, SYS)).benefit_start) await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: nothing is missing any more');
+    if ((await getRecord(ctx, 'episode', id, SYS)).benefit_start_suggested) await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: nothing is missing any more');
   }
 }
 
@@ -190,6 +191,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   }
   if (created || changes.care_manager_id || changes.backup_care_manager_id) await carryCareTeam(ctx, episode, changes);
   if ((created && stage === 'enrolled') || changes.stage?.to === 'enrolled') {
+    await askAboutSharing(ctx, episode);
     if (!episode.enrolled_on) patch.enrolled_on = todayIn(ctx);
     Object.assign(patch, await dueDatePatch(ctx, episode));
   }
@@ -325,8 +327,17 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
   await retryEnrollment(ctx, check.member_id);
 }
 
+/** The sharing form is optional: nothing waits for it, and somebody is asked to offer it and record yes or no. */
+async function askAboutSharing(ctx: Ctx, episode: RecordRow) {
+  if (typeof episode.member_id !== 'string' || !(await rulesFor(query, ctx.agency.id, episode.program_id)).ascmi) return;
+  const [on] = await query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active', 'expiring', 'declined') limit 1`, [ctx.agency.id, episode.member_id]);
+  if (on) return;
+  await createTask(ctx, { subject: 'Ask about the ASCMI sharing form and record yes or no', type: 'signature_needed', assignee_id: (episode.care_manager_id as string | null) ?? null, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case', source_key: `episode:${episode.id}:ascmi` });
+}
+
 export async function onConsent(ctx: Ctx, consent: RecordRow) {
   if (typeof consent.member_id !== 'string' || !String(consent.type ?? '').startsWith('ascmi') || !['active', 'expiring', 'declined'].includes(String(consent.status))) return;
+  for (const { id } of await openEpisodes(ctx, consent.member_id)) await closeTask(ctx, `episode:${id}:ascmi`);
   // However the consent was recorded (the consent screen, the state's PDF form, an electronic signature), the case carries
   // the result, so the case screen and the workflow's consent steps read the same fact.
   const status = consent.status === 'declined' ? 'declined' : 'signed';

@@ -23,12 +23,20 @@ export interface FieldDef {
   roles?: string[];
   help?: string;
   placeholder?: string;
+  /** Also asked on the short form of a new record. */
+  quickAdd?: boolean;
+  /** Not offered when somebody filters or searches the list. The agency's own choice; saved views that use it keep working. */
+  offFilters?: boolean;
   /** Hidden from people without the "See sensitive information" permission; every view is audited. */
   sensitive?: boolean;
   /** Another permission that opens this field. With `sensitive` it takes the place of "See sensitive information", and the value shows on its own record only: every list, report and file has dots. Without `sensitive` (amounts that need `rate.view`) the field is empty for everyone else, and nothing filters, sorts or counts by it. */
   seenWith?: string;
   /** The field of the same record that lists which values are restricted. Reports show dots for them to people without the same permission. */
   restrictedBy?: string;
+  /** Says as much as the name of the program (a procedure code, a diagnosis, a reason). Beside a restricted program it is empty for everyone but billing and whoever opened the member's restricted records. */
+  withProgram?: boolean;
+  /** Words about the case a record belongs to, on a type that stays readable when the case is restricted (a task): empty for whoever did not open the case (`episode_id` or `referral_id`). */
+  withCase?: boolean;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
@@ -164,6 +172,14 @@ export interface ObjectDef {
   restrictedField?: string;
   /** Its records can carry sensitive tags (platform/sensitive.ts). Every type with a `restrictedField` and a member can already. */
   taggable?: boolean;
+  /** On a taggable type without a `member_id`: the field that names the member once there is one, or null when there never is. The table then gets a `member_id` that follows it, for the rule of the database. */
+  memberFrom?: string | null;
+  /** A record of this type that is about the member as a whole, whichever case it was made in: a general sharing form counts for every program. In a tagged case it stays readable and keeps no link to the case. */
+  aboutMemberOnly?: (row: Record<string, unknown>) => boolean;
+  /** Fields of a tagged record that stay readable in the database, because work looks inside them: who is busy, which link belongs to it. Never what somebody wrote about the member. */
+  unsealed?: string[];
+  /** Links over which a tag does not come to this record. The note of a visit can be sensitive by itself, and the visit is still an ordinary one. */
+  noTagsFrom?: string[];
   /**
    * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.
@@ -187,6 +203,8 @@ export interface ObjectDef {
   addOnly?: boolean;
   /** Only the product's own steps add records: with `addOnly`, the general screens then offer nothing but reading. The save hook refuses the rest. */
   kept?: boolean;
+  /** What to do instead of deleting. Nobody deletes such a record, whatever the role: the screens do not offer it and the engine refuses with this sentence. The product's own undo steps still can. */
+  neverDeleted?: string;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

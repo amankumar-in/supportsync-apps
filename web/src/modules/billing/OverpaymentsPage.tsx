@@ -15,6 +15,7 @@ import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Sectio
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
 import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
+import { useSecondPerson } from './SecondPerson';
 import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
@@ -85,6 +86,7 @@ function Case({ c }: { c: RecordRow }) {
   const open = isOpen(c); const canEdit = can('overpayment_case.edit') && open; const canApprove = (can('billing.write_off') || can('setup.agency')) && open; const checked = Array.isArray(c.notice_checklist) ? (c.notice_checklist as string[]) : []; const missing = items.filter((i) => !checked.includes(i.key)); const written = Boolean(c.reason_sent) && items.length > 0 && !missing.length;
   const mine = c.approved_by === meta.user.id && !alone;
   const at = !open ? 4 : !written && !c.notice_approved_by ? 0 : !c.notice_approved_by ? 1 : !c.approved_by ? 2 : 3;
+  const nobody = useSecondPerson(at === 3 ? 'overpayment_return' : 'overpayment', open && !alone && ((at === 3 && mine) || (at === 2 && canApprove && c.assignee_id === meta.user.id)), null);
   const approve = (what: 'notice' | 'return') => modal.confirm({ title: what === 'notice' ? 'Approve the notice?' : `Approve the return of ${money(size(c))}?`, content: what === 'notice' ? 'You confirm that the notice is complete and its reason is correct.' : 'Another person then records that the money went back.', okText: 'Approve', onOk: async () => {
     setBusy(true); try { await billingPost(`/overpayments/${c.id}/${what === 'notice' ? 'notice/approve' : 'approve-return'}`); refresh(); message.success(what === 'notice' ? 'Notice approved' : 'Return approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   } });
@@ -96,7 +98,7 @@ function Case({ c }: { c: RecordRow }) {
       <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
         actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
       <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Return money' }]} />
-      <Notice of={[late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so someone else who posts payments records that the money went back.' }]} />
+      <Notice of={[nobody, late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so someone else who posts payments records that the money went back.' }]} />
       <Columns side={<Side title="Overpayment"><Facts items={[
         ['Amount', <Money key="a" value={size(c)} strong />], Number(c.recouped ?? 0) > 0 && ['Taken back by the payer', <Money key="r" value={c.recouped} />], ['Cause', <PickTag key="c" list="overpayment_cause" value={c.cause} fallback="None" />], ['Claim', c.claim_id ? <Link key="l" to={paths.claim(String(c.claim_id))}>{label(c, 'claim_id')}</Link> : 'None'], c.member_id && ['Member', <Link key="m" to={paths.record('member', String(c.member_id))}>{label(c, 'member_id')}</Link>],
         c.remittance_id && ['Remittance', <Link key="e" to={paths.remittance(String(c.remittance_id))}>{label(c, 'remittance_id')}</Link>], ['Identified', formatDate(c.identified_on)], ['Return by', formatDate(c.return_by) || 'None'], ['Assigned to', label(c, 'assignee_id', 'Nobody')],

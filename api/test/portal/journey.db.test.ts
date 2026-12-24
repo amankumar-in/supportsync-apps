@@ -484,7 +484,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', `/api/portal/appointments/${video}/visit`, { ...member, 'x-language': 'es' }, {})).json().message).toMatch(/Lea y firme el consentimiento/);
     const first = (await call('POST', `/api/portal/appointments/${video}/consent`, member, {})).json() as { path: string };
     expect(first.path).toMatch(/^\/my\/sign\//);
-    const open = () => db.query(`select 1 from o_signature_request where member_id = $1 and status in ('sent','viewed') and payload->>'form_key' is not null`, [memberId]);
+    const open = () => db.query(`select 1 from o_signature_request where member_id = $1 and status in ('sent','viewed') and keys->>'form_key' is not null`, [memberId]);
     const waiting = (await open()).length; await call('POST', `/api/portal/appointments/${video}/consent`, member, {}); expect(await open()).toHaveLength(waiting);
     const seat = (await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json();
     expect(seat).toMatchObject({ role: 'member', name: 'Mila Zztestportal' });
@@ -924,7 +924,8 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
     expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
     // A referral shows once it was sent, with where it stands in plain words.
-    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' });
+    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' }); expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([]);
+    await db.query(`update o_referral_out set status = 'sent', sent_on = '2026-12-20' where id = $1`, [referral.id]);
     expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([expect.objectContaining({ id: referral.id, service: 'food_assistance', organization: 'ZZTEST Food Bank', status: 'sent' })]);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });

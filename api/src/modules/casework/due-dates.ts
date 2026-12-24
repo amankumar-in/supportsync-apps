@@ -97,6 +97,8 @@ export async function undatedCases(ctx: Ctx, which: ClockKey, mine: boolean) {
  * the benefit start of an enrolled case whose first ECM service is signed. Dates already on the case are left as they are.
  */
 export async function fillMissingDates(agencyId?: string): Promise<number> {
+  // Cases enrolled before stage and engagement were held together still read "in outreach".
+  await query(`update o_episode set engagement_status = 'accepted' where deleted_at is null and stage = 'enrolled' and coalesce(engagement_status, 'pending') in ('pending', 'outreach_initiated') ${agencyId ? 'and agency_id = $1' : ''}`, agencyId ? [agencyId] : []);
   const rows = await query<{ id: string; agency_id: string }>(
     `select e.id, e.agency_id from o_episode e join o_program p on p.id = e.program_id
       where e.deleted_at is null and e.stage = 'enrolled' and ${isEcmSql('p')} ${agencyId ? 'and e.agency_id = $1' : ''}

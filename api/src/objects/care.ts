@@ -49,10 +49,12 @@ defineObject({
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
+    json('case_statuses', 'Case statuses', { readOnly: true }), // set on the program's Case statuses tab (programs/statuses.ts)
+    bool('keeps_waitlist', 'Keeps a waitlist', { help: 'For Enhanced Care Management, which keeps none otherwise.' }),
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'keeps_waitlist', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
     { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
@@ -106,6 +108,9 @@ defineObject({
     pick('form_copy', 'Accepts forms completed on a computer', 'plan_accepts', { default: 'unknown' }), text('form_copy_ref', 'Written confirmation (completed forms)', { maxLength: 200 }), area('form_copy_note', 'Conditions (completed forms)'), pick('form_esign', 'Accepts electronic signatures on forms', 'plan_accepts', { default: 'unknown' }), text('form_esign_ref', 'Written confirmation (signatures)', { maxLength: 200 }), pick('verbal_consent', 'Accepts a recorded verbal consent', 'plan_accepts', { default: 'unknown' }), text('verbal_consent_ref', 'Written confirmation (verbal consent)', { maxLength: 200 }), pick('status_route', 'Referral statuses go by', 'status_route', { }),
 area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }), text('renewal_items_confirmed_ref', 'Renewal confirmation reference', { }),
     pick('assessment_source', 'Comprehensive assessment source', 'assessment_source', { }),
+    // The plan's own business days, for what is expected from it (clinical/plan-contact.ts). The agency's holidays apply on their own.
+    area('plan_closed_days', 'Extra days the plan is closed', { help: 'One date per line, as MM/DD/YYYY. The agency’s holidays count already.', maxLength: 2000 }), area('plan_open_days', 'Agency holidays the plan works', { help: 'One date per line, as MM/DD/YYYY.', maxLength: 2000 }), text('plan_holidays_ref', 'Source of the plan’s holidays', { maxLength: 200, help: 'Where the plan says so. Without it they show as Not confirmed.' }),
+    text('closure_notice_how', 'How the plan sends closure notices', { maxLength: 200 }), text('closure_notice_ref', 'Source (closure notices)', { maxLength: 200, help: 'Where the plan says so. Without it this shows as Not confirmed.' }),
     area('notes', 'Notes'),
   ],
   sections: [
@@ -113,12 +118,15 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'eligibility', label: 'Eligibility rules', columns: 2, collapsed: true, fields: ['eligibility_test_mode', 'eligibility_transport_next', 'eligibility_transport_from', 'eligibility_fallback', 'eligibility_alert_after', 'eligibility_search', 'eligibility_provider_npi', 'eligibility_provider_number', 'eligibility_service_types', 'eligibility_days_back', 'eligibility_days_ahead', 'eligibility_no_dependents', 'eligibility_rules_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
-    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'verbal_consent', 'verbal_consent_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
+    { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'verbal_consent', 'verbal_consent_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'plan_closed_days', 'plan_open_days', 'plan_holidays_ref', 'closure_notice_how', 'closure_notice_ref', 'notes'] },
   ],
   listColumns: ['name', 'type', 'payer_id', 'claim_route', 'timely_filing_days', 'status'],
   related: [{ object: 'coverage', field: 'payer_id', label: 'Members covered' }, { object: 'authorization', field: 'payer_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
-  hooks: { beforeSave: guardSetup('payer', { allowCreate: true }) },
+  hooks: { beforeSave: (ctx, next, existing) => {
+    for (const k of ['plan_closed_days', 'plan_open_days']) { const bad = String(next[k] ?? '').split('\n').find((l) => l.trim() && !/^\s*(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])\/\d{4}\b/.test(l)); if (bad) throw fieldError(k, `Start each line with a date as MM/DD/YYYY: “${bad.trim().slice(0, 40)}”.`); }
+    return guardSetup('payer', { allowCreate: true })(ctx, next, existing);
+  } },
 });
 
 defineObject({
@@ -399,7 +407,8 @@ defineObject({
 });
 
 defineObject({
-  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
+  // A check made for a restricted lead is as closed as the lead. Once the person is a member it is an ordinary check, which says nothing about a program, and loses the link to the lead.
+  key: 'eligibility_check', taggable: true, noTagsFrom: ['evidence_document_id', 'corrects_id', 'previous_check_id'], aboutMemberOnly: (r) => Boolean(r.member_id), unsealed: ['idempotency_key', 'service_type', 'aid_code', 'county_code', 'reject_code', 'trace_number', 'transport_reference'], label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
   fields: [
@@ -444,11 +453,11 @@ defineObject({
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
     date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
-    pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
-    datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
-    pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
+    pick('urgency', 'Urgency', 'referral_urgency', { quickAdd: true, default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { quickAdd: true, required: true }), ref('payer_id', 'Payer', 'payer'),
+    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now' }), date('referral_date', 'Referral date'),
+    pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
-    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
+    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
@@ -460,13 +469,13 @@ defineObject({
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmation date', { readOnly: true }), text('identity_confirmed_how', 'Identity confirmation method', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }),
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decision date', { readOnly: true }), text('decline_reason', 'Decline reason', { visibleWhen: { field: 'status', in: ['declined'] } }), pick('decision_outcome', 'Decision', 'decision_outcome', { readOnly: true }), num('waitlist_priority', 'Waitlist priority', { min: 1, max: 100, readOnly: true }), date('waitlisted_on', 'Put on the waitlist', { readOnly: true }),
     ref('episode_id', 'Episode', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
-    pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('loop_status_date', 'Referral status date', { readOnly: true }), pick('loop_closure_reason', 'Closure reason', 'referral_loop_closure', { readOnly: true }), text('plan_reference', 'Plan reference'),
+    pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('loop_status_date', 'Referral status date', { readOnly: true }), pick('loop_closure_reason', 'Closure reason', 'referral_loop_closure', { readOnly: true }), datetime('stale_since', 'Needs follow-up since', { readOnly: true }), text('plan_reference', 'Plan reference'),
     pick('referral_type', 'Referral type', 'referral_type'), pick('arrived_by', 'How it arrived', 'referral_arrival'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
@@ -537,7 +546,7 @@ defineObject({
     multi('populations_confirmed', 'Confirmed populations of focus', 'ecm_population'), area('populations_evidence', 'Population of focus evidence'),
     user('populations_confirmed_by', 'Populations confirmed by', { readOnly: true }), date('populations_confirmed_on', 'Populations confirmed on', { readOnly: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('supervisor_id', 'Supervisor'),
-    date('assigned_on', 'Assignment date'), date('outreach_started_on', 'Outreach start date'), date('eligibility_verified_on', 'Eligibility verified date', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrollment date'), date('benefit_start', 'Benefit start date'), date('benefit_end', 'Benefit end date'),
+    date('benefit_start_suggested', 'Suggested benefit start', { readOnly: true }), num('waitlist_priority', 'Waitlist priority', { min: 1, max: 100, readOnly: true }), date('waitlisted_on', 'Put on the waitlist', { readOnly: true }), date('assigned_on', 'Assignment date'), date('outreach_started_on', 'Outreach start date'), date('eligibility_verified_on', 'Eligibility verified date', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrollment date'), date('benefit_start', 'Benefit start date'), date('benefit_end', 'Benefit end date'),
     date('assessment_due', 'Assessment due date'), date('assessment_done', 'Assessment completion date'), date('care_plan_due', 'Care plan due date'), date('care_plan_done', 'Care plan completion date'),
     date('last_contact_on', 'Last contact date', { readOnly: true }), date('next_contact_due', 'Next contact due date'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing start date'), date('closed_on', 'Closure date'), pick('closure_reason', 'Closure reason', 'closure_reason'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
@@ -559,7 +568,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'acuity_reason', 'acuity_set_on', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
-    { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
+    { key: 'dates', label: 'Key dates', columns: 3, fields: ['waitlisted_on', 'waitlist_priority', 'eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'benefit_start_suggested', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
@@ -618,6 +627,17 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // The agency's case statuses in this program: which may follow which, and what each counts as for the state (MEMB-145).
+      const status = next.sub_status === undefined ? existing?.sub_status : next.sub_status;
+      if (status && status !== existing?.sub_status) {
+        const [program] = await ctx.query<{ case_statuses: Array<{ status: string; engagement: string | null; next: string[] }> | null }>('select case_statuses from o_program where agency_id = $1 and id = $2', [ctx.agencyId, next.program_id ?? existing?.program_id]);
+        const from = program?.case_statuses?.find((r) => r.status === existing?.sub_status); const to = program?.case_statuses?.find((r) => r.status === status);
+        if (!ctx.system && from?.next.length && !from.next.includes(String(status))) throw fieldError('sub_status', 'In this program a case cannot move to that status from the one it has. The program’s Case statuses tab lists the moves allowed.');
+        if (to?.engagement && to.engagement !== (next.engagement_status ?? existing?.engagement_status)) { next.engagement_status = to.engagement; next.engagement_status_date = await todayAt(ctx.query, ctx.agencyId); }
+      }
+      // Stage and engagement tell one story: an enrolled member is not "pending" or "in outreach" (the five state values).
+      if (stage === 'enrolled' && ['pending', 'outreach_initiated'].includes(String(next.engagement_status ?? '')) && !ctx.system) throw fieldError('engagement_status', 'The member is enrolled, so engagement can’t go back to outreach.');
+      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && (next.engagement_status ?? existing?.engagement_status) !== 'accepted') { next.engagement_status = 'accepted'; next.engagement_status_date ??= await todayAt(ctx.query, ctx.agencyId); }
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
       if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = await todayAt(ctx.query, ctx.agencyId);
@@ -650,12 +670,13 @@ defineObject({
 });
 
 defineObject({
-  key: 'outreach_attempt', label: 'Outreach attempt', plural: 'Outreach attempts', group: 'care', icon: 'phone', phi: true, hidden: true, dateField: 'attempted_at',
+  key: 'outreach_attempt', taggable: true, unsealed: ['source', 'message_id'], label: 'Outreach attempt', plural: 'Outreach attempts', group: 'care', icon: 'phone', phi: true, hidden: true, dateField: 'attempted_at',
   description: 'Outreach attempts',
   nameTemplate: '{method} {outcome}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    pick('took_place', 'How it took place', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
     pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
@@ -664,13 +685,13 @@ defineObject({
     pick('declined_by', 'Who decided', 'declined_by', { visibleWhen: { field: 'outcome', in: ['declined'] } }), ref('declined_contact_id', 'Representative', 'member_contact', { visibleWhen: { field: 'declined_by', in: ['representative'] }, requiredWhen: [{ field: 'declined_by', in: ['representative'] }] }),
     bool('wants_other_programs', 'Wants to hear about other programs', { visibleWhen: { field: 'outcome', in: ['declined'] } }),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'took_place', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       // What was tried stays as it was logged. A mistake is corrected with a new entry that names it, and both stay in view (MEMB-186).
-      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
+      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'took_place', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
         throw badRequest('A logged attempt is not changed. Use Correct on it in Log contact, which keeps both.');
       }
       if (!existing) {
@@ -721,18 +742,18 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('renews_id', 'Renews', 'authorization', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
-    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
+    text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs', withProgram: true }), text('modifiers', 'Modifiers', { withProgram: true }), text('diagnosis_code', 'Diagnosis code', { format: 'icd10', withProgram: true }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
-    num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider'), ref('coverage_id', 'Coverage', 'coverage'),
-    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
-    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
+    num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider', { withProgram: true }), ref('coverage_id', 'Coverage', 'coverage'),
+    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true, withProgram: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true, withProgram: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
+    date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { withProgram: true, visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
-    area('info_requested', 'Information requested', { }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
+    area('info_requested', 'Information requested', { withProgram: true }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
     datetime('decision_overdue_flagged_at', 'Overdue decision flag date', { readOnly: true }), date('coverage_ended_on', 'Coverage ended: review', { readOnly: true }),
     num('expiry_alert_days', 'Expiry alert (days before end)', { readOnly: true }),
-    text('continue_decision', 'Continued need', { readOnly: true }), user('continue_decided_by', 'Decided by', { readOnly: true }), date('continue_decided_on', 'Decision date', { readOnly: true }), area('continue_note', 'Reason', { readOnly: true }),
-    text('packet_review_status', 'Packet review', { readOnly: true }), user('packet_review_requested_by', 'Packet submitted by', { readOnly: true }), user('packet_reviewed_by', 'Packet reviewed by', { readOnly: true }), datetime('packet_reviewed_at', 'Packet review date', { readOnly: true }), area('packet_review_comment', 'Reviewer comments', { readOnly: true }),
-    area('notes', 'Notes'),
+    text('continue_decision', 'Continued need', { readOnly: true }), user('continue_decided_by', 'Decided by', { readOnly: true }), date('continue_decided_on', 'Decision date', { readOnly: true }), area('continue_note', 'Reason', { readOnly: true, withProgram: true }),
+    text('packet_review_status', 'Packet review', { readOnly: true }), user('packet_review_requested_by', 'Packet submitted by', { readOnly: true }), user('packet_reviewed_by', 'Packet reviewed by', { readOnly: true }), datetime('packet_reviewed_at', 'Packet review date', { readOnly: true }), area('packet_review_comment', 'Reviewer comments', { readOnly: true, withProgram: true }),
+    area('notes', 'Notes', { withProgram: true }),
   ],
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
@@ -922,11 +943,11 @@ defineObject({
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
     date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
     datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
-    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { }), pick('subject_code', 'Standard subject', 'task_subject'),
+    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
-    area('description', 'Details'), json('description_rich', 'Formatted details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
+    area('description', 'Details', { withCase: true }), json('description_rich', 'Formatted details', { withCase: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),

@@ -1,0 +1,84 @@
+// Secure email (COMM-051): the email says only that something waits. The words and files are read on a page of ours, with a password that the
+// staff member tells the person another way, until a day that is set. It can be withdrawn at any time.
+// Precedents: Gmail confidential mode (ends on a date, passcode, remove access), Paubox and Virtru secure portals.
+import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
+import { defineAction } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { hashPassword, passwordMatches, tokenHash } from '../documents/sharing.js';
+import { publicBaseUrl } from '../scheduling/access.js';
+import { filesById } from './files.js';
+import { threadFor } from './service.js';
+
+export const secureShape = z.object({ days: z.number().int().min(1).max(365), password: z.string().min(6, 'The password needs 6 characters or more.').max(100) });
+export type SecureInput = z.infer<typeof secureShape>;
+
+export function newSecureEmail(input: SecureInput, agencyName: string, zone: string, at: Date) {
+  const token = randomBytes(32).toString('base64url');
+  const expires = new Date(at.getTime() + input.days * 86_400_000);
+  const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: zone }).format(expires);
+  return {
+    token, expires,
+    outside: { subject: `${agencyName} sent you a secure email`, body: `${agencyName} sent you a secure email.\n\nOpen it here: ${publicBaseUrl()}/secure/${token}\n\nYou need a password. We give it to you separately, not by email. The link ends on ${day}.` },
+  };
+}
+
+export async function keepSecureEmail(q: typeof query, agencyId: string, messageId: string, made: { token: string; expires: Date }, password: string, at: Date) {
+  await q(`insert into msg_secure_email (agency_id, message_id, token_hash, password_hash, expires_at, created_at) values ($1,$2,$3,$4,$5,$6)`, [agencyId, messageId, tokenHash(made.token), hashPassword(password), made.expires, at]);
+}
+
+const tries = new Map<string, { n: number; until: number }>();
+
+/** A wrong, ended or withdrawn link all answer the same way; ten wrong passwords close it for fifteen minutes. */
+export async function openSecureEmail(token: string, password: string | undefined, ip: string, count: boolean) {
+  const [row] = await query<{ id: string; agency_id: string; message_id: string; password_hash: string; expires_at: string; agency_name: string; timezone: string }>(
+    `select s.id, s.agency_id, s.message_id, s.password_hash, s.expires_at, a.timezone, coalesce(a.settings->'messaging'->>'displayName', a.name) as agency_name
+       from msg_secure_email s join agency a on a.id = s.agency_id join msg_message m on m.id = s.message_id
+      where s.token_hash = $1 and s.revoked_at is null and s.expires_at > $2 and m.deleted_at is null and m.status not in ('cancelled','blocked')`, [tokenHash(token), now()]);
+  if (!row) throw new HttpError(404, 'link_ended', 'This link is not valid anymore. Ask the person who sent it for a new one.');
+  enterAgency(row.agency_id);
+  if (!password) return { agency: row.agency_name, locked: true as const };
+  const at = now().getTime(); const seen = tries.get(row.id);
+  if (seen && seen.until > at && seen.n >= 10) throw new HttpError(429, 'too_many', 'Too many wrong passwords. Try again in 15 minutes.');
+  if (!passwordMatches(password, row.password_hash)) {
+    tries.set(row.id, { n: seen && seen.until > at ? seen.n + 1 : 1, until: at + 15 * 60_000 });
+    throw new HttpError(401, 'wrong_password', 'That password is not right.');
+  }
+  tries.delete(row.id);
+  const [m] = await query<{ subject: string | null; body: string; doc: unknown; attachments: Array<{ id: string; name: string; size: number }>; author_name: string; thread_id: string; meta: { secure_subject?: string } }>(
+    `select subject, body, doc, attachments, author_name, thread_id, meta from msg_message where id = $1`, [row.message_id]);
+  if (count) {
+    await query(`update msg_secure_email set opens = opens + 1, last_opened_at = $2 where id = $1`, [row.id, now()]);
+    await audit({ agencyId: row.agency_id, userId: null, userName: 'Secure email link', action: 'view', object: 'conversation', recordId: m!.thread_id, summary: 'A secure email was opened', ip });
+  }
+  return { agency: row.agency_name, locked: false as const, from: m!.author_name, subject: m!.subject, body: m!.body, doc: m!.doc, ends: row.expires_at, zone: row.timezone, files: m!.attachments.map((f) => ({ id: f.id, name: f.name, size: f.size })) };
+}
+
+/** One file of a secure email, after the same checks. */
+export async function secureFile(token: string, password: string, fileId: string, ip: string) {
+  const shown = await openSecureEmail(token, password, ip, false);
+  if (shown.locked || !shown.files.some((f) => f.id === fileId)) throw notFound('File');
+  const [s] = await query<{ agency_id: string }>(`select agency_id from msg_secure_email where token_hash = $1`, [tokenHash(token)]);
+  const [file] = await filesById(s!.agency_id, [fileId]);
+  if (!file) throw notFound('File');
+  return file;
+}
+
+defineAction({
+  name: 'withdraw_secure_email', title: 'Withdraw secure email', effect: 'change', permission: ['conversation.edit'], description: 'Ends the link of a secure email at once, so it can not be read anymore.',
+  input: z.object({ message_id: z.string().uuid().describe('The secure email.') }),
+  run: async (ctx, i) => {
+    const [m] = await query<{ thread_id: string }>(`select thread_id from msg_message where id = $1 and agency_id = $2`, [i.message_id, ctx.agency.id]);
+    if (!m) throw notFound('Message');
+    await threadFor(ctx, m.thread_id, 'edit');
+    const done = await query(`update msg_secure_email set revoked_at = $2 where message_id = $1 and revoked_at is null returning id`, [i.message_id, now()]);
+    if (!done.length) throw badRequest('This secure email is already withdrawn.');
+    await query(`update msg_message set meta = jsonb_set(meta, '{secure,withdrawn}', 'true') where id = $1`, [i.message_id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'change', object: 'conversation', recordId: m.thread_id, summary: 'Withdrew a secure email', ip: ctx.ip });
+    return { ok: true };
+  },
+});

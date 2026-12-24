@@ -27,10 +27,9 @@ describe.skipIf(!url)('the next step of a case', () => {
 
   it('asks before enrollment for what is missing, the coverage first', async () => {
     await fresh('referral', { care_manager_id: null }); expect((await lead()).lead).toMatchObject({ key: 'care_manager' });
-    await fresh('outreach'); expect((await lead()).lead).toMatchObject({ key: 'coverage', detail: 'Coverage has not been checked. 3 more before enrollment.' });
+    await fresh('outreach'); expect((await lead()).lead).toMatchObject({ key: 'coverage', detail: 'Coverage has not been checked. 2 more before enrollment.' });
     await engine.createRecord(ctx, 'eligibility_check', { member_id: member.id, payer_id: payer.id, service_date: new Date().toISOString().slice(0, 10), active: true, run_at: new Date().toISOString() }, SYS); expect((await lead()).lead).toMatchObject({ key: 'agreement' });
-    await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'consent' });
-    await engine.createRecord(ctx, 'consent', { member_id: member.id, type: 'ascmi_ab133', status: 'declined' }, SYS); expect((await lead()).lead).toMatchObject({ key: 'service' });
+    await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'service' });
     await db.query(`update o_episode set benefit_start = current_date where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'enroll', tone: 'good' });
   });
 

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
 import { step, uploadFile, useExchangeRefresh, useFile, useRows } from './data';
 import { bytes, errorText, NotConfirmed, plural, ProblemList, Sha, StatusTag } from './shared';
 import type { DataRow, FileView, Options } from './types';
@@ -50,7 +51,12 @@ function RowDetail({ row }: { row: DataRow }) {
   );
 }
 
-export function RowsTable({ fileId, inbound }: { fileId: string; inbound: boolean }) {
+/** The rows name everybody in the file, whatever their program, so only people who work on plan files read them. */
+export function RowsTable(props: { fileId: string; inbound: boolean }) {
+  const { can } = useMeta();
+  return can('exchange_file.edit') || can('exchange_file.create') ? <Rows {...props} /> : <Alert type="info" showIcon title="Rows are not shown" description="They are open to people who work on plan files." />;
+}
+function Rows({ fileId, inbound }: { fileId: string; inbound: boolean }) {
   const [show, setShow] = useState('all');
   const [page, setPage] = useState(1);
   const rows = useRows(fileId, show, page);

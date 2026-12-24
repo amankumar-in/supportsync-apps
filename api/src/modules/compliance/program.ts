@@ -107,7 +107,7 @@ export const holdSteps: Step[] = [{
 const same = (list: Term[], name: string) => list.find((t) => t.name.toLowerCase() === name.toLowerCase());
 const period = (v: Record<string, unknown>) => { if (v.keep_unit === 'permanent') return { keep_for: null, keep_unit: 'permanent' as const, period: periodText(null, 'permanent') }; if (!v.keep_for) throw fieldError('keep_for', 'Keep for is required.'); return { keep_for: Number(v.keep_for), keep_unit: v.keep_unit as Unit, period: periodText(Number(v.keep_for), v.keep_unit as Unit) }; };
 const periodAsks = (r?: RecordRow): Ask[] => [{ ...pick('keep_unit', 'Period', 'keep_unit', { required: true }), initial: r?.keep_unit ?? 'years' }, { ...num('keep_for', 'Keep for', { min: 1, visibleWhen: { field: 'keep_unit', in: ['years', 'months', 'days'] } }), initial: r?.keep_for ?? undefined, required: true }];
-const service = (r: RecordRow) => r.record_class === 'member_service';
+const service = (r: RecordRow) => r.record_class === 'member_service' || r.record_class === 'billing';
 /** Any change to a period, its source or a contract term needs a new approval. */
 const reset = (ctx: Ctx) => ({ status: 'unconfirmed', approved_by: null, approved_on: null, approval_file_id: null, changed_by: ctx.user.id });
 export const retentionSteps: Step[] = [

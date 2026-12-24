@@ -18,6 +18,7 @@ import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep, StepLine } from '../compliance/types';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import type { Detail, Kind } from './types';
+import { OrRestricted } from '../../modules/security/RestrictedRecords';
 
 export function StatusTag({ list, value }: { list: string; value: unknown }) {
   const { option } = useMeta(); const o = option(list, value); if (!value) return null;
@@ -48,7 +49,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
   const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
   useEffect(() => { if (def) setPageTitle([def.label, number].filter(Boolean).join(' ')); }, [def, number]);
   if (def && q.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
-  if (!def || !d || !r) return <Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def?.label ?? 'Page'} not found`} extra={<Link to={from.home}><Button type="primary">Back to {from.homeName}</Button></Link>} />;
+  if (!def || !d || !r) return <OrRestricted object={object} id={id} status={q.error}><Result status={q.error instanceof ApiError && q.error.status === 403 ? '403' : '404'} title={`${def?.label ?? 'Page'} not found`} extra={<Link to={from.home}><Button type="primary">Back to {from.homeName}</Button></Link>} /></OrRestricted>;
 
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => {
     const done = await api<{ go?: string | null; detail?: D | null }>(from.step(id!, step.key), { json: values });

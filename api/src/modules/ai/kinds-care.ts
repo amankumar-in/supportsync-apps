@@ -77,7 +77,7 @@ defineAction({
 });
 defineAction({
   name: 'task_from_draft_check', title: 'Add a task from an AI draft', effect: 'change', permission: ['task.create'], description: 'Makes a task to clear up something two notes disagree about.', input: z.object({ id: z.uuid().describe('The draft.'), key: z.string().max(10).describe('The item.') }),
-  run: async (ctx, i) => { const d = await draftFor(ctx, i.id); const c = (d.content.changes as Array<Row> | undefined)?.find((x) => x.key === i.key && x.type === 'check'); if (!c) throw badRequest('This item is not in the draft.'); const plan = await getRecord(ctx, 'care_plan', d.record_id); const t = await createTask(ctx, { subject: String(c.title).slice(0, 200), description: String(c.detail ?? ''), assignee_id: ctx.user.id, due_date: addDays(agencyToday(ctx), 7), member_id: d.member_id, episode_id: plan.episode_id as string | null, source: 'Care plan', source_key: `ai_draft:${d.id}:${i.key}` }); return { task_id: t.id }; },
+  run: async (ctx, i) => { const d = await draftFor(ctx, i.id); const c = (d.content.changes as Array<Row> | undefined)?.find((x) => x.key === i.key && x.type === 'check'); if (!c) throw badRequest('This item is not in the draft.'); const plan = await getRecord(ctx, 'care_plan', d.record_id); const t = await createTask(ctx, { words: true, subject: String(c.title).slice(0, 200), description: String(c.detail ?? ''), assignee_id: ctx.user.id, due_date: addDays(agencyToday(ctx), 7), member_id: d.member_id, episode_id: plan.episode_id as string | null, source: 'Care plan', source_key: `ai_draft:${d.id}:${i.key}` }); return { task_id: t.id }; },
 });
 
 // ---------- Before a visit ----------

@@ -1,3 +1,4 @@
+import { cameFromElsewhere, otherSite } from './same-site.js';
 import { insideHours, openGrant } from '../auth/access-hours.js';
 import { passwordExpires } from '../auth/passwords.js';
 import { policyOf } from '../auth/policy.js';
@@ -49,6 +50,7 @@ export const isUuid = (value: unknown): value is string => typeof value === 'str
 /** Who is signed in. The sessions and the limits of all the person's agencies are looked at, and nothing else is opened by it. */
 export const requireUser = (request: FastifyRequest): Promise<SessionUser> => across('sign-in', () => signedIn(request));
 async function signedIn(request: FastifyRequest): Promise<SessionUser> {
+  if (cameFromElsewhere(request)) throw otherSite();
   const result = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!result) throw unauthenticated();
   const verdict = await checkSession(result.session, request.headers['x-activity-at']);

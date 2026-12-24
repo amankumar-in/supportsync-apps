@@ -120,3 +120,5 @@
 .cs-people { display: grid; gap: 6px; }
 .mb-action-item { display: grid; grid-template-columns: 1.6fr 1.2fr 1.3fr auto; gap: var(--ss-8); align-items: start; }
 @media (max-width: 600px) { .mb-action-item { grid-template-columns: 1fr; } }
+.cs-contact-number { margin: 0; font-size: var(--ss-text-lead); }
+.cs-source { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }

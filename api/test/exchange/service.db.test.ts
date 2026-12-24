@@ -282,6 +282,9 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(both.map((r) => [r.values['ECM_RTF.T7.06'], r.values['ECM_RTF.T7.07'], r.values['ECM_RTF.T7.08'] ?? '', r.values['ECM_RTF.T6.01']])).toEqual([['1', '02/03/2026', '', '1'], ['5', '02/15/2026', '1', '0']]);
     expect(after.flatMap((r) => problems(r, 'error'))).toEqual([]);
     expect((await outbound.outboundSummary(file.id))).toMatchObject({ rows: 4, errors: 0, changedByHand: 0 });
+    // Declined without a reason is a warning on its own row, never an error.
+    await act('record_referral_status', { referral_id: waitingRef, status: 'declined', on: '2026-02-12' }); await outbound.refreshOutbound(ctx, file.id);
+    const bare = (await fileRows(file.id)).filter((r) => r.member_id === m5); expect(bare.flatMap((r) => r.problems.map((p: { code: string; level: string }) => `${p.code}:${p.level}`)).filter((x) => x.startsWith('declined'))).toEqual(['declined_without_reason:warning']); expect(bare.flatMap((r) => r.problems.filter((p: { level: string }) => p.level === 'error'))).toEqual([]);
   });
 
   it('compares the return file with billing: reported with no charge, held, not sent, and billed without being reported', async () => {
@@ -394,7 +397,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const bytes = await store.readKept(ctx.agency.id, String(made.sha256));
     expect(store.sha256Of(bytes)).toBe(made.sha256);
     const back = await packaging.readPlanFile(profiles.toProfile(profile), 'ECM_RTF', bytes, String(made.file_name));
-    expect(back.rows).toHaveLength(4);
+    expect(back.rows).toHaveLength(5);
     expect(back.missingHeaders).toEqual([]);
     expect(validate.validateRows('ECM_RTF', back.rows).filter((p) => p.level === 'error' && !['ECM_RTF.T5.26', 'ECM_RTF.T7.06', 'ECM_RTF.T7.07'].includes(String(p.column)))).toEqual([]);
     expect(back.rows.find((r) => r['ECM_RTF.T7.06'] === '5')!['ECM_RTF.T7.08']).toBe('1');
@@ -419,7 +422,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const v2 = await outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28', correctsFileId: rtfId });
     expect(v2).toMatchObject({ version: 2, previous_file_id: rtfId, status: 'draft' });
     // The statuses the first version reported belong to this period, so its correction carries them again. They can no longer be corrected themselves.
-    expect((await fileRows(v2.id)).filter((r) => r.values['ECM_RTF.T7.06']).map((r) => r.values['ECM_RTF.T7.06']).sort()).toEqual(['1', '3', '4', '5']);
+    expect((await fileRows(v2.id)).filter((r) => r.values['ECM_RTF.T7.06']).map((r) => r.values['ECM_RTF.T7.06']).sort()).toEqual(['1', '2', '3', '4', '5']);
     const { runAction } = await import('../../src/platform/actions.js'); const [told] = await db.query<{ id: string }>(`select id from referral_status_entry where agency_id = $1 and status = 'loop_closed'`, [ctx.agency.id]);
     await expect(runAction(ctx, 'correct_referral_status', { entry_id: told!.id, status: 'loop_closed', on: '2026-02-16', closure_reason: '1', reason: 'ZZTEST wrong day' })).rejects.toThrow(/already reported/);
     await outbound.submitOutbound(ctx, v2.id, { acknowledgeWarnings: true });

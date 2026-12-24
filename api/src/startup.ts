@@ -14,6 +14,9 @@ import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
 import { ensureStarterConsentForms, renameMemberWebsite } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
 import { ensureRetention } from './modules/compliance/keeping.js';
+import { moveReferralPaths } from './modules/clinical/referrals.js';
+import { adoptAgreements } from './modules/partners/agreements.js';
+import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole, keepPortalContentRoles, keepIntakeMailboxRoles, keepMemberMessageRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
@@ -33,10 +36,12 @@ import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
+import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
 export const START_STEPS: StartStep[] = [
+  { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
@@ -78,6 +83,9 @@ export const START_STEPS: StartStep[] = [
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
   { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
+  { key: 'referral_paths', failed: 'Older outgoing referrals could not be given their status', run: moveReferralPaths },
+  { key: 'partner_agreements', failed: 'Agreements of organizations could not be made records', run: adoptAgreements },
+  { key: 'need_categories', failed: 'Starter need categories could not be made', run: () => ensureNeeds() },
   // The diagnosis codes that ship with the product, once per edition.
   { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },
 ];

@@ -19,6 +19,7 @@ import { agencySetup } from '../workflow/store.js';
 import { appliesTo, capacityProblem, dueDate, extraRule, LAW, RULES, updateWindow, type ExtraRule, type FosterSettings, type Rule } from './rules.js';
 import { fosterSettings, supervisorFor } from './settings.js';
 import { letterheadOf } from '../setup/brand.js';
+import { openTags } from '../../db/scope.js';
 
 export const HOME = 'foster_home';
 export type FosterStep = Step<FosterSettings>;
@@ -130,7 +131,7 @@ export async function decideRequirement(ctx: Ctx, id: string, v: { result: 'comp
 
 /** What still stands between a home and its approval or its next child, in words. */
 export const openBlocks = (rows: Requirement[]) => rows.filter((r) => r.blocks && !r.placement_id && !r.rule.startsWith('update:') && ['needed', 'failed'].includes(r.status)).map((r) => `${r.name}${r.person ? ` (${r.person})` : ''}`);
-export const placedIn = async (agencyId: string, homeId: string) => (await query<{ n: number }>(`select count(*)::int as n from o_foster_placement where agency_id = $1 and home_id = $2 and deleted_at is null and status in ('planned','placed')`, [agencyId, homeId]))[0]!.n;
+export const placedIn = async (agencyId: string, homeId: string) => (await openTags('capacity', () => query<{ n: number }>(`select count(*)::int as n from o_foster_placement where agency_id = $1 and home_id = $2 and deleted_at is null and status in ('planned','placed')`, [agencyId, homeId])))[0]!.n;
 const ownChildren = (people: Person[], today: string) => people.filter((p) => p.role === 'child' && (!p.left_on || p.left_on > today)).length;
 
 const moved = (ctx: Ctx, r: RecordRow, to: string, on: string) => ({ status: to, status_log: [...((r.status_log as unknown[] | null) ?? []), { at: now().toISOString(), on, from: r.status, to, by: ctx.user.name }] });

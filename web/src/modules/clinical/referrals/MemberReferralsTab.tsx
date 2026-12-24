@@ -1,40 +1,25 @@
-// Referrals out on the member chart: open ones first with what is overdue, then finished ones.
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Typography } from 'antd';
+// Outgoing referrals on the member's record: the open ones first, then what is closed.
+import { Button } from 'antd';
 import { useMemo, useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
+import { Section } from '../../../ui/Page';
 import { LoadError } from '../shared';
 import { fromRecord, fromWork, useMemberReferrals, useWorklist } from './data';
 import { NewReferralDrawer } from './NewReferral';
-import { ReferralDrawer } from './ReferralDetail';
 import { ReferralTable } from './ReferralViews';
 
 export function MemberReferralsTab({ member }: { member?: RecordRow }) {
-  const { can } = useMeta();
-  const all = useMemberReferrals(member?.id);
-  const worklist = useWorklist({ memberId: member?.id });
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
-  const rows = useMemo(() => {
-    const work = new Map((worklist.data?.referrals ?? []).map((r) => [r.id, fromWork(r)]));
-    return (all.data ?? []).map((r) => fromRecord(r, work.get(r.id))).sort((a, b) => Number(b.open) - Number(a.open));
-  }, [all.data, worklist.data]);
-  if (!member) return null;
-  const overdue = rows.filter((r) => r.follow_up_overdue).length;
-  const open = rows.filter((r) => r.open).length;
+  const { can } = useMeta(); const all = useMemberReferrals(member?.id); const work = useWorklist({ memberId: member?.id }); const [creating, setCreating] = useState(false);
+  const rows = useMemo(() => { const by = new Map((work.data?.referrals ?? []).map((r) => [r.id, fromWork(r)])); return (all.data ?? []).map((r) => fromRecord(r, by.get(r.id))); }, [all.data, work.data]); if (!member) return null;
+  const open = rows.filter((r) => !r.closed_on); const closed = rows.filter((r) => r.closed_on);
   return (
-    <div className="cl-stack">
-      <div className="cl-row-between">
-        <Typography.Text type="secondary">{rows.length ? `${open} open · ${rows.length - open} closed` : ''}</Typography.Text>
-        {can('referral_out.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>}
-      </div>
-      {overdue > 0 && <Alert type="warning" showIcon title={overdue === 1 ? '1 overdue follow-up' : `${overdue} overdue follow-ups`} />}
-      {all.error ? <LoadError error={all.error} onRetry={() => void all.refetch()} /> : (
-        <ReferralTable rows={rows} loading={all.isLoading} onOpen={setOpenId} showMember={false} staleDays={worklist.data?.staleDays} empty="No referrals" />
-      )}
-      <ReferralDrawer id={openId} onClose={() => setOpenId(null)} onOpenOther={setOpenId} />
-      <NewReferralDrawer open={creating} onClose={() => setCreating(false)} member={{ id: member.id, name: String(member._name ?? '') }} onCreated={(r) => setOpenId(r.id)} />
-    </div>
+    <>
+      <Section title="Outgoing referrals" count={open.length} extra={can('referral_out.create') && <Button onClick={() => setCreating(true)}>New referral</Button>}>
+        {all.error ? <LoadError error={all.error} onRetry={() => void all.refetch()} /> : <ReferralTable rows={open} loading={all.isLoading} showMember={false} empty="No open referrals" />}
+      </Section>
+      {closed.length > 0 && <Section title="Closed" count={closed.length}><ReferralTable rows={closed} showMember={false} view="closed" empty="No closed referrals" /></Section>}
+      {creating && <NewReferralDrawer open onClose={() => setCreating(false)} member={{ id: member.id, name: String(member._name ?? '') }} />}
+    </>
   );
 }

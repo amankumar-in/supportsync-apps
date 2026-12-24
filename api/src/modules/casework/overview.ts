@@ -2,6 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { clockSources } from './due-dates.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -114,8 +115,10 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     episode: episode ? {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
+      billable_status: episode.benefit_start_suggested ? await billableStatus(ctx.agency.id, String(episode.id), String(day(episode.benefit_start_suggested))) : null,
+      clock_sources: await clockSources(ctx.agency.id, episode as RecordRow),
       key_dates: await keyDates(ctx.agency.id, episode), documents: await caseDocuments(ctx, episode),
-      enrolled_on: day(episode.enrolled_on), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
+      enrolled_on: day(episode.enrolled_on), benefit_start_suggested: day(episode.benefit_start_suggested), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
@@ -132,6 +135,14 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   };
 }
 
+/** Whether billing counts the service the suggested benefit start comes from. Billing answers; without an answer it is "not known" (MEMB-207). */
+async function billableStatus(agencyId: string, episodeId: string, on: string): Promise<'yes' | 'no' | 'unknown'> {
+  const [r] = await query<{ status: string | null }>(
+    `select l.status from o_note n left join o_service_line l on l.note_id = n.id and l.deleted_at is null and l.voided_at is null where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.service_date = $3::date
+      order by (l.status is null), (l.status = 'non_billable') limit 1`, [agencyId, episodeId, on]);
+  return !r?.status ? 'unknown' : r.status === 'non_billable' ? 'no' : 'yes';
+}
+
 /** The program's dates in the order they happen (MEMB-147). One that has not happened is left out. */
 async function keyDates(agencyId: string, episode: Record<string, unknown>): Promise<Array<{ label: string; on: string }>> {
   const [r] = await query<{ received: string | null; first_attempt: string | null; authorization_end: string | null }>(
@@ -139,6 +150,6 @@ async function keyDates(agencyId: string, episode: Record<string, unknown>): Pro
             (select min(agency_day($1, attempted_at))::text from o_outreach_attempt where agency_id = $1 and episode_id = $3 and deleted_at is null) as first_attempt,
             (select max(end_date)::text from o_authorization where agency_id = $1 and episode_id = $3 and deleted_at is null and status in ('approved', 'partial')) as authorization_end`,
     [agencyId, episode.referral_id ?? null, episode.id]);
-  return ([['Referral received', r?.received], ['Assigned', day(episode.assigned_on)], ['First attempt', r?.first_attempt], ['Enrolled', day(episode.enrolled_on)], ['Benefit started', day(episode.benefit_start)],
+  return ([['Referral received', r?.received], ['Assigned', day(episode.assigned_on)], ['First attempt', r?.first_attempt], ['Engaged', episode.engagement_status === 'accepted' ? day(episode.engagement_status_date) : null], ['Enrolled', day(episode.enrolled_on)], ['Benefit started', day(episode.benefit_start)],
     ['Authorization ends', r?.authorization_end], ['Closing started', day(episode.closing_started_on)], ['Closed', day(episode.closed_on)]] as Array<[string, string | null | undefined]>).flatMap(([label, on]) => (on ? [{ label, on }] : []));
 }

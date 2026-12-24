@@ -75,6 +75,8 @@ async function fileView(ctx: Ctx, id: string) {
 }
 
 /** One calendar line per expected file, with whether it arrived or left. */
+/** The rows of a plan's file name everybody in it, whatever program they are in. Only people who work on plan files read them; whoever may only view sees the files and their counts. */
+const assertRows = (ctx: Ctx) => { assertCan(ctx, 'exchange_file.view'); if (!ctx.can('exchange_file.edit') && !ctx.can('exchange_file.create')) throw forbidden('The rows of a plan file are open to people who work on plan files.'); };
 export async function calendar(ctx: Ctx, today: string) {
   const from = addDays(today, -45);
   const to = addDays(today, 45);
@@ -343,7 +345,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   /** Rows waiting for a person to say who they are, across every file. */
   app.get('/api/exchange/review', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.view');
+    assertRows(ctx);
     const rows = await query<Record<string, unknown> & { candidates: Array<{ id: string }> }>(
       `select r.id, r.file_id, r.row_index, r."values", r.member_label, r.match_reason, r.candidates, r.problems, f.number as file_number, f.kind, f.file_name, f.status as file_status, f.created_at as received_at, p.name as payer_name
          from exchange_file_row r join o_exchange_file f on f.id = r.file_id left join o_payer p on p.id = f.payer_id
@@ -443,7 +445,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/exchange/files/:id/rows', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.view');
+    assertRows(ctx);
     const q = z.object({ show: z.enum(['all', 'errors', 'warnings', 'review', 'new', 'matched', 'invalid', 'changed', 'left_out', 'by_hand', 'failed']).default('all'), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
     const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
     const filter: Record<string, string> = {
@@ -473,7 +475,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   /** What plans have sent about one member, exactly as received. */
   app.get<{ Params: { id: string } }>('/api/exchange/members/:id/plan-data', async (request) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'exchange_file.view');
+    assertRows(ctx);
     const member = await getRecord(ctx, 'member', request.params.id, { audit: true });
     const rows = await query(
       `select r.id, r.row_index, r.raw, r.problems, r.change, r.change_cells, r.result - 'hints' - 'notes' as result, f.id as file_id, f.number as file_number, f.kind, f.file_name, f.created_at as received_at, p.name as payer_name

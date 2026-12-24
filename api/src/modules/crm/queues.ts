@@ -3,7 +3,10 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, HttpError } from '../../lib/errors.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import { defineAction } from '../../platform/actions.js';
+import { approvedStaff } from '../../platform/sensitive.js';
+import { queuePeople } from '../intake/restricted.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 
@@ -28,8 +31,10 @@ export async function acceptLead(ctx: Ctx, id: string) {
 export function installLeadQueues(): void {
   onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     if (object !== 'lead' || type === 'deleted' || !record.queue_id || record.owner_id || (type === 'updated' && !changes.queue_id)) return;
-    const [q] = await query<{ name: string; people: string[] | null }>(`select q.name, (select array_agg(distinct m.user_id) from membership m where m.agency_id = q.agency_id and m.status = 'active' and (coalesce(q.member_ids, '[]'::jsonb) ? m.user_id or m.user_id = q.owner_id)) as people from o_task_queue q where q.id = $1 and q.agency_id = $2`, [record.queue_id, ctx.agency.id]);
-    await notifyUsers(ctx.agency.id, (q?.people ?? []).filter((id) => id !== ctx.user.id), { kind: 'lead', title: `New lead ${String(record.number)}`, body: `Waiting in ${q?.name}.`, link: `/o/lead/${record.id}` });
+    const [q] = await query<{ name: string }>(`select name from o_task_queue where id = $1 and agency_id = $2`, [record.queue_id, ctx.agency.id]); const people = await queuePeople(ctx.agency.id, String(record.queue_id));
+    // A restricted lead is told to the approved people of the queue; without one the privacy officer hears of it (intake/restricted.ts).
+    const tags = record.sensitive_tags as string[] | null; const may = tags?.length ? await approvedStaff(ctx.agency.id, tags, agencyToday(ctx)) : null;
+    await notifyUsers(ctx.agency.id, people.filter((id) => id !== ctx.user.id && (!may || may.has(id))), { kind: 'lead', title: `New lead ${String(record.number)}`, body: `Waiting in ${q?.name}.`, link: `/o/lead/${record.id}` });
   });
 }
 defineAction({

@@ -1,6 +1,7 @@
 // Working through charges: what a member's charge starts with, the diagnosis codes on file and where each comes from, steps on many
 // charges at once, services that share time, and the lists that show what is missing or was left out. Precedent: the charge review,
 // missing charge and claim hold worklists of ambulatory billing systems.
+import { titleFor } from '../scheduling/access.js';
 import { programName, programNameSql } from '../../platform/program-name.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
@@ -182,7 +183,7 @@ defineAction({
     const to = i.to ?? today(ctx); const from = i.from ?? addDays(to, -90); if (from > to) throw fieldError('from', 'The first date is after the last.'); const target = billingSettings(ctx).claimTargetDays;
     const forVisits: unknown[] = [ctx.agency.id, from, to]; const openVisits = mine(ctx, 'member', 'e.member_id', forVisits); const forNotes: unknown[] = [ctx.agency.id, from, to]; const openNotes = mine(ctx, 'note', 'n.id', forNotes); const forLate: unknown[] = [ctx.agency.id, from, to, today(ctx), target]; const openLate = mine(ctx, 'service_line', 't.id', forLate);
     // Billing is told that a service has no charge, whatever its note holds. The list says nothing of what the note is about.
-    const visits = await openTags('billing', () => query<Row>(`select e.id, agency_day(e.agency_id, e.start_at)::text as date, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff, e.title, n.id as note_id, n.number as note, n.status as note_status, n.billable
+    const visits = await openTags('billing', () => query<Row>(`select e.id, agency_day(e.agency_id, e.start_at)::text as date, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff, e.title, e.kind, e.sensitive_tags, n.id as note_id, n.number as note, n.status as note_status, n.billable
         from o_calendar_event e join o_member m on m.id = e.member_id left join "user" u on u.id = e.staff_id left join o_note n on n.id = e.note_id and n.deleted_at is null
        where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.status = 'completed' and coalesce(e.billable, true) and agency_day(e.agency_id, e.start_at) between $2::date and $3::date and (n.id is null or n.status not in ('signed', 'amended'))
          and not exists (select 1 from o_service_line l where l.agency_id = e.agency_id and l.deleted_at is null and (l.calendar_event_id = e.id or (n.id is not null and l.note_id = n.id))) and ${openVisits} order by e.start_at limit 500`, forVisits));
@@ -192,7 +193,7 @@ defineAction({
     const late = await query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, p.name as payer, t.charge::float as charge, ($4::date - t.service_date)::int as days from o_service_line t join o_member m on m.id = t.member_id left join o_payer p on p.id = t.payer_id
        where t.agency_id = $1 and t.deleted_at is null and t.claim_id is null and t.status in ('ready', 'encounter_only') and t.service_date between $2::date and $3::date and ($4::date - t.service_date) > coalesce((select k.filing_target_days from o_payer_contract k where k.id = t.contract_id), $5) and ${openLate} order by t.service_date limit 500`, forLate);
     const { classes, classes_hidden } = await classesWithoutCharge(ctx, from, to);
-    return { from, to, target_days: target, visits, notes, late, classes, classes_hidden };
+    return { from, to, target_days: target, visits: visits.map(({ kind, sensitive_tags, ...v }) => ({ ...v, title: titleFor({ ...v, kind, sensitive_tags } as Parameters<typeof titleFor>[0]) })), notes, late, classes, classes_hidden };
   },
 });
 defineAction({

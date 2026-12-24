@@ -158,7 +158,7 @@ export async function reviewResults(ctx: Ctx, id: string, input: ReviewInput): P
   for (const x of rows) await sysUpdate(ctx, 'lab_result', x.id, { review: 'reviewed', reviewed_by: ctx.user.id, reviewed_at: at, review_comment: `${by}${input.comment ?? ''}`.trim() || null, member_comment: input.release ? input.member_comment ?? null : null, released_at: input.release ? (x.released_at ? iso(x.released_at) : at) : null, withheld_reason: input.release ? null : input.withheld_reason });
   if (input.release && rows.length) await tellResultReady(ctx, String(r.member_id), id);
   await closeTask(ctx, `${ORDER}:${id}:review`);
-  if (input.follow_up?.trim()) await createTask(ctx, { subject: input.follow_up.trim(), member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: input.follow_up_by, due_date: input.follow_up_due ?? agencyToday(ctx), source: 'Orders', source_key: `${ORDER}:${id}:follow_up:${at}`, priority: 'high' });
+  if (input.follow_up?.trim()) await createTask(ctx, { subject: input.follow_up.trim(), member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: input.follow_up_by, due_date: input.follow_up_due ?? agencyToday(ctx), source: 'Orders', source_key: `${ORDER}:${id}:follow_up:${at}`, words: true, priority: 'high' });
   const done = r.status !== 'partial'; if (done) await endTasks(ctx, id);
   return log(ctx, id, 'review', 'Result reviewed', `${by}${input.comment ?? ''}`.trim() || null, done ? { status: 'completed', completed_on: agencyToday(ctx) } : {});
 }

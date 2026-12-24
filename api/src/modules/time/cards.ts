@@ -78,7 +78,7 @@ export interface Visits { count: number; start: string; end: string }
 async function visitsWithoutHours(ctx: Ctx, card: Card): Promise<Record<string, Visits>> {
   const today = agencyToday(ctx); const empty = new Set(card.days.filter((d) => !d.entries.length && d.day <= today).map((d) => d.day)); if (!empty.size) return {};
   const zone = ctx.agency.timezone; const from = zonedTime(card.period.start, '00:00', zone); const to = zonedTime(addDays(card.period.end, 1), '00:00', zone);
-  const rows = await loadRows(ctx.agency.id, from, to, { staffIds: [card.user_id], where: `t.kind = 'appointment'` }); const { instances } = await expandRows(ctx.agency.id, rows, from, to, zone); const out: Record<string, Visits> = {};
+  const rows = await loadRows(ctx.agency.id, from, to, { staffIds: [card.user_id], tagged: true, where: `t.kind = 'appointment'` }); const { instances } = await expandRows(ctx.agency.id, rows, from, to, zone); const out: Record<string, Visits> = {};
   for (const i of instances) {
     if (i.end > now() || i.row.all_day || [...INACTIVE_STATUSES, 'requested', 'no_show'].includes(i.row.status)) continue; const day = dayIn(zone, i.start.getTime()); if (!empty.has(day)) continue;
     const v = out[day]; const start = i.start.toISOString(); const end = i.end.toISOString(); out[day] = v ? { count: v.count + 1, start: start < v.start ? start : v.start, end: end > v.end ? end : v.end } : { count: 1, start, end };

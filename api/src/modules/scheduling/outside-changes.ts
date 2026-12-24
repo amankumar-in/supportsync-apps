@@ -3,6 +3,7 @@
 // conflict checks and messages) or declines it (which puts the outside entry back).
 // Precedent: "Propose a new time" in Google Calendar, answered by the organizer.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, notFound } from '../../lib/errors.js';
@@ -18,12 +19,13 @@ interface ChangeRow { id: string; connection_id: string; event_id: string; kind:
 /** Open proposals on appointments this person may change. */
 export async function outsideChanges(ctx: Ctx, only?: string) {
   await ensureSchedulingTables();
-  const rows = await query<ChangeRow>(
+  // A change of a restricted appointment is told to whoever may open it, by its time only; it is answered after opening.
+  const rows = await openTags('calendar', () => query<ChangeRow>(
     `select x.id, x.connection_id, x.event_id, x.kind, x.occurrence, x.start_at, x.end_at, x.created_at, c.provider from calendar_outside_change x join calendar_connection c on c.id = x.connection_id
        join ${TABLE} e on e.id = x.event_id and e.deleted_at is null and e.status in ('requested', 'scheduled', 'confirmed') and (e.end_at > $2 or e.rrule is not null)
-      where x.agency_id = $1 and x.status = 'open' ${only ? 'and x.id = $3' : ''} order by e.start_at limit 200`, only ? [ctx.agency.id, now(), only] : [ctx.agency.id, now()]);
+      where x.agency_id = $1 and x.status = 'open' ${only ? 'and x.id = $3' : ''} order by e.start_at limit 200`, only ? [ctx.agency.id, now(), only] : [ctx.agency.id, now()]));
   if (!rows.length) return [];
-  const events = new Map((await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.event_id)])).map((e) => [e.id, e]));
+  const events = new Map((await openTags('calendar', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.event_id)]))).map((e) => [e.id, e]));
   const kept = rows.flatMap((change) => {
     const row = events.get(change.event_id)!;
     // One visit of a series is shown with that visit's own time.
@@ -35,7 +37,7 @@ export async function outsideChanges(ctx: Ctx, only?: string) {
   const shown = await presentAll(ctx, kept.map((k) => k.instance));
   return kept.flatMap(({ change: r, instance }) => {
     const event = shown.find((e) => String(e.id) === r.event_id && new Date(String(e.start_at)).getTime() === instance.start.getTime());
-    return event?.can_edit ? [{ id: r.id, kind: r.kind, whole_series: Boolean(instance.row.rrule) && !r.occurrence, occurrence: r.occurrence, provider: providerName(r.provider), start_at: r.start_at, end_at: r.end_at, seen_at: r.created_at, event }] : [];
+    return event?.can_edit || event?.open_with ? [{ id: r.id, kind: r.kind, whole_series: Boolean(instance.row.rrule) && !r.occurrence, occurrence: r.occurrence, provider: providerName(r.provider), start_at: r.start_at, end_at: r.end_at, seen_at: r.created_at, event }] : [];
   });
 }
 
@@ -49,7 +51,7 @@ async function nextOccurrence(ctx: Ctx, id: string): Promise<string | null> {
 
 export async function answerOutsideChange(ctx: Ctx, input: OutsideAnswer): Promise<Partial<ActionResult>> {
   const [change] = await outsideChanges(ctx, input.id);
-  if (!change) throw notFound('Outside change');
+  if (!change || !change.event.can_edit) throw notFound('Outside change');
   const eventId = String(change.event.id);
   let result: Partial<ActionResult> = { undo_id: null };
   const occurrence = change.occurrence || null;
