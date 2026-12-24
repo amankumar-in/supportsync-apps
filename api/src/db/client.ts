@@ -89,7 +89,7 @@ function scoped(): Scope {
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
   const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more;
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], alone, (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], alone, (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);

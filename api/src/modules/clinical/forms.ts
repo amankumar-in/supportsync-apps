@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { licenseOf } from '../workforce/license.js';
 import { isEcmType } from '../casework/program-rules.js';
@@ -945,7 +946,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
     `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false, carried = $12,
             scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
-    [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
+    [row.id, row.agency_id, sealedJson(row.agency_id, final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
   );
   await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : options.helper ? `${options.helper} (helper, member website)` : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : `${options.helper ? 'A helper' : 'The member'} sent in the form on the member website`, changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.

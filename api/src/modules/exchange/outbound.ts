@@ -3,6 +3,9 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { matchKey } from '../../db/tags.js';
+import { levelsOf } from './keys.js';
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { REVEAL } from '../../platform/confidential-address.js';
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
@@ -63,7 +66,7 @@ function ageOn(dob: string, on: string): number | null {
   return age;
 }
 
-/** The latest row the plan sent about each member (by Medi-Cal ID), to tell what is new since then. */
+/** The latest row the plan sent about each member (by the key of the Medi-Cal ID), to tell what is new since then. */
 async function latestMifRows(b: BuildContext): Promise<Map<string, Row>> {
   const rows = await query<{ row_key: string; values: Row }>(
     `select distinct on (r.row_key) r.row_key, r."values" from exchange_file_row r join o_exchange_file f on f.id = r.file_id
@@ -145,7 +148,7 @@ const ASSIGNED_SQL = `
   roster as (
     select * from files where created_at >= coalesce((select max(created_at) from files where scope = 'full'), '-infinity'::timestamptz)),
   latest as (
-    select distinct on (r.member_id) r.member_id, r."values"->>$5 as record_type, f.period_start, f.period_end, r.file_id
+    select distinct on (r.member_id) r.member_id, r.record_type, f.period_start, f.period_end, r.file_id
       from exchange_file_row r join roster f on f.id = r.file_id
      where r.member_id is not null and r.applied_at is not null
      order by r.member_id, f.created_at desc, r.row_index)
@@ -183,7 +186,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
   const cases = await ecmCasesFor(b.ctx.agency.id, String(b.payer.id), b.periodStart, b.periodEnd); const caseOf = new Map(cases.map((c) => [String(c.episode.id), c]));
   const episodes = [
     ...cases.map((c) => c.episode),
-    ...await query<Record<string, unknown>>(ASSIGNED_SQL, [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd, col('MIF', 'ECM Member Record: New/Continuing/Returned/Termed (final report)')]),
+    ...await query<Record<string, unknown>>(ASSIGNED_SQL, [b.ctx.agency.id, b.payer.id, b.periodStart, b.periodEnd]),
   ].sort((x, y) => `${String(x.last_name)} ${String(x.first_name)}`.localeCompare(`${String(y.last_name)} ${String(y.first_name)}`));
   const contacts = await contactsOf(b.ctx.agency.id, tzName, cases, b.periodStart, b.periodEnd);
   const mif = await latestMifRows(b);
@@ -202,7 +205,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const episodeLink: Link = e.id ? { object: 'episode', id: String(e.id), label: `Episode ${String(e.number ?? '')}`.trim() }
       : e.referral_id ? { object: 'referral', id: String(e.referral_id), label: 'Referral' } : memberLink;
     const cin = String(e.cin ?? e.plan_member_id ?? '').toUpperCase();
-    const plan = mif.get(cin) ?? null;
+    const plan = cin ? mif.get(matchKey(b.ctx.agency.id, 'cin', cin)) ?? null : null;
     const values: Row = {};
     const homeless = e.no_fixed_address === true || (x.homelessHousingStatuses as string[]).includes(String(e.housing_status ?? ''));
     // "Unknown" is never sent as "no" (PROG-035): a person records the housing status, or enters the value with a reason that stays on the file.
@@ -440,9 +443,9 @@ async function storeRows(ctx: Ctx, fileId: string, kind: OutboundKind, version: 
     if (kept) kept.overrides = Object.fromEntries(Object.entries(kept.overrides).filter(([id, o]) => o.fingerprint !== UNKNOWN_FLAG || !row.values[id]));
     const problems = checkRow(kind, { ...row, overrides: kept?.overrides }, version, plan);
     await query(
-      `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [ctx.agency.id, fileId, index, JSON.stringify(row.values), JSON.stringify(row.extras), JSON.stringify(problems), row.key, row.memberId, row.memberLabel, JSON.stringify(kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [], held: row.held ?? null })],
+      `insert into exchange_file_row (agency_id, file_id, row_index, "values", extras, problems, row_key, member_id, member_label, overrides, links, excluded, excluded_reason, result, levels)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [ctx.agency.id, fileId, index, sealedJson(ctx.agency.id, row.values), sealedJson(ctx.agency.id, row.extras), sealedJson(ctx.agency.id, problems), row.key, row.memberId, row.memberLabel, sealedJson(ctx.agency.id, kept?.overrides ?? {}), JSON.stringify(row.links), kept?.excluded ?? false, kept?.excluded_reason ?? null, JSON.stringify({ hints: row.hints, notes: row.notes, entries: row.entries ?? [], held: row.held ?? null }), levelsOf(problems)],
     );
     index += 1;
   }
@@ -573,7 +576,7 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
     await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
   }
   const problems = checkRow(kind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), await planOfFile(ctx, file));
-  await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5 where id = $1`, [rowId, JSON.stringify(overrides), excluded, excludedReason, JSON.stringify(problems)]);
+  await query(`update exchange_file_row set overrides = $2, excluded = $3, excluded_reason = $4, problems = $5, levels = $6 where id = $1`, [rowId, sealedJson(ctx.agency.id, overrides), excluded, excludedReason, sealedJson(ctx.agency.id, problems), levelsOf(problems)]);
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]); await syncGapTasks(ctx, file.id);
   return { file: await saveCounts(ctx, file.id), row: after! };
 }
@@ -595,7 +598,7 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   if (input.share && address) Object.assign(overrides, { [R('Member New Address Indicator')]: mark('1'), [R('Member Residential Address')]: mark([m.street, m.unit].filter(Boolean).join(' ').trim()), [R('Member Residential City')]: mark(String(m.city ?? '')), [R('Member Residential Zip Code')]: mark(String(m.zip ?? '').slice(0, 5)) });
   if (input.share && phone) Object.assign(overrides, { [R('Member New Phone Number Indicator')]: mark('1'), [R('Member Primary Phone Number')]: mark(digits(m.phone)) });
   const problems = checkRow(file.kind as OutboundKind, { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), await planOfFile(ctx, file));
-  await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [rowId, JSON.stringify(overrides), JSON.stringify(problems)]);
+  await query(`update exchange_file_row set overrides = $2, problems = $3, levels = $4 where id = $1`, [rowId, sealedJson(ctx.agency.id, overrides), sealedJson(ctx.agency.id, problems), levelsOf(problems)]);
   await logEvent(ctx, file.id, 'protected_contact', `Row ${row.row_index + 1} (${row.member_label ?? ''}): protected ${[address && 'address', phone && 'phone number'].filter(Boolean).join(' and ')} ${input.share ? 'goes to the plan' : 'stays out of the file'}. Reason: ${input.reason.trim()}`, { rowId, shared: input.share });
   const [after] = await query<StoredRow>(`select * from exchange_file_row where id = $1`, [rowId]);
   return { file: await saveCounts(ctx, file.id), row: after! };

@@ -1,7 +1,7 @@
 // A new edition in use is told to whoever it touches (TELE-150): the people who were given an answer that cited the old one, and the staff whose role, plan or program the
 // document is about. The notice names the document and the day, nothing of a conversation or a member. A document for everybody (no role, plan or program) is told to its readers only.
 import { across, inAgency } from '../../db/scope.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { dayIn, DEFAULT_ZONE } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -31,6 +31,8 @@ async function affected(s: Changed): Promise<Array<{ agency_id: string; user_id:
 
 /** Tells every change that was not told yet, once. Run after an Operator puts an edition in use, and by the jobs for editions that start on a later day. */
 export async function tellChanges(): Promise<number> {
+  // Whether there is anything new is asked where no agency can be read.
+  if (!(await queryAs('shared-data', `select 1 from guidance_source where status = 'active' and told_at is null limit 1`)).length) return 0;
   return across('jobs', async () => {
     // A first edition replaces nothing: it is marked and nobody is told.
     const fresh = await query<Changed>(`update guidance_source set told_at = $1 where status = 'active' and told_at is null returning id, key, title, edition, plan, programs, roles, link_only`, [now()]); let told = 0;

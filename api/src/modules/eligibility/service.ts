@@ -411,48 +411,7 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
       return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
     }
 
-    const reply = outcome.response;
-    const raw = { ...sent, response_x12: reply.x12, transport_reference: reply.reference ?? null };
-    let parsed;
-    try { parsed = parseResponse(reply.x12); } catch (error) {
-      const saved = await finish({ ...raw, status: 'error', headline: 'The payer’s reply could not be read.', reject_reason: (error as Error).message, reject_fix: 'The reply is saved with this check. Check on the payer’s portal and tell SupportSync support.' });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-    if (parsed.kind !== '271') {
-      const why = parsed.kind === '999' ? parsed.problems.join(' ') || 'The payer rejected the request as invalid.' : `${parsed.statusLabel}: ${parsed.note}.`;
-      const saved = await finish({ ...raw, status: 'rejected', headline: 'The payer rejected the request and didn’t search for the member.', reject_reason: why.slice(0, 1000), reject_code: parsed.kind, reject_fix: 'Check the member ID and the payer’s connection details. If they are right, tell SupportSync support.', parsed });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-
-    const summary = summarize271(parsed);
-    // A payer that says it is unavailable counts as no answer; any other answer proves the connection works again.
-    if (summary.status === 'payer_unavailable') await countFailures(ctx, payer, payerName); else { const { closeTask } = await import('../clinical/common.js'); await closeTask(ctx, `eligibility_connection:${String(payer.id)}`); }
-    const differences = identityDifferences(member, coverage, prepared.subscriberId, parsed);
-    const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
-    if (!belongsTo(built.traceNumber, traces, differences)) {
-      const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(built.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
-      return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
-    }
-    const previous = input.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
-    const changes = compareResults(previous?.result ?? null, comparable(summary));
-    const first = summary.rejections[0];
-    const other = [...summary.otherPayers.map((p) => p.name || p.insuranceType), ...(summary.medicare && !str(payer.type).startsWith('medicare') ? [`Medicare ${[summary.medicare.partA ? 'Part A' : '', summary.medicare.partB ? 'Part B' : ''].filter(Boolean).join(' and ')}`.trim()] : [])];
-    let saved = await finish({
-      ...raw, status: summary.status, active: summary.active, headline: summary.headline, plan_name: summary.planName || null, managed_care_plan: summary.managedCarePlan || null,
-      coverage_start: summary.coverageStart, coverage_end: summary.coverageEnd, aid_code: summary.aidCode || null, county_code: summary.countyCode || null, share_of_cost: summary.shareOfCost,
-      pcp: summary.primaryCareProvider || null, other_coverage: [...new Set(other)].join('; ') || null, medicare: Boolean(summary.medicare),
-      trace_number: summary.traceNumber || built.traceNumber, reject_reason: first ? first.meaning : null, reject_code: first?.code ?? null, reject_fix: first?.fix ?? null,
-      benefits: (parsed.patient === 'dependent' ? parsed.dependent : parsed.subscriber)?.benefits ?? [], parsed, summary,
-      previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null,
-    });
-
-    let taskId: string | null = null;
-    // A test message proves the connection, not the coverage: it verifies nothing and asks nobody for anything (ELIG-030).
-    if (!practice && !input.leadId) try {
-      taskId = await applyAnswer(ctx, member, coverage, payer, { check: saved, status: summary.status, summary, changes, differences, source: 'payer', serviceDate, fallbackAssigneeId: settings.fallbackAssigneeId });
-      if (taskId) saved = await updateRecord(ctx, 'eligibility_check', saved.id, { task_id: taskId }, { system: true });
-    } catch (error) { console.error('The eligibility answer could not be applied', error); }
-    return { check: saved, summary, changes, duplicate: false, taskId };
+    return await settle(ctx, check, { member, coverage, payer, serviceDate, settings, subscriberId: prepared.subscriberId, practice, traceNumber: built.traceNumber, leadId: input.leadId ?? null }, { x12: outcome.response.x12, reference: outcome.response.reference ?? null }, sent, finish);
   } catch (error) {
     // Never leave a check stuck on "Checking…".
     await finish({ status: 'error', headline: 'The check could not be completed.', reject_reason: error instanceof HttpError ? error.message : 'Something went wrong while checking. Please try again.' }).catch(() => undefined);
@@ -486,7 +445,7 @@ export async function settle(ctx: Ctx, check: RecordRow, asked: Asked, reply: { 
   const differences = identityDifferences(member, coverage, asked.subscriberId, parsed);
   const traces = [...(parsed.subscriber?.traces ?? []), ...(parsed.dependent?.traces ?? [])].filter((t) => t.type === '2').map((t) => t.number);
   if (!belongsTo(asked.traceNumber, traces, differences)) {
-    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Compare the answer with the member before using anything in it, then check again.', parsed });
+    const saved = await finish({ ...raw, status: 'unmatched', active: null, headline: 'The answer could not be matched to this member.', reject_reason: traces.length && !traces.includes(asked.traceNumber) ? 'The payer returned another trace number.' : 'The payer returned another person’s details.', reject_fix: 'Confirm the member’s details before using this response, then check again.', parsed });
     return { check: saved, summary: null, changes: [], duplicate: false, taskId: null };
   }
   const previous = asked.leadId ? null : await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);

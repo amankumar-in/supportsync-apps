@@ -2,6 +2,7 @@
 // a person decides on possible duplicates, and the rows are saved in the background. A finished import can be undone.
 // The import wizard, the API and an agency's move from its old system all come through here.
 // Precedents: Salesforce Data Import Wizard and Bulk Data Load Jobs, HubSpot import history, Airtable CSV import.
+import { sealedJson, sealedObject } from '../../platform/sealed-tables.js';
 import { query, transaction } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -82,7 +83,7 @@ export async function startBatch(ctx: Ctx, input: { object: string; fileName: st
     const [c] = await q<{ value: number }>(`insert into counter (agency_id, key, value) values ($1, 'import_batch', 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`, [ctx.agency.id]);
     const [b] = await q<Batch>(`insert into import_batch (agency_id, number, object, source, run_id, file_name, sha256, headers, row_count, mode, match_field, mapping, options, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
       [ctx.agency.id, c!.value, type.key, input.source ?? 'wizard', input.runId ?? null, input.fileName.slice(0, 200), input.sha256 ?? sha256Of(JSON.stringify([headers, rows])), JSON.stringify(headers), rows.length, input.mode ?? 'create', input.matchField ?? null, JSON.stringify(mapping), JSON.stringify({ ...DEFAULT_OPTIONS, ...input.options }), ctx.user.id, ctx.user.name, now()]);
-    for (let i = 0; i < rows.length; i += 1000) await q(`insert into import_row (batch_id, n, raw) select $1, x.n, x.raw from jsonb_to_recordset($2::jsonb) as x(n integer, raw jsonb)`, [b!.id, JSON.stringify(rows.slice(i, i + 1000).map((raw, k) => ({ n: i + k + 1, raw })))]);
+    for (let i = 0; i < rows.length; i += 1000) await q(`insert into import_row (batch_id, n, raw) select $1, x.n, x.raw from jsonb_to_recordset($2::jsonb) as x(n integer, raw jsonb)`, [b!.id, JSON.stringify(rows.slice(i, i + 1000).map((raw, k) => ({ n: i + k + 1, raw: sealedObject(ctx.agency.id, raw) })))]);
     return b!;
   });
 }
@@ -273,12 +274,12 @@ async function replan(ctx: Ctx, b: Batch, rows: Row[]): Promise<void> {
   const w = await workOf(b); if (!w) throw forbidden(); void ctx;
   for (const r of rows) await keepPlan(b, r.n, await planRow(w, r)); await repeated(w); await recount(b.id);
 }
-const keepPlan = (b: Batch, n: number, p: Awaited<ReturnType<typeof planRow>>) => query(`update import_row set state = $3, issues = $4, candidates = $5, record_id = $6, changed = $7 where batch_id = $1 and n = $2`, [b.id, n, p.state, JSON.stringify(p.issues), JSON.stringify(p.candidates), p.record_id, p.changed]);
+const keepPlan = (b: Batch, n: number, p: Awaited<ReturnType<typeof planRow>>) => query(`update import_row set state = $3, issues = $4, candidates = $5, record_id = $6, changed = $7 where batch_id = $1 and n = $2`, [b.id, n, p.state, JSON.stringify(p.issues), sealedJson(b.agency_id, p.candidates), p.record_id, p.changed]);
 const readyBatch = async (ctx: Ctx, id: string) => { const b = await loadBatch(ctx, id); assertMine(ctx, b); if (b.status !== 'ready') throw conflict('Rows can be changed after the check and before the import starts.'); return b; };
 
 export async function fixRow(ctx: Ctx, id: string, n: number, values: Record<string, string>): Promise<Row> {
   const b = await readyBatch(ctx, id); const [r] = await query<Row>(`select * from import_row where batch_id = $1 and n = $2 and ${OPEN}`, [b.id, n]); if (!r) throw notFound('Row'); const bad = Object.keys(values).find((c) => !b.headers.includes(c)); if (bad) throw badRequest(`“${bad}” is not a column of this file.`);
-  const fixes = { ...r.fixes, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.slice(0, 5000)])) }; await query(`update import_row set fixes = $3, decision = null where batch_id = $1 and n = $2`, [b.id, n, JSON.stringify(fixes)]); await replan(ctx, b, [{ ...r, fixes, decision: null }]);
+  const fixes = { ...r.fixes, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.slice(0, 5000)])) }; await query(`update import_row set fixes = $3, decision = null where batch_id = $1 and n = $2`, [b.id, n, sealedJson(ctx.agency.id, fixes)]); await replan(ctx, b, [{ ...r, fixes, decision: null }]);
   return (await query<Row>(`select * from import_row where batch_id = $1 and n = $2`, [b.id, n]))[0]!;
 }
 export async function decideRows(ctx: Ctx, id: string, input: { rows: number[] | null; decision: 'skip' | 'update' | 'create' | 'none'; record_id?: string | null }): Promise<{ changed: number }> {
@@ -328,7 +329,7 @@ async function beforeOf(b: Batch, id: string, keys: string[]): Promise<Record<st
   const [r] = await query<Record<string, unknown>>(`select * from ${tableOf(b.object)} where id = $1 and agency_id = $2`, [id, b.agency_id]); const custom = (r?.custom ?? {}) as Record<string, unknown>; return Object.fromEntries(keys.map((k) => [k, r && k in r ? r[k] : custom[k] ?? null]));
 }
 export async function saveRow(w: Work, r: Row): Promise<void> {
-  const { b, ctx, type } = w; const done = (state: RowState, more: Partial<Row> = {}) => query(`update import_row set state = $3, issues = $4, record_id = coalesce($5, record_id), changed = $6, before = $7, saved = $8, done_at = $9 where batch_id = $1 and n = $2`, [b.id, r.n, state, JSON.stringify(more.issues ?? []), more.record_id ?? null, more.changed ?? [], more.before ? JSON.stringify(more.before) : null, more.saved ? JSON.stringify(more.saved) : null, now()]);
+  const { b, ctx, type } = w; const done = (state: RowState, more: Partial<Row> = {}) => query(`update import_row set state = $3, issues = $4, record_id = coalesce($5, record_id), changed = $6, before = $7, saved = $8, done_at = $9 where batch_id = $1 and n = $2`, [b.id, r.n, state, JSON.stringify(more.issues ?? []), more.record_id ?? null, more.changed ?? [], sealedJson(ctx.agency.id, more.before), sealedJson(ctx.agency.id, more.saved), now()]);
   // The server stopped while this row was being saved. The history of the record says whether it got there.
   if (r.state === 'working') { const [made] = await query<{ record_id: string; action: string }>(`select record_id, action from audit_log where agency_id = $1 and object = $2 and reason = $3 and at >= $4 order by at limit 1`, [b.agency_id, type.key === 'staff' ? 'staff_profile' : b.object, reasonOf(b, r.n), b.started_at]); if (made) { await done(made.action === 'create' ? 'created' : 'updated', { record_id: made.record_id }); return; } }
   await query(`update import_row set state = 'working' where batch_id = $1 and n = $2`, [b.id, r.n]);

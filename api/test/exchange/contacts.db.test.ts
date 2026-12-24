@@ -126,7 +126,7 @@ describe.skipIf(!url)('contacts in the ECM return file', () => {
   });
 
   it('a member file finds the open case after a release from custody, and starts new ones in that program', async () => {
-    await db.query(`update o_member set cin = '90000001A', cin__match = $2 where id = $1`, [bo.id, await cinKey(ctx.agency.id, '90000001A')]);
+    await engine.updateRecord(ctx, 'member', bo.id, { cin: '90000001A' }, { system: true });
     const mine = mifRow(1, { 'Member First Name': 'Bo', 'Member Last Name': 'ZZTEST', 'Member Date of Birth (MM/DD/YYYY)': '05/05/1980' }); const fresh = { ...mifRow(2), 'MIF.T1.33': '1' }; const plain = mifRow(3);
     await db.query(`update o_episode set stage = 'closed', closed_on = '2026-02-28' where id = $1`, [boEcm.id]);
     const { file } = await inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: 'MIF_ZZTEST.csv', data: await writeMif([mine, fresh, plain]), source: 'upload' }); await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });

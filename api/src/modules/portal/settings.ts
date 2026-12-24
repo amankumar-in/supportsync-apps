@@ -1,5 +1,6 @@
 // What the member app shows and how invitations work, set by the agency. The member's own rights (records requests, privacy
 // choices, complaints, documents, to-dos, appointments) are always there and cannot be turned off.
+import { assertOurs } from '../../platform/ours.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -57,6 +58,7 @@ defineAction({
   }),
   run: async (ctx, i) => {
     if ((i.notes_off_types.length || i.notes_off_programs.length || i.note_delay_days || Object.values(i.note_delay_types).some(Boolean) || Object.values(i.note_delay_programs).some(Boolean)) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Reason for holding back these notes is required. Members have a right to read their notes.');
+    for (const [field, kind, ids] of [['refill_to', 'user', i.refill_to], ['score_forms', 'form_definition', i.score_forms.map((f) => f.form_id)], ['notes_off_programs', 'program', i.notes_off_programs], ['note_delay_programs', 'program', Object.keys(i.note_delay_programs)], ['hidden_by_program', 'program', Object.keys(i.hidden_by_program)]] as const) await assertOurs(ctx.agency.id, field, kind, ids);
     const before = portalSettings(ctx.agency); const next = { ...before, ...i };
     if (spanishWords(next) !== spanishWords(before)) next.spanish_written_by = { id: ctx.user.id, name: ctx.user.name };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);

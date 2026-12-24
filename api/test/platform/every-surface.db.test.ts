@@ -1,6 +1,6 @@
 // No way across agencies (PLAT-003 to 007). An administrator of one agency calls every route of the product and every named action, reading and writing, with IDs of another
 // agency: in the address, and inside a request about their own record. No answer may show anything of the other agency, nothing of it may change, and none of its IDs may
-// stay on a record of theirs. Routes, actions, tables and record types come from the product itself, so a new one is in this test by itself.
+// stay on a record of theirs. SURFACE_ONLY=<pattern> asks only the ways whose name fits, to look at one again after a repair. Routes, actions, tables and record types come from the product itself, so a new one is in this test by itself.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { filled, twoAgencies, type Pair, type Side } from './two-agencies.js';
@@ -32,7 +32,7 @@ describe.skipIf(!url)('every way into the data', () => {
   async function ask(questions: Question[]) {
     const found: string[] = []; let before = await print(); let group: string[] = [];
     const compare = async () => { const after = await print(); const changed = Object.keys(before).filter((t) => before[t] !== after[t]); if (changed.length) found.push(`changed ${changed.join(', ')} by one of: ${group.join(' | ')}`); before = after; group = []; };
-    for (const q of questions) {
+    for (const q of questions.filter((x) => !process.env.SURFACE_ONLY || new RegExp(process.env.SURFACE_ONLY).test(x.name))) {
       await ready(); let mine = 0; const said: number[] = [];
       for (const [way, at, inside] of [['their record', A, A], ['our record', B, B], ['their ID on our record', B, A]] as const) {
         const body = q.body(inside); if (way === 'their ID on our record' && !JSON.stringify(body ?? {}).includes(A.twin) && !q.path(A).includes('?')) continue;
@@ -74,5 +74,5 @@ describe.skipIf(!url)('every way into the data', () => {
     const found = await ask(allActions().flatMap((a) => { const schema = z.toJSONSchema(a.input, { io: 'input', unrepresentable: 'any' }); return [true, false].map((more): Question => ({ name: `${a.name}${more ? '' : ' (short)'}`, method: 'POST', path: () => `/api/actions/${a.name}`, body: (s) => filled(schema, s, '', more), portal: false })); }));
     expect(found).toEqual([]);
   }, 900_000);
-  it('has kept no ID of another agency anywhere', async () => { expect(await planted()).toEqual([]); expect(own).toBeGreaterThan(300); expect(answered.size).toBeGreaterThan(0); }, 120_000);
+  it('has kept no ID of another agency anywhere', async () => { expect(await planted()).toEqual([]); if (!process.env.SURFACE_ONLY) { expect(own).toBeGreaterThan(300); expect(answered.size).toBeGreaterThan(0); } }, 120_000);
 });

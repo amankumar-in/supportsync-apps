@@ -34,10 +34,13 @@ export async function closedReason(agencyId: string, formId: string, rules: Form
 
 /** A question marked unique may not repeat an answer of another completed copy. */
 export async function refuseRepeats(agencyId: string, formId: unknown, responseId: string, def: FormDefinition, values: Record<string, unknown>): Promise<void> {
+  let others: Array<Record<string, unknown>> | null = null;
   for (const field of def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields))) {
     const value = values[field.key];
     if (!field.validation?.unique || value === undefined || value === '') continue;
-    const found = await query(`select 1 from o_form_response where agency_id = $1 and form_id = $2 and id <> $3 and deleted_at is null and status <> 'draft' and lower(answers->>$4) = lower($5) limit 1`, [agencyId, formId, responseId, field.key, String(value)]);
-    if (found.length) { const e = badRequest(`${typeof field.label === 'string' ? field.label : field.label.en}: this answer is already used on another completed form.`); Object.assign(e, { fields: [{ path: field.key, message: 'Already used.' }] }); throw e; }
+    // The answers are encrypted, so they are compared here.
+    others ??= (await query<{ answers: Record<string, unknown> | null }>(`select answers from o_form_response where agency_id = $1 and form_id = $2 and id <> $3 and deleted_at is null and status <> 'draft'`, [agencyId, formId, responseId])).map((r) => r.answers ?? {});
+    const said = (v: unknown) => (v === null || v === undefined ? null : (typeof v === 'object' ? JSON.stringify(v) : String(v)).toLowerCase());
+    if (others.some((o) => said(o[field.key]) === said(value))) { const e = badRequest(`${typeof field.label === 'string' ? field.label : field.label.en}: this answer is already used on another completed form.`); Object.assign(e, { fields: [{ path: field.key, message: 'Already used.' }] }); throw e; }
   }
 }

@@ -1,5 +1,7 @@
 // The state's sixteen population of focus flags of a case, each Yes, No or not recorded (DHCS member file and return file).
 // "Not recorded" is never read as No: the return file stops there until somebody records it, or a person with the right decides, by name, what is sent.
+import { levelsOf } from './keys.js';
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
@@ -67,7 +69,7 @@ defineAction({
     for (const row of await query<StoredRow>(`select * from exchange_file_row where agency_id = $1 and file_id = $2`, [ctx.agency.id, file.id])) {
       const open = FLAGS.filter((f) => !row.values[f.column] && !row.overrides?.[f.column]); if (!open.length) continue;
       const mark = { value: i.send_as, reason: i.reason, by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: UNKNOWN_FLAG }; const overrides = { ...row.overrides, ...Object.fromEntries(open.map((f) => [f.column, mark])) };
-      await query(`update exchange_file_row set overrides = $2, problems = $3 where id = $1`, [row.id, JSON.stringify(overrides), JSON.stringify(checkRow('ECM_RTF', { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), plan))]); rows += 1;
+      const problems = checkRow('ECM_RTF', { values: row.values, overrides, hints: row.result?.hints ?? {}, notes: row.result?.notes ?? [], links: row.links ?? [] }, String(file.schema_version), plan); await query(`update exchange_file_row set overrides = $2, problems = $3, levels = $4 where id = $1`, [row.id, sealedJson(ctx.agency.id, overrides), sealedJson(ctx.agency.id, problems), levelsOf(problems)]); rows += 1;
     }
     if (!rows) throw conflict('Every population is recorded in this file.'); await logEvent(ctx, file.id, 'unknown_flags_decided', `Populations not recorded go out as ${i.send_as === '0' ? 'No' : 'Not applicable'} on ${count(rows, 'row')}. Reason: ${i.reason}`, { sendAs: i.send_as }); await saveCounts(ctx, file.id); return { rows };
   },

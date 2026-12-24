@@ -1,7 +1,8 @@
 // The agency's own full export (Admin > Data export) loaded into an empty agency: every record type, the documents with their fingerprints
 // and the notes on records, with the numbers, dates and states they had. The columns are ours, so nothing is mapped or guessed; only staff
 // are matched by name. Used to prove an export, to move an agency to another database, and as a way back in.
-import { sealedAs, storedValues } from '../../platform/sealed-fields.js';
+import { storedValues } from '../../platform/sealed-fields.js';
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -91,7 +92,7 @@ export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
   // Records that point at each other, or at a later file, are joined once all of them are here.
   const left: string[] = []; for (const x of late) {
     const value = x.json ? x.value.replace(UUID, (u) => ids.get(u) ?? u) : ids.get(x.value); if (value === undefined) { left.push(`${x.table.slice(2)}.${x.column}`); continue; }
-    if (x.custom) await query(`update ${x.table} set custom = jsonb_set(custom, array[$2], $3::jsonb) where id = $1`, [x.id, x.column, x.json ? value : JSON.stringify(value)]); else await query(`update ${x.table} set "${x.column}" = $2 where id = $1`, [x.id, x.sealed ? sealedAs(agency, { type: 'json' }, JSON.parse(value)) : value]);
+    if (x.custom) await query(`update ${x.table} set custom = jsonb_set(custom, array[$2], $3::jsonb) where id = $1`, [x.id, x.column, x.json ? value : JSON.stringify(value)]); else await query(`update ${x.table} set "${x.column}" = $2 where id = $1`, [x.id, x.sealed ? sealedJson(agency, JSON.parse(value)) : value]);
   }
   for (const [kind, n] of highest) await query(`insert into counter (agency_id, key, value) values ($1,$2,$3) on conflict (agency_id, key) do update set value = greatest(counter.value, excluded.value)`, [agency, kind, n]);
   for (const t of tables.filter((x) => x.kind === 'activity')) {

@@ -135,6 +135,11 @@ describe.skipIf(!url)('agencies kept apart by the database', () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const read = Object.entries(SHARED).filter(([, v]) => v[0] === 'read').map(([t]) => t); expect(read.length).toBeGreaterThan(12);
     for (const t of read) { await scope.inAgency(B.id, () => db.query(`select 1 from ${t} limit 1`)); for (const text of [`delete from ${t} where false`, `insert into ${t} select * from ${t} where false`]) await expect(scope.inAgency(B.id, () => db.query(text)), text).rejects.toThrow(/permission denied/); }
   });
+  it('shows background work on shared data no row of any agency, and lets it change nothing', async () => {
+    const { SHARED } = await import('../../src/db/shared-tables.js'); const own = (await owner.ownerPool.query<{ t: string }>(`select table_name as t from information_schema.columns where table_schema = 'public' and column_name = 'agency_id' and table_name in (select tablename from pg_tables where schemaname = 'public')`)).rows.map((r) => r.t).filter((t) => !SHARED[t]); expect(own.length).toBeGreaterThan(300);
+    const seen: string[] = []; for (const t of own) if ((await db.queryAs('shared-data', `select 1 from "${t}" where agency_id is not null limit 1`)).length) seen.push(t); expect(seen).toEqual([]);
+    expect(await db.queryAs('shared-data', `select 1 from guidance_source limit 1`)).toBeInstanceOf(Array); await expect(db.queryAs('shared-data', `update guidance_source set title = title where false`)).rejects.toThrow('permission denied');
+  });
   it('refuses work that names no agency, instead of finding nothing', async () => { await expect(scope.runScope(scope.requestScope(null), () => db.query(`select 1`))).rejects.toThrow('names no agency'); });
 
   it('answers no request with a record of another agency', async () => {

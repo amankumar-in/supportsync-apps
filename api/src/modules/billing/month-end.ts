@@ -1,5 +1,6 @@
 // Closing the month, in order: the checklist is worked or accepted, the figures and the packet are kept as they were, and accounting gets its totals or a journal entry.
 // No member detail leaves with the accounting files. Precedent: the close of the leading accounting packages, and the month-end packet auditors ask for.
+import { assertOurs } from '../../platform/ours.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
@@ -112,6 +113,7 @@ defineAction({
   input: z.object({ ...(Object.fromEntries(ACCOUNTS.map((a) => [a, z.string({ error: 'Account is required.' }).trim().min(1, 'Account is required.').max(60).describe(`Account for ${a.replace(/_/g, ' ')}.`)])) as Record<(typeof ACCOUNTS)[number], z.ZodString>),
     journal: z.string().trim().max(4, 'A journal has at most 4 characters.').nullish().describe('The journal in Sage Intacct; GJ when left out.'), classes: z.array(z.object({ program_id: z.uuid().describe('The program.'), class: z.string().trim().max(60).nullish().describe('Its class; the name of the program when left out.') })).max(200).optional().describe('The class of each program.') }),
   run: async (ctx, { journal, classes, ...accounts }) => {
+    await assertOurs(ctx.agency.id, 'classes', 'program', classes?.map((c) => c.program_id));
     const patch: AccountSettings = { accounts, accountJournal: journal || 'GJ', ...(classes ? { accountClasses: Object.fromEntries(classes.filter((c) => c.class).map((c) => [c.program_id, c.class!])) } : {}) };
     await saveBillingSettings(ctx, patch as never); return patch;
   },

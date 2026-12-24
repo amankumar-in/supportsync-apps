@@ -531,7 +531,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const q = z.object({ show: z.enum(['all', 'errors', 'warnings', 'review', 'new', 'matched', 'invalid', 'changed', 'left_out', 'by_hand', 'failed']).default('all'), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25) }).parse(request.query);
     const file = await getRecord(ctx, 'exchange_file', request.params.id, { system: true });
     const filter: Record<string, string> = {
-      all: '', errors: `and problems @> '[{"level":"error"}]'`, warnings: `and problems @> '[{"level":"warning"}]'`, review: `and match_status = 'review'`, new: `and match_status = 'new'`, matched: `and match_status = 'matched'`,
+      all: '', errors: `and 'error' = any(levels)`, warnings: `and 'warning' = any(levels)`, review: `and match_status = 'review'`, new: `and match_status = 'new'`, matched: `and match_status = 'matched'`,
       invalid: `and match_status = 'invalid'`, changed: `and change in ('new','changed')`, left_out: 'and excluded = true', by_hand: `and overrides <> '{}'::jsonb`, failed: `and result->>'action' = 'failed'`,
     };
     const [count] = await query<{ n: number }>(`select count(*)::int as n from exchange_file_row where file_id = $1 and agency_id = $2 ${filter[q.show]}`, [file.id, ctx.agency.id]);

@@ -1,5 +1,6 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
+import { alwaysSealed, onlySealedSql } from './sealed-tables.js';
 import { PROGRAM_FUNCTIONS } from './program-name.js';
 import { RESTRICTED_CARE } from './restricted-care.js';
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
@@ -130,6 +131,8 @@ async function makeTables(): Promise<void> {
   }
   for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
     drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
+  // What is stored encrypted on every row is refused in clear.
+  for (const [table, c] of alwaysSealed()) if (await there(table)) await alone(onlySealedSql(table, c));
   // When a tagged record goes to another member (two files of one person joined, or apart again), the words kept about it go along.
   const about: string[] = []; for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) about.push(table, c.object, c.id);
   if (about.length) for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {

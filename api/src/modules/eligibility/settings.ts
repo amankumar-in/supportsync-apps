@@ -1,4 +1,5 @@
 // The agency's own eligibility rules, saved by an administrator.
+import { assertOurs } from '../../platform/ours.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -30,6 +31,7 @@ defineAction({
   run: async (ctx, i) => {
     if (i.quiet_kinds?.some((k) => ALWAYS.includes(k))) throw fieldError('quiet_kinds', 'Lost coverage, plan changes, and conflicting payer responses always require review.');
     if (i.fallback_assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.fallback_assignee_id])).length) throw fieldError('fallback_assignee_id', 'Choose a staff member.');
+    for (const [field, kind, ids] of [['notify_ids', 'user', i.notify_ids], ['recheck_rules', 'payer', i.recheck_rules?.map((r) => r.payer_id)], ['recheck_rules', 'program', i.recheck_rules?.map((r) => r.program_id)]] as const) await assertOurs(ctx.agency.id, field, kind, ids);
     const before = ((ctx.agency.settings ?? {}) as Record<string, any>).eligibility ?? {};
     const keys: Record<string, string> = { recheck_days: 'recheckDays', answer_hours: 'answerHours', monthly_recheck: 'monthlyRecheck', appointment_days: 'appointmentDays', service_types: 'defaultServiceTypes', fallback_assignee_id: 'fallbackAssigneeId', quiet_kinds: 'quietKinds', aging_days: 'agingDays', duplicate_minutes: 'duplicateMinutes', timeout_seconds: 'timeoutSeconds', monthly_day: 'monthlyDay', run_hour: 'runHour', fresh_days: 'freshDays', per_minute: 'perMinute', ask_from: 'askFrom', ask_to: 'askTo', not_eligible_report: 'notEligibleReport', notify_ids: 'notifyIds' };
     const rules = i.recheck_rules?.map((r) => ({ id: r.id, payerId: r.payer_id, programId: r.program_id ?? null, every: r.every, day: r.day ?? null, daysBefore: r.days_before ?? null, hour: r.hour, intervalDays: r.interval_days ?? null, on: r.on }));

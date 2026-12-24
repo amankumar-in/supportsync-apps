@@ -39,6 +39,9 @@ registerDdl(
   `alter table exchange_file_row add column if not exists fits text`,
   `alter table exchange_file_row add column if not exists asked_on date`,
   `alter table exchange_file_row add column if not exists asked_note text`,
+  // What a question must find in a row whose words are encrypted: how bad its problems are, and what kind of row the plan says it is.
+  `alter table exchange_file_row add column if not exists levels text[]`,
+  `alter table exchange_file_row add column if not exists record_type text`,
   // Which record a file row created or updated, so the same plan fact never creates a second record.
   `create table if not exists exchange_record_link (
      id uuid primary key default gen_random_uuid(),

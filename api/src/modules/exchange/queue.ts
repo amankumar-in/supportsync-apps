@@ -1,5 +1,6 @@
 // Work that a received file leaves for people: rows with errors or an unclear person, and coverage nobody recorded yet. Each has an owner and
 // one task per file. Precedent: the claim edit work queues of athenaOne and Epic: an owner, the reason on the row, and bulk release.
+import { listed } from '../eligibility/reviews.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -26,8 +27,7 @@ export async function syncFileTasks(ctx: Ctx, fileId: string): Promise<void> {
   for (const id of owners) await createTask(ctx, { subject: `Decide on the open rows of plan file ${number}`, description: 'Rows with missing or wrong values, or without a clear member, are not taken in by themselves. Each row says why.', type: 'review', assignee_id: id, source: 'Plan data files', source_key: rowsTask(fileId, id ?? 'nobody') });
   for (const t of await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and source_key like $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `exchange_file:${fileId}:rows:%`])) if (![...owners].some((id) => rowsTask(fileId, id ?? 'nobody') === t.source_key)) await closeTask(ctx, t.source_key);
   if (file.status !== 'checked') await closeTask(ctx, checkTask(fileId));
-  const [listed] = await query<{ n: number }>(`select count(*)::int as n from o_coverage_change where agency_id = $1 and status = 'open' and deleted_at is null and coverage_id is null and new_coverage->>'file_id' = $2`, [ctx.agency.id, fileId]);
-  if (listed?.n) await createTask(ctx, { subject: `Confirm the coverage that plan file ${number} lists`, description: 'The file lists members who have no coverage with the plan on record. Add it for all of them together, or open one to check it first.', type: 'eligibility_check', assignee_id: (await planFilePeople(ctx.agency.id)).owner?.id ?? null, source: 'Plan data files', source_key: coverageTask(fileId) });
+  if ((await listed(ctx, fileId)).length) await createTask(ctx, { subject: `Confirm the coverage that plan file ${number} lists`, description: 'The file lists members who have no coverage with the plan on record. Add it for all of them together, or open one to check it first.', type: 'eligibility_check', assignee_id: (await planFilePeople(ctx.agency.id)).owner?.id ?? null, source: 'Plan data files', source_key: coverageTask(fileId) });
 }
 
 const rowIds = z.array(z.uuid()).min(1, 'Choose at least one row.').max(500).describe('The rows of plan files.');

@@ -1,6 +1,7 @@
 // A card scan: the photos of an insurance card or an ID, what was read from them, and what a person decided. Nothing on
 // the member or the coverage changes until someone saves the values they checked. Precedent: Tebra's insurance card
 // capture and athenahealth's card scan (the photo beside each value, saved to the policy).
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { audit } from '../../platform/audit.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -74,7 +75,7 @@ export async function readScan(ctx: Ctx, id: string): Promise<ScanView> {
       console.error('Card reader', error);
       problem = 'The card could not be read. Enter the values from the photo.';
     }
-    await query(`update card_scan set reading = $3, read_problem = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, scan.id, reading ? JSON.stringify(reading) : null, problem]);
+    await query(`update card_scan set reading = $3, read_problem = $4 where agency_id = $1 and id = $2`, [ctx.agency.id, scan.id, sealedJson(ctx.agency.id, reading), problem]);
   }
   return viewScan(ctx, id);
 }
@@ -175,7 +176,7 @@ async function fileCards(ctx: Ctx, scan: ScanRow, memberId: string, name: string
 
 async function decided(ctx: Ctx, scan: ScanRow, status: 'saved' | 'discarded', set: { memberId?: string | null; coverageId?: string | null; saved?: unknown }): Promise<void> {
   await query(`update card_scan set status = $3, member_id = coalesce($4, member_id), coverage_id = coalesce($5, coverage_id), saved = $6, decided_by = $7, decided_by_name = $8, decided_at = $9 where agency_id = $1 and id = $2`,
-    [ctx.agency.id, scan.id, status, set.memberId ?? null, set.coverageId ?? null, set.saved ? JSON.stringify(set.saved) : null, ctx.user.id, ctx.user.name, now()]);
+    [ctx.agency.id, scan.id, status, set.memberId ?? null, set.coverageId ?? null, sealedJson(ctx.agency.id, set.saved), ctx.user.id, ctx.user.name, now()]);
   await closeTask(ctx, cardTaskKey(scan.id));
 }
 

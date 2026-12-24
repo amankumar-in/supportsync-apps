@@ -74,14 +74,14 @@ async function byOurOrder(ctx: Ctx, s: Summary): Promise<{ id: string; how: stri
 /** The one member this is about for certain, or nobody. */
 export async function certainMember(ctx: Ctx, p: Person | null): Promise<{ id: string; how: string } | null> {
   if (!p?.date_of_birth || !idsOf(p).length) return null;
-  const hits = (await facts(ctx, `(upper(number) = any($2) or cin__match = any($3) or upper(plan_member_id) = any($2))`, [idsOf(p), idsOf(p).map((v) => matchKey(ctx.agency.id, 'cin', v))])).filter((m) => m.dob === p.date_of_birth);
+  const hits = (await facts(ctx, `(upper(number) = any($2) or cin__match = any($3) or plan_member_id__match = any($4))`, [idsOf(p), idsOf(p).map((v) => matchKey(ctx.agency.id, 'cin', v)), idsOf(p).map((v) => matchKey(ctx.agency.id, 'plan_member_id', v))])).filter((m) => m.dob === p.date_of_birth);
   return hits.length === 1 && flat(hits[0]!.last_name) === flat(p.last_name) ? { id: hits[0]!.id, how: 'Same ID number, birth date and last name' } : null;
 }
 export async function suggestions(ctx: Ctx, p: Person | null): Promise<Suggestion[]> {
   if (!p || !ctx.can('member.view')) return [];
   const medi = p.ids.find((i) => i.kind === 'medi_cal')?.value ?? null;
   const found = await memberCandidates(ctx, { first_name: p.first_name, last_name: p.last_name, date_of_birth: p.date_of_birth, cin: medi, phone: p.phone ?? null });
-  const rows = await facts(ctx, `(id = any($2::uuid[]) or upper(number) = any($3) or upper(plan_member_id) = any($3))`, [found.map((f) => f.id), idsOf(p)]);
+  const rows = await facts(ctx, `(id = any($2::uuid[]) or upper(number) = any($3) or plan_member_id__match = any($4))`, [found.map((f) => f.id), idsOf(p), idsOf(p).map((v) => matchKey(ctx.agency.id, 'plan_member_id', v))]);
   return rows.map((m) => { const f = found.find((x) => x.id === m.id); const same = compare(m, p); return { id: m.id, number: m.number, name: `${m.first_name} ${m.last_name}`, date_of_birth: m.dob, city: f?.open === false ? null : m.city, phone: f?.open === false ? null : m.phone, same, score: Math.max(f?.score ?? 0, same.id ? 90 : 0), reasons: (f?.reasons ?? ['Same record number']).map((x) => (x === 'Same name and date of birth' && !same.name ? 'Similar name and same date of birth' : x)) }; }).sort((a, b) => b.score - a.score).slice(0, 8);
 }
 

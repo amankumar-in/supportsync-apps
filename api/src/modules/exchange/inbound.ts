@@ -5,6 +5,8 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { levelsOf, RECORD_TYPE } from './keys.js';
+import { sealedJson } from '../../platform/sealed-tables.js';
 import { matchKey } from '../../db/tags.js';
 import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { createHash } from 'node:crypto';
@@ -74,7 +76,7 @@ export async function matchMember(ctx: Ctx, person: Person, settings: ExchangeSe
   if (person.cin) {
     const rows = await query<{ id: string; first_name: string; last_name: string; dob: string | null }>(
       `select id, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob from o_member
-        where agency_id = $1 and deleted_at is null and (cin__match = $3 or upper(plan_member_id) = upper($2)) limit 5`, [ctx.agency.id, person.cin, matchKey(ctx.agency.id, 'cin', person.cin)]);
+        where agency_id = $1 and deleted_at is null and (cin__match = $2 or plan_member_id__match = $3) limit 5`, [ctx.agency.id, matchKey(ctx.agency.id, 'cin', person.cin), matchKey(ctx.agency.id, 'plan_member_id', person.cin)]);
     if (rows.length === 1) {
       const m = rows[0]!;
       const label = `${m.last_name}, ${m.first_name}`;
@@ -94,9 +96,9 @@ const personOf = (kind: InboundKind, row: Row): Person => {
   return { cin: (row[id.cin] ?? '').trim().toUpperCase(), first: (row[id.first] ?? '').trim(), last: (row[id.last] ?? '').trim(), dob: statewideToIso(row[id.dob]), phone: zeroPhone(phone) ? '' : phone };
 };
 
-function rowKey(kind: InboundKind, row: Row): string | null {
-  const cin = (row[IDENTITY[kind].cin] ?? '').trim().toUpperCase();
-  if (!cin) return null;
+/** What tells one member's row from another's, in this file and in the next one. It holds the key of the Medi-Cal ID and never the ID itself, as do the keys of what a row led to. */
+function rowKey(agencyId: string, kind: InboundKind, row: Row): string | null {
+  const given = (row[IDENTITY[kind].cin] ?? '').trim(); if (!given) return null; const cin = matchKey(agencyId, 'cin', given);
   if (kind === 'MIF') return cin;
   const services = CS_SERVICE_COLUMNS.filter((c) => row[c.id] === '1').map((c) => c.id.split('.').pop()).join('+') || 'none';
   return `${cin}|${services}|${row[A('Date MCP Received Request for Authorization (MM/DD/YYYY)')] ?? ''}`;
@@ -179,7 +181,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {
       subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
-      description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
+      description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => d.name).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
     }, { action: 'unchanged' });
   }
   await logEvent(ctx, fileId, 'scope_changed', `${ctx.user.name} said this file lists ${scope === 'full' ? 'all assigned members' : 'only members added since the last full list'}. ${dropped.length ? `${dropped.length} member${dropped.length === 1 ? '' : 's'} not included.` : 'No one is treated as removed from the plan.'}`, { scope });
@@ -285,7 +287,7 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
   for (let i = 0; i < mapped.rows.length; i += 1) {
     const row = mapped.rows[i]!;
     const rowProblems = byRow.get(i) ?? [];
-    const key = rowKey(input.kind, row);
+    const key = rowKey(ctx.agency.id, input.kind, row);
     const repeatOf = key ? firstRowOf.get(key) : undefined;
     if (key && repeatOf !== undefined) rowProblems.push({ row: i, column: identity.cin, label: labelOf.get(identity.cin) ?? null, level: 'warning', code: 'repeated', message: `This member is also on row ${repeatOf + 1}. Row ${repeatOf + 1} is used; this row isn’t applied.` });
     if (key && repeatOf === undefined) firstRowOf.set(key, i);
@@ -345,10 +347,10 @@ async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: Record
     const match = p.match as { status: string; memberId: string | null; label: string | null; reason: string; candidates: Candidate[] };
     const values = p.values as Row;
     await query(
-      `insert into exchange_file_row (agency_id, file_id, row_index, raw, "values", extras, problems, row_key, member_id, member_label, match_status, match_reason, candidates, change, change_cells, fits, owner_id)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-      [ctx.agency.id, file.id, p.i, JSON.stringify(p.raw), JSON.stringify(values), JSON.stringify(p.extras ?? {}), JSON.stringify(p.problems), p.key, match.memberId,
-        match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, JSON.stringify(match.candidates), p.change, JSON.stringify(p.cells), p.fits, ['review', 'invalid'].includes(match.status) ? owner : null],
+      `insert into exchange_file_row (agency_id, file_id, row_index, raw, "values", extras, problems, row_key, member_id, member_label, match_status, match_reason, candidates, change, change_cells, fits, owner_id, levels, record_type)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+      [ctx.agency.id, file.id, p.i, sealedJson(ctx.agency.id, p.raw), sealedJson(ctx.agency.id, values), sealedJson(ctx.agency.id, p.extras ?? {}), sealedJson(ctx.agency.id, p.problems), p.key, match.memberId,
+        match.label ?? `${values[identity.last] ?? ''}, ${values[identity.first] ?? ''}`, match.status, match.reason, sealedJson(ctx.agency.id, match.candidates), p.change, sealedJson(ctx.agency.id, p.cells), p.fits, ['review', 'invalid'].includes(match.status) ? owner : null, levelsOf(p.problems), input.kind === 'MIF' ? values[RECORD_TYPE] ?? null : null],
     );
   }
   await logEvent(ctx, file.id, 'received', `Received ${input.fileName}${scope === 'additions' ? ' (additions only, so no one is treated as having left)' : ''}: ${mapped.rows.length} row${mapped.rows.length === 1 ? '' : 's'}, ${totals.errors} error${totals.errors === 1 ? '' : 's'}, ${totals.warnings} warning${totals.warnings === 1 ? '' : 's'}.`, { source: input.source, sha256: kept.sha256, profileStatus: profile.status, checked: checkedHow });
@@ -507,6 +509,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const member = await upsertMember(a, row, 'MIF', result);
   const name = `${v(M('Member Last Name'))}, ${v(M('Member First Name'))}`;
   const cin = v(M('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
+  /** Stands for the ID in the keys of what this row leads to. */ const cinKey = matchKey(a.ctx.agency.id, 'cin', cin);
   const assigned = statewideToIso(v(M('Member Assignment to ECM Provider (MM/DD/YYYY)')));
   const dual = v(M('Member Dually Enrolled in Medicare'));
   await noteCoverage(a, member, row, { planName: v(M('Member’s Managed Care Plan')), effective: assigned, dual: dual === '1' ? true : dual === '0' ? false : null, why: 'the day the plan assigned the member to you', ended: v(M('ECM Member Record: New/Continuing/Returned/Termed (final report)')) === 'Termed' }, result);
@@ -532,7 +535,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
 
   // The plan's authorization, kept as its own record.
   if (authStart) {
-    const key = `MIF-auth:${a.payer.id}:${cin}:${authStart}`;
+    const key = `MIF-auth:${a.payer.id}:${cinKey}:${authStart}`;
     const link = await linkFor(a.ctx.agency.id, key);
     const data = { plan_reference: authNumber || null, start_date: authStart, end_date: authEnd }; const proposal: Proposal = { ...data, status: 'approved', decision_on: null, denial_reason: null, file_id: a.file.id, file: fileNo, row: row.row_index + 1 };
     if (link) await proposeChange(a, link.record_id, proposal, result);
@@ -557,7 +560,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   }
 
   if (recordType === 'Termed') {
-    await task(a, `MIF-termed:${a.payer.id}:${cin}:${String(a.file.period_end ?? a.today).slice(0, 10)}`, {
+    await task(a, `MIF-termed:${a.payer.id}:${cinKey}:${String(a.file.period_end ?? a.today).slice(0, 10)}`, {
       subject: `Plan lists ${name} as ended (Termed): review for closure`, type: 'review', priority: 'high', member_id: member.id,
       description: `The plan’s member file ${fileNo} marks this member’s ECM record as Termed (final report). Nothing was closed automatically. Review the member’s episode and close it with the right reason if services have ended.`,
     }, result, member);
@@ -567,7 +570,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     return result;
   }
 
-  const referralKey = `MIF-referral:${a.payer.id}:${cin}:${assigned ?? 'no-date'}`;
+  const referralKey = `MIF-referral:${a.payer.id}:${cinKey}:${assigned ?? 'no-date'}`;
   if (await linkFor(a.ctx.agency.id, referralKey)) return result;
   // A member who comes back: the case they had is offered to be linked. Nothing is reopened.
   const returned = async (referralId: string) => { if (recordType === 'Returned' && row.member_id) await noteReturned(a.ctx, member, referralId, { fileId: a.file.id, rowId: row.id, row: row.row_index, assignee: a.settings.taskAssigneeId ?? (typeof member.care_manager_id === 'string' ? member.care_manager_id : null) }); };
@@ -639,6 +642,7 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
   const v = reader(row);
   const member = await upsertMember(a, row, 'CS_AUTH', result);
   const cin = v(A('Medi-Cal Member Client Index Number (CIN)')).toUpperCase();
+  /** Stands for the ID in the keys of what this row leads to. */ const cinKey = matchKey(a.ctx.agency.id, 'cin', cin);
   const status = v(A('Referral Authorization Status'));
   const start = statewideToIso(v(A('Authorization Effective Date (MM/DD/YYYY)')));
   await noteCoverage(a, member, row, { planName: v(A('MCP Name')), effective: start, why: 'the authorization’s first day' }, result);
@@ -651,7 +655,7 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
   const name = `${v(A('Member Last Name'))}, ${v(A('Member First Name'))}`;
   for (const service of services) {
     const label = serviceName(service.label);
-    const key = `CS_AUTH:${a.payer.id}:${cin}:${service.id}:${received ?? 'no-date'}`;
+    const key = `CS_AUTH:${a.payer.id}:${cinKey}:${service.id}:${received ?? 'no-date'}`;
     const data: Record<string, unknown> = {
       status: mapped, plan_reference: v(A('Authorization Number')) || null, requested_on: received, decision_on: status === '1' || status === '4' ? statewideToIso(v(A('Date MCP Provides a Response About the Request for Authorization (MM/DD/YYYY)'))) : null,
       start_date: start, end_date: statewideToIso(v(A('Authorization End Date (MM/DD/YYY)'))), denial_reason: status === '4' && denial ? `${denial}: ${codeMeaning('cs_denial', denial) ?? ''}` : null,
@@ -748,7 +752,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
       const result: RowResult = { action: 'unchanged' };
       await task(a, `MIF-dropped:${fileId}`, {
         subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
-        description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => `${d.name} (${d.key})`).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
+        description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => d.name).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
       }, result);
     }
     await logEvent(ctx, fileId, 'applied', `Applied ${appliedNow} row${appliedNow === 1 ? '' : 's'}: ${summary.membersCreated} new member${summary.membersCreated === 1 ? '' : 's'}, ${summary.referralsCreated} referral${summary.referralsCreated === 1 ? '' : 's'}, ${summary.authorizationsCreated} authorization${summary.authorizationsCreated === 1 ? '' : 's'}, ${summary.tasksCreated} task${summary.tasksCreated === 1 ? '' : 's'}. ${summary.waitingForReview} to match.`, { summary, acknowledgedNotConfirmed: file.practice === true });
