@@ -28,6 +28,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
+import { useAskAdmin } from '../platform/denied';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
 import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
@@ -143,9 +144,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
-  const closed = useMemo(() => { const paths = (list: typeof areas) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const mine = new Set(paths(areas)); return new Set(paths(buildAreas(meta.objects, () => true, isCompany(meta))).filter((p) => !mine.has(p))); }, [areas, meta]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
+  // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
+  const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
+  const askAdmin = useAskAdmin();
   const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
@@ -245,7 +248,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
+            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>{askAdmin}</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
               {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
               <Route path="o/:object" element={<ObjectRoute />} />
