@@ -1002,6 +1002,15 @@ export async function runWorkforceReminders(): Promise<number> {
     }
     // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
     await syncAssignments(await (await import('../workflow/store.js')).systemCtx(agency.id)).catch((e: Error) => console.error('Training assignments could not be updated', agency.id, e.message));
+    // A contract is coming to its end or to the last day to give notice: its owner hears at each lead time (WORK-331).
+    const ends = await query<{ id: string; name: string; owner_id: string; day: string }>(
+      `select id, name, owner_id, to_char(end_date - coalesce(notice_days, 0)::int, 'YYYY-MM-DD') as day from o_agency_contract where agency_id = $1 and deleted_at is null and end_date is not null and end_date - coalesce(notice_days, 0)::int between $2::date and $3::date`, [agency.id, today, addDays(today, maxLead)]);
+    for (const k of ends) {
+      const left = daysBetween(today, k.day);
+      const step = [...lead].sort((a, b) => a - b).find((d) => left <= d);
+      if (step === undefined || !(await once(agency.id, 'contract', k.id, `${k.day}:${step}`))) continue;
+      await tell(agency.id, k.owner_id, `Contract needs a decision in ${count(left, 'day')}: ${k.name}`, `Last day to act ${k.day}.`, `/o/agency_contract/${k.id}`); sent += 1;
+    }
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);
       for (const e of follow) {

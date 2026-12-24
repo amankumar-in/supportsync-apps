@@ -11,6 +11,22 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { agencyClearance, clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
 import { saveWorkforceSettings, workforceSettings } from './settings.js';
 
+// A duty is a task for its owner until it is marked done; a repeating one then moves to its next date (WORK-331).
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'contract_duty') return;
+  const due = record.due_date instanceof Date ? record.due_date.toISOString().slice(0, 10) : String(record.due_date ?? '').slice(0, 10);
+  const key = `contract_duty:${record.id}:${due}`;
+  if (type !== 'deleted' && !record.done_on) {
+    await createTask(ctx, { subject: `Complete the contract duty: ${String(record.title)}`.slice(0, 240), assignee_id: String(record.owner_id), due_date: due, source: 'Contracts', source_key: key });
+    return;
+  }
+  await closeTask(ctx, key);
+  if (type !== 'deleted' && Number(record.repeats_months) > 0 && due) {
+    const { addMonths } = await import('./logic.js'); const { updateRecord } = await import('../../platform/engine.js');
+    await updateRecord(ctx, 'contract_duty', record.id, { due_date: addMonths(due, Number(record.repeats_months)), done_on: null }, { system: true });
+  }
+});
+
 // A new or changed staff profile (hire, role, site) brings the person's training assignments up to date (WORK-079).
 onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'staff_profile' || type === 'deleted' || !record.user_id) return;

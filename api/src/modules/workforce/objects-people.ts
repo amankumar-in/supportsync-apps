@@ -154,6 +154,37 @@ defineObject({
   rowFilter: (ctx, param) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or (t.hr_only is not true and t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)))`),
 });
 
+// ----- The agency's own contracts and the duties they set (WORK-329, WORK-331). Each duty is a task with a due date. -----
+const contractsOnly = (ctx: Ctx) => (ctx.can('workforce.manage') || ctx.can('compliance.manage') ? null : 'false');
+list('wf_contract_duty_type', 'Contract duty type', [c('deliverable', 'Deliverable'), c('report', 'Report')]);
+defineObject({
+  key: 'agency_contract', label: 'Contract', plural: 'Contracts', group: 'workforce', icon: 'file-protect', numberPrefix: 'AC', everyoneViews: true, writePermission: 'workforce.manage', dateField: 'end_date',
+  description: 'A contract of the agency, its end and notice dates and its duties',
+  nameField: 'name', rowFilter: contractsOnly,
+  fields: [
+    text('name', 'Contract', { required: true, searchable: true }), text('counterparty', 'Counterparty', { required: true, searchable: true }), multi('program_ids_covered', 'Programs covered', 'program'),
+    date('effective_date', 'Effective date', { required: true }), date('end_date', 'End or renewal date'), num('notice_days', 'Notice period (days)', { min: 0, max: 730 }),
+    user('owner_id', 'Owner', { required: true, default: '$me' }), area('contacts', 'Contacts'), ref('document_id', 'Contract document', 'document'), area('notes', 'Notes'),
+  ],
+  sections: [{ key: 'main', label: 'Contract', columns: 2, fields: ['name', 'counterparty', 'program_ids_covered', 'effective_date', 'end_date', 'notice_days', 'owner_id', 'contacts', 'document_id', 'notes'] }],
+  listColumns: ['name', 'counterparty', 'effective_date', 'end_date', 'notice_days', 'owner_id'],
+  related: [{ object: 'contract_duty', field: 'contract_id', label: 'Duties' }],
+  defaultSort: { field: 'end_date', dir: 'asc' },
+});
+defineObject({
+  key: 'contract_duty', label: 'Contract duty', plural: 'Contract duties', group: 'workforce', icon: 'check-square', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'due_date', route: '/o/agency_contract',
+  description: 'A deliverable or report a contract asks for',
+  nameField: 'title', rowFilter: contractsOnly,
+  fields: [
+    ref('contract_id', 'Contract', 'agency_contract', { required: true }), pick('type', 'Type', 'wf_contract_duty_type', { required: true, default: 'deliverable' }), text('title', 'Duty', { required: true, searchable: true }),
+    date('due_date', 'Due date', { required: true }), num('repeats_months', 'Repeats every (months)', { min: 0, max: 60 }), user('owner_id', 'Owner', { required: true, default: '$me' }),
+    text('source_clause', 'Contract clause'), date('done_on', 'Done on', { dates: 'not_future' }),
+  ],
+  sections: [{ key: 'main', label: 'Duty', columns: 2, fields: ['contract_id', 'type', 'title', 'due_date', 'repeats_months', 'owner_id', 'source_clause', 'done_on'] }],
+  listColumns: ['title', 'type', 'due_date', 'owner_id', 'done_on'],
+  defaultSort: { field: 'due_date', dir: 'asc' },
+});
+
 // ----- Credentials -----
 list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
 // Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
