@@ -786,4 +786,3 @@ main:focus { outline: none; }
 /* Shown on a phone only. */
 .ss-only-narrow { display: none; }
 @media (max-width: 600px) { .ss-only-narrow.ant-btn { display: inline-flex; } }
-.ai-optional { color: var(--ant-color-text-secondary); }
