@@ -36,6 +36,7 @@ const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
 const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
 const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
+const ServicesPage = page(() => import('./pages/ServicesPage'), 'ServicesPage');
 const PricesPage = page(() => import('./pages/PricesPage'), 'PricesPage');
 const SupportAccessPage = page(() => import('./pages/SupportAccessPage'), 'SupportAccessPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
@@ -50,7 +51,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
     { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
-    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/release-notes', label: 'Release notes' },
+    { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/services', label: 'Outside services' }, { path: '/console/release-notes', label: 'Release notes' },
   ] },
   { key: 'setup', label: 'Setup', icon: 'settings', pages: [
     { path: '/console/setup/onboarding', label: 'Onboarding template', needs: 'readiness.manage' }, { path: '/console/setup/readiness', label: 'Readiness setup', needs: 'readiness.manage' }, { path: '/console/operators', label: 'Operators', needs: 'operators.manage' }, { path: '/console/audit', label: 'Audit trail', needs: 'audit.view' },
@@ -119,6 +120,7 @@ export function ConsoleApp() {
               <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />
+              <Route path="services" element={<ServicesPage />} />
               <Route path="controls" element={<ControlsPage />} />
               <Route path="operators" element={<OperatorsPage />} />
               <Route path="audit" element={<AuditPage />} />

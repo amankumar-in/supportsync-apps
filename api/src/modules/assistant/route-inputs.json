@@ -493,6 +493,8 @@
 {"method":"GET","path":"/api/console/agencies/:id/sending"},
 {"method":"PUT","path":"/api/console/agencies/:id/sending/go-ahead"},
 {"method":"PUT","path":"/api/console/agencies/:id/sending/payers/:payer"},
+{"method":"GET","path":"/api/console/agencies/:id/services"},
+{"method":"POST","path":"/api/console/agencies/:id/services"},
 {"method":"GET","path":"/api/console/agencies/:id/setup"},
 {"method":"POST","path":"/api/console/agencies/:id/support-access"},
 {"method":"GET","path":"/api/console/agencies/:id/support-programs"},
