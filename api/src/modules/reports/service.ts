@@ -110,7 +110,7 @@ async function metaFor(ctx: Ctx, title: string, description: string | null, def:
   filters.push(...(await chosenWords(ctx, asked)));
   const notes = [...(phi ? [PHI_NOTE] : []), ...extraNotes];
   if (result?.suppressed) notes.push(NOT_SHOWN_NOTE);
-  if (result?.notApplied.length) notes.push(`Not limited by: ${result.notApplied.join(', ')} (this report’s records do not have that field).`);
+  if (result?.notApplied.length) notes.push(`Not filtered by: ${result.notApplied.join(', ')} (these records don’t have that field).`);
   return { title, description, agencyName: ctx.agency.name, preparedBy: ctx.user.name, filters, notes, asOf: now().toISOString(), timezone: ctx.agency.timezone, phi };
 }
 
@@ -123,7 +123,7 @@ async function build(format: ExportFormat, result: ReportResult, def: ReportDefi
 export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFormat, options: { dashboard?: DashboardFilters | null; extraFilters?: ReportFilter[]; scheduled?: boolean } = {}): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   if (report.kind === 'pack') return exportPack(ctx, report, options.dashboard?.date ?? null);
-  if (report.audience === 'outside') throw forbidden('This report is for readers outside the agency, so only an approved copy of it can be downloaded. Ask for approval first.');
+  if (report.audience === 'outside') throw forbidden('This report is for external readers, so only an approved copy can be downloaded. Request approval first.');
   const settings = await getSettings(ctx.agency.id); const name = fullName(report); const dashboard = options.dashboard ?? report.preset;
   const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
@@ -241,14 +241,14 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   };
   const within = (field: string) => f(field, 'between', period);
   const sections = await Promise.all([
-    run('Members enrolled', 'Different members whose case was enrolled at any time in the period, with or without a service.', {
+    run('Members enrolled', 'Unique members with an enrolled case at any time in the period, with or without a service.', {
       object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}`,
       rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members enrolled' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
     run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
       object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
-    run('Members with at least one outreach attempt', 'Different members who had an outreach attempt in the period, and how many of those were reached.', {
+    run('Members with at least one outreach attempt', 'Unique members with an outreach attempt in the period, and how many were reached.', {
       object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode],
       measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),

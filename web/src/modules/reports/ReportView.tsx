@@ -36,7 +36,7 @@ function ReleaseDialog({ report, open, onClose }: { report: SavedReport; open: b
   return (
     <Modal open={open} title="Ask for approval to share" width={640} okText="Ask for approval" onCancel={onClose} onOk={() => form.submit()} confirmLoading={busy} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ date: dated ? 'last_quarter' : undefined }} onFinish={(v) => void ask(v)}>
-        <Form.Item name="recipient" label="Who receives it" rules={[{ required: true, min: 2, whitespace: true, message: 'Who receives it is required.' }]}><Input maxLength={300} placeholder="Organization and person" /></Form.Item>
+        <Form.Item name="recipient" label="Recipient" rules={[{ required: true, min: 2, whitespace: true, message: 'Who receives it is required.' }]}><Input maxLength={300} placeholder="Organization and person" /></Form.Item>
         <Form.Item name="purpose" label="Purpose" rules={[{ required: true, min: 5, whitespace: true, message: 'Purpose is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
         {dated && <Form.Item name="date" label="Period" rules={[{ required: true, message: 'Period is required.' }]}><Select showSearch={searchBox(PERIODS.length)} options={PERIODS} /></Form.Item>}
       </Form>
@@ -100,9 +100,9 @@ function ReportPage({ id }: { id: string }) {
             : can('data.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'xlsx', label: 'Excel' }, { key: 'csv', label: 'CSV' }, { key: 'pdf', label: 'PDF' }, { type: 'divider' }, { key: 'print', label: 'Print' }], onClick: ({ key }) => (key === 'print' ? window.print() : doExport(key)) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>}
       </>} />
       <Notice of={[
-        report.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
-        outside && { tone: 'info', title: 'This is what the reader outside would see', why: 'Only an approved copy leaves the agency.' },
-        report.totalsOnly && { tone: 'info', title: 'Totals of the whole agency', why: 'Your role does not open the records behind them.' },
+        report.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: report.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> },
+        outside && { tone: 'info', title: 'Preview for readers outside the agency', why: 'Only an approved copy leaves the agency.' },
+        report.totalsOnly && { tone: 'info', title: 'Totals of the whole agency', why: 'Your role can’t open the records behind them.' },
         ...(result?.warnings ?? []).map((title) => ({ tone: 'warn' as const, title })),
       ]} />
       {isPack ? <PackBody report={report} period={period ?? definition.period ?? 'last_month'} /> : (

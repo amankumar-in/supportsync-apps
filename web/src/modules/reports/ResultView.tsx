@@ -49,7 +49,7 @@ export function MetricView({ result, measure, target, goal = 'at_least', onDrill
       {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
       {result.previous && (
         <span className="ss-metric-compare">
-          {change === null ? (before === null || before === 0 ? 'Nothing in the period before' : null)
+          {change === null ? (before === null || before === 0 ? 'No data for the previous period' : null)
             : change === 0 ? `Same as ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`
               : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} /> {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% from {formatMeasure(before, meta)}</>}
         </span>
@@ -210,7 +210,7 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   if (kind === 'metric') return <MetricView result={result} measure={definition.chart.measure} target={definition.chart.target} goal={definition.chart.goal} onDrill={onDrill} />;
   if (kind === 'gauge') return <GaugeView result={result} measure={definition.chart.measure} target={definition.chart.target} size={Math.max(100, Math.min(220, height - 40))} />;
   if (isChart(kind)) {
-    if (!grouped) return <Nothing title="Nothing to draw yet">Group rows by a field to draw this chart.</Nothing>;
+    if (!grouped) return <Nothing title="No data to chart">Group rows by a field to draw this chart.</Nothing>;
     if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
     return (
       <div className="ss-chart" role="img" aria-label={`${kind.replace('_', ' ')} chart of ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label ?? ''}. The same numbers are in the table.`}>

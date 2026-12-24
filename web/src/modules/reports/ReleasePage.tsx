@@ -25,7 +25,7 @@ interface Release {
   copy: { description: string | null; definition: ReportDefinition; period_text: string | null; result: ReportResult; how: HowCountedAnswer; left_out: Left[]; cautions: string[]; pdf_sha256: string; data_sha256: string; practice: boolean; cutoff: string } | null;
   history: History[]; may_not_decide: string | null; may_download: boolean; rule: string; caution: string;
 }
-const WHY: Record<string, string> = { small: 'Small number', with_small: 'Would give a small number away', derived: 'Rests on a number that is not shown', differencing: 'An earlier copy would give it away' };
+const WHY: Record<string, string> = { small: 'Small number', with_small: 'Would reveal a small number', derived: 'Based on a number that is hidden', differencing: 'Could be worked out from an earlier copy' };
 
 export function ReleasePage() {
   const { id } = useParams(); const { message } = App.useApp(); const client = useQueryClient(); const { meta } = useMeta(); const [form] = Form.useForm(); const [asking, setAsking] = useState<'approve' | 'decline' | null>(null); const [busy, setBusy] = useState(false);
@@ -42,14 +42,14 @@ export function ReleasePage() {
         {r.may_download && !over && <><MoreActions items={[{ key: 'x', label: 'Download Excel', onClick: () => file('xlsx') }]} /><Button type="primary" icon={<Icon name="download" />} onClick={() => file('pdf')}>Download PDF</Button></>}
       </>} />
       <Notice of={[
-        r.status === 'declined' && { tone: 'bad', title: `Declined by ${r.decided_by_name ?? 'an approver'}`, why: r.decision_note }, over && { tone: 'warn', title: 'This approval has ended', why: `It was good until ${formatDate(r.expires_on)}.` },
+        r.status === 'declined' && { tone: 'bad', title: `Declined by ${r.decided_by_name ?? 'an approver'}`, why: r.decision_note }, over && { tone: 'warn', title: 'This approval has ended', why: `It was valid until ${formatDate(r.expires_on)}.` },
         waiting && r.may_not_decide && { tone: 'info', title: 'Someone else has to decide this request', why: r.may_not_decide }, c?.practice && { tone: 'info', title: 'Practice copy with fictional people', why: 'It is marked so on every page.' },
         ...(c?.cautions ?? []).map((why) => ({ tone: 'warn' as const, title: 'Check before approving', why })),
       ]} />
       {!c ? <Nothing title="No copy on file">This request was made before copies were kept.</Nothing> : (
         <Columns side={<>
-          <Side title="Request"><Facts items={[['For', r.recipient], ['Purpose', r.purpose], ['Period', c.period_text ?? 'All time'], ['Asked by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Good until', formatDate(r.expires_on)]]} /></Side>
-          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Figures of', formatDateTime(c.cutoff)]]} /></Side>
+          <Side title="Request"><Facts items={[['For', r.recipient], ['Purpose', r.purpose], ['Period', c.period_text ?? 'All time'], ['Asked by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Valid until', formatDate(r.expires_on)]]} /></Side>
+          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Data as of', formatDateTime(c.cutoff)]]} /></Side>
         </>}>
           {c.description && <p className="rp-means">{c.description}</p>}
           {drawn && <ReportVisual result={c.result} definition={c.definition} height={280} />}
@@ -71,7 +71,7 @@ export function ReleasePage() {
         <Form form={form} layout="vertical" onFinish={(v: { note?: string; expiresOn?: string }) => void run(() => api(`/api/reports/releases/${r.id}/decide`, { json: { approve: asking === 'approve', note: v.note || null, expiresOn: v.expiresOn ?? null } }), asking === 'approve' ? 'Release approved' : 'Request declined')}>
           {asking === 'approve' && <p>This copy can then be downloaded and sent. It never changes.</p>}
           <Form.Item name="note" label={asking === 'approve' ? 'Comment' : 'Reason'} rules={asking === 'approve' ? [] : [{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={2000} /></Form.Item>
-          {asking === 'approve' && <Form.Item name="expiresOn" label="Good until"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}
+          {asking === 'approve' && <Form.Item name="expiresOn" label="Valid until"><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') < agencyToday()} /></Form.Item>}
         </Form>
       </Modal>
     </Page>

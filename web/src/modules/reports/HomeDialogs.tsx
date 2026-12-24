@@ -43,7 +43,7 @@ export function UsualDialog({ report, home, onClose }: { report: ReportSummary |
   return (
     <Modal open={Boolean(report)} title={report?.name} width={480} onCancel={onClose} onOk={() => form.submit()} okText="Save roles" confirmLoading={busy} destroyOnHidden>
       {report && <Form form={form} layout="vertical" initialValues={{ roles: report.usual_roles.filter((r) => roles.some((x) => x.value === r)) }} onFinish={(v: { roles?: string[] }) => void save(() => act('set_report_usual_roles', { id: report.id, roles: v.roles ?? [] }), 'Roles saved')}>
-        <Form.Item name="roles" label="Usual for roles"><Select mode="multiple" options={roles} showSearch={searchBox(roles.length)} placeholder="No role" /></Form.Item>
+        <Form.Item name="roles" label="Default for roles"><Select mode="multiple" options={roles} showSearch={searchBox(roles.length)} placeholder="No role" /></Form.Item>
       </Form>}
     </Modal>
   );
@@ -58,13 +58,13 @@ export function OutsideDialog({ open, home, onClose }: { open: boolean; home: Re
   const [form] = Form.useForm(); const { busy, save } = useSave(onClose); const { modal } = App.useApp(); const now = home.settings.outside;
   const record = (v: { approved_by: string; approved_on: string; method: string; note?: string }) => save(() => act('record_outside_sharing_approval', { approved_by: v.approved_by, approved_on: v.approved_on, method: v.method, note: v.note ?? '' }), 'Approval recorded');
   return (
-    <Modal open={open} title="Sharing outside the agency" width={640} onCancel={onClose} destroyOnHidden footer={<div className="rp-foot">{now ? <Button danger type="text" onClick={() => void modal.confirm({ title: 'Take back the approval?', content: 'No report can be released outside until a new one is recorded. Copies already released stay on file.', okText: 'Unapprove', okButtonProps: { danger: true }, onOk: () => save(() => act('record_outside_sharing_approval', { approved_by: '', approved_on: null, method: now.method, note: '' }), 'Approval taken back') })}>Unapprove</Button> : <span />}<Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save approval</Button></div>}>
-      <p className="rp-means">A report leaves the agency only under a written approval by the agency.{now && <> Recorded by {now.recorded_by} on {formatDate(now.recorded_at)}.</>}</p>
+    <Modal open={open} title="Sharing outside the agency" width={640} onCancel={onClose} destroyOnHidden footer={<div className="rp-foot">{now ? <Button danger type="text" onClick={() => void modal.confirm({ title: 'Take back the approval?', content: 'No report can be released outside until a new one is recorded. Copies already released stay on file.', okText: 'Unapprove', okButtonProps: { danger: true }, onOk: () => save(() => act('record_outside_sharing_approval', { approved_by: '', approved_on: null, method: now.method, note: '' }), 'Approval withdrawn') })}>Unapprove</Button> : <span />}<Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save approval</Button></div>}>
+      <p className="rp-means">A report leaves the agency only with the agency’s written approval.{now && <> Recorded by {now.recorded_by} on {formatDate(now.recorded_at)}.</>}</p>
       <Form form={form} layout="vertical" initialValues={now ? { ...now } : { method: 'small_numbers' }} onFinish={(v) => void record(v)}>
         <Form.Item name="approved_by" label="Signed by" rules={[{ required: true, whitespace: true, message: 'Signed by is required.' }]}><Input maxLength={120} /></Form.Item>
         <Form.Item name="approved_on" label="Approval date" rules={[{ required: true, message: 'Approval date is required.' }]}><DateInput disabledDate={(d) => d.format('YYYY-MM-DD') > agencyToday()} /></Form.Item>
-        <Form.Item name="method" label="How people are protected" rules={[{ required: true, message: 'How people are protected is required.' }]}><Choose options={METHODS} /></Form.Item>
-        <Form.Item name="note" label="Where the signed document is kept"><Input maxLength={300} /></Form.Item>
+        <Form.Item name="method" label="Privacy protections" rules={[{ required: true, message: 'Privacy protections are required.' }]}><Choose options={METHODS} /></Form.Item>
+        <Form.Item name="note" label="Signed document location"><Input maxLength={300} /></Form.Item>
       </Form>
     </Modal>
   );

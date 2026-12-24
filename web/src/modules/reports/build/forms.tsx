@@ -18,8 +18,8 @@ export const FORMATS = [{ value: 'number', label: 'Number' }, { value: 'currency
 export function FormulaHelp({ where }: { where: 'column' | 'summary' }) {
   const help = useQuery({ queryKey: ['reports', 'formula-help'], queryFn: () => api<{ functions: Array<{ name: string; help: string; where: string }> }>('/api/reports/formula-help'), staleTime: Infinity });
   return (
-    <Popover trigger="click" placement="left" title="Formulas" content={<div className="rb-formula-help"><p>{where === 'column' ? 'Fields stand in square brackets, such as [end_date] or [member_id.date_of_birth].' : 'Use the short names of other figures, such as accepted / total * 100.'} You can use + - * / = &lt; &gt; AND OR NOT.</p><ul>{(help.data?.functions ?? []).filter((f) => f.where === 'both' || f.where === where).map((f) => <li key={f.name}><code>{f.help}</code></li>)}</ul></div>}>
-      <Button type="link" className="ss-link-flush">What a formula can hold</Button>
+    <Popover trigger="click" placement="left" title="Formulas" content={<div className="rb-formula-help"><p>{where === 'column' ? 'Put field names in square brackets, such as [end_date] or [member_id.date_of_birth].' : 'Use the short names of other figures, such as accepted / total * 100.'} You can use + - * / = &lt; &gt; AND OR NOT.</p><ul>{(help.data?.functions ?? []).filter((f) => f.where === 'both' || f.where === where).map((f) => <li key={f.name}><code>{f.help}</code></li>)}</ul></div>}>
+      <Button type="link" className="ss-link-flush">Formula syntax</Button>
     </Popover>
   );
 }
@@ -115,8 +115,8 @@ export function SaveReportDialog({ open, report, defaults, onCancel, onSave, sav
         <Form.Item name="folderId" label="Folder"><Select allowClear placeholder="No folder" showSearch={searchBox(folders.length)} options={folders} /></Form.Item>
         <Form.Item name="visibility" label="Who can open it" rules={[need('Who can open it')]}><Choose options={[{ value: 'private', label: 'Only me' }, { value: 'shared', label: 'The agency' }]} /></Form.Item>
         {visibility === 'shared' && <Form.Item name="sharedRoles" label="Only these roles"><Select mode="multiple" allowClear placeholder="All roles" showSearch={searchBox(roles.length)} options={roles} /></Form.Item>}
-        {report?.kind !== 'pack' && <Form.Item name="audience" label="What a reader sees" rules={[need('What a reader sees')]}><Choose options={[
-          { value: 'internal', label: 'The records they may open', note: 'Each reader’s numbers count their own access.' }, { value: 'totals', label: 'Totals of the whole agency', note: `Without records. Numbers from 1 to ${least - 1} are not shown to people without access.` },
+        {report?.kind !== 'pack' && <Form.Item name="audience" label="Viewer access" rules={[need('Viewer access')]}><Choose options={[
+          { value: 'internal', label: 'The records they may open', note: 'Each viewer’s numbers reflect their own access.' }, { value: 'totals', label: 'Totals of the whole agency', note: `Totals only, no records. Numbers from 1 to ${least - 1} are not shown to people without access.` },
           { value: 'outside', label: 'Totals for readers outside the agency', note: `Numbers from 1 to ${least - 1} are never shown. A second person approves each copy.` },
         ]} /></Form.Item>}
         {report && report.kind !== 'pack' && <Form.Item name="note" label="What changed"><Input maxLength={300} /></Form.Item>}

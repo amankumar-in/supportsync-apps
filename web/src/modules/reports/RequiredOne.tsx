@@ -44,7 +44,7 @@ export function RequiredReportPage() {
   const pdf = async () => { const f = await fetchBytes(`/api/documents/${d.copy_id}/content`); saveBytes(f.data, f.type, f.name); };
   const send = (v: { note?: string; sent_on?: string; how?: string; reference?: string; proof?: ProofFile }) => void (step === 'return' ? run('decide_required_report', { approve: false, note: v.note }, 'Report returned') : step === 'format' ? run('confirm_required_report_format', { note: v.note }, 'Format recorded') : run('record_required_report_sent', { sent_on: v.sent_on, how: v.how, reference: v.reference ?? null, proof_document_id: v.proof?.id ?? null }, 'Recorded as sent'));
   const asks = typeof step === 'string' && step in TITLE ? (step as keyof typeof TITLE) : null; const over = d.due < agencyToday() && d.status !== 'sent';
-  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path}><Button size="small">Open</Button></Link> : d.can_edit && (t.step === 'write' ? <Button size="small" onClick={() => write(t.key.split(':')[1]!)}>Write</Button> : <Button size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
+  const todo = d.todo.length > 0 && <ul className="rq-todo">{d.todo.map((t) => <li key={t.key}><div>{t.text}{t.who && <span>{t.who}</span>}</div>{t.path ? <Link to={t.path}><Button size="small">Open</Button></Link> : d.can_edit && (t.step === 'write' ? <Button size="small" onClick={() => write(t.key.split(':')[1]!)}>Write report</Button> : <Button size="small" onClick={() => setStep('format')}>Record</Button>)}</li>)}</ul>;
   return (
     <Page>
       <Head title={nameOf(d)} status={<StateTag s={d.state} />} tab="Required report" back={back} about={`For ${d.report.goes_to}. Due ${formatDate(d.due)}${over ? ', overdue' : ''}${d.report.confirmed ? '' : '. The date is not confirmed'}.`} actions={<>
@@ -65,7 +65,7 @@ export function RequiredReportPage() {
       <Modal open={Boolean(asks)} title={asks ? TITLE[asks] : ''} okText={asks === 'return' ? 'Return' : 'Save'} confirmLoading={busy} onCancel={() => setStep(null)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} onFinish={send}>
           {asks === 'sent' ? <><Form.Item name="sent_on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item><Form.Item name="how" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={HOW} showSearch={false} /></Form.Item><ProofFields max={300} /></>
-            : <Form.Item name="note" label={asks === 'format' ? 'Who confirmed it, when and how' : 'Reason'} rules={[{ required: true, whitespace: true, min: asks === 'format' ? 5 : 3, message: asks === 'format' ? 'Who confirmed it is required.' : 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
+            : <Form.Item name="note" label={asks === 'format' ? 'Confirmation details' : 'Reason'} rules={[{ required: true, whitespace: true, min: asks === 'format' ? 5 : 3, message: asks === 'format' ? 'Confirmed by is required.' : 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>}
         </Form>
       </Modal>
       {typeof step === 'object' && step && <FigureList id={id} figure={step.figure} label={step.label} onClose={() => setStep(null)} />}

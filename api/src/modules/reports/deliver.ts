@@ -73,7 +73,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
       const index = check.measures.findIndex((m) => m.id === schedule.alert!.measure); const measure = check.measures[Math.max(index, 0)]; const value = index >= 0 ? check.rows.find((r) => r.total)?.cells.total?.v[index] : null;
       const said = (n: number) => formatValue(n, measure?.format, measure?.decimals); const met = typeof value === 'number' && meets(value, schedule.alert.op, Number(schedule.alert.value));
       if (!met) return { status: 'skipped', message: `No alert: ${measure?.label ?? 'the measure'} is ${typeof value === 'number' ? said(value) : 'not available'}`, met, ...none };
-      if (schedule.alert_state?.people?.[person.user.id] && !schedule.alert.repeat) return { status: 'skipped', message: 'Alert already sent. The measure has not gone back across the line since.', met, ...none };
+      if (schedule.alert_state?.people?.[person.user.id] && !schedule.alert.repeat) return { status: 'skipped', message: 'Alert already sent. The measure hasn’t crossed back over the threshold since.', met, ...none };
       alertLine = `${measure?.label ?? 'The measure'} ${OP_TEXT[schedule.alert.op]} ${said(Number(schedule.alert.value))}: it is now ${said(value as number)}.`;
     }
   }
@@ -88,7 +88,7 @@ async function copyFor(person: Ctx, schedule: ScheduleRow, runId: string): Promi
   if (schedule.deliver_in_app) { await notify(schedule.agency_id, person.user.id, alertLine ? `Alert: ${title}` : `${title} is ready`, alertLine ?? `${describeSchedule(schedule.spec)}.`, link, alertLine ? 'alert' : 'report'); via.push('app'); }
   if (schedule.deliver_email) {
     // The email names neither the report nor a figure: staff type report names, and a name could hold a person's. It carries the link only.
-    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was reached' : 'A scheduled report is ready', body: `${alertLine ? 'A number you watch in SupportSync crossed its limit.' : 'A report that is scheduled for you in SupportSync is ready.'}\n\nSign in to open it: ${publicBaseUrl()}${link}`, relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
+    await queueEmail({ agencyId: schedule.agency_id, to: person.user.email, subject: alertLine ? 'A report alert was triggered' : 'A scheduled report is ready', body: `${alertLine ? 'A number you watch in SupportSync crossed its threshold.' : 'A report that is scheduled for you in SupportSync is ready.'}\n\nSign in to open it: ${publicBaseUrl()}${link}`, relatedId: runId, createdBy: schedule.owner_id, meta: { run_id: runId, schedule_id: schedule.id } });
     via.push('email');
   }
   return { status: 'sent', message: alertLine, via, file, filePath, met: schedule.alert ? true : undefined };

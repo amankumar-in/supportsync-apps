@@ -28,7 +28,7 @@ defineAction({
       paused = (await query(`update report_schedule set paused = true, updated_at = $3 where agency_id = $2 and target_id = $1 and deleted_at is null and not paused returning id`, [row.id, ctx.agency.id, now()])).length;
       if (i.kind === 'dashboard') await query(`delete from report_home where agency_id = $1 and dashboard_id = $2`, [ctx.agency.id, row.id]);
     }
-    await told(ctx, i.kind, row, i.archived ? `Archived “${row.name}”` : `Took “${row.name}” out of the archive`);
+    await told(ctx, i.kind, row, i.archived ? `Archived “${row.name}”` : `Restored “${row.name}” from the archive`);
     return { ok: true, paused };
   },
 });
@@ -40,7 +40,7 @@ defineAction({
   run: async (ctx, i) => {
     const row = await open(ctx, i.kind, i.id); if (i.official && row.visibility !== 'shared') throw badRequest('Share it with the agency before marking it as official.');
     await query(`update ${i.kind} set official_at = $3, official_by = $4 where id = $1 and agency_id = $2`, [row.id, ctx.agency.id, i.official ? now() : null, i.official ? ctx.user.id : null]);
-    await told(ctx, i.kind, row, i.official ? `Marked “${row.name}” as official` : `Took the official mark off “${row.name}”`);
+    await told(ctx, i.kind, row, i.official ? `Marked “${row.name}” as official` : `Removed the official mark from “${row.name}”`);
     return { ok: true };
   },
 });
@@ -82,14 +82,14 @@ defineAction({
 });
 
 defineAction({
-  name: 'set_report_usual_roles', title: 'Choose the roles a report is usual for', effect: 'change', permission: ['setup.customize'],
+  name: 'set_report_usual_roles', title: 'Choose roles that usually use this report', effect: 'change', permission: ['setup.customize'],
   description: 'Puts a report on the short list that people with these roles see first on the Reports page, or takes it off. It gives nobody access: a role that cannot open the report does not see it.',
   input: z.object({ id: z.string().uuid().describe('The report.'), roles: z.array(z.string().max(60)).max(50).describe('Role keys. Empty takes it off every list.') }),
   run: async (ctx, i) => {
     const row = await getReport(ctx, i.id); if (row.visibility !== 'shared' && i.roles.length) throw badRequest('Share it with the agency first.');
     const known = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and key = any($2::text[])`, [ctx.agency.id, i.roles]); if (known.length !== new Set(i.roles).size) throw badRequest('Choose from the agency’s roles.');
     await query(`update report set usual_roles = $3 where id = $1 and agency_id = $2`, [row.id, ctx.agency.id, i.roles]);
-    await told(ctx, 'report', row, known.length ? `Made “${row.name}” a usual report for ${known.map((r) => r.name).join(', ')}` : `Took “${row.name}” off every role’s usual reports`);
+    await told(ctx, 'report', row, known.length ? `Added “${row.name}” to the usual reports for ${known.map((r) => r.name).join(', ')}` : `Removed “${row.name}” from every role’s usual reports`);
     return { ok: true };
   },
 });

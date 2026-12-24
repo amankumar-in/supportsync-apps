@@ -30,7 +30,7 @@ export async function saveView(ctx: Ctx, reportId: string, input: ViewInput): Pr
   if (input.shared && !canChange(ctx, { ...report, preset: null })) throw forbidden('Your role can save a view for yourself, not for everybody.');
   const lead = report.view_of ?? report.id; const name = input.name.trim(); const visibility = input.shared ? 'shared' : 'private';
   const [same] = await query(`select 1 from report where agency_id = $1 and (view_of = $2 or id = $2) and deleted_at is null and lower(coalesce(view_name, name)) = lower($3) and (owner_id = $4 or visibility = 'shared') and id is distinct from $5`, [ctx.agency.id, lead, name, ctx.user.id, input.viewId ?? null]);
-  if (same) throw fieldError('name', 'There is a view with this name.');
+  if (same) throw fieldError('name', 'A view with this name already exists.');
   if (input.viewId) {
     const old = await getReport(ctx, input.viewId);
     if (!old.preset || old.view_of !== lead) throw badRequest('Only a view with filters of its own can be changed here.');

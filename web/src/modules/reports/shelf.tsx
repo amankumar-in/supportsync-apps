@@ -34,7 +34,7 @@ export function useShelf(after?: () => void) {
       ...(item.canChange ? [
         { type: 'divider' as const },
         ...(item.filtersOnly ? [] : [{ key: 'archive', label: item.archived ? 'Restore from archive' : 'Archive', onClick: () => void archive(item, !item.archived) }]),
-        { key: 'delete', label: 'Delete', danger: true, onClick: () => void modal.confirm({ title: `Delete “${item.name}”?`, content: item.kind === 'dashboard' ? 'People who have it on Home go back to the dashboard of their role. Its schedules stop.' : item.filtersOnly ? 'Its schedules stop. The report stays.' : `Dashboards and packs that hold it lose it. Its schedules stop.${item.kind === 'report' ? ' Its views are deleted too.' : ''}`, okText: `Delete ${item.filtersOnly ? 'view' : word(item).toLowerCase()}`, okButtonProps: { danger: true }, onOk: () => run(async () => { await api(base(item), { method: 'DELETE' }); after?.(); }, `${item.filtersOnly ? 'View' : word(item)} deleted`) }) },
+        { key: 'delete', label: 'Delete', danger: true, onClick: () => void modal.confirm({ title: `Delete “${item.name}”?`, content: item.kind === 'dashboard' ? 'People who have it on Home go back to the dashboard of their role. Its schedules stop.' : item.filtersOnly ? 'Its schedules stop. The report stays.' : `It’s removed from dashboards and packs. Its schedules stop.${item.kind === 'report' ? ' Its views are deleted too.' : ''}`, okText: `Delete ${item.filtersOnly ? 'view' : word(item).toLowerCase()}`, okButtonProps: { danger: true }, onOk: () => run(async () => { await api(base(item), { method: 'DELETE' }); after?.(); }, `${item.filtersOnly ? 'View' : word(item)} deleted`) }) },
       ] : []),
     ];
   };
