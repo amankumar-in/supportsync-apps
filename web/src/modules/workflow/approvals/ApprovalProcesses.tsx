@@ -7,6 +7,7 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { ObjectDef } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
@@ -85,6 +86,7 @@ function ProcessPanel({ process, onClose }: { process: ApprovalProcess | null; o
 }
 
 export function ApprovalProcesses() {
+  const origin = useOrigin<ApprovalProcess>('approvals', (r) => r.name);
   const { can, personName, object: getObject } = useMeta(); const words = useWords(); const { message } = App.useApp(); const client = useQueryClient(); const allowed = can('setup.customize'); const [open, setOpen] = useState<ApprovalProcess | 'new' | null>(null); const [busy, setBusy] = useState<string | null>(null);
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['approvals', 'processes', '__all'], queryFn: () => api<{ processes: ApprovalProcess[] }>('/api/approvals/processes').then((r) => r.processes), enabled: allowed }); const roles = useBuilderOptions(allowed).data?.roles;
   if (!allowed) return <Page><Head title="Approval processes" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
@@ -103,6 +105,7 @@ export function ApprovalProcesses() {
           { title: 'Approval', key: 'name', width: '28%', render: (_, p) => <b>{p.name}</b> },
           { title: 'Record type', key: 'type', render: (_, p) => words.typeName(p.object) },
           { title: 'Approvers', key: 'who', render: (_, p) => (p.body?.steps ?? []).map((s) => who(p, s.approver)).join(', then ') },
+          ...origin,
           { title: 'Changed', key: 'changed', render: (_, p) => formatDate(p.updated_at) },
           { title: 'On', key: 'on', render: (_, p) => (p.fixed ? <Status tone="none">Always on</Status> : <Switch size="small" checked={p.enabled} loading={busy === p.id} aria-label={`${p.name} is on`} onChange={(on) => void toggle(p, on)} />) },
         ]} />

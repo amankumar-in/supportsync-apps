@@ -2,6 +2,9 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
+import { holdersOf } from '../../platform/by-role.js';
+import { taskLines } from '../../platform/task-lines.js';
+import { publish } from '../developer/events.js';
 import { rulesOf, ruleStates, type Tick } from './renewal-rules.js';
 import { hasAgreed } from './engagement.js';
 import { isEcmSql } from './program-rules.js';
@@ -202,7 +205,7 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
     // The graduation review opens with where it came from, so that nobody types it again.
     await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
-    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()} Notify the plan with its discontinuation form. The current authorization doesn’t change.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description_rich: taskLines([['Recorded at renewal', input.note.trim()], 'Notify the plan with its discontinuation form. The current authorization doesn’t change.']), assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };
@@ -388,7 +391,7 @@ export async function flagStreamlinedEnds(): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; number: string; member_id: string; owner: string | null; supervisor: string | null }>(`select a.id, a.agency_id, a.number, a.member_id, e.care_manager_id as owner, e.supervisor_id as supervisor from o_authorization a join o_episode e on e.id = a.episode_id where a.deleted_at is null and a.type = 'presumptive' and a.status = 'approved' and a.plan_reference is null and a.expiry_alert_days is null and a.end_date < agency_day(a.agency_id, $1::timestamptz)
     and not exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.deleted_at is null and n.type <> 'presumptive' and coalesce(n.type, '') <> 'outreach' and n.status in ('approved', 'partial', 'denied'))`, [now()]);
   for (const a of rows) await inAgency(a.agency_id, async () => {
-    const supervisors = a.supervisor ? [a.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.agency_id])).map((r) => r.user_id);
+    const supervisors = a.supervisor ? [a.supervisor] : (await holdersOf(a.agency_id, 'supervisor')).map((r) => r.user_id);
     for (const id of new Set([a.owner, ...supervisors].filter(Boolean) as string[])) await notify(a.agency_id, id, { event: 'authorization.expiring', kind: 'warning', title: `The streamlined period ${a.number} ended with no decision from the plan`, body: 'Later services are outside an authorization. Ask the plan for its decision.', link: `/o/member/${a.member_id}?tab=case` });
     await query(`update o_authorization set expiry_alert_days = 0 where id = $1`, [a.id]);
   });
@@ -470,12 +473,13 @@ export async function flagExpiring(): Promise<number> {
     // The stage reached now: the smallest lead time the remaining days are within; 0 means the end date has passed.
     const stage = left < 0 ? 0 : stages.filter((d) => left <= d).pop();
     if (stage === undefined || (a.sent !== null && a.sent <= stage)) return;
-    const people = await query<{ user_id: string }>(`select distinct m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('supervisor', 'billing_specialist')`, [a.agency_id]);
+    const people = await holdersOf(a.agency_id, ['supervisor', 'billing_specialist']);
     const title = left < 0 ? `Authorization ${a.number} has ended with no renewal approved` : `Authorization ${a.number} ends in ${left} ${left === 1 ? 'day' : 'days'}`;
     const body = left < 0 ? 'Care continues. Record services after the end date; their charges are held until the plan approves a new period.' : `It ends on ${a.end_date}. Start or finish the renewal on the member’s case. This reminder follows your agency’s own setting (${stages.join(', ')} days).`;
     for (const userId of new Set([a.owner, ...people.map((p) => p.user_id)].filter(Boolean) as string[])) await notify(a.agency_id, userId, { event: 'authorization.expiring', kind: left < 0 || left <= 7 ? 'warning' : 'info', title, body, link: `/o/member/${a.member_id}?tab=case` });
     if (a.sent === null && left >= 0) await (await import('./auth-use.js')).renewalTask(a.agency_id, a);
     await query(`update o_authorization set expiry_alert_days = $2 where id = $1`, [a.id, stage]);
+    await publish(a.agency_id, stage === 0 ? 'authorization.lapsed' : 'authorization.alert_sent', { object: 'authorization', id: a.id });
     told += 1;
   });
   return told;

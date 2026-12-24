@@ -16,7 +16,7 @@ import { onOneServer } from '../../db/locks.js';
 import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { fieldError } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -94,6 +94,16 @@ export async function startPayment(ctx: Ctx, input: { memberId: string; amount: 
     link_token: token, link_expires_at: new Date(now().getTime() + LINK_DAYS * 86_400_000).toISOString(), started_by: ctx.user.id, refunded_amount: 0,
   });
   return { transaction, url, test: adapter.test };
+}
+
+/** A payment that is part of signing a document. The person who sent the request may not see the member's balance: they hear only whether a payment can be taken. */
+const forSigning = (ctx: Ctx): Ctx => ({ ...ctx, can: (p: string) => p === 'billing.post' || p === 'service_line.view' || ctx.can(p) });
+export async function signingPaymentProblem(ctx: Ctx, memberId: string, amount: number): Promise<string | null> {
+  const adapter = processorFor(ctx); if (!adapter.connected) return 'Card payments are not connected, so a payment box can’t be used.';
+  return assertCanPay(forSigning(ctx), memberId, amount).then(() => null, (e: unknown) => { if (e instanceof HttpError && e.statusCode < 500) return e.message; throw e; });
+}
+export async function signingPayment(ctx: Ctx, memberId: string, amount: number): Promise<{ id: string; url: string }> {
+  const { transaction, url } = await startPayment(forSigning(ctx), { memberId, amount, source: 'portal' }); return { id: transaction.id, url };
 }
 
 async function needsBirth(ctx: Ctx, memberId: string) {
@@ -251,15 +261,15 @@ async function decideIt(ctx: Ctx, id: string, approve: boolean, note?: string | 
     const receipt = await get(ctx, 'member_receipt', String(t.receipt_id));
     const entries = await rows(ctx, 'billing_transaction', `t.reference = $2 and t.member_id = $3 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit', 'refund')`, [receipt.number, receipt.member_id], 'order by t.created_at asc');
     const net = new Map<string, { sample: Row; total: number }>();
-    for (const e of entries) { const key = e.service_line_id ? String(e.service_line_id) : ''; const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
+    for (const e of entries) { const key = String(e.service_line_id ?? e.opening_id ?? ''); const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
     let left = amount;
     const credit = net.get('');
     const order: Array<[string, { sample: Row; total: number }]> = [...(credit ? [['', credit] as [string, { sample: Row; total: number }]] : []), ...[...net.entries()].filter(([key]) => key !== '').reverse()];
     for (const [key, { sample, total }] of order) {
       if (left <= 0.005 || total <= 0.005) continue;
       const take = round2(Math.min(left, total)); left = round2(left - take);
-      await create(ctx, 'billing_transaction', { status: 'posted', type: key === '' ? 'member_credit' : 'refund', amount: round2(-take), posted_on: day, member_id: receipt.member_id, service_line_id: key || null, claim_id: sample.claim_id ?? null, reference: receipt.number, reason_text: `Refund ${result.reference}: ${t.refund_reason ?? ''}`.slice(0, 250), requested_by: t.refund_requested_by ?? null, approved_by: ctx.user.id, approved_at: now().toISOString() });
-      if (key) { const after = await recomputeLine(ctx, key); if (after.claim_id) await recomputeClaim(ctx, String(after.claim_id)); }
+      await create(ctx, 'billing_transaction', { status: 'posted', type: key === '' ? 'member_credit' : 'refund', amount: round2(-take), posted_on: day, member_id: receipt.member_id, service_line_id: sample.service_line_id ?? null, opening_id: sample.opening_id ?? null, claim_id: sample.claim_id ?? null, reference: receipt.number, reason_text: `Refund ${result.reference}: ${t.refund_reason ?? ''}`.slice(0, 250), requested_by: t.refund_requested_by ?? null, approved_by: ctx.user.id, approved_at: now().toISOString() });
+      if (sample.service_line_id) { const after = await recomputeLine(ctx, key); if (after.claim_id) await recomputeClaim(ctx, String(after.claim_id)); }
     }
   }
   const refunded = round2(n(t.refunded_amount) + amount);

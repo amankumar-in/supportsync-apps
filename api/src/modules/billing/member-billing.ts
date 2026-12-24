@@ -19,6 +19,7 @@ import { notSent, sendToPerson } from '../messaging/send.js';
 import { recomputeClaim } from './claims.js';
 import { codeLibrary, codeRows } from './member-names.js';
 import { dhcsServiceCodes } from './reference.js';
+import { openingsOf } from './opening-balances.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { billingSettings, create, find, get, isoDate, n, round2, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
 
@@ -132,6 +133,22 @@ async function assertLineBillable(ctx: Ctx, line: Row, financialClass?: Financia
   if (why) throw badRequest(why.message);
 }
 
+/** Where a member's money goes: a charge, or an opening balance from the prior system. */
+async function placeOf(ctx: Ctx, id: string): Promise<{ row: RecordRow; keys: Row }> {
+  const line = await find(ctx, 'service_line', id); if (line) return { row: line as RecordRow, keys: { service_line_id: line.id, claim_id: line.claim_id ?? null } };
+  const o = await get(ctx, 'billing_transaction', id); if (o.type !== 'opening_balance' || o.opening_id) throw badRequest('Choose a charge or an opening balance of this member.'); return { row: o, keys: { opening_id: o.id } };
+}
+/** The Medi-Cal rule for a balance of the prior system. Nothing here says which service it was for, so without its date any Medi-Cal coverage on file keeps it from the member. */
+async function whyOpeningBlocked(ctx: Ctx, memberId: string, o: { origin_on: string | null; posted_on: string }): Promise<string | null> {
+  const why = await whyNotMemberBillable(ctx, { memberId, date: o.origin_on ?? o.posted_on }); if (why && why.code !== 'class_off') return why.message; if (o.origin_on) return null;
+  const had = await query(`select 1 from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.deleted_at is null and c.member_id = $2 and p.type = any($3::text[]) limit 1`, [ctx.agency.id, memberId, MEDI_CAL_PAYERS]);
+  return had.length ? 'The date of service is not known and the member has had Medi-Cal. A Medi-Cal member cannot be billed for a covered service.' : null;
+}
+async function assertPlaceBillable(ctx: Ctx, memberId: string, id: string): Promise<void> {
+  const { row, keys } = await placeOf(ctx, id); if (row.member_id !== memberId) throw badRequest('One of the charges chosen has nothing owed by this member.'); if (!keys.opening_id) return assertLineBillable(ctx, row);
+  const why = await whyOpeningBlocked(ctx, memberId, { origin_on: (isoDate(row.origin_on) as string | null) ?? null, posted_on: String(isoDate(row.posted_on)) }); if (why) throw badRequest(why);
+}
+
 // ---------- What a member owes ----------
 
 /** The member's share of one charge before their own payments: all of a self-pay charge, otherwise what the payer left to them, or the copay recorded while the payer has not decided. */
@@ -139,7 +156,7 @@ const shareOf = (line: Row): number => (line.self_pay ? round2(n(line.charge) - 
 const bucketOf = (days: number): AgingBucket => (days <= 30 ? 'current' : days <= 60 ? 'd31' : days <= 90 ? 'd61' : days <= 120 ? 'd91' : 'd121');
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
-export interface OwedLine { id: string; number: string; service_date: string; code: string | null; charge: number; share: number; paid_by_member: number; owes: number; self_pay: boolean; financial_class: string | null; age_days: number; bucket: AgingBucket; blocked: string | null }
+export interface OwedLine { /** The charge, or the ledger entry of an opening balance. */ id: string; opening?: { reference: string | null; system: string | null; written_off: number; write_off_id: string | null }; number: string; service_date: string; code: string | null; charge: number; share: number; paid_by_member: number; owes: number; self_pay: boolean; financial_class: string | null; age_days: number; bucket: AgingBucket; blocked: string | null }
 
 /** One member's account: what they owe by charge, their unapplied credit, and what cannot be billed to them and why. */
 export async function memberAccount(ctx: Ctx, memberId: string) {
@@ -148,6 +165,7 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
   const day = today(ctx);
   const lines = await rows(ctx, 'service_line', `t.member_id = $2 and t.status <> 'non_billable' and (t.self_pay = true or coalesce(t.patient_responsibility, 0) <> 0 or coalesce(t.copay_due, 0) <> 0)`, [memberId], 'order by t.service_date asc, t.number asc');
   const paid = await query<{ service_line_id: string; total: number }>(`select service_line_id, coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and member_id = $2 and status = 'posted' and type in ('patient_payment', 'refund') and service_line_id is not null group by service_line_id`, [ctx.agency.id, memberId]);
+  const openings = await openingsOf(ctx.agency.id, memberId);
   const [credit] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and member_id = $2 and status = 'posted' and type = 'member_credit'`, [ctx.agency.id, memberId]);
   const owed: OwedLine[] = [];
   for (const l of lines) {
@@ -157,6 +175,11 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
     const age = Math.max(0, daysBetween(String(isoDate(l.service_date)), day));
     owed.push({ id: l.id, number: String(l.number), service_date: String(isoDate(l.service_date)), code: (l.service_code as string) ?? (l.charge_label as string) ?? null, charge: n(l.charge), share, paid_by_member: paidByMember, owes: why ? 0 : round2(share - paidByMember), self_pay: Boolean(l.self_pay), financial_class: (l.financial_class as string) ?? null, age_days: age, bucket: bucketOf(age), blocked: why?.message ?? null });
   }
+  for (const o of openings) {
+    const from = o.origin_on ?? o.posted_on; const why = await whyOpeningBlocked(ctx, memberId, o); const age = Math.max(0, daysBetween(from, day));
+    owed.push({ id: o.id, opening: { reference: o.reference, system: o.system, written_off: o.written_off, write_off_id: o.write_off_id }, number: o.number, service_date: from, code: null, charge: o.share, share: o.share, paid_by_member: o.paid, owes: why ? 0 : round2(o.share - o.paid), self_pay: false, financial_class: null, age_days: age, bucket: bucketOf(age), blocked: why });
+  }
+  if (openings.length) owed.sort((x, y) => x.service_date.localeCompare(y.service_date));
   const open = owed.filter((l) => l.owes > 0.005);
   const aging = Object.fromEntries(AGING_BUCKETS.map((b) => [b, round2(open.filter((l) => l.bucket === b).reduce((s, l) => s + l.owes, 0))])) as Record<AgingBucket, number>;
   const owes = round2(open.reduce((s, l) => s + l.owes, 0));
@@ -167,7 +190,7 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
     prior_balances: prior, prior_total: round2(prior.reduce((s, p) => s + p.amount, 0)),
     member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, list_name: `${member.last_name}, ${member.first_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
     settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, refund_pending: round2(aside?.total ?? 0), balance: round2(owes - unapplied), aging,
-    lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
+    lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0 || l.opening?.write_off_id), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
     can_take: canTake(ctx),
   };
 }
@@ -179,7 +202,7 @@ export async function memberAccounts(ctx: Ctx) {
   if (!settings.on) return { on: false, can_take: canTake(ctx), can_set_up: canSetUp(ctx), accounts: [], totals: { owes: 0, unapplied: 0 } };
   const ids = await query<{ member_id: string }>(
     `select distinct member_id from o_service_line where agency_id = $1 and deleted_at is null and status <> 'non_billable' and (self_pay = true or coalesce(patient_responsibility, 0) <> 0 or coalesce(copay_due, 0) <> 0)
-     union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'member_credit' and member_id is not null
+     union select distinct member_id from o_billing_transaction where agency_id = $1 and deleted_at is null and type in ('member_credit', 'opening_balance') and member_id is not null
      union select distinct member_id from o_legacy_open_item where agency_id = $1 and deleted_at is null and type = 'balance' and status <> 'resolved' and payer_id is null and legacy_claim_id is null and member_id is not null`, [ctx.agency.id]);
   const accounts = []; const open = await mineOf(ctx, 'member', ids.map((i) => i.member_id));
   for (const { member_id } of ids) {
@@ -262,7 +285,7 @@ const entry = (ctx: Ctx, data: Row) => create(ctx, 'billing_transaction', { stat
 async function standing(ctx: Ctx, receipt: Row): Promise<Map<string, { sample: Row; total: number }>> {
   const entries = await rows(ctx, 'billing_transaction', `t.reference = $2 and t.member_id = $3 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit')`, [receipt.number, receipt.member_id], 'order by t.created_at asc');
   const net = new Map<string, { sample: Row; total: number }>();
-  for (const e of entries) { const key = e.type === 'member_credit' ? '' : String(e.service_line_id); const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
+  for (const e of entries) { const key = e.type === 'member_credit' ? '' : String(e.service_line_id ?? e.opening_id); const cur = net.get(key) ?? { sample: e, total: 0 }; cur.total = round2(cur.total + n(e.amount)); net.set(key, cur); }
   return net;
 }
 
@@ -275,7 +298,7 @@ async function allocate(ctx: Ctx, memberId: string, amount: number, asked: Recei
   if (asked) {
     for (const a of asked.filter((x) => x.amount > 0)) {
       const line = account.lines.find((l) => l.id === a.lineId);
-      if (!line) { const real = await find(ctx, 'service_line', a.lineId); if (real && real.member_id === memberId) await assertLineBillable(ctx, real); throw badRequest('One of the charges chosen has nothing owed by this member.'); }
+      if (!line) { const kept = real.not_billable.find((x) => x.id === a.lineId); if (kept) throw badRequest(String(kept.why)); const charge = await find(ctx, 'service_line', a.lineId); if (charge && charge.member_id === memberId) await assertLineBillable(ctx, charge); throw badRequest('One of the charges chosen has nothing owed by this member.'); }
       if (a.amount > line.owes + 0.005) throw badRequest(`${line.number} has a member balance of ${dollars(line.owes)}, less than ${dollars(a.amount)}. Apply the rest to another charge or leave it as credit.`);
       if (a.amount > left + 0.005) throw badRequest('The amounts put toward charges add up to more than the payment.');
       applied.push({ line_id: line.id, number: line.number, amount: round2(a.amount) }); left = round2(left - a.amount);
@@ -289,15 +312,16 @@ async function allocate(ctx: Ctx, memberId: string, amount: number, asked: Recei
 async function post(ctx: Ctx, receipt: Row, applied: Applied[], unapplied: number): Promise<void> {
   const base = { posted_on: await assertPeriodOpen(ctx, String(isoDate(receipt.received_on))), member_id: receipt.member_id, reference: receipt.number };
   for (const a of applied) {
-    const line = await get(ctx, 'service_line', a.line_id);
-    await entry(ctx, { ...base, type: 'patient_payment', amount: a.amount, service_line_id: line.id, claim_id: line.claim_id ?? null, reason_text: `Receipt ${receipt.number}` });
-    await settle(ctx, line.id);
+    const to = await placeOf(ctx, a.line_id);
+    await entry(ctx, { ...base, type: 'patient_payment', amount: a.amount, ...to.keys, reason_text: `Receipt ${receipt.number}` });
+    await settle(ctx, a.line_id);
   }
   if (unapplied > 0.005) await entry(ctx, { ...base, type: 'member_credit', amount: unapplied, reason_text: `Receipt ${receipt.number}: not yet applied to a charge` });
 }
 
 /** Brings a charge up to date after member money moved. A self-pay charge is "billed to the member" until it is paid. */
 async function settle(ctx: Ctx, lineId: string): Promise<void> {
+  if (!(await find(ctx, 'service_line', lineId))) return; // An opening balance is counted from its entries.
   const after = await recomputeLine(ctx, lineId);
   if (after.self_pay && !after.claim_id) { const want = n(after.balance) <= 0.005 ? 'paid' : 'member_bill'; if (after.status !== want) await update(ctx, 'service_line', lineId, { status: want }); }
   if (after.claim_id) await recomputeClaim(ctx, String(after.claim_id));
@@ -309,7 +333,7 @@ async function unpost(ctx: Ctx, receipt: Row, why: string): Promise<void> {
   await assertPeriodOpen(ctx, day);
   for (const { sample, total } of (await standing(ctx, receipt)).values()) {
     if (Math.abs(total) < 0.005) continue;
-    await entry(ctx, { type: sample.type, amount: round2(-total), posted_on: day, member_id: sample.member_id, service_line_id: sample.service_line_id ?? null, claim_id: sample.claim_id ?? null, reference: receipt.number, reason_text: `Reversal: ${why}`.slice(0, 250), reverses_id: sample.id });
+    await entry(ctx, { type: sample.type, amount: round2(-total), posted_on: day, member_id: sample.member_id, service_line_id: sample.service_line_id ?? null, claim_id: sample.claim_id ?? null, opening_id: sample.opening_id ?? null, reference: receipt.number, reason_text: `Reversal: ${why}`.slice(0, 250), reverses_id: sample.id });
     if (sample.service_line_id) await settle(ctx, String(sample.service_line_id));
   }
 }
@@ -327,7 +351,7 @@ async function makeReceipt(ctx: Ctx, input: ReceiptInput): Promise<RecordRow> {
   await assertTillOpen(ctx, input.method, receivedOn);
   // Money with no charge to go to is held as credit, which is only allowed when the member could be billed at all on that day.
   const { applied, unapplied } = await allocate(ctx, input.memberId, input.amount, input.apply ?? null);
-  for (const a of applied) await assertLineBillable(ctx, await get(ctx, 'service_line', a.line_id));
+  for (const a of applied) await assertPlaceBillable(ctx, input.memberId, a.line_id);
   if (unapplied > 0.005) { const why = await whyNotMemberBillable(ctx, { memberId: input.memberId, date: receivedOn, financialClass: 'self_pay' }); if (why?.code === 'medi_cal') throw badRequest(`${why.message} Payments can be applied only to charges the member can be billed for.`); }
   const receipt = await create(ctx, 'member_receipt', {
     member_id: input.memberId, received_on: receivedOn, amount: round2(input.amount), method: input.method, reference: input.reference?.trim() || null, payment_for: input.paymentFor ?? (applied.length ? 'balance' : 'prepayment'),
@@ -363,7 +387,7 @@ async function changeReceipt(ctx: Ctx, id: string, patch: ReceiptPatch): Promise
     await assertTillOpen(ctx, String(receipt.method), String(isoDate(receipt.received_on)), String(receipt.received_by ?? ctx.user.id));
     // Everything is checked against the account as it will stand once this receipt's own entries are taken back; only then is anything reversed.
     const { applied, unapplied } = await allocate(ctx, String(receipt.member_id), amount, patch.apply ?? null, await standing(ctx, receipt));
-    for (const a of applied) await assertLineBillable(ctx, await get(ctx, 'service_line', a.line_id));
+    for (const a of applied) await assertPlaceBillable(ctx, String(receipt.member_id), a.line_id);
     await unpost(ctx, receipt, 'receipt changed before it was given to the member');
     Object.assign(data, { amount: round2(amount), received_on: receivedOn, applied, unapplied: round2(unapplied) });
     const saved = await update(ctx, 'member_receipt', id, data, 'Receipt changed');
@@ -427,15 +451,15 @@ async function voidIt(ctx: Ctx, id: string, comment: string): Promise<RecordRow>
 }
 
 /** Moves money a member paid on a charge (for example a copay the payer later covered) into their unapplied credit. */
-export const detachPayment = async (ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> => moneyAtOnce(ctx, await memberOf(ctx, 'service_line', lineId), () => takeOff(ctx, lineId, amount, reason));
+export const detachPayment = async (ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> => moneyAtOnce(ctx, [String((await placeOf(ctx, lineId)).row.member_id)], () => takeOff(ctx, lineId, amount, reason));
 async function takeOff(ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to post payments.');
-  const line = await get(ctx, 'service_line', lineId);
-  const [paid] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and service_line_id = $2 and status = 'posted' and type in ('patient_payment', 'refund')`, [ctx.agency.id, lineId]);
+  const { row: line, keys } = await placeOf(ctx, lineId);
+  const [paid] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and (service_line_id = $2 or opening_id = $2) and status = 'posted' and type in ('patient_payment', 'refund')`, [ctx.agency.id, lineId]);
   if (!(amount > 0) || amount > round2(paid?.total ?? 0) + 0.005) throw badRequest(`The member has paid ${dollars(round2(paid?.total ?? 0))} on this charge. Enter an amount up to that.`);
   if (!reason.trim()) throw badRequest('Reason is required.');
   const day = today(ctx); await assertPeriodOpen(ctx, day);
-  await entry(ctx, { type: 'patient_payment', amount: round2(-amount), posted_on: day, member_id: line.member_id, service_line_id: line.id, claim_id: line.claim_id ?? null, reason_text: `Moved to the member’s credit: ${reason.trim()}`.slice(0, 250) });
+  await entry(ctx, { type: 'patient_payment', amount: round2(-amount), posted_on: day, member_id: line.member_id, ...keys, reason_text: `Moved to the member’s credit: ${reason.trim()}`.slice(0, 250) });
   await entry(ctx, { type: 'member_credit', amount: round2(amount), posted_on: day, member_id: line.member_id, reason_text: `From ${line.number}: ${reason.trim()}`.slice(0, 250) });
   await settle(ctx, line.id);
   return { credit: (await memberAccount(ctx, String(line.member_id))).unapplied_credit };
@@ -464,11 +488,11 @@ async function useCredit(ctx: Ctx, memberId: string, lineId: string, amount: num
   if (!line || line.owes <= 0.005) throw badRequest('The member owes nothing on that charge.');
   if (!(amount > 0) || amount > account.unapplied_credit + 0.005) throw badRequest(`The member has ${dollars(account.unapplied_credit)} of credit. Enter an amount up to that.`);
   if (amount > line.owes + 0.005) throw badRequest(`${line.number} has ${dollars(line.owes)} owed by the member. Enter an amount up to that.`);
-  const real = await get(ctx, 'service_line', lineId);
-  await assertLineBillable(ctx, real);
+  const { keys } = await placeOf(ctx, lineId);
+  await assertPlaceBillable(ctx, memberId, lineId);
   const day = today(ctx); await assertPeriodOpen(ctx, day);
   await entry(ctx, { type: 'member_credit', amount: round2(-amount), posted_on: day, member_id: memberId, reason_text: `Applied to ${line.number}` });
-  await entry(ctx, { type: 'patient_payment', amount: round2(amount), posted_on: day, member_id: memberId, service_line_id: lineId, claim_id: real.claim_id ?? null, reason_text: 'From the member’s credit' });
+  await entry(ctx, { type: 'patient_payment', amount: round2(amount), posted_on: day, member_id: memberId, ...keys, reason_text: 'From the member’s credit' });
   await settle(ctx, lineId);
   return { credit: (await memberAccount(ctx, memberId)).unapplied_credit };
 }

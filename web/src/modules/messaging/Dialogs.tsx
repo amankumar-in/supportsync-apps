@@ -7,12 +7,13 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { agencyDay, zoned } from '../../lib/format';
 import { errorText, shortWhen, type Thread } from './data';
 import { StartFormModal } from '../clinical/forms/StartForm';
 import { StartSigningButton } from '../documents/sign/StartSigning';
 
 const snoozeChoices = (): Array<{ label: string; at: Dayjs }> => {
-  const now = dayjs();
+  const now = zoned();
   const nextMonday = now.day() === 0 ? now.add(1, 'day') : now.add(8 - now.day(), 'day');
   return [
     { label: 'In 1 hour', at: now.add(1, 'hour') }, { label: 'In 3 hours', at: now.add(3, 'hour') },
@@ -81,8 +82,8 @@ export function LinkDialog({ open, onClose, threadId, onDone }: { open: boolean;
   return (
     <Modal title="Link to a record" open={open} onCancel={onClose} okText="Link" okButtonProps={{ disabled: !recordId }} confirmLoading={busy} onOk={() => void save()} destroyOnHidden>
       <Form layout="vertical">
-        <Form.Item label="Record type"><Select value={object} onChange={setObject} options={types.map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
-        <Form.Item label="Record"><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? undefined)} /></Form.Item>
+        <Form.Item label="Record type" required><Select value={object} onChange={setObject} options={types.map((o) => ({ value: o.key, label: o.label }))} /></Form.Item>
+        <Form.Item label="Record" required><LookupInput key={object} object={object} value={recordId} onChange={(v) => setRecordId(v ?? undefined)} /></Form.Item>
       </Form>
     </Modal>
   );
@@ -93,7 +94,7 @@ export function TaskDialog({ open, onClose, thread, messageId, call, onDone }: {
   const { meta } = useMeta();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ subject: `${call ? 'Call about' : 'Follow up'}: ${thread.subject}`.slice(0, 200), type: call ? 'call' : 'follow_up', assigneeId: meta.user.id, priority: thread.priority ?? 'normal', dueDate: dayjs().add(1, 'day').format('YYYY-MM-DD') }); } }, [open, thread, form, meta.user.id, call]);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ subject: `${call ? 'Call about' : 'Follow up'}: ${thread.subject}`.slice(0, 200), type: call ? 'call' : 'follow_up', assigneeId: meta.user.id, priority: thread.priority ?? 'normal', dueDate: agencyDay().add(1, 'day').format('YYYY-MM-DD') }); } }, [open, thread, form, meta.user.id, call]);
   const save = async (v: Record<string, unknown>) => {
     setBusy(true);
     try { await api(`/api/messaging/threads/${thread.id}/task`, { json: { ...v, messageId: messageId ?? null } }); message.success('Task created'); onDone(); onClose(); }
@@ -103,12 +104,12 @@ export function TaskDialog({ open, onClose, thread, messageId, call, onDone }: {
     <Modal title={call ? 'Create call task' : messageId ? 'Create task from message' : 'Create task from conversation'} open={open} onCancel={onClose} okText="Create task" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="subject" label="Task" rules={[{ required: true, message: 'Task is required.' }]}><Input maxLength={200} /></Form.Item>
-        <Space size="middle" wrap className="msg-form-row">
+        <div className="msg-pair">
           <Form.Item name="type" label="Category" rules={[{ required: true }]}><PicklistInput picklist="task_type" /></Form.Item>
           <Form.Item name="assigneeId" label="Assigned to"><UserInput /></Form.Item>
           <Form.Item name="dueDate" label="Due"><DateInput /></Form.Item>
           <Form.Item name="priority" label="Priority"><PicklistInput picklist="priority" /></Form.Item>
-        </Space>
+        </div>
       </Form>
     </Modal>
   );

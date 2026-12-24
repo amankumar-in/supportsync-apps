@@ -162,7 +162,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const base = { member_id: entry.member_id, name: member ? [name, member.last_name].filter(Boolean).join(' ') : name, language: messageLanguage(member?.written_language), invite: entry.invite ?? null };
     const none = (reason: string) => ({ ...base, channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason });
     if (!member) { out.push(none('The member record could not be found.')); continue; }
-    if (member.staff_assisted) { out.push(none('The member is marked “No app: staff-assisted”. When you send the reminders, their care manager gets a task to tell them.')); continue; }
+    if (member.staff_assisted) { out.push(none('The member doesn’t use the app and doesn’t get texts or emails. When you send the reminders, their care manager gets a task to call them.')); continue; }
     if (member.safety_hold) { out.push(none('Messages to this member are on hold for their safety.')); continue; }
     const unsafe = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx));
     if (unsafe) { out.push(none(unsafe)); continue; }
@@ -171,7 +171,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
     const channel: 'sms' | 'email' | null = preferred && (preferred === 'sms' ? canText : canEmail) ? preferred : canText ? 'sms' : canEmail ? 'email' : null;
     if (!channel && ((noText && member.ok_text === true) || (noEmail && member.ok_email === true))) { out.push(none('The member turned off notices about appointments.')); continue; }
-    if (!channel) { out.push(none(member.unsafe_to_text === true && !member.ok_email ? 'The member is marked “Unsafe to text” and has not agreed to email. Tell them in person or by phone.' : member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
+    if (!channel) { out.push(none(member.unsafe_to_text === true && !member.ok_email ? 'It isn’t safe to text this member, and they haven’t agreed to email. Tell them in person or by phone.' : member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
     const notThis = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx), channel === 'sms' ? member.phone : member.email); if (notThis) { out.push(none(notThis)); continue; }
     const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
     const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
@@ -221,7 +221,7 @@ export async function sendClassReminders(ctx: Ctx, id: string, occurrence: strin
   const list = (await recipients(ctx, row, tokens)).filter((r) => !input.member_ids || input.member_ids.includes(r.member_id));
   let sent = 0;
   for (const r of list) {
-    if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'a class is coming up', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
+    if (!r.channel && (await loadMemberContact(ctx.agency.id, r.member_id))?.staff_assisted) await tellInstead(ctx.agency.id, r.member_id, { what: 'an upcoming class', key: `${row.id}:class`, detail: `Class: ${formatWhen(row.start_at, ctx.agency.timezone).text}`, fallback: ctx.user.id, before: dayIn(ctx.agency.timezone, row.start_at) });
     if (!r.channel || !r.rawTo || !r.text) continue;
     const entry = roster.find((e) => e.member_id === r.member_id)!;
     const messageId = await queueOutbox({ agencyId: ctx.agency.id, channel: r.channel, to: r.rawTo, subject: r.subject, body: r.mail ?? r.text, eventId: row.id, memberId: r.member_id, userId: ctx.user.id, kind: 'class_reminder', sendAfter: r.sendAfter, at: now(),

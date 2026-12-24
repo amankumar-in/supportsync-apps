@@ -36,7 +36,7 @@ export function RulePanel({ rule, programId, plan, today, canEdit, onClose }: { 
         </Folds>
       )}>
       <p className="pr-lead">{plan ? `For ${plan.name}` : 'For every plan that has no value of its own'} {standing(rule)}</p>
-      {!own && rule.source && <p className="pr-lead pr-quiet">{rule.from === 'start' ? 'Starting value from' : 'Value for every plan from'} {rule.source}</p>}
+      {!own && rule.source && <p className="pr-lead pr-quiet">{rule.from === 'start' ? 'Default' : 'Value for all health plans'}. Source: {rule.source}</p>}
       <Fields rule={rule} today={today} started={own?.from ?? null} />
     </FormPanel>
   );
@@ -51,7 +51,7 @@ function Fields({ rule, today, started }: { rule: Rule; today: string; started: 
         {rule.type === 'number' ? <InputNumber className="ss-full" min={rule.min ?? undefined} max={rule.max ?? undefined} precision={0} /> : rule.type === 'text' ? <Input maxLength={60} /> : <Choose options={rule.type === 'yes_no' ? [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }] : rule.choices ?? []} />}
       </Form.Item>
       {changed && <Form.Item name="effective_from" label="Starts on" initialValue={today} rules={need('Starts on')} extra={started && started < today ? `The previous value ends the day before. To correct a mistake, enter ${formatDate(started)}, the day it began.` : undefined}><DateInput /></Form.Item>}
-      <Form.Item name="confirmed" label="Confirmed by a plan or state document?"><Choose options={[{ value: 'yes', label: 'Yes, confirmed' }, { value: 'no', label: 'Not confirmed' }]} /></Form.Item>
+      <Form.Item name="confirmed" label="Confirmed in writing by the plan or the state"><Choose options={[{ value: 'yes', label: 'Confirmed' }, { value: 'no', label: 'Not confirmed' }]} /></Form.Item>
       <Form.Item name="source_document" label="Source document" rules={v.confirmed === 'yes' ? need('Source document') : undefined}><Input maxLength={200} placeholder="Name of the document" /></Form.Item>
       <div className="pr-pair"><Form.Item name="source_edition" label="Edition"><Input maxLength={80} /></Form.Item><Form.Item name="source_page" label="Page or section"><Input maxLength={80} /></Form.Item></div>
       <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>

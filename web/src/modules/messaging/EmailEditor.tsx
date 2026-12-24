@@ -1,22 +1,32 @@
 // The words of an email: bold, lists, links and quotes, with the toolbar under the text as in Gmail and Front. What it gives back is the editor's own tree and the same
 // words as plain text; the server keeps only what an email may hold. Files dropped or pasted on the words are attached.
-import type { JSONContent } from '@tiptap/core';
+import { mergeAttributes, Node, type JSONContent } from '@tiptap/core';
 import Heading from '@tiptap/extension-heading';
 import { TableKit } from '@tiptap/extension-table';
 import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
-import { Button, Dropdown, Input, Popover } from 'antd';
+import { Button, Dropdown, Input, Modal, Popover } from 'antd';
+import { SnippetKeys } from '../../platform/snippets';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';
+import { fileUrl } from './Bits';
+import type { Attachment } from './data';
 import { docOf, wordsOf } from './rich';
 import '../../styles/document.css';
 import '../../styles/messaging.css';
 
+/** A picture in the words. Only its file's id is kept, so nothing from another site can stand here. */
+const Picture = Node.create({
+  name: 'image', group: 'block', atom: true, draggable: true, addAttributes: () => ({ file: { default: null, parseHTML: () => null }, alt: { default: '' } }),
+  renderHTML: ({ node, HTMLAttributes }) => ['img', mergeAttributes({ alt: HTMLAttributes.alt as string, class: 'msg-picture', src: fileUrl(String(node.attrs.file)) })],
+});
+const isPicture = (f: File) => /^image\/(png|jpeg|gif|webp)$/.test(f.type);
+
 export interface EmailEditorHandle { focus: () => void }
 interface Props {
-  doc: JSONContent | null; onChange: (doc: JSONContent | null, words: string) => void; label: string; placeholder?: string; onSend?: () => void; onFiles?: (files: File[]) => void; onFocus?: () => void; onBlur?: () => void; autoFocus?: boolean; readOnly?: boolean; id?: string;
+  doc: JSONContent | null; onChange: (doc: JSONContent | null, words: string) => void; label: string; placeholder?: string; onSend?: () => void; onFiles?: (files: File[]) => void; /** Keeps a picture as a file of the message, to stand in the words. */ onPicture?: (file: File) => Promise<Attachment | null>; onFocus?: () => void; onBlur?: () => void; autoFocus?: boolean; readOnly?: boolean; id?: string;
 }
 function LinkTool({ editor, on }: { editor: Editor; on: boolean }) {
   const [open, setOpen] = useState(false); const [href, setHref] = useState(''); const [words, setWords] = useState('');
@@ -40,24 +50,32 @@ function LinkTool({ editor, on }: { editor: Editor; on: boolean }) {
   );
 }
 
-export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEditor({ doc, onChange, label, placeholder = '', onSend, onFiles, onFocus, onBlur, autoFocus, readOnly, id }, ref) {
-  const told = useRef({ onChange, onSend, onFiles, onFocus, onBlur }); useEffect(() => { told.current = { onChange, onSend, onFiles, onFocus, onBlur }; });
+export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEditor({ doc, onChange, label, placeholder = '', onSend, onFiles, onPicture, onFocus, onBlur, autoFocus, readOnly, id }, ref) {
+  const told = useRef({ onChange, onSend, onFiles, onPicture, onFocus, onBlur }); useEffect(() => { told.current = { onChange, onSend, onFiles, onPicture, onFocus, onBlur }; }); const picker = useRef<HTMLInputElement>(null); const mine = useRef<Editor | null>(null);
+  const [describe, setDescribe] = useState<{ file: string; alt: string } | null>(null);
+  /** Pictures go into the words, everything else is attached. */
+  const take = (files: File[]) => {
+    const pictures = told.current.onPicture ? files.filter(isPicture) : []; const rest = files.filter((f) => !pictures.includes(f)); if (rest.length) told.current.onFiles?.(rest);
+    void (async () => { for (const f of pictures) { const kept = await told.current.onPicture!(f); if (kept) { mine.current?.chain().focus().insertContent({ type: 'image', attrs: { file: kept.id, alt: '' } }).run(); setDescribe({ file: kept.id, alt: '' }); } } })();
+  };
   const last = useRef(doc);
   const [extensions] = useState(() => {
     const base = messageExtensions(placeholder); const has = new Set(base.map((x) => x.name));
-    return [...base, Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
+    return [...base, SnippetKeys, ...(onPicture ? [Picture] : []), Heading.configure({ levels: [2, 3] }), TextStyle, Color, FontFamily, FontSize, TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ['left', 'center', 'right'] }), ...(has.has('tableKit') ? [] : [TableKit])];
   });
   const editor = useEditor({
     extensions, content: doc ?? docOf(''), editable: !readOnly, autofocus: autoFocus ? 'end' : false, immediatelyRender: true,
     editorProps: {
       attributes: { class: 'dc-words msg-email-words', role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, spellcheck: 'true', ...(id ? { id } : {}) },
       handleKeyDown: (_, e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { told.current.onSend?.(); return true; } return false; },
-      handlePaste: (_, e) => { const files = [...(e.clipboardData?.files ?? [])]; if (!files.length || !told.current.onFiles || e.clipboardData?.getData('text/plain')) return false; told.current.onFiles(files); return true; },
-      handleDrop: (_, e) => { const files = [...((e as DragEvent).dataTransfer?.files ?? [])]; if (!files.length || !told.current.onFiles) return false; e.preventDefault(); told.current.onFiles(files); return true; },
+      handlePaste: (_, e) => { const files = [...(e.clipboardData?.files ?? [])]; if (!files.length || !told.current.onFiles || e.clipboardData?.getData('text/plain')) return false; take(files); return true; },
+      handleDrop: (_, e) => { const files = [...((e as DragEvent).dataTransfer?.files ?? [])]; if (!files.length || !told.current.onFiles) return false; e.preventDefault(); take(files); return true; },
     },
     onUpdate: ({ editor: e }) => { const now = e.isEmpty ? null : e.getJSON(); last.current = now; told.current.onChange(now, now ? wordsOf(now) : ''); },
     onFocus: () => told.current.onFocus?.(), onBlur: () => told.current.onBlur?.(),
   });
+  useEffect(() => { mine.current = editor; }, [editor]);
+  const named = () => { const d = describe!; setDescribe(null); editor.commands.command(({ tr }) => { tr.doc.descendants((n, at) => { if (n.type.name === 'image' && n.attrs.file === d.file) tr.setNodeMarkup(at, undefined, { ...n.attrs, alt: d.alt.trim() }); }); return true; }); };
   // Words from outside (a template, a draft, AI) replace what stands here; what was typed here is never written back over itself.
   useEffect(() => { if (doc === last.current) return; last.current = doc; editor.commands.setContent(doc ?? docOf(''), { emitUpdate: false }); }, [editor, doc]);
   useEffect(() => { editor.setEditable(!readOnly, false); }, [editor, readOnly]);
@@ -98,11 +116,16 @@ export const EmailEditor = forwardRef<EmailEditorHandle, Props>(function EmailEd
         <div className="msg-email-bar" role="toolbar" aria-label="Formatting">
           <Tool label="Bold" on={s.bold} run={() => c().toggleBold().run()} /><Tool label="Italic" on={s.italic} run={() => c().toggleItalic().run()} /><Tool label="Underline" on={s.underline} run={() => c().toggleUnderline().run()} />
           <Tool label="Strikethrough" on={editor.isActive('strike')} run={() => c().toggleStrike().run()} /><Tool icon="list" label="Bullets" on={s.bullet} run={() => c().toggleBulletList().run()} /><Tool icon="numbers" label="Numbered list" on={s.number} run={() => c().toggleOrderedList().run()} /><Tool icon="quote" label="Quote" on={s.quote} run={() => c().toggleBlockquote().run()} /><LinkTool editor={editor} on={s.link} />
+          {onPicture && <><Tool icon="camera" label="Picture" run={() => picker.current?.click()} /><input ref={picker} type="file" hidden multiple accept="image/png,image/jpeg,image/gif,image/webp" aria-label="Picture" onChange={(e) => { take([...(e.target.files ?? [])]); e.target.value = ''; }} /></>}
           <Button size="small" type="text" onClick={() => c().unsetAllMarks().clearNodes().unsetTextAlign().run()}>Clear</Button>
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => pick(key) }}><Button size="small" type="text">More</Button></Dropdown>
           <Button size="small" type="text" onClick={plain}>Plain text</Button>
         </div>
       )}
+      <Modal open={describe !== null} title="Describe the picture" okText="Save" cancelText="Skip" width={480} onCancel={() => setDescribe(null)} onOk={named} destroyOnHidden>
+        <Input value={describe?.alt ?? ''} onChange={(e) => setDescribe((d) => (d ? { ...d, alt: e.target.value } : d))} onPressEnter={named} maxLength={200} autoFocus aria-label="Description" />
+        <p className="msg-quiet">For people who cannot see it. No health details.</p>
+      </Modal>
     </div>
   );
 });

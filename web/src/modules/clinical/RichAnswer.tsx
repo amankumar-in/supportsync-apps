@@ -26,7 +26,7 @@ export default function RichAnswer({ id, labelledBy, disabled, t, value, onChang
     <div className="cl-rich">
       {!disabled && <div className="cl-rich-bar cl-no-print">
         {tool(t.bold!, on.bold, () => c().toggleBold().run(), <b>B</b>)}{tool(t.italic!, on.italic, () => c().toggleItalic().run(), <i>I</i>)}
-        {tool(t.bullets!, on.bullets, () => c().toggleBulletList().run(), <Icon name="list" />)}{tool(t.numbers!, on.numbers, () => c().toggleOrderedList().run(), <span>1.</span>)}
+        {tool(t.bullets!, on.bullets, () => c().toggleBulletList().run(), <Icon name="list" />)}{tool(t.numbers!, on.numbers, () => c().toggleOrderedList().run(), <Icon name="numbers" />)}
       </div>}
       <EditorContent editor={editor} />
     </div>

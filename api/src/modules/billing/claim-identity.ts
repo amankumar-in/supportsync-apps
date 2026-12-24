@@ -42,7 +42,7 @@ registerDdl(`create table if not exists claim_box (id uuid primary key default g
   `create index if not exists claim_box_payer on claim_box (agency_id, payer_id)`);
 export interface BoxRule { id: string; payer_id: string; claim_type: 'professional' | 'institutional'; payer_order: 'any' | 'P' | 'S' | 'T'; box: string; source: Source; fixed: string | null; qualifier: string | null; needed: boolean; from: string; to: string | null }
 const SOURCES = {
-  authorization: 'Authorization number', referral: 'Payer’s referral number', staff_number: 'Staff member’s number with the payer', agency_number: 'Agency’s number with the payer', billing_taxonomy: 'Taxonomy code of the billing provider', staff_taxonomy: 'Taxonomy code of the staff member',
+  authorization: 'Authorization number', referral: 'Payer’s referral number', staff_number: 'Staff member’s payer ID', agency_number: 'Agency’s payer ID', billing_taxonomy: 'Taxonomy code of the billing provider', staff_taxonomy: 'Taxonomy code of the staff member',
   member_number: 'Member ID', group_number: 'Group number', note: 'Note on the claim', fixed: 'Fixed text', nothing: 'Nothing, the box stays empty',
 } as const;
 type Source = keyof typeof SOURCES;
@@ -55,8 +55,8 @@ export const BOXES: Record<BoxRule['claim_type'], Record<string, { label: string
   },
   institutional: { '57': { label: 'Other billing provider ID', max: 15, file: true }, '63': { label: 'Authorization number', max: 30 }, '80': { label: 'Remarks', max: 67, file: true } },
 };
-export const ID_TYPES: Record<string, string> = { G2: 'Number with the payer', '0B': 'State license number', '1G': 'UPIN', LU: 'Location number', ZZ: 'Taxonomy code', Y4: 'Property and casualty claim number' };
-const ORDERS = { any: 'Every claim', P: 'Primary', S: 'Secondary', T: 'Third payer' } as const;
+export const ID_TYPES: Record<string, string> = { G2: 'Payer provider ID', '0B': 'State license number', '1G': 'UPIN', LU: 'Location number', ZZ: 'Taxonomy code', Y4: 'Property and casualty claim number' };
+const ORDERS = { any: 'All', P: 'Primary', S: 'Secondary', T: 'Tertiary' } as const;
 
 const RULE = `id, payer_id, claim_type, payer_order, box, source, fixed, qualifier, needed, to_char(valid_from, 'YYYY-MM-DD') as "from", to_char(valid_to, 'YYYY-MM-DD') as "to"`;
 /** The rule for each box of one claim: one for its payer order before one for every claim, and the later start first. Pure. */

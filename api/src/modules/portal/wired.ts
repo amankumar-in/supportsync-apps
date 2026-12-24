@@ -14,6 +14,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
+import { held } from '../documents/esign.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
@@ -46,6 +47,8 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 // ---------- Appointments (scheduling module) ----------
 
 export interface PortalAppointment {
+  /** The address or video link is held back until the person shows again that it is them. */
+  place_locked?: boolean;
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
   how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean; /** The agency asks the member to get ready for this visit. */ prepare: boolean;
@@ -55,6 +58,9 @@ export interface PortalAppointment {
 /** The member's own appointments, a group of a restricted program too: the entry itself names no member, so it is not opened with the member's records. Never for a helper. */
 const own = <T>(view: View, run: () => Promise<T>): Promise<T> => (view.self ? openTags('own records', run) : run());
 const consentFor = (how: unknown): VisitConsent | null => (how === 'video' || how === 'telehealth' ? 'telehealth_video' : how === 'phone' ? 'telehealth_audio' : null);
+
+/** The address and the video link are shown only after the person showed recently that it is them (SCHD-225); signing in counts. */
+export const withoutPlaces = (list: PortalAppointment[]): PortalAppointment[] => list.map((a) => (a.where || a.video_link ? { ...a, where: null, video_link: null, place_locked: true } : a));
 
 export async function listAppointments(view: View): Promise<{ available: boolean; upcoming: PortalAppointment[]; past: PortalAppointment[] }> {
   if (!has(view, 'scheduling')) return { available: false, upcoming: [], past: [] };
@@ -229,23 +235,23 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   }
   // A ride or an interpreter for this visit (PORT-219): one task per visit and need, which opens the appointment.
   if (ask === 'ride' || ask === 'interpreter') {
-    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`);
+    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
   const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''} The calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up');
+  await followUp(view, subject, `Appointment: ${when}${note?.trim() ? `\nTheir note: ${note.trim().slice(0, 1000)}` : ''}\nThe calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; wait_days: number | null; not_before: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.episode_id, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, s.wait_days, s.not_before, r.episode_id, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
@@ -253,7 +259,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
   for (const row of rows.filter((r) => rules.see('todos', r.episode_id))) byRequest.set(row.request_id, [...(byRequest.get(row.request_id) ?? []), row]);
   const mine: SignerLine[] = [];
   for (const lines of byRequest.values()) {
-    const active = new Set(activeSigners(lines.map((l) => ({ id: l.id, position: l.position, status: l.status })), lines[0]!.order_mode));
+    const active = new Set(activeSigners(lines.map((l) => ({ id: l.id, position: l.position, status: l.status, held: held(l) })), lines[0]!.order_mode));
     for (const line of lines) {
       if (!active.has(line.id) || line.status === 'signed' || line.status === 'declined') continue;
       // Nobody signs in another person's place: a member sees their own line, a helper only the line that names them.
@@ -305,7 +311,7 @@ export async function openToSign(view: View, signerId: string) {
   const line = isUuid(signerId) ? (await signerLines(view)).find((l) => l.id === signerId) : undefined;
   if (!line) throw neutral();
   // A consent or release signed here needs the member's password again for this document (FORM-202).
-  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release')`, [line.id, view.agency.id, view.account.user_id]);
+  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
@@ -356,7 +362,7 @@ export async function callMeAboutForm(view: View, id: string) {
   // Staff read the task, so it names the form as they know it.
   const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
-  await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call');
+  await followUp(view, `Call the member about the form “${form.title}”`, 'The member asked for help with this form.', 'call', `form_help:${form.id}`);
   return { ok: true };
 }
 
@@ -365,7 +371,7 @@ export async function callMeAboutSign(view: View, id: string) {
   noPreview(view);
   const item = (await listToSign(view)).find((s) => s.id === id);
   if (!item) throw neutral();
-  await followUp(view, `Call the member about signing “${item.title}”`, 'Reason: the member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
+  await followUp(view, `Call the member about signing “${item.title}”`, 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
   return { ok: true };
 }
 

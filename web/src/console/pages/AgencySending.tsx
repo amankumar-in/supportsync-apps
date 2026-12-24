@@ -7,15 +7,17 @@ import { DataTable } from '../../platform/DataTable';
 import { useConsole, type ConsoleOption } from '../api';
 import { Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { AgencyDomains, type AgencyDomain } from './AgencyDomains';
 
 interface Gate { key: string; name: string; open: boolean; evidence: string | null; needs: string | null }
-interface Sending { gates: Gate[]; goAhead: { reference: string; by: string; at: string } | null; plans: ConsoleOption[]; payers: Array<{ id: string; name: string; type: string | null; plan: string | null; chosen: boolean }> }
+interface Sending { gates: Gate[]; goAhead: { reference: string; by: string; at: string } | null; plans: ConsoleOption[]; payers: Array<{ id: string; name: string; type: string | null; plan: string | null; chosen: boolean }>; domains: AgencyDomain[] }
 export function SendingTab({ id, manage }: { id: string; manage: boolean }) {
   const query = useConsole<Sending>(['agency', id, 'sending'], `/api/console/agencies/${id}/sending`); const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState(false); const [form] = Form.useForm();
   return (
     <QueryState query={query}>{(s) => <>
       {!open && <Problem error={problem} />}
       <Section title={<>Real sending <Status tone={s.goAhead ? 'good' : 'none'}>{s.goAhead ? 'Allowed' : 'Off'}</Status></>} extra={manage && <Button size="small" danger={Boolean(s.goAhead)} onClick={() => { clear(); setOpen(true); }}>{s.goAhead ? 'Stop sending' : 'Record approval'}</Button>}>{s.goAhead ? `${s.goAhead.reference}, recorded by ${s.goAhead.by}, ${formatDateTime(s.goAhead.at)}` : 'No written go-ahead on file'}</Section>
+      <AgencyDomains id={id} manage={manage} domains={s.domains} />
       <Section title="Compliance gates">
         <DataTable<Gate> rowKey="key" size="small" pagination={false} opens={null} cards={['State', 'Evidence']} dataSource={s.gates} columns={[{ title: 'Gate', render: (_, g) => <strong>{g.name}</strong> }, { title: 'State', render: (_, g) => <Status tone={g.open ? 'good' : 'none'}>{g.open ? 'Open' : 'Closed'}</Status> }, { title: 'Evidence', render: (_, g) => g.evidence ?? (g.needs ? `Needs: ${g.needs}` : '') }]} />
       </Section>

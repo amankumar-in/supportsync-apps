@@ -18,6 +18,7 @@ import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
 import { exportDashboard, exportReport, runSaved, type ExportedFile } from './service.js';
 import { ctxForUser, fullName, getDashboard, getReport, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters } from './types.js';
+import { every, once, type Job } from '../../lib/jobs.js';
 
 export interface Recipients { users?: string[]; roles?: string[] }
 interface AlertState { /** From before every recipient had a figure of their own. */ met?: boolean; value?: number | null; people?: Record<string, boolean> }
@@ -150,7 +151,7 @@ export async function executeSchedule(schedule: ScheduleRow, trigger: { userId: 
   }
 }
 
-let timer: NodeJS.Timeout | null = null;
+let timer: Job | null = null;
 let running = false;
 
 /** Runs every schedule that is due. One at a time; a schedule is moved to its next time before it runs so it can never run twice. */
@@ -178,8 +179,7 @@ export async function runDueSchedules(): Promise<number> {
 export function startReportJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
   if (timer) return;
   const tick = () => { runDueSchedules().then((n) => { if (n) log.info({ runs: n }, 'Scheduled reports delivered'); }).catch((error: Error) => log.error({ error: error.message }, 'Scheduled reports failed')); };
-  timer = setInterval(tick, 60_000);
-  timer.unref();
-  setTimeout(tick, 20_000).unref();
+  timer = every(tick, 60_000);
+  once(tick, 20_000);
 }
-export function stopReportJobs(): void { if (timer) clearInterval(timer); timer = null; }
+export function stopReportJobs(): void { if (timer) timer.stop(); timer = null; }

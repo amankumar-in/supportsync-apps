@@ -2,6 +2,7 @@
 // it. The recording is made on the host's own device, from everyone's sound, and only while everyone agrees.
 import { App, Button, Input, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { formatDateTime, formatPhone } from '../../lib/format';
@@ -95,7 +96,7 @@ export function Notes({ v, refresh, beside }: Tools & { beside?: boolean }) {
   const open = async () => { setBusy(true); try { await save(text); const id = v.note?.id ?? (await startVisitNote(v.id)).id; refresh(); if (beside) window.open(`/notes/${id}`, 'visit-note', 'popup,width=820,height=900'); else window.location.assign(`/notes/${id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <div className="vv-stack">
-      {v.note ? <p>{v.note.number}: {noteStatusLabel(v.note)}</p> : <><Input.TextArea aria-label="Notes" autoSize={{ minRows: beside ? 12 : 4, maxRows: 24 }} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save(text)} placeholder="Added to the note after the visit." /><p className={failed ? 'vv-late' : 'vv-quiet'} role="status">{failed ? 'Not saved. Retrying.' : saved ? `Saved ${formatDateTime(saved)}` : ''}</p></>}
+      {v.note ? <p><Link to={`/notes/${v.note.id}`} {...(v.status === 'ended' ? {} : { target: '_blank' })}>{v.note.number}</Link>: {noteStatusLabel(v.note)}</p> : <><Input.TextArea aria-label="Notes" autoSize={{ minRows: beside ? 12 : 4, maxRows: 24 }} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} onBlur={() => void save(text)} placeholder="Added to the note after the visit." /><p className={failed ? 'vv-late' : 'vv-quiet'} role="status">{failed ? 'Not saved. Retrying.' : saved ? `Saved ${formatDateTime(saved)}` : ''}</p></>}
       {v.member && (v.note || can('note.create')) && beside && <div><Button icon={<Icon name="note" />} loading={busy} onClick={() => void open()}>{v.note ? 'Open note' : 'Write note'}</Button></div>}
     </div>
   );

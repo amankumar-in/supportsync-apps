@@ -20,8 +20,10 @@
 .pt-tabs .pt-tab { display: flex; align-items: center; min-height: var(--ss-48); padding: 0; border-bottom: 2px solid transparent; }
 .pt-tabs .pt-tab.is-on { border-bottom-color: var(--ss-coral); }
 .pt-bottom { position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); height: var(--ss-bottom); box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 0px); background: var(--ss-surface); border-top: 1px solid var(--ss-line); }
-.pt-bottom .pt-tab { display: grid; place-items: center; align-content: center; gap: 3px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--ss-text-tag); font-weight: 500; line-height: 1.2; }
+.pt-bottom .pt-tab { position: relative; display: grid; place-items: center; align-content: center; gap: 3px; padding: 0; border: 0; background: none; font: inherit; font-size: var(--ss-text-tag); font-weight: 500; line-height: 1.2; }
 .pt-bottom .pt-tab span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The number stands on the icon, so that the word beside it is never cut short, also at 200 percent. */
+.pt-bottom .pt-tab .pt-count { position: absolute; top: 4px; left: 50%; margin: 0; font-size: var(--ss-text-tag); line-height: 1.5; }
 .pt-bottom .is-on .ss-icon, .pt-sheet .is-on .ss-icon { color: var(--ss-coral); }
 .pt-sheet .ant-drawer-body { padding: 8px 16px 24px; }
 .pt-sheet .pt-tab { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: var(--ss-text-section); border-bottom: 1px solid var(--ss-line); }
@@ -29,6 +31,7 @@
 .pt-main { flex: 1; width: 100%; max-width: 47.5rem; margin: 0 auto; padding: 32px 24px; box-sizing: border-box; display: grid; gap: 8px; align-content: start; }
 .pt-foot { text-align: center; padding: 16px; font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
 .pt-foot a { color: inherit; font-weight: 600; }
+.pt-foot a + a { margin-inline-start: var(--ss-16); }
 .pt-center { max-width: 560px; margin: 0 auto; padding: 48px 16px; }
 .pt-hello { margin: 0 0 8px; color: var(--ss-ink); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
 .pt-section { margin: 16px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
@@ -85,7 +88,8 @@
 .pt-face { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
 .pt-face .ss-own-logo img { flex: none; width: auto; height: 32px; object-fit: contain; }
 .pt-gate-card { width: calc(100% - 32px); max-width: 440px; background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: 14px; padding: 24px; }
-.pt-gate-card h2.ant-typography { margin: 4px 0 8px; }
+.pt-gate-card .pt-hello { margin: 4px 0 16px; }
+.pt-thread-end:focus { outline: none; }
 .pt-gate-lang { display: flex; justify-content: flex-end; }
 .pt-lead { font-size: var(--ss-text-section); color: var(--ant-color-text-secondary); }
 .pt-gate-alt { margin: 16px 0 0 !important; text-align: center; }

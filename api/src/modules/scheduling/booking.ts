@@ -3,7 +3,7 @@
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
 import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
-import { callFacts } from '../messaging/call-instead.js';
+import { callFacts, memberName } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
 import { isRestricted } from '../intake/restricted.js';
@@ -64,6 +64,13 @@ function pageFor(page: PageRow, link: LinkRow | null): PageRow {
 }
 /** With a member choosing nobody, whoever on the page is free. */
 const anyStaff = (page: PageRow, link: LinkRow | null): PageRow => (link?.preset.portal && !link.preset.staff_id && page.assignment === 'one' ? { ...page, assignment: 'round_robin_availability' } : page)
+/** The forms an appointment type asks for that the person can send in from this page: those the agency opened to everybody. The others are sent by staff. */
+export async function bookingForms(agencyId: string, typeId: string): Promise<Array<{ title: string; url: string | null }>> {
+  const rows = await query<{ name: string; token: string | null }>(`select f.name, o.token from o_appointment_type t join o_form_definition f on f.agency_id = t.agency_id and f.deleted_at is null and f.published_version is not null and f.status <> 'retired' and t.required_forms ? f.id::text
+      left join form_open o on o.agency_id = f.agency_id and o.form_id = f.id and o.active where t.agency_id = $1 and t.id = $2 order by f.name`, [agencyId, typeId]);
+  return rows.map((r) => ({ title: r.name, url: r.token ? `${publicBaseUrl()}/f/${r.token}` : null }));
+}
+
 interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; name_es?: string | null; description: string | null; color: string | null; default_duration: number; modalities: string[] | null; buffer_before: number | null; buffer_after: number | null; min_notice_minutes: number | null; max_advance_days: number | null; slot_increment: number | null; default_location_type: string | null; service_code: string | null; place_of_service: string | null; intake_form: string | null; default_reminders: unknown }
 
 /**
@@ -408,12 +415,13 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
   await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? 'New online booking' : 'Booking request to approve', body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const forms = await bookingForms(agency.id, type.id);
   const demo = await demoOf(agency, page.slug, row);
   if (email && !link?.member_id) {
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (demo ? calendarTitle(demo, bookerLang === 'es') : bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });
     const es = bookerLang === 'es';
     const instant = page.mode === 'instant';
-    const { subject, mail } = await bookerMail(agency, row, instant ? 'booked' : 'requested', { name: firstName, lang: bookerLang, zone: bookerTz, note: confirmation });
+    const { subject, mail } = await bookerMail(agency, row, instant ? 'booked' : 'requested', { name: firstName, lang: bookerLang, zone: bookerTz, note: confirmation, forms });
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: email, eventId: row.id, kind: 'booking_confirmation', at: now(), subject, body: mail, attachments: instant ? [{ filename: 'appointment.ics', content_type: 'text/calendar', content: ics }] : [] });
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
@@ -423,7 +431,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
         ? (es ? `${agency.name}: su cita quedó programada para el ${when.text}. Para cambiar o cancelar: ${manage}` : `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}`)
         : (es ? `${agency.name}: recibimos su solicitud para el ${when.text} y le confirmaremos pronto. ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}`)) });
   }
-  return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: typeName, confirmation_message: confirmation, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form };
+  return { status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: tz, appointment_type: typeName, confirmation_message: confirmation, manage_token: row.confirm_token, manage_url: manage, ics_url: `/api/public/appointment/${row.confirm_token}/ics`, intake_form: type.intake_form, forms };
 }
 
 const plan0 = (type: TypeRow) => Number(type.default_duration) * 60000;
@@ -509,9 +517,9 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   const ctx = systemCtxFor(agency);
   const one = reminded.length === 1 ? reminded[0]! : null;
   const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
-  const facts = await callFacts(agency.id, memberId);
+  const facts = await callFacts(agency.id, memberId); const name = await memberName(agency.id, memberId);
   const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
-    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one reminded appointment, or a repeating one. Nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
+    subject, lines: [['Appointment', when ?? 'More than one was reminded, or it repeats'], 'Nothing was changed on the calendar.', ...facts],
     assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
   });
   if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
@@ -523,10 +531,10 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
     }
   }
   if (kind === 'confirm') {
-    await task('Member replied 1 (confirm). Confirm the appointment manually.', one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
+    await task(`Confirm ${name}’s appointment: they replied 1`, one, `sms_confirm:${memberId}:${localDate(at, agency.timezone)}`);
     return say('Thank you. Your care team will contact you.', 'Gracias. Su equipo de atención se comunicará con usted.');
   }
-  await task('Text reply: the member asked to change an appointment', one, `sms_change:${one?.id ?? memberId}`);
+  await task(`Call ${name}: wants to change an appointment`, one, `sms_change:${one?.id ?? memberId}`);
   return say('Your care team will contact you to change it.', 'Su equipo de atención se comunicará con usted para cambiarla.');
 }
 

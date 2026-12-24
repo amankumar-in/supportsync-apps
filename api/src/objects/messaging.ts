@@ -14,7 +14,7 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 
 // Locked: the inbox views, the sending rules and the delivery queue depend on these values.
 list('conversation_status', 'Conversation status', [c('open', 'Open', 'blue'), c('pending', 'Waiting for reply', 'gold'), c('closed', 'Closed', 'default', true)], true);
-list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green'), c('sms', 'Text message', 'blue'), c('email', 'Email', 'purple'), c('note', 'Internal note', 'gold')], true);
+list('message_channel', 'Message channel', [c('secure', 'Secure message', 'green'), c('sms', 'Text message', 'blue'), c('email', 'Email', 'purple'), c('note', 'Internal note', 'gold'), c('call', 'Call', 'cyan'), c('fax', 'Fax', 'geekblue'), c('voicemail', 'Voicemail', 'geekblue')], true);
 list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),
 ], true);
@@ -65,16 +65,16 @@ defineObject({
     pick('status', 'Status', 'conversation_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority', { default: 'normal' }),
     pick('category', 'Category', 'conversation_category'), pick('channel', 'Latest channel', 'message_channel', { readOnly: true }),
     user('assignee_id', 'Assigned to'), ref('queue_id', 'Team inbox', 'message_queue'), tags('tags', 'Tags'),
-    ref('member_id', 'Member', 'member'), text('linked_object', 'Linked record type', { readOnly: true }), text('linked_id', 'Linked record', { readOnly: true }), text('linked_name', 'Linked to', { readOnly: true }),
+    ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode', { readOnly: true }), text('linked_object', 'Linked record type', { readOnly: true }), text('linked_id', 'Linked record', { readOnly: true }), text('linked_name', 'Linked to', { readOnly: true }),
     text('external_address', 'External address', { readOnly: true }),
-    bool('sensitive', 'Sensitive', { }), bool('replies_off', 'Replies off'),
+    bool('sensitive', 'Sensitive', { }), pick('forced_level', 'Privacy level set by its episode', 'message_purpose', { readOnly: true }), bool('replies_off', 'Replies off'),
     datetime('snoozed_until', 'Snoozed until'), datetime('last_message_at', 'Last message date', { readOnly: true }), datetime('last_inbound_at', 'Last inbound date', { readOnly: true }),
     text('last_preview', 'Preview', { readOnly: true }), datetime('waiting_since', 'Pending since', { readOnly: true }),
     datetime('first_response_due_at', 'First response due', { readOnly: true }), datetime('first_responded_at', 'First response date', { readOnly: true }),
     datetime('closed_at', 'Closed date', { readOnly: true }), datetime('escalated_at', 'Escalated', { readOnly: true }), datetime('spam_at', 'Marked as spam', { readOnly: true }), datetime('trashed_at', 'Moved to trash', { readOnly: true }), text('merged_into_id', 'Merged into', { readOnly: true }), num('message_count', 'Messages', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Conversation', columns: 2, fields: ['subject', 'status', 'priority', 'category', 'assignee_id', 'queue_id', 'tags', 'member_id', 'linked_name', 'sensitive', 'replies_off', 'snoozed_until'] },
+    { key: 'main', label: 'Conversation', columns: 2, fields: ['subject', 'status', 'priority', 'category', 'assignee_id', 'queue_id', 'tags', 'member_id', 'episode_id', 'linked_name', 'sensitive', 'forced_level', 'replies_off', 'snoozed_until'] },
     { key: 'timing', label: 'Timing', columns: 2, fields: ['last_message_at', 'last_inbound_at', 'waiting_since', 'first_response_due_at', 'first_responded_at', 'closed_at'] },
   ],
   listColumns: ['subject', 'status', 'priority', 'assignee_id', 'queue_id', 'member_id', 'last_message_at'],
@@ -95,9 +95,10 @@ defineObject({
     text('shortcut', 'Shortcut', { maxLength: 30 }), json('document_ids', 'Files', { listOf: 'document' }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     pick('used_for', 'Sent for', 'template_use', { help: 'SupportSync sends this template automatically for that event, instead of its default text.' }),
+    bool('next_allowed', 'Send at next allowed time', { help: 'A message that reaches quiet hours at its planned time waits until they end. Without this it is stopped and its author is told.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'team_id', 'shortcut', 'todo_kind', 'subject', 'body', 'approved', 'active'] }],
+  sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['name', 'channel', 'purpose', 'language', 'variant_of_id', 'folder', 'scope', 'team_id', 'shortcut', 'todo_kind', 'subject', 'body', 'next_allowed', 'approved', 'active'] }],
   listColumns: ['name', 'channel', 'purpose', 'language', 'folder', 'approved', 'active'],
   hooks: {
     beforeSave: async (ctx, next, existing) => {

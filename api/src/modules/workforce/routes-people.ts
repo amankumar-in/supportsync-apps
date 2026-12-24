@@ -129,8 +129,9 @@ export async function peopleRoutes(app: FastifyInstance) {
   });
   app.get('/api/workforce/training/compliance.csv', async (request, reply) => {
     const ctx = await requireMember(request);
-    const lines = await people.complianceReport(ctx);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.training_report_exported', object: 'training_completion', recordId: null, recordLabel: 'Training compliance', summary: 'Exported the training compliance report' });
+    const f = z.object({ role: z.string().max(80).optional(), programId: z.uuid().optional(), siteId: z.uuid().optional(), courseId: z.uuid().optional(), from: day.optional(), to: day.optional() }).parse(request.query);
+    const lines = await people.complianceReport(ctx, f);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.training_report_exported', object: 'training_completion', recordId: null, recordLabel: 'Training compliance', summary: 'Exported the training compliance report', rows: lines.length - 1 });
     return reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', 'attachment; filename="training-compliance.csv"').send(people.toCsv(lines));
   });
 
@@ -160,7 +161,7 @@ export async function peopleRoutes(app: FastifyInstance) {
   // Onboarding and offboarding checklists; productivity.
   app.get('/api/workforce/checklists', async (request) => people.checklistRuns(await requireMember(request)));
   app.post('/api/workforce/checklists', async (request) =>
-    people.startChecklist(await requireMember(request), z.object({ userId: z.string().min(1).max(80), templateId: z.string().uuid(), anchorDate: day, hrUserId: z.string().max(80).nullish(), itUserId: z.string().max(80).nullish() }).parse(request.body)));
+    people.startChecklist(await requireMember(request), z.object({ userId: z.string().min(1).max(80), templateId: z.string().uuid(), anchorDate: day, hrUserId: z.string().max(80).nullish(), itUserId: z.string().max(80).nullish(), takeoverId: z.string().max(80).nullish() }).parse(request.body)));
   app.get('/api/workforce/productivity', async (request) => people.productivity(await requireMember(request)));
 
   // Settings. A value that came from research shows as not confirmed until a named person confirms it against a source.

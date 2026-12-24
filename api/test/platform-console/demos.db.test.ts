@@ -90,7 +90,7 @@ describe.skipIf(!url)('demos run from the console', () => {
     expect(await mails()).toHaveLength(before);
 
     const reasons = await run((s) => demos.cancelReasons(s));
-    await run((s) => demos.cancelDemo(s, moved!.id, { by: 'us', reason: reasons.find((r) => r.label === 'Staff is out')!.value }));
+    await run((s) => demos.cancelDemo(s, moved!.id, { by: 'us', reason: reasons.find((r) => r.value === 'staff_is_out')!.value }));
     expect((await mails()).filter((m) => m.kind === 'booking_canceled')).toHaveLength(1);
     expect((await run((s) => demos.listDemos(s, 'upcoming'))).filter((d) => d.email === email)).toHaveLength(0);
     expect((await run((s) => demos.listDemos(s, 'past'))).filter((d) => d.email === email).map((d) => d.status)).toEqual(['cancelled_by_agency']);

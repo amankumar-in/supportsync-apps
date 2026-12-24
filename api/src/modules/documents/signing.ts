@@ -2,11 +2,12 @@
 // is, and how signing links are made and checked. Kept pure so they can be tested exhaustively.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
-export type SignerStatus = 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined';
+/** `skipped`: an answer given before made this person unnecessary. */
+export type SignerStatus = 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined' | 'skipped';
 export type RequestStatus = 'draft' | 'sent' | 'viewed' | 'partly_signed' | 'completed' | 'declined' | 'expired' | 'voided';
-export interface SignerTurn { id: string; position: number; status: SignerStatus }
+export interface SignerTurn { id: string; position: number; status: SignerStatus; /** Their turn has come, and the days they wait have not passed yet. */ held?: boolean }
 
-const done = (s: SignerTurn) => s.status === 'signed';
+const done = (s: SignerTurn) => s.status === 'signed' || s.status === 'skipped';
 
 /**
  * The signers who may act now. In order ("sequential"), that is everyone at the lowest position
@@ -14,12 +15,16 @@ const done = (s: SignerTurn) => s.status === 'signed';
  * ("parallel"), it is everyone who has not signed. Nobody may act after a decline.
  */
 export function activeSigners(signers: SignerTurn[], order: 'sequential' | 'parallel'): string[] {
+  return atTurn(signers, order).filter((s) => !s.held).map((s) => s.id);
+}
+/** Whoever stands at the front of the line, also those who still wait some days. */
+export function atTurn<T extends SignerTurn>(signers: T[], order: 'sequential' | 'parallel'): T[] {
   if (signers.some((s) => s.status === 'declined')) return [];
   const open = signers.filter((s) => !done(s));
   if (!open.length) return [];
-  if (order === 'parallel') return open.map((s) => s.id);
+  if (order === 'parallel') return open;
   const next = Math.min(...open.map((s) => s.position));
-  return open.filter((s) => s.position === next).map((s) => s.id);
+  return open.filter((s) => s.position === next);
 }
 
 export const canSignNow = (signers: SignerTurn[], order: 'sequential' | 'parallel', signerId: string) => activeSigners(signers, order).includes(signerId);
@@ -36,7 +41,7 @@ export function requestStatus(signers: SignerTurn[], current: RequestStatus): Re
   if (!signers.length) return current;
   if (signers.some((s) => s.status === 'declined')) return 'declined';
   if (signers.every(done)) return 'completed';
-  if (signers.some(done)) return 'partly_signed';
+  if (signers.some((s) => s.status === 'signed')) return 'partly_signed';
   if (signers.some((s) => s.status === 'viewed')) return 'viewed';
   return 'sent';
 }

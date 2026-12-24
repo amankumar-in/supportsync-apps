@@ -14,10 +14,13 @@ import { PersonalContact } from './PersonalContact';
 import { Qualifications, type Credential, type Enrollment, type Screening } from './Qualifications';
 import { AccessTab } from './access';
 import { ClearanceCard } from './Clearance';
+import { Leaving, useOffboarding } from './Leaving';
+import { StartDialog } from './OnboardingPage';
+import { Hire, PlacementEnd } from '../supervision/Placement';
 import { StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { Notice, Status } from '../../../ui/Page';
+import { MoreActions, Notice, Status } from '../../../ui/Page';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
 interface Profile {
@@ -49,13 +52,14 @@ const title = (value: string | null | undefined) => (value ? value.replace(/_/g,
 export function StaffPage() {
   const { userId = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const { can } = useMeta();
+  const { can, meta } = useMeta();
   const refresh = useWorkforceRefresh();
   const pick = usePick();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(false); const [dialog, setDialog] = useState<'leave' | 'end' | 'hire' | null>(null);
   const profile = useWorkforce<Profile>(`staff/${userId}`);
   const p = profile.data;
   const work = useWorkforce<Work>(`staff/${userId}/work`, Boolean(p));
+  const seesLeaving = Boolean(p && !p.self && (p.canManage || p.canSeeHr || can('setup.users') || p.person.supervisor_id === meta.user.id)); const leaving = useOffboarding(userId, seesLeaving); const leaves = Boolean(leaving.data?.run);
   if (profile.error) return <StaffPageFrame title="Staff member"><Notice of={[{ tone: 'bad', title: 'Could not load staff member', why: (profile.error as Error).message }]} /></StaffPageFrame>;
   if (!p) return <StaffPageFrame title="Staff member"><Skeleton active avatar paragraph={{ rows: 8 }} /></StaffPageFrame>;
   const person = p.person;
@@ -159,15 +163,19 @@ export function StaffPage() {
     <div className="wf-stack">
       {p.seesPersonal && <PersonalContact userId={userId} canEdit={p.canSeeHr} />}
       {p.seesEmergency && <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} readOnly={!p.canSeeHr} />}
-      <RecordsCard object="staff_document" title="Documents" addText="Add document" empty="No documents" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['title', 'category', 'expires_on', 'hr_only']} readOnly={!can('workforce.hr')} />
+      <RecordsCard object="staff_equipment" title="Equipment" addText="Add equipment" empty="No equipment" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'type', 'asset_number', 'issued_on', 'returned_on']} readOnly={!can('staff_equipment.create')} />
+      <RecordsCard object="staff_document" title="Documents" addText="Add document" empty="No documents" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['title', 'category', 'document_id', 'expires_on', 'hr_only']} readOnly={!can('workforce.hr')} />
       <RecordsCard object="staff_checkin" title="Check-ins" addText="Add check-in" empty="No check-ins" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['date', 'type', 'summary', 'author_id']} readOnly={!can('staff_checkin.create')} />
       {p.seesTimeOff && <RecordsCard object="time_off_request" title="Time off" addText="" empty="No time off requests" readOnly filters={[{ field: 'user_id', op: 'eq', value: userId }]} columns={['type', 'start_date', 'end_date', 'status']} />}
     </div>
   );
 
+  // What the server offers once is offered once: somebody already leaving has the Leaving tab, and only a trainee has a placement.
+  const trainee = p.restrictions.length > 0 && !p.self; const placement = { user_id: userId, name: person.name, placement_end: p.supervision.filter((s) => s.as === 'supervisor' && s.end_date).map((s) => s.end_date!).sort().pop() ?? null };
+  const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
+      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
@@ -207,11 +215,15 @@ export function StaffPage() {
         <Tabs activeKey={tab} onChange={(key) => setParams(key === 'work' ? {} : { tab: key }, { replace: true })} items={[
           { key: 'work', label: 'Work', children: workTab },
           ...(p.seesCredentials || p.seesTraining ? [{ key: 'credentials', label: p.seesCredentials && p.seesTraining ? 'Credentials and training' : p.seesTraining ? 'Training' : 'Credentials', children: <Qualifications userId={userId} credentials={p.credentials} enrollments={p.enrollments} screenings={p.screenings} canAdd={p.self || p.canCredential} canEnroll={p.canCredential} seesCredentials={p.seesCredentials} seesTraining={p.seesTraining} /> }] : []),
+          ...(leaves ? [{ key: 'leaving', label: 'Leaving', children: <Leaving userId={userId} name={person.name} query={leaving} /> }] : []),
           { key: 'supervision', label: 'Supervision', children: supervisionTab },
           ...(p.canSeeHr || p.seesTimeOff || p.seesPersonal || p.seesEmergency ? [{ key: 'hr', label: 'HR', children: hrTab }] : []),
           ...(can('setup.users') ? [{ key: 'access', label: 'Access', children: <AccessTab userId={userId} /> }] : []),
         ]} />
       </div>
+      {dialog === 'leave' && <StartDialog kind="offboarding" userId={userId} onClose={() => setDialog(null)} onDone={() => { refresh(); setParams({ tab: 'leaving' }, { replace: true }); }} />}
+      {dialog === 'end' && <PlacementEnd who={placement} onClose={() => setDialog(null)} />}
+      {dialog === 'hire' && <Hire who={placement} onClose={() => setDialog(null)} />}
       {person.profile_id && editing && <EditProfile id={person.profile_id} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); refresh(); }} />}
     </StaffPageFrame>
   );

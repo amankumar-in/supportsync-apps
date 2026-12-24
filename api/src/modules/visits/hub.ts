@@ -19,6 +19,7 @@ import { canTranslate, translateLine, type CaptionLanguage } from './translate.j
 import { agencyOf, endVisit, markSession, OBSERVER, refreshVisit, seatByTicket, touchSeat, writeLog, type SeatRow, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
 import { logFailure } from '../../lib/errors.js';
+import { every, type Job } from '../../lib/jobs.js';
 
 registerNotificationEvent({ key: 'visit.waiting', group: 'Video visits', label: 'Someone is waiting for a video visit of mine', defaults: { push: true } });
 
@@ -280,11 +281,11 @@ async function captionTo(room: Room, from: Conn, line: string, spoken: string | 
 }
 /** One stretch of one person's speech (16 kHz mono 16-bit PCM) becomes a caption line for the people who can hear them. */
 async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
-  const live = room.live; const run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
+  let live = room.live; let run = room.recording.state === 'on' && room.recording.words ? room.recording : null;
   if ((!live && !run) || conn.seat.state !== 'admitted') return;
   if (pcm.length < PCM_BYTES_PER_SECOND * 0.3 || pcm.length > PCM_BYTES_PER_SECOND * 13) return;
-  // The emergency off switch of AI stops captions and transcripts too (TELE-252).
-  const { switchedOff } = await import('../platform-console/switches.js'); if (await switchedOff('ai', room.agencyId)) return;
+  // The off switches of AI stop captions and transcripts too, each by itself (TELE-252).
+  const { visitPaused } = await import('../ai/gate.js'); if (live && await visitPaused(room.agencyId, room.visitId, 'captions')) live = null; if (run && await visitPaused(room.agencyId, room.visitId, 'transcripts')) run = null; if (!live && !run) return;
   // At most two stretches from one person at a time: a slow answer must not pile up behind someone who keeps talking.
   const running = room.inFlight.get(conn.seat.id) ?? 0;
   if (running >= 2) return;
@@ -418,6 +419,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       if (!settings.features.captions) { send(conn, { t: 'error', message: 'Captions are turned off for this agency.' }); return; }
       const { captionSource } = await import('./speech.js'); const source = captionSource(agency, settings);
       if (!source) { send(conn, { t: 'error', message: 'Captions need a speech-to-text service. None is connected.' }); return; }
+      const paused = source.test ? null : await (await import('../ai/gate.js')).visitPaused(room.agencyId, room.visitId, 'captions'); if (paused) { send(conn, { t: 'error', message: paused }); return; }
       if (lang !== 'spoken') { const no = await canTranslate(agency, (await visit()).member_id, await visit()); if (no) { send(conn, { t: 'error', message: no }); return; } }
       const first = !room.live && !room.captions; room.readers.set(conn.seat.id, lang);
       if (first && !source.test) { room.live = { language: settings.speechLanguage }; await writeLog(await visit(), { kind: 'captions_on', seat: conn.seat }); }
@@ -670,15 +672,14 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
 }
 
 /** Drops connections that stopped answering, so a closed laptop does not sit in the visit forever. */
-let sweep: NodeJS.Timeout | null = null;
+let sweep: Job | null = null;
 export function startHub(): void {
   if (sweep) return;
-  sweep = setInterval(() => {
+  sweep = every(() => {
     for (const room of rooms.values()) for (const conn of room.conns.values()) {
       if (!conn.alive) { try { conn.socket.terminate(); } catch { /* closed */ } continue; }
       conn.alive = false; try { conn.socket.ping(); } catch { /* closed */ }
     }
   }, 20_000);
-  sweep.unref();
 }
 export const __rooms = rooms;

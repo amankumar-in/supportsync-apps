@@ -31,6 +31,21 @@ describe.skipIf(!url)('roles of staff', () => {
     expect((await db.query(`select 1 from audit_log where agency_id = $1 and object = 'user' and record_id = $2 and summary like 'Role Care Manager ended%'`, [agencyId, people.mia!.id]))).toHaveLength(1);
   });
 
+  it('finds the people of a role by its copies and additional roles too, so that a notice for it reaches somebody', async () => {
+    const { holdersOf, hasRole } = await import('../../src/platform/by-role.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const ids = async (r: string | string[]) => (await holdersOf(agencyId, r)).map((h) => [h.user_id, h.role]);
+    expect(await ids('privacy_officer')).toEqual([]);
+    // Nobody has it as the main role: whoever holds it as an additional one, inside its dates.
+    await db.query(`insert into staff_role (agency_id, user_id, role_id, starts_on, created_at) values ($1, $2, $3, $4, now())`, [agencyId, people.bea!.id, roles.privacy_officer, addDays(today, 1)]); expect(await ids('privacy_officer')).toEqual([]);
+    await db.query(`update staff_role set starts_on = null where agency_id = $1`, [agencyId]); expect(await ids('privacy_officer')).toEqual([[people.bea!.id, 'privacy_officer']]);
+    // The agency's own copy as somebody's main role goes before it.
+    const [copy] = await db.query<{ id: string }>(`insert into role (agency_id, key, name, permissions, record_access, system, based_on, created_at, updated_at) select agency_id, 'custom_zz_privacy', 'ZZTEST Privacy lead', permissions, record_access, false, key, now(), now() from role where id = $1 returning id`, [roles.privacy_officer]);
+    await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, people.mia!.id, copy!.id]);
+    expect(await ids('privacy_officer')).toEqual([[people.mia!.id, 'privacy_officer']]); expect(await ids(['supervisor', 'privacy_officer', 'agency_admin'])).toEqual([[people.sam!.id, 'supervisor'], [people.mia!.id, 'privacy_officer'], [people.ada!.id, 'agency_admin'], [people.bea!.id, 'agency_admin']]);
+    const ctx = (await ctxForUser(agencyId, people.mia!.id))!; expect([hasRole(ctx, 'privacy_officer'), hasRole(ctx, 'supervisor')]).toEqual([true, false]);
+    const { agencyPeople } = await import('../../src/modules/workflow/store.js'); expect((await agencyPeople(agencyId)).filter((p) => p.role_keys.includes('privacy_officer')).map((p) => p.user_id).sort()).toEqual([people.mia!.id, people.bea!.id].sort());
+    await db.query(`update membership set role_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, people.mia!.id, roles.outreach_marketing]); await db.query(`delete from staff_role where agency_id = $1`, [agencyId]); await db.query(`delete from role where id = $1`, [copy!.id]);
+  });
+
   it('gives a trainee no second role', async () => { expect((await act('ada', 'add_staff_role', { user_id: people.tom!.id, role_id: roles.care_manager })).b.message).toMatch(/one role only/); expect((await act('ada', 'add_staff_role', { user_id: people.mia!.id, role_id: roles.auditor })).b.message).toMatch(/one role only/); });
 
   it('refuses protected permissions to a role the agency makes, and keeps the limits of a copy', async () => {

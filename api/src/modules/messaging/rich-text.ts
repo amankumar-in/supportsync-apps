@@ -1,5 +1,6 @@
 // The words of an email with their formatting. They are kept as a small tree of known parts (the editor's own shape), never as HTML: what a person
-// writes and what arrives from outside both pass through the lists below, so no script, picture, style or tracking link can reach a screen or a mailbox.
+// writes and what arrives from outside both pass through the lists below, so no script, style, picture from the web or tracking link can reach a screen or a mailbox.
+// A picture in the words is always a file of the message itself (COMM-038).
 // Precedents: Front and Gmail (bold, italic, lists, quotes, links in a message; the earlier messages folded under it).
 
 export interface RichNode { type: string; text?: string; attrs?: Record<string, unknown>; marks?: Array<{ type: string; attrs?: Record<string, unknown> }>; content?: RichNode[] }
@@ -12,6 +13,7 @@ const CSS_OF = { color: 'color', fontFamily: 'font-family', fontSize: 'font-size
 const styleOf = (attrs: Record<string, unknown> | undefined) => Object.fromEntries(Object.entries(STYLES).flatMap(([k, list]) => ((list as readonly unknown[]).includes(attrs?.[k]) ? [[k, attrs![k] as string]] : [])));
 const ALIGN = new Set(['center', 'right']);
 const MAX_DEPTH = 24;
+const FILE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Only addresses that open a page, a mail program or a phone. */
 export function safeHref(value: unknown): string | null {
@@ -34,6 +36,7 @@ function cleanNode(raw: unknown, depth: number): RichNode | null {
     });
     return { type: 'text', text: node.text, ...(marks.length ? { marks } : {}) };
   }
+  if (node.type === 'image') { const file = node.attrs?.file; return typeof file === 'string' && FILE_ID.test(file) ? { type: 'image', attrs: { file, alt: String(node.attrs?.alt ?? '').slice(0, 200) } } : null; }
   if (!BLOCKS.has(node.type)) return null;
   const content = (Array.isArray(node.content) ? node.content : []).map((c) => cleanNode(c, depth + 1)).filter((c): c is RichNode => c !== null);
   const align = (node.type === 'paragraph' || node.type === 'heading') && ALIGN.has(node.attrs?.textAlign as string) ? { textAlign: node.attrs!.textAlign as string } : null;
@@ -49,6 +52,16 @@ export function cleanDoc(raw: unknown): RichDoc | null {
   const content = doc.content.map((c) => cleanNode(c, 0)).filter((c): c is RichNode => c !== null && c.type !== 'text');
   return content.length && docText({ content }).trim() ? { type: 'doc', content } : null;
 }
+
+export const PICTURES = /^image\/(png|jpeg|gif|webp)$/;
+/** Keeps only the pictures that are files of this message. */
+export function withPictures(doc: RichDoc, files: Array<{ id: string; mime?: string }>): RichDoc | null {
+  const mine = new Set(files.filter((f) => PICTURES.test(f.mime ?? '')).map((f) => f.id));
+  const keep = (nodes: RichNode[]): RichNode[] => nodes.flatMap((n) => (n.type === 'image' && !mine.has(String(n.attrs?.file)) ? [] : [n.content ? { ...n, content: keep(n.content) } : n]));
+  return cleanDoc({ type: 'doc', content: keep(doc.content) });
+}
+/** The pictures that the finished email shows inside its words. */
+export const pictureIds = (html: string | null | undefined): string[] => [...(html ?? '').matchAll(/<img src="cid:([0-9a-f-]{36})"/gi)].map((m) => m[1]!);
 
 /** Plain words as a document: an empty line starts a new paragraph. */
 export const textDoc = (text: string): RichDoc => ({
@@ -79,6 +92,7 @@ export function docText(doc: Pick<RichNode, 'content'>): string {
       }
       case 'blockquote': return (node.content ?? []).map((c) => block(c, '')).join('\n').split('\n').map((l) => `> ${l}`).join('\n');
       case 'horizontalRule': return '---';
+      case 'image': return `[Picture: ${String(node.attrs?.alt || 'no description')}]`;
       case 'table': return (node.content ?? []).map((row) => (row.content ?? []).map((cell) => (cell.content ?? []).map((c) => block(c, '')).join(' ')).join(' | ')).join('\n');
       default: return indent + inline(node);
     }
@@ -97,6 +111,7 @@ function html(node: RichNode): string {
     case 'text': return (node.marks ?? []).reduce((out, m) => (m.type === 'bold' ? `<strong>${out}</strong>` : m.type === 'italic' ? `<em>${out}</em>` : m.type === 'underline' ? `<u>${out}</u>` : m.type === 'textStyle' ? `<span style="${Object.entries(styleOf(m.attrs)).map(([k, v]) => `${CSS_OF[k as keyof typeof CSS_OF]}:${v}`).join(';')}">${out}</span>` : m.type === 'strike' ? `<s>${out}</s>` : m.type === 'link' ? `<a href="${esc(String(m.attrs!.href))}">${out}</a>` : out), esc(node.text ?? ''));
     case 'hardBreak': return '<br>';
     case 'horizontalRule': return '<hr>';
+    case 'image': return `<p style="${LOOK.p}"><img src="cid:${esc(String(node.attrs!.file))}" alt="${esc(String(node.attrs!.alt ?? ''))}" style="max-width:100%;height:auto"></p>`;
     case 'heading': { const h = node.attrs?.level === 3 ? 'h3' : 'h2'; return `<${h} style="${LOOK[h]}${alignCss(node)}">${inside()}</${h}>`; }
     case 'bulletList': return `<ul style="${LOOK.list}">${inside()}</ul>`;
     case 'orderedList': return `<ol style="${LOOK.list}"${node.attrs?.start ? ` start="${Number(node.attrs.start)}"` : ''}>${inside()}</ol>`;

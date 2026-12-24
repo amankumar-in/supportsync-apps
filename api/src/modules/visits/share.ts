@@ -12,7 +12,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createDocument } from '../documents/files.js';
-import { checkFileType, cleanName, discard, keepBlob, receive, virusScanner } from '../documents/storage.js';
+import { assertClean, checkFileType, cleanName, discard, keepBlob, receive, virusScanner } from '../documents/storage.js';
 import { publicBaseUrl, schedulingSettings } from '../scheduling/access.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
 import { mostSensitive } from '../scheduling/notify.js';
@@ -42,8 +42,7 @@ export async function shareFile(ticket: string, input: { name: string; data: Buf
   const [n] = await query<{ n: number }>(`select count(*)::int as n from visit_file where visit_id = $1 and kind = 'chat'`, [visit.id]); if (n!.n >= 30) throw conflict('This visit already has 30 files.');
   const { got, type } = await bytesOf(input.data, name);
   try {
-    const scan = await virusScanner().scan(got.tmpPath).catch(() => { throw new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not sent. Try again in a few minutes.'); });
-    if (!scan.clean) throw badRequest('This file did not pass the virus check and was not sent. Do not open it.');
+    await assertClean(got);
     const [row] = await query<{ id: string }>(`insert into visit_file (visit_id, agency_id, kind, seat_id, by_name, name, mime, size, sealed, scanned, at) values ($1,$2,'chat',$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [visit.id, visit.agency_id, seat.id, seat.name, name, type.mime, input.data.length, await sealBytes(visit.agency_id, input.data), virusScanner().connected ? 'clean' : 'not_scanned', now()]);
     await writeLog(visit, { kind: 'file_sent', seat, detail: { name } });
     return { id: row!.id, name, mime: type.mime, size: input.data.length, from: seat, visitId: visit.id };

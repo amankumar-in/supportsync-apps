@@ -1,15 +1,16 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, settingWords, usDay } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
+import { badRequest, conflict, fieldError, forbidden, notFound } from '../../lib/errors.js';
+import { agencyPicklists, createRecord, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
@@ -18,7 +19,8 @@ import { readableDay,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
-import { INTERNAL, missingOnProfile } from './objects-people.js';
+import { HEALTH_TYPES, INTERNAL, missingOnProfile } from './objects-people.js';
+import { assertTakeover, equipmentWords, leavingRun, setLastDay, stepKey, tickSteps, type StepKind } from './offboarding.js';
 import { caseCounts } from './caseloads.js';
 import { planScopes } from './training-scope.js';
 import { limitOf, LIMIT, moveWaiting, retireCorrected, watchOf } from './supervision.js';
@@ -32,7 +34,7 @@ const SYS = { system: true } as const;
 // ---------- People ----------
 
 export interface StaffRow {
-  user_id: string; name: string; email: string; image: string | null; role_key: string; role_name: string; team_id: string | null; team_name: string | null; account_status: string;
+  user_id: string; name: string; email: string; image: string | null; role_key: string; /** The standard role it is, also for the agency's own copy of one. */ role_kind: string; role_keys: string[]; role_name: string; team_id: string | null; team_name: string | null; account_status: string;
   last_sign_in: string | null; profile_id: string | null; preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null;
   employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null; supervisor_id: string | null; can_supervise: boolean; credential_suffix: string | null;
   npi: string | null; languages: string[]; specialties: string[]; populations: string[]; work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null;
@@ -42,7 +44,7 @@ export interface StaffRow {
 export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
   await ensureProfiles(agencyId);
   const rows = await queryAs<Record<string, unknown>>('sign-in', 
-    `select m.user_id, u.name, u.email, u.image, r.key as role_key, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
+    `select m.user_id, u.name, u.email, u.image, r.key as role_key, coalesce(r.based_on, r.key) as role_kind, r.name as role_name, m.team_id, t.name as team_name, m.status as account_status,
             (select max(s.created_at) from session s where s.user_id = m.user_id) as last_sign_in,
             p.id as profile_id, p.preferred_name, p.legal_name, p.job_title, p.department, p.site_id, p.employment_type, p.status, p.start_date, p.end_date, p.supervisor_id, p.can_supervise,
             p.credential_suffix, p.npi, p.languages, p.specialties, p.populations, p.work_phone, p.work_email, p.photo_url, p.caseload_capacity, p.program_ids, p.caqh_id, p.caqh_last_attested,
@@ -52,6 +54,8 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
       where m.agency_id = $1 and u.email not like '%@system.supportsync.invalid' order by u.name`,
     [agencyId],
   );
+  // Asked for the agency itself: the question above runs as sign-in, which does not read additional roles.
+  const held = new Map((await query<{ user_id: string; roles: string[] }>(`select user_id, held_role_keys(agency_id, user_id) as roles from membership where agency_id = $1`, [agencyId])).map((r) => [r.user_id, r.roles])); for (const r of rows) r.role_keys = held.get(String(r.user_id)) ?? [r.role_key];
   return rows.map((r) => ({
     ...(r as unknown as StaffRow), start_date: dayOf(r.start_date), end_date: dayOf(r.end_date), caqh_last_attested: dayOf(r.caqh_last_attested), caqh_next_due: dayOf(r.caqh_next_due), recredential_due: dayOf(r.recredential_due),
     last_sign_in: r.last_sign_in instanceof Date ? r.last_sign_in.toISOString() : (r.last_sign_in as string | null), can_supervise: r.can_supervise === true, is_external: r.is_external === true,
@@ -86,7 +90,7 @@ export interface CredentialView { id: string; number: string | null; subject: st
 
 export async function credentialViews(agencyId: string, settings: WorkforceSettings & { timezone: string }, userId?: string): Promise<CredentialView[]> {
   const rows = await query<Record<string, unknown>>(
-    `select c.*, u.name as person from o_staff_credential c left join "user" u on u.id = c.user_id where c.agency_id = $1 and c.deleted_at is null ${userId ? 'and c.user_id = $2' : ''} order by c.expiry_date asc nulls last`,
+    `select c.*, u.name as person, w.name as owner from o_staff_credential c left join "user" u on u.id = c.user_id left join "user" w on w.id = c.item_owner_id where c.agency_id = $1 and c.deleted_at is null ${userId ? 'and c.user_id = $2' : ''} order by c.expiry_date asc nulls last`,
     userId ? [agencyId, userId] : [agencyId],
   );
   const today = todayIn(settings.timezone);
@@ -97,17 +101,20 @@ export async function credentialViews(agencyId: string, settings: WorkforceSetti
       id: String(r.id), number: r.number as string | null, subject: String(r.subject ?? 'staff'), user_id: r.user_id as string | null, person: r.person as string | null, site_id: r.site_id as string | null, type: cred.type,
       name: String(r.name ?? ''), identifier: r.identifier as string | null, issuing_body: r.issuing_body as string | null, state_code: r.state as string | null, expiry_date: cred.expiry_date, essential: r.essential === true, license_type: cred.license_type, license_standing: cred.license_standing,
       verification_status: cred.verification_status, verified_on: dayOf(r.verified_on), document_id: cred.document_id, lookup_url: r.lookup_url as string | null, state, days_left: expiry.daysLeft, expiry_label: expiry.label,
-      rule: settings.credentialRules[cred.type ?? ''] ?? 'warn',
+      rule: settings.credentialRules[cred.type ?? ''] ?? 'warn', owner_id: (r.item_owner_id ?? r.user_id) as string | null, owner: (r.owner ?? r.person) as string | null,
     };
   });
 }
 
+export const readableCredentials = (ctx: Ctx, list: CredentialView[]) => (ctx.can('workforce.hr') ? list : list.filter((c) => c.user_id === ctx.user.id || !HEALTH_TYPES.includes(String(c.type))));
 const STATE_RANK: CredentialState[] = ['expired', 'due_30', 'due_60', 'due_90', 'missing_expiry', 'missing_evidence', 'not_verified', 'pending_verification', 'missing_type', 'missing_standing', 'current', 'no_expiry'];
 export const worstState = (states: CredentialState[]): CredentialState | null => STATE_RANK.find((s) => states.includes(s)) ?? null;
 
 export async function credentialDashboard(ctx: Ctx) {
   const settings = await loadWorkforceSettings(ctx.agency.id);
-  const [creds, staff] = await Promise.all([credentialViews(ctx.agency.id, settings), loadStaff(ctx.agency.id)]);
+  const [every, staff] = await Promise.all([credentialViews(ctx.agency.id, settings), loadStaff(ctx.agency.id)]);
+  // Health items are read by HR and by the person (WORK-040). The page says how many it leaves out.
+  const creds = readableCredentials(ctx, every);
   const active = staff.filter(isActive);
   const activeIds = new Set(active.map((s) => s.user_id));
   const live = creds.filter((c) => c.subject !== 'staff' || (c.user_id && activeIds.has(c.user_id)));
@@ -127,7 +134,7 @@ export async function credentialDashboard(ctx: Ctx) {
   return {
     leadDays: [long, mid, short], leadDaysConfirmed: Boolean(settings.confirmations.reminderDays), today,
     counts: { total: live.length, expired: count('expired'), due_30: count('due_30'), due_60: count('due_60'), due_90: count('due_90'), missing_evidence: count('missing_evidence'), incomplete: count('missing_expiry') + count('not_verified') + count('missing_type') + count('missing_standing'), pending_verification: count('pending_verification'), current: count('current') + count('no_expiry') },
-    attention: live.filter((c) => c.state !== 'current' && c.state !== 'no_expiry'), all: live, types, matrix, caqh, caqhDays: settings.caqhAttestationDays, recredential, rules: settings.credentialRules,
+    hidden: every.length - creds.length, attention: live.filter((c) => c.state !== 'current' && c.state !== 'no_expiry'), all: live, types, matrix, caqh, caqhDays: settings.caqhAttestationDays, recredential, rules: settings.credentialRules,
   };
 }
 
@@ -264,7 +271,7 @@ export async function enrollmentActive(agencyId: string, userId: string, payerId
 
 interface TrainingData { settings: WorkforceSettings & { timezone: string }; today: string; staff: StaffRow[]; courses: Array<Record<string, unknown>>; requirements: Array<RequirementLike & { raw: Record<string, unknown> }>; completions: Array<ReturnType<typeof toCompletion> & { raw: Record<string, unknown> }>; assignments: Array<Record<string, unknown>>; scopeOf: (p: StaffRow) => PersonScope }
 
-async function trainingData(agencyId: string): Promise<TrainingData> {
+export async function trainingData(agencyId: string): Promise<TrainingData> {
   const settings = await loadWorkforceSettings(agencyId);
   const [scopes, staff, courses, reqRows, completions, assignments] = await Promise.all([
     planScopes(agencyId, todayIn(settings.timezone)),
@@ -283,7 +290,7 @@ async function trainingData(agencyId: string): Promise<TrainingData> {
   }));
   return {
     settings, today: todayIn(settings.timezone), staff, courses, assignments,
-    scopeOf: (p) => ({ roleKey: p.role_key, programIds: p.program_ids, ...scopes.of(p.user_id, p.program_ids) }),
+    scopeOf: (p) => ({ roleKey: p.role_key, roles: p.role_keys, programIds: p.program_ids, ...scopes.of(p.user_id, p.program_ids) }),
     requirements: reqRows.filter((r) => activeCourses.has(String(r.course_id))).map((r) => ({ ...toRequirement(r), raw: r })),
     completions: completions.map((c) => {
       const done = toCompletion(c, settings.timezone); const since = changed.get(done.course_id);
@@ -299,7 +306,7 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
   const manage = ctx.can('training.manage') || ctx.can('workforce.manage');
   let people = data.staff.filter(isActive);
   if (!manage) people = people.filter((p) => p.user_id === ctx.user.id || (p.supervisor_id === ctx.user.id && supervisorReads(ctx.agency, 'training')));
-  if (filters.role) people = people.filter((p) => p.role_key === filters.role);
+  if (filters.role) people = people.filter((p) => p.role_key === filters.role || p.role_keys.includes(filters.role!));
   if (filters.programId) people = people.filter((p) => p.program_ids.includes(filters.programId!));
   if (filters.siteId) people = people.filter((p) => p.site_id === filters.siteId);
   const courseIds = [...new Set(data.requirements.filter((r) => r.label !== 'ce').map((r) => r.course_id))];
@@ -374,7 +381,7 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
     const mine = data.completions.filter((c) => c.user_id === person.user_id);
     const wanted = new Map<string, Array<RequirementLike & { raw: Record<string, unknown> }>>();
     for (const req of data.requirements) if (req.label !== 'ce' && requirementApplies(req, data.scopeOf(person))) wanted.set(req.course_id, [...(wanted.get(req.course_id) ?? []), req]);
-    const changes: string[] = [];
+    const changes: string[] = []; const gone: string[] = [];
     for (const [courseId, all] of wanted) {
       const reqs = binding(all) as typeof all; const done = currentCompletion(mine, courseId, data.today, reqs);
       const existing = open.find((a) => a.user_id === person.user_id && a.course_id === courseId);
@@ -398,9 +405,11 @@ export async function syncAssignments(ctx: Ctx, onlyUserId?: string): Promise<{ 
     }
     for (const a of open.filter((a) => a.user_id === person.user_id && a.requirement_id && !wanted.has(String(a.course_id)))) {
       await updateRecord(ctx, 'training_assignment', String(a.id), own({ status: 'no_longer_required', closed_reason: 'The requirement no longer applies to this person' }), SYS);
-      out.closed += 1;
+      out.closed += 1; gone.push(String(courses.get(String(a.course_id))?.title ?? a.course_title ?? 'a course'));
     }
-    if (changes.length && person.user_id !== ctx.user.id) await tell(ctx.agency.id, person.user_id, 'New training assigned', changes.slice(0, 5).join(', '), '/workforce/training');
+    if (person.user_id === ctx.user.id) continue;
+    if (changes.length) await tell(ctx.agency.id, person.user_id, changes.length === 1 ? 'New training assigned' : `${changes.length} new trainings assigned`, changes.slice(0, 5).join(', '), '/workforce/training');
+    if (gone.length) await tell(ctx.agency.id, person.user_id, gone.length === 1 ? 'A training is no longer assigned to you' : `${gone.length} trainings are no longer assigned to you`, gone.slice(0, 5).join(', '), '/workforce/training');
   }
   return out;
 }
@@ -578,18 +587,24 @@ export async function transcriptRows(ctx: Ctx, userId: string) {
   return { person: mine.person, rows: mine.transcript.filter((t) => t.status !== 'rejected'), hours: mine.hours_total };
 }
 
-export async function complianceReport(ctx: Ctx) {
+export interface ReportFilters { role?: string | null; programId?: string | null; siteId?: string | null; courseId?: string | null; from?: string | null; to?: string | null }
+/** One line per person and course. With dates it lists what was completed between them. */
+export async function complianceReport(ctx: Ctx, filters: ReportFilters = {}) {
   if (!ctx.can('training.manage') && !ctx.can('workforce.manage')) throw forbidden();
-  const matrix = await trainingMatrix(ctx);
+  const matrix = await trainingMatrix(ctx, filters);
   const data = await trainingData(ctx.agency.id);
   const sites = new Map((await query<{ user_id: string; name: string }>(`select p.user_id, s.name from o_staff_profile p join o_site s on s.id = p.site_id and s.agency_id = p.agency_id where p.agency_id = $1 and p.deleted_at is null`, [ctx.agency.id])).map((r) => [r.user_id, r.name]));
-  const lines: string[][] = [['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by']];
-  for (const row of matrix.rows) for (const course of matrix.courses) {
+  const lines: string[][] = [['Staff member', 'Role', 'Site', 'Course', 'Version', 'Status', 'Due date', 'Completion date', 'Valid until', 'Proof', 'Required by', 'Source checked']];
+  const proofs = new Map(((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'wf_proof_type')?.options ?? []).map((v) => [v.value, v.label]));
+  for (const row of matrix.rows) for (const course of matrix.courses.filter((c) => !filters.courseId || c.id === filters.courseId)) {
     const cell = row.cells[course.id]!;
     if (cell.status === 'not_required') continue;
     const done = currentCompletion(data.completions.filter((c) => c.user_id === row.user_id), course.id, data.today, data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, data.scopeOf(data.staff.find((p) => p.user_id === row.user_id)!)))) as (CompletionLike & { raw?: Record<string, unknown> }) | null;
-    const sources = [...new Set(data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce').map((r) => String(r.raw.source_url ?? r.raw.source ?? '').trim()).filter(Boolean))];
-    lines.push([row.name, row.role, sites.get(row.user_id) ?? '', course.title, String(course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '', String(done?.raw?.proof_type ?? ''), sources.join('; ')]);
+    const day = cell.completedOn; if ((filters.from && (!day || day < filters.from)) || (filters.to && (!day || day > filters.to))) continue;
+    const asks = data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, data.scopeOf(data.staff.find((p) => p.user_id === row.user_id)!)));
+    const sources = [...new Set(asks.map((r) => [r.source_title, r.source_section, r.source_url].map((x) => String(x ?? '').trim()).filter(Boolean).join(', ')).filter(Boolean))]; const checked = asks.map((r) => dayOf(r.source_checked_on)).filter(Boolean).sort().pop();
+    const type = String(done?.raw?.proof_type ?? '');
+    lines.push([row.name, row.role, sites.get(row.user_id) ?? '', course.title, String(done?.raw?.course_version ?? course.version ?? ''), cell.label, cell.dueDate ?? '', cell.completedOn ?? '', cell.expiresOn ?? '', proofs.get(type) ?? '', sources.join('; '), checked ?? '']);
   }
   return lines;
 }
@@ -643,7 +658,7 @@ export async function supervisionOverview(ctx: Ctx) {
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, substitute: a.is_substitute === true, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
       assignment_id: String(main.id), placement_end: end ?? dayOf(main.agreement_end), required_supervision_hours: minHours, max_hours: figure.max, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
-      members_assigned: loads.get(id)?.led ?? 0, flags, trainee: person?.role_key === 'trainee', grants: seen.grants, training_overdue: seen.training, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+      members_assigned: loads.get(id)?.led ?? 0, flags, trainee: person?.role_kind === 'trainee', grants: seen.grants, training_overdue: seen.training, restrictions: person?.role_kind === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
   const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length, counted: limits.get(s.user_id) ?? 0, over_limit: settings.supervisionSetting === 'non_exempt' && (limits.get(s.user_id) ?? 0) > LIMIT.persons }));
@@ -764,7 +779,7 @@ export async function cancelTimeOff(ctx: Ctx, id: string) {
 
 // ---------- Onboarding and offboarding ----------
 
-export interface ChecklistItem { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string }
+export interface ChecklistItem { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string; /** A step the product ticks itself (offboarding.ts). */ auto?: StepKind }
 
 export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offboarding'; description: string; items: ChecklistItem[] }> = [
   { name: 'New staff member', kind: 'onboarding', description: 'A starting template. Edit the steps to match how your agency onboards staff.', items: [
@@ -777,17 +792,20 @@ export const STARTER_TEMPLATES: Array<{ name: string; kind: 'onboarding' | 'offb
     { title: 'Set the supervisor, team and caseload capacity', owner: 'supervisor', due_days: 1 },
     { title: 'First check-in with the supervisor', owner: 'supervisor', due_days: 7 },
   ] },
-  { name: 'Staff member leaving', kind: 'offboarding', description: 'Remove access first. Edit the steps to match your agency.', items: [
-    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, access_removal: true, details: 'Admin > Users: set the account to inactive.' },
+  { name: 'Staff member leaving', kind: 'offboarding', description: 'Access removal comes first. Change the steps to match your agency.', items: [
+    { title: 'Turn off sign-in at the end of the last day', owner: 'it', due_days: 0, auto: 'access', access_removal: true, details: 'Sign-in ends by itself after the last day.' },
     { title: 'Remove access to email, phone, fax and shared drives', owner: 'it', due_days: 0, access_removal: true },
     { title: 'Remove from payer portals and plan systems', owner: 'hr', due_days: 0, access_removal: true },
-    { title: 'Collect keys, badge, laptop and phone', owner: 'supervisor', due_days: 0, access_removal: true },
-    { title: 'Reassign open tasks, members and unsigned notes', owner: 'supervisor', due_days: 0 },
-    { title: 'Name a new supervisor of record for any trainees', owner: 'supervisor', due_days: 0 },
-    { title: 'End payer enrollments and update rosters', owner: 'hr', due_days: 7 },
-    { title: 'Set the staff status to Inactive and record the last day', owner: 'hr', due_days: 1 },
+    { title: 'Collect keys, badge, laptop and phone', owner: 'supervisor', due_days: 0, auto: 'equipment', access_removal: true },
+    { title: 'Reassign open tasks, members and unsigned notes', owner: 'supervisor', due_days: 0, auto: 'work' },
+    { title: 'Name a new supervisor of record for any trainees', owner: 'supervisor', due_days: 0, auto: 'supervision' },
+    { title: 'End payer enrollments and update rosters', owner: 'hr', due_days: 7, auto: 'enrollment' },
+    { title: 'Set the staff profile to Former and record the last day', owner: 'hr', due_days: 1, auto: 'profile' },
   ] },
 ];
+
+/** Templates saved before the steps had a kind are known by the wording of the step. */
+const AUTO = new Map(STARTER_TEMPLATES.flatMap((t) => t.items.flatMap((x) => (x.auto ? [[x.title, x.auto] as const] : []))));
 
 export async function ensureStarterTemplates(agencyId: string): Promise<void> {
   const [agency] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [agencyId]);
@@ -799,7 +817,7 @@ export async function ensureStarterTemplates(agencyId: string): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{workforceStarter}', 'true'::jsonb) where id = $1`, [agencyId]);
 }
 
-export async function startChecklist(ctx: Ctx, input: { userId: string; templateId: string; anchorDate: string; hrUserId?: string | null; itUserId?: string | null }) {
+export async function startChecklist(ctx: Ctx, input: { userId: string; templateId: string; anchorDate: string; hrUserId?: string | null; itUserId?: string | null; takeoverId?: string | null }) {
   if (!ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to start a checklist.');
   const [template] = await query<Record<string, unknown>>(`select * from o_staff_checklist_template where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, input.templateId]);
   if (!template) throw notFound('Checklist template');
@@ -808,18 +826,27 @@ export async function startChecklist(ctx: Ctx, input: { userId: string; template
   const items = (Array.isArray(template.items) ? template.items : []) as ChecklistItem[];
   if (!items.length) throw badRequest('This template has no items. Add items first.');
   const owners: Record<string, string> = { new_hire: template.kind === 'offboarding' ? ctx.user.id : person.user_id, hr: input.hrUserId ?? ctx.user.id, it: input.itUserId ?? ctx.user.id, supervisor: person.supervisor_id ?? ctx.user.id };
-  const run = await createRecord(ctx, 'staff_checklist_run', own({ user_id: person.user_id, subject_name: person.name, template_id: template.id, kind: template.kind, anchor_date: input.anchorDate, status: 'in_progress', started_by: ctx.user.id }), SYS);
+  const leaves = template.kind === 'offboarding';
+  if (leaves) {
+    if (person.user_id === ctx.user.id) throw badRequest('Somebody else must start your own offboarding.');
+    if (input.anchorDate < todayIn(ctx.agency.timezone)) throw fieldError('anchorDate', 'Last day: choose today or a later day.');
+    if (await leavingRun(ctx.agency.id, person.user_id)) throw conflict(`${person.name} already has an offboarding checklist.`);
+    await assertTakeover(ctx, person.user_id, input.takeoverId);
+  }
+  const things = leaves ? await equipmentWords(ctx.agency.id, person.user_id) : null;
+  const run = await createRecord(ctx, 'staff_checklist_run', own({ takeover_id: leaves ? input.takeoverId ?? null : null, user_id: person.user_id, subject_name: person.name, template_id: template.id, kind: template.kind, anchor_date: input.anchorDate, status: 'in_progress', started_by: ctx.user.id }), SYS);
   const taskIds: string[] = [];
   const word = template.kind === 'offboarding' ? 'Offboarding' : 'Onboarding';
-  for (const item of items) {
+  for (const [n, item] of items.entries()) {
+    const auto = leaves ? item.auto ?? AUTO.get(item.title) : undefined;
     const task = await createRecord(ctx, 'task', {
       subject: `${word}: ${item.title} (${person.name})`, type: 'to_do', priority: item.access_removal ? 'high' : 'normal', assignee_id: owners[item.owner] ?? ctx.user.id, due_date: addDays(input.anchorDate, Number(item.due_days) || 0),
-      description: [item.details, item.access_removal ? 'Access removal step.' : null].filter(Boolean).join(' ') || null, labels: [word, ...(item.access_removal ? ['Access removal'] : [])], source: 'Staff', source_key: `staff_checklist_run:${run.id}`,
+      description: [item.details, auto === 'equipment' ? things : null, item.access_removal ? 'Access removal step.' : null].filter(Boolean).join(' ') || null, labels: [word, ...(item.access_removal ? ['Access removal'] : [])], source: 'Staff', source_key: stepKey(run.id, auto ?? n),
     }, SYS);
     taskIds.push(task.id);
   }
   await updateRecord(ctx, 'staff_checklist_run', run.id, own({ task_ids: taskIds }), SYS);
-  if (template.kind === 'offboarding' && person.profile_id) await updateRecord(ctx, 'staff_profile', person.profile_id, own({ status: 'offboarding', end_date: input.anchorDate }), SYS);
+  if (leaves) { await setLastDay(ctx, person.user_id, input.anchorDate, 'offboarding'); await tickSteps(ctx, person.user_id); }
   if (template.kind === 'onboarding') await syncAssignments(ctx, person.user_id);
   return { run, tasks: taskIds.length, warnings: template.kind === 'offboarding' ? await departureWarnings(ctx, person.user_id) : [] };
 }
@@ -886,7 +913,7 @@ export async function productivity(ctx: Ctx) {
     const from = period === 'week' ? week : monthStart;
     const key = `${metric}:${from}`;
     if (source?.available && !cache.has(key)) cache.set(key, await source.run(from));
-    const people = staff.filter((s) => (t.user_id ? s.user_id === t.user_id : s.role_key === t.role));
+    const people = staff.filter((s) => (t.user_id ? s.user_id === t.user_id : s.role_key === t.role || s.role_keys.includes(String(t.role))));
     for (const p of people) {
       const actual = source?.available ? cache.get(key)!.get(p.user_id) ?? 0 : null;
       const target = Number(t.target);
@@ -932,13 +959,13 @@ export async function staffProfile(ctx: Ctx, userId: string) {
     missing: self || manage ? missingOnProfile(ctx.agency, (key) => (person as unknown as Record<string, unknown>)[key]).map((key) => labels.get(key)?.label ?? key) : [],
     person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId)?.led ?? 0, caseload_backup: loads.get(userId)?.backup ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
     reports: staff.filter((s) => s.supervisor_id === userId && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, title: s.job_title })),
-    credentials: creds,
+    credentials: readableCredentials(ctx, creds),
     enrollments: enrollments.map((e) => ({ ...e, effective_date: dayOf(e.effective_date), end_date: dayOf(e.end_date), recredentialing_due: dayOf(e.recredentialing_due), revalidation_due: dayOf(e.revalidation_due) })),
     screenings: !seesCredentials ? [] : settings.screeningLists.map((list) => { const s = screenings.find((x) => x.list === list); const on = dayOf(s?.checked_on); return { list, last_checked: on, result: s?.result ?? null, due: !on || daysBetween(on, today) >= settings.screeningEveryDays }; }),
     gates: seesCredentials && seesTraining ? { schedule: gateSchedule, sign: gateSign, training: gateTraining } : { schedule: OPEN_GATE, sign: OPEN_GATE, training: OPEN_GATE },
     emergency, checkins: checkins.filter(seeCheckin).map((c) => ({ ...c, date: dayOf(c.date) })),
     supervision: supAssign.map((s) => ({ ...s, start_date: dayOf(s.start_date), end_date: dayOf(s.end_date), as: s.supervisor_id === userId ? 'supervisor' : 'supervisee' })),
-    restrictions: person.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+    restrictions: person.role_kind === 'trainee' ? TRAINEE_RESTRICTIONS : [],
   };
 }
 
@@ -998,15 +1025,16 @@ export async function runWorkforceReminders(): Promise<number> {
     const lead = settings.reminderDays;
     const maxLead = Math.max(...normalizeLeadDays(lead));
     const creds = await query<Record<string, unknown>>(
-      `select c.id, c.name, c.user_id, c.item_owner_id, c.expiry_date, p.supervisor_id from o_staff_credential c left join o_staff_profile p on p.agency_id = c.agency_id and p.user_id = c.user_id and p.deleted_at is null
-        where c.agency_id = $1 and c.deleted_at is null and c.expiry_date is not null and c.expiry_date <= $2`, [agency.id, addDays(today, maxLead)]);
+      `select c.id, c.name, c.type, c.user_id, c.item_owner_id, c.expiry_date, p.supervisor_id, p.display_name as person from o_staff_credential c left join o_staff_profile p on p.agency_id = c.agency_id and p.user_id = c.user_id and p.deleted_at is null
+        where c.agency_id = $1 and c.deleted_at is null and c.expiry_date is not null and c.expiry_date <= $2 and (c.user_id is null or exists (select 1 from membership m where m.agency_id = c.agency_id and m.user_id = c.user_id and m.status <> 'deactivated'))`, [agency.id, addDays(today, maxLead)]);
     for (const c of creds) {
       const expiry = dayOf(c.expiry_date)!;
       const left = daysBetween(today, expiry);
       const step = left < 0 ? 0 : [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
       const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
-      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiration date ${expiry}. Upload the renewal.`, '/workforce/credentials'); sent += 1; }
+      const health = HEALTH_TYPES.includes(String(c.type));
+      for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, health && who !== c.user_id ? `${left < 0 ? 'Expired' : `Expires in ${count(left, 'day')}`}: a health requirement of ${String(c.person ?? 'a staff member')}` : title, `Expiration date ${usDay(expiry)}. Add the renewal.`, '/workforce/credentials'); sent += 1; }
       // One task for its owner per expiry date, from the first warning on (WORK-037).
       const owner = (c.item_owner_id ?? c.user_id) as string | null;
       if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
@@ -1020,24 +1048,24 @@ export async function runWorkforceReminders(): Promise<number> {
       const left = daysBetween(today, due);
       const step = left < 0 ? 0 : [...settings.trainingReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'training', String(a.id), `${due}:${step}`))) continue;
-      await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${count(left, 'day')}: ${String(a.course_title)}`, `Due ${due}.`, '/workforce/training'); sent += 1;
+      await tell(agency.id, String(a.user_id), left < 0 ? `Training overdue: ${String(a.course_title)}` : `Training due in ${count(left, 'day')}: ${String(a.course_title)}`, `Due ${usDay(due)}.`, '/workforce/training'); sent += 1;
       // The supervisor is copied at the last reminder before the due date, and again once it is overdue (WORK-088).
-      if (left >= 0 && step === Math.min(...settings.trainingReminderDays)) await tell(agency.id, a.supervisor_id as string | null, 'Training is almost due for a staff member you supervise', `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix');
-      if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${due}.`, '/workforce/training?tab=matrix'); }
+      if (left >= 0 && step === Math.min(...settings.trainingReminderDays)) await tell(agency.id, a.supervisor_id as string | null, 'Training is almost due for a staff member you supervise', `${String(a.course_title)}, due ${usDay(due)}.`, '/workforce/training?tab=matrix');
+      if (left < 0) { await tell(agency.id, a.supervisor_id as string | null, `Training overdue for a staff member you supervise`, `${String(a.course_title)}, due ${usDay(due)}.`, '/workforce/training?tab=matrix'); }
     }
     // A trainee's placement is ending: the trainee, their supervisors and the agency admins hear at each lead time (WORK-146).
     const ending = await query<{ user_id: string; name: string; ends: string; supervisors: string[] }>(
       `select s.supervisee_id as user_id, u.name, to_char(max(s.end_date), 'YYYY-MM-DD') as ends, array_agg(distinct s.supervisor_id) as supervisors from o_supervision_assignment s
-         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and r.key = 'trainee' join "user" u on u.id = s.supervisee_id
+         join membership m on m.agency_id = s.agency_id and m.user_id = s.supervisee_id and m.status = 'active' join role r on r.id = m.role_id and coalesce(r.based_on, r.key) = 'trainee' join "user" u on u.id = s.supervisee_id
         where s.agency_id = $1 and s.deleted_at is null group by s.supervisee_id, u.name having bool_and(s.end_date is not null) and max(s.end_date) between $2::date and $3::date`,
       [agency.id, today, addDays(today, Math.max(1, ...settings.placementReminderDays))]);
     for (const p of ending) {
       const left = daysBetween(today, p.ends);
       const step = [...settings.placementReminderDays].sort((x, y) => x - y).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'placement', p.user_id, `${p.ends}:${step}`))) continue;
-      const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'agency_admin' and m.status = 'active'`, [agency.id]);
+      const admins = await holdersOf(agency.id, 'agency_admin');
       for (const who of new Set([p.user_id, ...p.supervisors, ...admins.map((a) => a.user_id)])) {
-        await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${p.ends}. Sign-in is turned off after that day unless the placement is extended.`, '/workforce/supervision'); sent += 1;
+        await tell(agency.id, who, `Placement ends in ${count(left, 'day')}: ${p.name}`, `Last day ${usDay(p.ends)}. Sign-in is turned off after that day unless the placement is extended.`, '/supervision'); sent += 1;
       }
     }
     // Hires and role changes made elsewhere (the Access tab, an import) get their training here at the latest (WORK-079).
@@ -1049,7 +1077,7 @@ export async function runWorkforceReminders(): Promise<number> {
       const left = daysBetween(today, k.day);
       const step = [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'contract', k.id, `${k.day}:${step}`))) continue;
-      await tell(agency.id, k.owner_id, `Contract needs a decision in ${count(left, 'day')}: ${k.name}`, `Last day to act ${k.day}.`, `/o/agency_contract/${k.id}`); sent += 1;
+      await tell(agency.id, k.owner_id, `Contract needs a decision in ${count(left, 'day')}: ${k.name}`, `Last day to act ${usDay(k.day)}.`, `/o/agency_contract/${k.id}`); sent += 1;
     }
     if (getObject('task')) {
       const follow = await query<Record<string, unknown>>(`select e.id, e.number, e.owner_id, e.created_by, e.follow_up_date, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null and e.follow_up_date is not null and e.follow_up_date <= $2 and e.status in ('not_started', 'submitted', 'in_process')`, [agency.id, addDays(today, 3)]);
@@ -1089,6 +1117,6 @@ export async function changeSettings(ctx: Ctx, body: Partial<WorkforceSettings> 
   }
   await saveWorkforceSettings(ctx.agency.id, { ...patch, confirmations });
   if (patch.requiredByType) invalidateAgencySetup(ctx.agency.id);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${Object.keys(patch).join(', ')}` });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'workforce.settings_changed', object: 'staff_profile', recordId: null, recordLabel: 'Staff settings', summary: confirm ? `Confirmed ${CONFIRMABLE[confirm.key]}` : `Changed ${settingWords(Object.keys(patch))}` });
   return { ok: true };
 }

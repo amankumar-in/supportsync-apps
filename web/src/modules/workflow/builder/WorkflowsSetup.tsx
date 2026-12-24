@@ -8,14 +8,16 @@ import { count } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
+import { useOrigin } from '../../../platform/origin';
 import { Icon } from '../../../ui/Icon';
 import { Count, Facts, Head, MoreActions, Nothing, Page, Section, Status } from '../../../ui/Page';
 import { Ask } from '../../programs/Ask';
 import { useWords } from '../shared/words';
 import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
 import { exportWorkflow, readWorkflowFile, unconfirmCopy, type ImportFile } from './files';
-import { errorText, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
+import { errorText, sameStart, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
 import { WorkflowSettings } from './Settings';
+import { AskAdmin } from '../../../platform/denied';
 
 const DefinitionEditor = lazy(() => import('./DefinitionEditor').then((m) => ({ default: m.DefinitionEditor })));
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -92,8 +94,13 @@ function Library() {
 }
 
 function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType<typeof useDefinitions>; onNew: (n: NewWorkflow) => void }) {
+  const origin = useOrigin<DefinitionRow>('workflows', (r) => r.name);
   const refresh = useRefreshWorkflows(); const words = useWords(); const { message, modal } = App.useApp(); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const gone = rows.filter((d) => d.status === 'archived').length; const term = search.trim().toLowerCase();
   const patch = useMutation({ mutationFn: ({ row, json }: { row: DefinitionRow; json: Record<string, unknown>; done: string }) => api(`/api/workflow/definitions/${row.id}`, { method: 'PATCH', json }), onSuccess: (_, v) => { message.success(v.done); return refresh(); }, onError: (e) => { message.error(errorText(e)); } });
+  const auto = (row: DefinitionRow, on: boolean) => {
+    const run = () => patch.mutateAsync({ row, json: { autoStart: on }, done: on ? 'Starts automatically for new records' : 'No longer starts by itself' }); const twice = on && row.published_version ? sameStart(rows, row) : null;
+    if (twice) modal.confirm({ title: `Start “${row.name}” automatically?`, content: twice, okText: 'Start automatically', onOk: run }); else void run().catch(() => undefined);
+  };
   const save = async (row: DefinitionRow) => { try { const d = await api<Detail>(`/api/workflow/definitions/${row.id}`); const from = d.draft ?? d.published; if (!from) throw new Error('This workflow has no steps.'); exportWorkflow(row, from.version, from.body, Boolean(d.draft)); } catch (e) { message.error(errorText(e)); } };
   const archive = (row: DefinitionRow) => modal.confirm({ title: `Archive “${row.name}”?`, content: `No new cases start with it.${row.running ? ` ${count(row.running, 'active case')} ${row.running === 1 ? 'goes' : 'go'} on.` : ''}`, okText: 'Archive workflow', onOk: () => patch.mutateAsync({ row, json: { status: 'archived' }, done: 'Workflow archived' }) });
   if (query.isLoading) return <Skeleton active />;
@@ -107,8 +114,9 @@ function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType
         { title: 'Program', key: 'program', render: (_, r) => r.program_name ?? 'All' },
         { title: 'Health plan', key: 'plan', render: (_, r) => r.payer_name ?? 'All' },
         { title: 'Status', key: 'status', render: (_, r) => (r.status === 'archived' ? <Status tone="none">Archived</Status> : <>{r.published_version ? <Status tone="good">In use</Status> : null}{r.draft_version ? <>{r.published_version ? ' ' : ''}<Status tone="info">Draft</Status></> : null}{!r.published_version && !r.draft_version ? <Status tone="none">Empty</Status> : null}</>) },
+        ...origin,
         { title: 'Active cases', key: 'running', align: 'right', render: (_, r) => r.running },
-        { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts automatically`} onChange={(on) => patch.mutate({ row: r, json: { autoStart: on }, done: on ? 'Starts automatically for new records' : 'No longer starts automatically' })} /> },
+        { title: 'Starts automatically', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts by itself`} onChange={(on) => auto(r, on)} /> },
         { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [
           { key: 'copy', label: 'Copy', onClick: () => onNew({ mode: 'copy', source: r }) }, { key: 'export', label: 'Export', onClick: () => void save(r) }, { type: 'divider' },
           r.status === 'archived' ? { key: 'restore', label: 'Restore', onClick: () => patch.mutate({ row: r, json: { status: 'active' }, done: 'Workflow restored' }) } : { key: 'archive', label: 'Archive', onClick: () => archive(r) },
@@ -137,6 +145,6 @@ function Home() {
 
 export function WorkflowsSetup() {
   const { can } = useMeta();
-  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page"><AskAdmin /></Nothing></Page>;
   return <Suspense fallback={<Page><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
 }

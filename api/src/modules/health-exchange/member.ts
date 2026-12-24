@@ -1,5 +1,8 @@
 // The member's own side: download the record, connect and disconnect apps, and give someone a one-time code that opens a
 // summary. Precedent: MyChart (Download my record, Linked Apps, Share Everywhere).
+import type { Scope } from '../portal/access.js';
+import { servicesIn, type Service } from './smart.js';
+import { agencyHas } from '../platform-console/entitlements.js';
 import { writeDisclosure } from '../compliance/disclosures.js';
 import { randomInt } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -49,15 +52,20 @@ export async function disconnectApp(view: View, id: string) {
 
 // ---------- Allowing an app ----------
 
+/** The part of the member website each service belongs to. */
+export const SCOPE_OF_SERVICE: Record<Service, Scope> = { forms: 'todos', appointments: 'appointments', messages: 'messages', visits: 'appointments', documents: 'documents' };
+const wantedServices = (view: View, asked: string): Service[] => (agencyHas(view.agency, 'portal.interfaces') ? servicesIn(asked) : []);
 /** The page an app sends a member to: who asks, for what, and whose records this person may choose. */
 export async function memberConsentPage(view: View, grantId: string) {
   const { grant, app } = await openGrant(grantId); if (app.kind !== 'member' || app.agency_id !== view.agency.id) throw notFound('Sign-in request'); if (!resolveExchange(view.agency.settings).member_apps) throw new HttpError(403, 'not_available', 'Connecting apps is turned off. Call your care team.');
-  return { app: app.name, agency: view.agency.name, resources: resourcesIn(grant.asked), keeps_access: /\boffline_access\b/.test(grant.asked), people: view.people.filter((p) => p.scopes.includes(scope)).map((p) => ({ id: p.member_id, name: p.name, self: p.self })) };
+  return { app: app.name, agency: view.agency.name, resources: [...resourcesIn(grant.asked), ...wantedServices(view, grant.asked)], keeps_access: /\boffline_access\b/.test(grant.asked), people: view.people.filter((p) => (resourcesIn(grant.asked).length > 0 && p.scopes.includes(scope)) || wantedServices(view, grant.asked).some((x) => p.scopes.includes(SCOPE_OF_SERVICE[x]))).map((p) => ({ id: p.member_id, name: p.name, self: p.self })) };
 }
 export async function answerMember(view: View, grantId: string, input: { allow: boolean; resources: string[] }) {
   const { grant, app } = await openGrant(grantId); if (app.kind !== 'member' || app.agency_id !== view.agency.id || view.preview || !view.account || !view.user) throw notFound('Sign-in request'); if (!input.allow) return { redirect: await deny(grant) };
-  if (!resolveExchange(view.agency.settings).member_apps) throw new HttpError(403, 'not_available', 'Connecting apps is turned off. Call your care team.'); await assertAllowed(view, { scope }, 'health record');
-  const scopes = grant.asked.split(' ').filter((s) => !s.includes('/') || s === 'launch/patient' || input.resources.includes(s.replace(/^\w+\//, '').replace(/\.rs$/, ''))); if (!resourcesIn(scopes.join(' ')).length) throw badRequest('Choose at least one kind of information.');
+  if (!resolveExchange(view.agency.settings).member_apps) throw new HttpError(403, 'not_available', 'Connecting apps is turned off. Call your care team.'); const services = wantedServices(view, grant.asked).filter((x) => input.resources.includes(x));
+  // What this person may not see themselves, they cannot give to an app.
+  if (resourcesIn(grant.asked).some((r) => input.resources.includes(r))) await assertAllowed(view, { scope }, 'health record'); for (const x of services) await assertAllowed(view, { scope: SCOPE_OF_SERVICE[x] }, x);
+  const scopes = grant.asked.split(' ').filter((s) => !s.includes('/') || s === 'launch/patient' || (s.startsWith('member/') ? services.some((x) => s === `member/${x}`) : input.resources.includes(s.replace(/^\w+\//, '').replace(/\.rs$/, '')))); if (!resourcesIn(scopes.join(' ')).length && !services.length) throw badRequest('Choose at least one kind of information.');
   const redirect = await approve(grant, { userId: view.user.id, accountId: view.account.id, memberId: view.member.id, scopes }); await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'app_connected', detail: { app: app.name } });
   await audit({ agencyId: view.agency.id, userId: null, userName: view.actorName, action: 'share', object: 'member', recordId: view.member.id, summary: `App connected to the health record by ${view.self ? 'the member' : 'a helper'}: ${app.name}` }); return { redirect };
 }

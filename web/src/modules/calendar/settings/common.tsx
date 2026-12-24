@@ -1,7 +1,8 @@
 // Building blocks shared by the calendar settings and working hours screens.
+import { Stopped } from '../../../platform/Stopped';
 import { CheckCircleFilled, CloseCircleFilled, LoadingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Empty, Input, InputNumber, Result, Skeleton, Switch } from 'antd';
+import { App, Empty, Input, InputNumber, Skeleton, Switch } from 'antd';
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
@@ -142,7 +143,7 @@ export function SaveOnBlurNumber({ value, onSave, id, min, max, suffix, disabled
 
 export function Loading() { return <div className="cals-section cals-section-pad"><Skeleton active paragraph={{ rows: 5 }} className="ss-gap-top" /></div>; }
 export function Failed({ error, retry }: { error: unknown; retry?: () => void }) {
-  return <div className="cals-section"><Result status="warning" title="Could not load this page" subTitle={errorText(error)} extra={retry && <Button onClick={retry}>Retry</Button>} /></div>;
+  return <div className="cals-section"><Stopped error={error} onRetry={retry} /></div>;
 }
 export function Nothing({ text, children }: { text: ReactNode; children?: ReactNode }) {
   return <div className="cals-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text}>{children}</Empty></div>;

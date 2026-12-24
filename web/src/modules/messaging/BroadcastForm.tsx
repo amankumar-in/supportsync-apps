@@ -59,7 +59,7 @@ export function BroadcastForm({ picked, group, campaign, onClose, onStarted }: {
         <Section title={report.total > report.sample.length ? `First ${report.sample.length} of ${report.total}` : 'Recipients'}>
           <DataTable opens={null} rowKey="personId" pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={report.sample} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No recipients match these filters' }} columns={[
             { title: 'Recipient', dataIndex: 'name', render: (v: string, r) => <><strong>{v}</strong><div className="msg-quiet">{r.address ?? 'Nothing on file'}</div></> }, { title: 'Result', dataIndex: 'outcome', render: (v: string) => <Status tone={v === 'send' ? 'good' : v === 'hold' ? 'info' : 'warn'}>{v === 'send' ? 'Will receive' : v === 'hold' ? 'Later' : 'Skipped'}</Status> },
-            { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{r.outcome === 'skip' ? r.reasons.join(' ') : <>{r.subject && <b>{r.subject}. </b>}{words(r.body)}</>}</div> },
+            { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{r.outcome === 'skip' ? r.reasons[0] : <>{r.subject && <b>{r.subject}. </b>}{words(r.body)}</>}</div> },
           ]} />
         </Section>
       </>}

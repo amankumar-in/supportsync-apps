@@ -81,7 +81,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
          left join lateral (select count(*)::int as caseload, count(*) filter (where e.acuity in ('high', 'urgent'))::int as high_acuity, count(*) filter (where e.stage = 'enrolled')::int as enrolled, count(*) filter (where ${noContactSql('e', '$5::date')})::int as no_contact,
                                    (sum(${contactsSql('e', '$5::date', '$4::date')}) filter (where e.stage = 'enrolled'))::int as contacts
                               ${open} and e.care_manager_id = m.user_id) c on true
-        where m.agency_id = $1 and m.status = 'active' and r.key in ('care_manager','clinician','trainee','supervisor') and ($2::uuid is null or m.team_id = $2::uuid)`, monthStart),
+        where m.agency_id = $1 and m.status = 'active' and coalesce(r.based_on, r.key) in ('care_manager','clinician','trainee','supervisor') and ($2::uuid is null or m.team_id = $2::uuid)`, monthStart),
     // A deadline is met when the step was finished by its date, and missed when it was not. Those of this month so far, beside what is due next and what is overdue now.
     ask<{ label: string | null; confirmed: boolean; at_risk: number; due: number; overdue: number; met: number; missed: number }>(
       `select * from (select s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,

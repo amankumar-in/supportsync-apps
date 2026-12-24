@@ -2,6 +2,7 @@
 // messages (the outbox) for members and outside guests. Nothing is delivered here; another
 // module sends what is queued. Member messages respect each member's contact permissions and
 // quiet hours and carry the minimum necessary (no diagnosis, program or note content).
+import { guestRefused } from '../portal/visibility.js';
 import { openTags } from '../../db/scope.js';
 import { discreetFor } from '../messaging/discreet.js';
 import { appointmentLink, bookerMail, dayCard, intoCalendar, videoLink, withoutLink } from './appointment-mail.js';
@@ -14,6 +15,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveSms } from '../messaging/rules.js';
+import { isOurPage } from '../portal/links.js';
 import { aboutPerson, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings, titleInEmail } from './access.js';
 import type { EventRow } from './events.js';
 import { REPLY, shortWords, tellsDetails, wordsFor } from './member-words.js';
@@ -83,6 +85,11 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
     ...staff.map((s) => ({ email: s.email, name: s.name, outside: false, a: attendees.find((x) => x.user_id === s.id)! })),
     ...attendees.filter((a) => a.type === 'guest' && a.email).map((a) => ({ email: a.email!, name: a.name ?? a.email!, outside: true, a })),
   ];
+  // A helper on file is invited only when the one visibility check lets them hear of it (PORT-057); whoever invited them reads why not.
+  if (what !== 'cancelled') for (const p of people.filter((x) => x.outside)) {
+    const why = await guestRefused(agency.id, [...new Set([row.member_id, ...(row.member_ids ?? [])].filter((x): x is string => Boolean(x)))], p.email, (row.episode_id as string | null | undefined) ?? null); if (!why) continue;
+    people.splice(people.indexOf(p), 1); await notifyUsers(agency.id, [actor.id], { title: 'One guest was not invited', body: why, link: eventLink(row, agency.timezone) });
+  }
   if (!people.length) return 0;
   const tz = row.time_zone || agency.timezone;
   // A time kept in another zone than the agency's is said with the zone's name.
@@ -248,7 +255,7 @@ const TITLES: Record<MemberMessagePurpose, { en: string; es: string }> = { remin
   slot_offer: { en: 'An earlier time is available', es: 'Hay un horario disponible' }, slot_filled: { en: 'That time has been taken', es: 'Ese horario ya fue tomado' }, request_accepted: { en: 'Your appointment is booked', es: 'Su cita está programada' }, request_proposed: { en: 'Does this time work for you?', es: '¿Le funciona esta hora?' }, request_declined: { en: 'About your appointment request', es: 'Sobre su solicitud de cita' }, feedback: { en: 'How was your visit?', es: '¿Cómo estuvo su visita?' } };
 /** The email to a member: the words of the template, with the day and time drawn above the first button when the words tell them (`tells`), and a way to put it into the member's calendar. */
 async function memberMail(agency: AgencyRow, row: EventRow, purpose: MemberMessagePurpose, words: string, lang: 'en' | 'es', tells: boolean, start: Date, whenLine: string): Promise<Mail> {
-  const mail = mailOf(words, (url) => url.startsWith(`${publicBaseUrl()}/`)); const blocks = [...mail.blocks]; const zone = (row.time_zone as string | null) || agency.timezone;
+  const mail = mailOf(words, isOurPage); const blocks = [...mail.blocks]; const zone = (row.time_zone as string | null) || agency.timezone;
   if (tells && purpose !== 'request_declined' && purpose !== 'feedback' && purpose !== 'slot_filled') {
     const first = blocks.findIndex((b) => b.kind === 'button'); const last = blocks.findLastIndex((b) => b.kind === 'button');
     const calendar = ['reminder', 'confirm', 'created', 'changed', 'request_accepted'].includes(purpose) && !row.all_day ? [intoCalendar(row, lang === 'es' ? 'Cita' : 'Appointment', start)] : [];
@@ -263,8 +270,8 @@ interface MessageTemplateRow { id: string; language: string | null; variant_of_i
 
 /** Tells the member what became of a booking, a change or a request. Reminders, offers and surveys are ours to start, so the limits hold them. */
 const ANSWERS: MemberMessagePurpose[] = ['created', 'changed', 'cancelled', 'slot_filled', 'request_accepted', 'request_proposed', 'request_declined'];
-const TELL: Record<MemberMessagePurpose, string> = { reminder: 'an appointment is coming up', confirm: 'an appointment needs their answer', created: 'a new appointment', changed: 'an appointment changed', cancelled: 'an appointment was canceled', slot_offer: 'an earlier time is open', slot_filled: 'the open time is taken',
-  request_accepted: 'their appointment request was accepted', request_proposed: 'another time was proposed for their request', request_declined: 'their appointment request was declined', feedback: 'a survey' };
+const TELL: Record<MemberMessagePurpose, string> = { reminder: 'an upcoming appointment', confirm: 'confirming an appointment', created: 'a new appointment', changed: 'a changed appointment', cancelled: 'a canceled appointment', slot_offer: 'an earlier appointment time', slot_filled: 'an appointment time that is now taken',
+  request_accepted: 'their accepted appointment request', request_proposed: 'a new time for their appointment request', request_declined: 'their declined appointment request', feedback: 'a survey' };
 /** Writes and queues one message to a member about an appointment, if they allow it. */
 export async function messageMember(agency: AgencyRow, row: EventRow, memberId: string, purpose: MemberMessagePurpose, options: MemberMessageOptions = {}): Promise<MemberMessageResult> {
   const made = await composeMemberMessage(agency, row, memberId, purpose, options);

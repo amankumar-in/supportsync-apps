@@ -28,6 +28,23 @@ export function registerNotificationEvent(event: Omit<NotificationEvent, 'defaul
 }
 export const notificationEvents = () => [...catalog.values()];
 
+/** One line of a summary: what happened, in words to the reader. The labels of the settings page say when to be told and do not read as news. */
+const SUMMARY: Record<string, [one: string, many: string]> = {
+  'visit.safety_overdue': ['colleague has not checked out from a visit', 'colleagues have not checked out from visits'], 'calendar.reminder': ['calendar reminder', 'calendar reminders'], 'calendar.arrival': ['member arrived to see you', 'members arrived to see you'],
+  'calendar.booking': ['online booking was made or changed', 'online bookings were made or changed'], 'calendar.change': ['change to your events', 'changes to your events'], 'calendar.outside': ['problem with your outside calendar', 'problems with your outside calendar'],
+  'eligibility.change': ['coverage change for your members', 'coverage changes for your members'], 'task.assigned': ['new task for you', 'new tasks for you'], 'task.mention': ['mention of you on a task', 'mentions of you on tasks'], 'task.comment': ['new comment on your tasks', 'new comments on your tasks'],
+  'task.reminder': ['task reminder', 'task reminders'], 'task.completed': ['task you follow was completed', 'tasks you follow were completed'], 'task.unblocked': ['task you were waiting on was completed', 'tasks you were waiting on were completed'], 'task.escalated': ['overdue task of a colleague you cover', 'overdue tasks of colleagues you cover'],
+  'integration.trouble': ['connection to another system stopped working', 'connections to other systems stopped working'], 'message.assigned': ['conversation assigned to you', 'conversations assigned to you'], 'message.reply': ['reply in your conversations', 'replies in your conversations'], 'message.mention': ['mention of you in a note', 'mentions of you in notes'],
+  'message.sla': ['reply is due or overdue', 'replies are due or overdue'], 'message.escalated': ['member of your team is waiting too long for a reply', 'members of your team are waiting too long for a reply'], 'message.failed': ['message of yours didn’t go through', 'messages of yours didn’t go through'], 'message.optout': ['person opted out of texts', 'people opted out of texts'],
+  'message.urgent': ['urgent conversation', 'urgent conversations'], 'message.unsnoozed': ['snoozed conversation is back', 'snoozed conversations are back'], 'template.waiting': ['message template to approve', 'message templates to approve'], 'template.decided': ['answer on your message template', 'answers on your message templates'],
+  'chat.direct': ['direct message', 'direct messages'], 'chat.mention': ['mention of you in staff chat', 'mentions of you in staff chat'], 'chat.reply': ['reply in your chat threads', 'replies in your chat threads'], 'broadcast.finished': ['broadcast of yours finished', 'broadcasts of yours finished'],
+  'approval.waiting': ['approval waiting for you', 'approvals waiting for you'], 'approval.decided': ['answer to your approval request', 'answers to your approval requests'], 'automation.notice': ['notice from an automation', 'notices from automations'], 'automation.failed': ['automation failed or was stopped', 'automations failed or were stopped'],
+  'visit.draft': ['visit note draft to finish', 'visit note drafts to finish'], 'record.reply': ['reply to your note', 'replies to your notes'], 'record.mention': ['mention of you in a note', 'mentions of you in notes'], 'import.finished': ['import of yours finished', 'imports of yours finished'], 'visit.waiting': ['time someone waited for your video visit', 'times someone waited for your video visits'],
+  general: ['other notification', 'other notifications'],
+};
+export const summaryWords = (event: string, n: number, label: string): string => SUMMARY[event]?.[n === 1 ? 0 : 1] ?? label;
+export const summaryLine = (event: string, n: number, label: string): string => (SUMMARY[event] ? `${n} ${summaryWords(event, n, label)}` : `${label} (${n})`);
+
 registerNotificationEvent({ key: 'message.assigned', group: 'Conversations', label: 'A conversation is assigned to me', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.reply', group: 'Conversations', label: 'Someone replies in my conversation', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.mention', group: 'Conversations', label: 'Someone mentions me in a note', defaults: { email: 'daily', push: true } });
@@ -37,6 +54,7 @@ registerNotificationEvent({ key: 'message.failed', group: 'Conversations', label
 registerNotificationEvent({ key: 'message.optout', group: 'Conversations', label: 'Someone on my caseload opted out of texts', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.urgent', group: 'Conversations', label: 'A conversation of mine is marked urgent', defaults: { push: true } });
 registerNotificationEvent({ key: 'message.unsnoozed', group: 'Conversations', label: 'A snoozed conversation comes back' });
+registerNotificationEvent({ key: 'message.connection', group: 'Conversations', label: 'Texting, email or a mailbox loses its connection', defaults: { email: 'instant', push: true } });
 registerNotificationEvent({ key: 'template.waiting', group: 'Message templates', label: 'Wording awaiting my approval' });
 registerNotificationEvent({ key: 'template.decided', group: 'Message templates', label: 'My wording is approved or returned' });
 registerNotificationEvent({ key: 'chat.direct', group: 'Staff chat', label: 'Someone sends me a direct message', defaults: { push: true } });
@@ -54,6 +72,8 @@ export interface NotifyInput {
   urgent?: boolean;
   /** Who did it, for the filter by person. Left out, it is the person whose request this is. */
   actorId?: string | null;
+  /** The title and the text hold counts and numbers only, so the email may repeat them. Never set it when either can name a person or a health detail. */
+  countsOnly?: boolean;
 }
 export interface NotifyResult { inApp: boolean; email: EmailPref; push: boolean; text: boolean; id: string | null }
 
@@ -91,7 +111,10 @@ export async function notify(agencyId: string, userId: string | null | undefined
       id = rows[0]?.id ?? null;
     }
     if (pref.email === 'instant' && !dnd) {
-      await queueStaffEmail(agencyId, userId, member[0].email, `New notification from ${member[0].agency}`, mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
+      // Words that only count, such as the end of an import, may stand in the email. Everything else may name a person, so it is left out.
+      await queueStaffEmail(agencyId, userId, member[0].email, input.countsOnly ? input.title : `${member[0].agency}: you have a new notification`, input.countsOnly
+        ? mailIn('en', input.title, input.body, button('Open', `${appUrl()}${input.link ?? '/notifications'}`), { kind: 'link', before: '', label: 'Choose which emails you get', url: `${appUrl()}/notifications` })
+        : mailIn('en', 'You have a new notification', `There is something new for you at ${member[0].agency}.`, button('View notification', `${appUrl()}${input.link ?? '/notifications'}`), privately()), 'notification');
       if (id) await query(`update notification set emailed_at = $2 where id = $1`, [id, at]);
     }
     let pushed = false;
@@ -148,15 +171,13 @@ export async function sendDigests(): Promise<number> {
     const lastDay = row.digest_sent_at ? new Date(row.digest_sent_at) : new Date(at.getTime() - 7 * 86400_000); const lastHour = row.hourly_sent_at ? new Date(row.hourly_sent_at) : new Date(at.getTime() - 3600_000);
     const news = await query<{ event: string; created_at: Date }>(`select coalesce(event, 'general') as event, created_at from notification where agency_id = $1 and user_id = $2 and read_at is null and archived_at is null and created_at > $3`, [row.agency_id, row.user_id, new Date(Math.min(lastDay.getTime(), lastHour.getTime()))]);
     const count = (key: string, period: string) => news.filter((n) => (n.event === key || (key === 'general' && !catalog.has(n.event))) && new Date(n.created_at) > (period === 'hourly' ? lastHour : lastDay)).length;
-    const lines = byEmail.map((e) => ({ group: e.group, count: count(e.key, prefFor(own, e.key).email) })).filter((l) => l.count > 0);
+    const lines = byEmail.map((e) => ({ key: e.key, label: e.label, count: count(e.key, prefFor(own, e.key).email) })).filter((l) => l.count > 0);
     const texts = byText.some((e) => count(e.key, prefFor(own, e.key).text) > 0);
     if (hourly && (lines.length || texts)) await query(`insert into msg_user_setting (agency_id, user_id, hourly_sent_at, updated_at) values ($1,$2,$3,$3) on conflict (agency_id, user_id) do update set hourly_sent_at = excluded.hourly_sent_at`, [row.agency_id, row.user_id, at]);
     if (texts && await textStaff(row.agency_id, row.user_id, row.notify!.phone, row.agency)) sent += 1;
     if (!lines.length) return;
-    // By area, as the settings group them: which of thirty kinds it was stands in the list that the button opens.
-    const areas = new Map<string, number>(); for (const l of lines) areas.set(l.group, (areas.get(l.group) ?? 0) + l.count);
     await queueStaffEmail(row.agency_id, row.user_id, row.email, `Your summary from ${row.agency}`,
-      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: [...areas].sort(([a], [b]) => Number(a === 'Everything else') - Number(b === 'Everything else')).map(([text, n]) => ({ side: String(n), text })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
+      mailIn('en', 'Your summary', `Here is what is waiting for you at ${row.agency}.`, { kind: 'list', items: lines.map((l) => ({ side: String(l.count), text: summaryWords(l.key, l.count, l.label) })) }, button('Open your notifications', `${appUrl()}/notifications`), privately()), 'digest');
     sent += 1;
   });
   return sent;

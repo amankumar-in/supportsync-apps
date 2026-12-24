@@ -5,7 +5,7 @@ import { App, Button, Dropdown, Form, Input } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { UserInput } from '../../platform/FieldInput';
+import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
@@ -17,7 +17,7 @@ type Which = 'guest' | 'staff' | 'interpreter' | 'passcode';
 /** Sends the member their link, and says what became of it: sent, held until contact hours, or why it may not go. */
 function useSendLink({ v, refresh, run }: Pick<Tools, 'v' | 'refresh' | 'run'>, onMissed?: (list: Array<{ name: string; reasons: string[] }>) => void) {
   const { message } = App.useApp();
-  return async (channel: 'sms' | 'email') => { const r = await run(() => sendInvite(v.id, channel)); if (!r) return; refresh(); if (r.missed) { onMissed?.(r.missed); void (r.sent ? message.success : message.warning)(`Sent to ${r.reached} of ${r.of} members`); } else if (r.heldUntil) void message.info(`Sends ${formatDateTime(r.heldUntil)}. ${r.reasons.join(' ')}`); else if (r.sent) void message.success(channel === 'sms' ? 'Text sent' : 'Email sent'); else void message.warning(r.reasons.join(' ') || 'The link was not sent.'); };
+  return async (channel: 'sms' | 'email') => { const r = await run(() => sendInvite(v.id, channel)); if (!r) return; refresh(); if (r.missed) { onMissed?.(r.missed); void (r.sent ? message.success : message.warning)(`Sent to ${r.reached} of ${r.of} members`); } else if (r.heldUntil) void message.info(`Sends ${formatDateTime(r.heldUntil)}. ${r.reasons[0] ?? ''}`); else if (r.sent) void message.success(channel === 'sms' ? 'Text sent' : 'Email sent'); else void message.warning(r.reasons[0] ?? 'The link was not sent.'); };
 }
 /** For the prompt about a member who is late. */
 export function SendLinkAgain(p: Pick<Tools, 'v' | 'refresh' | 'run' | 'busy'>) {
@@ -40,10 +40,10 @@ export function Invite({ v, refresh, run, busy, onLocked }: Tools & { onLocked?:
       <div className="vv-link"><Input readOnly value={v.join.url} aria-label="Member link" onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => copy(v.join.url)}>Copy</Button></div>
       <p className="vv-quiet">Valid from {formatDateTime(v.join.window.opensAt)} to {formatDateTime(v.join.window.closesAt)}{v.hasPasscode ? '. A passcode is set.' : ''}{v.locked ? ' The visit is locked: no one else can enter.' : ''}</p>
       {v.can.host && <div className="vv-row">{(v.member || v.group) && <Button icon={<Icon name="chat" />} disabled={busy} onClick={() => void send('sms')}>{v.group ? 'Text everyone' : 'Text link'}</Button>}{(v.member || v.group) && <Button icon={<Icon name="mail" />} disabled={busy} onClick={() => void send('email')}>{v.group ? 'Email everyone' : 'Email link'}</Button>}<Dropdown trigger={['click']} menu={{ items: more }}><Button icon={<Icon name="more" />} aria-label="Other invitations" /></Dropdown></div>}
-      {missed.length > 0 && <div className="vv-stack"><b>Link not sent to</b><ul className="vv-plain">{missed.map((m) => <li key={m.name}><b>{m.name}</b><small>{m.reasons.join(' ')}</small></li>)}</ul></div>}
+      {missed.length > 0 && <div className="vv-stack"><b>Link not sent to</b><ul className="vv-plain">{missed.map((m) => <li key={m.name}><b>{m.name}</b><small>{m.reasons[0]}</small></li>)}</ul></div>}
       {link && <div className="vv-stack"><b>Link for {link.role.toLowerCase()}</b><div className="vv-link"><Input readOnly value={link.url} aria-label={`Link for ${link.role}`} onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => copy(link.url)}>Copy</Button></div><p className="vv-quiet">Single use, expires in 24 hours</p></div>}
       {v.observers.length > 0 && <ul className="vv-plain">{v.observers.map((o) => <li key={o.user_id}><b>{o.name}</b> {o.agreed ? 'may observe, the member agreed' : 'observes after the member agrees'}</li>)}</ul>}
-      {ask === 'guest' && <Ask title="Invite guest" ok="Create link" onClose={() => setAsk(null)} onOk={async (x: { role?: string }) => { setLink(await makeGuestLink(v.id, x.role!)); refresh(); }}><p>Single use, expires in 24 hours. Guests can’t see the record.</p><Form.Item name="role" label="Role" rules={needed('Role')}><Choose label="Role" options={['Interpreter', 'Family member', 'Caregiver', 'Other provider', 'Supporter'].map((x) => ({ value: x, label: x }))} /></Form.Item></Ask>}
+      {ask === 'guest' && <Ask title="Invite guest" ok="Create link" onClose={() => setAsk(null)} onOk={async (x: { role?: string; helper?: string }) => { setLink(await makeGuestLink(v.id, x.role!, x.helper)); refresh(); }}><p>Single use, expires in 24 hours. Guests can’t see the record.</p><Form.Item name="role" label="Role" rules={needed('Role')}><Choose label="Role" options={['Interpreter', 'Family member', 'Caregiver', 'Other provider', 'Supporter'].map((x) => ({ value: x, label: x }))} /></Form.Item>{v.member?.id && <Form.Item name="helper" label="Helper on file"><LookupInput object="member_contact" filters={[{ field: 'member_id', op: 'eq', value: v.member.id }]} placeholder="Not on file" /></Form.Item>}</Ask>}
       {ask === 'staff' && (
         <Ask title="Invite colleague" ok="Send invitation" start={{ purpose: 'care' }} onClose={() => setAsk(null)} onOk={async (x: { user?: string; purpose?: 'care' | 'observe' }) => { const r = await inviteStaff(v.id, x.user!, x.purpose!); refresh(); void message.success(`${r.invited} was told`); }}>
           <Form.Item name="user" label="Colleague" rules={needed('Colleague')}><UserInput /></Form.Item>

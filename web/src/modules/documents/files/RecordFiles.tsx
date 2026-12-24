@@ -1,6 +1,7 @@
 // The files of one record (a member, a referral, a case): the same browser as the Documents workspace, scoped to it, with
 // the folders of its chart (a view by category, not copies). On a member it also shows the documents the agency requires.
 import { useQuery } from '@tanstack/react-query';
+import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { formatDate } from '../../../lib/format';
@@ -9,6 +10,7 @@ import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
 import { act } from '../api';
+import { AskMember } from './AskMember';
 import { Browser } from './Browser';
 import { documentsKey, useChecklist } from './data';
 import { UploadProvider } from './uploads';
@@ -21,8 +23,10 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
   const record = { object, id, label };
   const checklist = useChecklist(record);
   const chart = useQuery({ queryKey: [...documentsKey, 'chart', object, id], queryFn: () => act<Chart>('list_record_folders', { object, record_id: id }), enabled: CHARTED.includes(object) && can('document.view') });
+  const [asking, setAsking] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   if (!can('document.view')) return <Nothing title="Your role can’t open documents" />;
+  const mayAsk = object === 'member' && can('document.create');
   const open = chart.data?.folders.find((f) => f.name === folder);
   const wanted = checklist.data?.filter((c) => c.state !== 'present') ?? [];
   return (
@@ -34,6 +38,7 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
               <li key={item.id}>
                 <Icon name={item.state === 'present' ? 'ok' : 'warning'} className={item.state === 'present' ? 'dx-ok' : item.state === 'expiring' ? 'dx-warn' : 'dx-bad'} />
                 <span><b>{item.label}</b>{item.help ? <small> {item.help}</small> : null}</span>
+                {mayAsk && item.state !== 'present' && <Button size="small" onClick={() => setAsking(item.label)}>Request</Button>}
                 <Status tone={item.state === 'present' ? 'good' : item.state === 'expiring' ? 'warn' : 'bad'}>{item.state === 'present' ? 'On file' : item.state === 'expiring' ? `Expires ${formatDate(item.document?.expires_on)}` : item.state === 'expired' ? `Expired ${formatDate(item.document?.expires_on)}` : 'Missing'}</Status>
               </li>
             ))}
@@ -46,7 +51,8 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
           {chart.data!.folders.map((f) => <button key={f.name} type="button" aria-pressed={folder === f.name} onClick={() => setFolder(f.name)}><Icon name="documents" />{f.name} <small>{f.count}</small></button>)}
         </div>
       )}
-      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} />
+      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} toolbarExtra={mayAsk ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
+      {asking !== null && <AskMember member={id} wanted={asking || undefined} onClose={() => setAsking(null)} />}
     </UploadProvider>
   );
 }

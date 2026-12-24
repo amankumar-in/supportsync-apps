@@ -1,5 +1,5 @@
 // Assistant catalog: security administration routes (/api/admin).
-import { card, route, skip } from '../catalog.js';
+import { actionCard, card, route, skip } from '../catalog.js';
 
 route('GET /api/admin/security', 'get_security_policy', 'Get the security policy', 'read', 'Returns the sign-in and password policy and each person\'s sign-in status.');
 route('PUT /api/admin/security', 'update_security_policy', 'Change the security policy', 'final', 'Changes password, idle time, two-step, lockout and access hour rules for everyone. Needs the permission to customize setup.', { fields: { idleMinutes: 'minutes before sign-out', maxHours: 'longest session in hours', requireTwoStep: 'who must use two-step verification', accessHours: 'allowed days and hours' } });
@@ -13,3 +13,4 @@ skip('by_itself', 'POST /api/security/signing/check');
 skip('by_itself', 'GET /api/security/signing/passkey');
 route('GET /api/admin/users/:id/devices', 'list_staff_devices', 'List devices of a staff member', 'read', 'The devices a colleague signed in on in the last 90 days, with place and last use. id: their user id (find_staff).');
 card('POST /api/admin/users/:id/devices/:device/remove', 'remove_staff_device', 'Remove a device of a staff member', 'Ends the sign-ins on one device of a colleague, and what it keeps for offline work can no longer be read. id: their user id (find_staff). device: from list_staff_devices.', { does: 'decide', button: 'Remove device' });
+actionCard('save_identity_provider', { does: 'secret', button: 'Save', asks: [{ key: 'secret', label: 'Client secret (OpenID Connect only)', kind: 'secret', optional: true }], tell: ['id'] });

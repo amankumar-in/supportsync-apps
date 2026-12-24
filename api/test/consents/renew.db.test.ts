@@ -9,7 +9,7 @@ describe.skipIf(!url)('a sharing form that is about to end', () => {
   const ending = async (days: number) => {
     const m = await engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: `Renew${++n}`, date_of_birth: '1980-01-01', status: 'active', phone: '8055550142', email: `renew${n}@example.test`, ok_email: true }, { system: true });
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, `renew${n}@example.test`, m.id]);
-    const [c] = await db.query(`insert into o_consent (agency_id, number, member_id, type, criteria, signed_on, expires_on, method, determined_by, contact_choice, created_at, updated_at) values ($1,$2,$3,'ascmi_ab133','{"managed_care":true,"bh_services":false,"ji_prerelease":false}',$4,$5,'written',$6,'Text only',now(),now()) returning id`, [agencyId, `ZZ-${n}`, m.id, dates.addDays(today, days - 365), dates.addDays(today, days), userId]);
+    const [c] = await db.query(`insert into o_consent (agency_id, number, member_id, type, criteria, contact_choice, signed_on, expires_on, method, determined_by, contact_choice, created_at, updated_at) values ($1,$2,$3,'ascmi_ab133','{"managed_care":true,"bh_services":false,"ji_prerelease":false}','Text and phone call',$4,$5,'written',$6,'Text only',now(),now()) returning id`, [agencyId, `ZZ-${n}`, m.id, dates.addDays(today, days - 365), dates.addDays(today, days), userId]);
     return { member: m.id as string, consent: c.id as string };
   };
   const made = (member: string) => db.query(`select r.keys->>'renews' as renews, r.status from o_signature_request r where r.member_id = $1`, [member]);

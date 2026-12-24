@@ -26,6 +26,7 @@ import { CardThumbs } from '../cards/CardThumbs';
 import { useMemberCards, useOpenScans } from '../cards/data';
 import { ScanCard, type CardResult } from '../cards/ScanCard';
 import { ScanCardButton } from '../cards/ScanCardButton';
+import { AskAdmin } from '../../platform/denied';
 
 /** Runs a check for one coverage and shows the answer in a side panel (or the by-hand form for payers checked by hand). */
 function useCoverageCheck(memberId: string, memberName: string) {
@@ -143,7 +144,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
   // The notice above links straight to the questions.
   const asked = params.get('msp'); const askedOf = asked ? history.data?.coverage.find((c) => c.id === asked) ?? null : null; const doneAsking = () => { const next = new URLSearchParams(params); next.delete('msp'); setParams(next, { replace: true }); };
   const cardSaved = (r: CardResult) => { refresh(); if (reviewing) review(null); setScanned(r.checkEligibility ? r.coverageId : null); }; const again = async (c: CoverageRow) => { try { await act('reactivate_coverage', { coverage_id: c.id }); void message.success('In use again'); refresh(); } catch (e) { void message.error(errorText(e, 'This was not saved.')); } };
-  if (!can('eligibility_check.view')) return <Nothing title="Your role cannot see coverage checks">An administrator can add it to your role.</Nothing>; if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
+  if (!can('eligibility_check.view')) return <Nothing title="Your role cannot see coverage checks"><AskAdmin /></Nothing>; if (history.isLoading) return <Skeleton active paragraph={{ rows: 6 }} />;
   if (history.error || !history.data) return <Nothing title="Coverage could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing>;
   const all = history.data.coverage; const current = all.filter((c) => coverageIsCurrent(c, runner.today)); const past = all.filter((c) => !current.includes(c)); const fresh = scanned ? all.find((c) => c.id === scanned) : undefined;
   const block = (c: CoverageRow) => {

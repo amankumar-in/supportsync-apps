@@ -3,6 +3,7 @@
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
+import { dropTyped, keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
 
 export class PortalError extends Error {
@@ -48,7 +49,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
-  if (!response.ok) { noteClosed(response.status, body); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
+  if (!response.ok) { noteClosed(response.status, body); if (response.status === 401 && !path.startsWith('/api/auth')) { await keepTyped(); window.dispatchEvent(new Event('supportsync:my-ended')); } throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
 }
 
@@ -78,10 +79,11 @@ const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(win
 let named = ofAddress();
 export const agencyHint = { get: () => { named = ofAddress() ?? named; return named ?? localStorage.getItem(FACE); }, set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
 /** Leaving quickly replaces this page in the history, so the Back button does not return to it. */
-export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
+export const leaveQuickly = (to?: string | null) => { dropTyped(); void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  typed_key?: string; read_only?: boolean;
   places?: Array<{ id: string; name: string }>;
   place?: string;
   confirm_contact?: boolean;
@@ -90,13 +92,13 @@ export interface Me {
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null; icon?: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
+  rights_spanish?: string | null; quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean; /** The signer asked to sign on paper. */ paper?: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }
-export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean; earlier?: 'can' | 'waiting' | null; prepare?: boolean; prep?: string | null; prep_in_english?: boolean }
+export interface Appointment { id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null; offered?: boolean; again?: boolean; join_soon?: boolean; how: string | null; where: string | null; video_link: string | null; /** The address and link are held back until the person shows again that it is them. */ place_locked?: boolean; video_here?: boolean; can_check_in?: boolean; arrived?: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; sign_first: 'telehealth_video' | 'telehealth_audio' | null; past: boolean; can_confirm: boolean; can_ask: boolean; earlier?: 'can' | 'waiting' | null; prepare?: boolean; prep?: string | null; prep_in_english?: boolean }
 export interface Home { todos: Todo[]; waiting: Todo[]; sent: Todo[]; toSign: ToSign[]; forms: FormItem[]; nextAppointment: Appointment | null; appointmentsAvailable: boolean; offerTexts?: boolean; visitsToAnswer: number; news?: Array<{ kind: 'message' | 'document' | 'result'; id: string; at: string; n: number; name: string }>; unread: number; newResults: number; balance: number }
 export interface Message { id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; unread: boolean; files: Array<{ id: string; name: string }> }
 export interface Doc { id: string; name: string; signed: boolean; date: string; size: number; is_new: boolean; only_you: boolean }

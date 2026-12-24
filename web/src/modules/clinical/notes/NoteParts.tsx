@@ -1,5 +1,6 @@
 // Pieces shared by the notes screens: status tags and the read-only rendering of a note
 // (used for the locked view, the "what you are signing" dialog, the side panel and printing).
+import { afterOutage } from '../../../platform/AfterOutage';
 import { ClockCircleOutlined, LockOutlined } from '@ant-design/icons';
 import type { JSONContent } from '@tiptap/core';
 import { Tag } from 'antd';
@@ -10,7 +11,7 @@ import { Facts, type Tone } from '../../../ui/Page';
 import { FormRenderer } from '../FormRenderer';
 import { tr, type FormDefinition } from '../forms-eval';
 import { PickTag, usePickLabel } from '../shared';
-import { formatMinutes, type NoteRow, type NoteView } from './data';
+import { formatMinutes, type NoteRow, type NoteView, participantsOf } from './data';
 import { fromPlain, partKey, trimmed } from './note-doc';
 import { NoteAmendments, NoteSignatures, timeWords } from './NotePaper';
 import '../../../styles/clinical.css';
@@ -41,14 +42,14 @@ export function timeRange(note: Partial<NoteRow>): string {
 
 /** The whole note as it reads: facts, goals, words, next steps, signatures. For a preview, a printed page and an earlier version; the note's own page draws the same order. */
 export function NoteDocument({ note, template, goals, words, billing = true, signatures = true, idPrefix = 'nd' }: { note: NoteRow; template: FormDefinition | null | undefined; goals?: NoteView['goals']; /** The form of the words, by field. */ words?: Record<string, JSONContent[]>; billing?: boolean; signatures?: boolean; idPrefix?: string }) {
-  const label = usePickLabel(); const { personName } = useMeta(); const links = note.goal_links ?? []; const steps = (note.next_steps ?? []).filter((s) => s.text); const files = note.attached ?? []; const status = note.encounter_status ?? 'completed';
+  const label = usePickLabel(); const { personName, meta } = useMeta(); const outage = afterOutage(meta, 'note', { ...note }); const links = note.goal_links ?? []; const steps = (note.next_steps ?? []).filter((s) => s.text); const files = note.attached ?? []; const status = note.encounter_status ?? 'completed';
   const say = (field: string, text: string | null | undefined) => <Words blocks={trimmed(words?.[field] ?? words?.[partKey(note.id, field)] ?? fromPlain(text))} />; const visit = note.visit_facts; const place = visit?.checks?.location;
   return (
     <div className="nt-read">
       <Facts items={[
         note.member_id && note._labels?.member_id ? ['Member', note._labels.member_id] : null, ['Date of service', formatDate(note.service_date)], ['Time', timeWords(note) || 'Not recorded'], ['Contact', label('outreach_method', note.contact_method) || 'Not recorded'], note.place_of_service ? ['Place of service', label('place_of_service', note.place_of_service)] : null, status !== 'completed' ? ['Outcome', label('encounter_status', status)] : null,
-        ['Participants', [note.member_present === false ? 'Without the member' : 'Member', note.participants].filter(Boolean).join(', ')], note._labels?.episode_id ? ['Case', note._labels.episode_id] : null, note.interventions?.length ? ['Interventions', note.interventions.map((v) => label('clinical_intervention', v)).join(', ')] : null, note.responses?.length ? ['Member’s response', note.responses.map((v) => label('member_response_type', v)).join(', ')] : null, (note.core_services ?? []).length ? ['ECM core services', (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join(', ')] : null, ['Author', note._labels?.author_id ?? personName(note.author_id)],
-        note.late_entry ? ['Late entry', `Entered ${formatDateTime(note.entered_at)}${note.late_entry_reason ? `. ${note.late_entry_reason}` : ''}`] : null,
+        ['Participants', participantsOf(note)], note._labels?.episode_id ? ['Case', note._labels.episode_id] : null, note.interventions?.length ? ['Interventions', note.interventions.map((v) => label('clinical_intervention', v)).join(', ')] : null, note.responses?.length ? ['Member’s response', note.responses.map((v) => label('member_response_type', v)).join(', ')] : null, (note.core_services ?? []).length ? ['ECM core services', (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join(', ')] : null, ['Author', note._labels?.author_id ?? personName(note.author_id)],
+        outage ? ['Entered after outage', `${formatDateTime(outage.from)} to ${formatDateTime(outage.to)}`] : null, note.late_entry ? ['Late entry', `Entered ${formatDateTime(note.entered_at)}${note.late_entry_reason ? `. ${note.late_entry_reason}` : ''}`] : null,
       ]} />
       {links.length > 0 && <section><h2>Care plan goals addressed</h2><ul className="nt-list">{links.map((l) => <li key={l.goal_id}><b>{goals?.find((g) => g.id === l.goal_id)?.goal ?? 'Care plan goal'}</b><span>{[l.progress_pct != null && `${l.progress_pct}%`, l.status && label('goal_status', l.status)].filter(Boolean).join(', ')}</span>{l.progress_note && <p className="cl-pre">{l.progress_note}</p>}</li>)}</ul></section>}
       {note.shared_section && <section><h2>Shared group section</h2><p className="cl-pre">{note.shared_section}</p></section>}

@@ -1,8 +1,9 @@
 // Picklists: every list with the record types that offer it, and one page for each with its values in order. Precedent: Salesforce Setup, "Picklist Value Sets"
 // (active and inactive values, colors, where a value is used), with the order changed by dragging as in HubSpot's property options.
+import { Stopped } from '../../platform/Stopped';
 import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, Result, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
+import { App, Button, Drawer, Form, Input, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
@@ -11,6 +12,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { PicklistOption } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { useOrigin } from '../../platform/origin';
 import { DateInput } from '../../platform/FieldInput';
 import '../../styles/crm.css';
 import '../../styles/setup.css';
@@ -33,6 +35,7 @@ const pageOf = (l: { key: string; stages: string | null }) => l.stages ?? `/setu
 
 export function ListsSetup() {
   const [params, setParams] = useSearchParams(); const [search, setSearch] = useState(''); const query = useQuery({ queryKey: ['picklists'], queryFn: () => act<{ lists: ListRow[] }>('list_picklists', {}) }); const old = params.get('list');
+  const origin = useOrigin<ListRow>('picklists', (l) => l.key, 'shipped');
   if (old) return <Navigate to={`/setup/lists/${encodeURIComponent(old)}`} replace />;
   const all = query.data?.lists ?? []; const locked = params.get('tab') === 'locked'; const word = search.trim().toLowerCase(); const rows = all.filter((l) => l.locked === locked && `${l.label} ${l.used_in.join(' ')}`.toLowerCase().includes(word));
   return <Page>
@@ -44,7 +47,7 @@ export function ListsSetup() {
       { title: 'Picklist', key: 'label', sorter: (a, b) => a.label.localeCompare(b.label), render: (_, l) => <Link className="ss-row-link" to={pageOf(l)}>{l.label}</Link> },
       { title: 'Used in', key: 'used', className: 'fs-words', render: (_, l) => (l.used_in.length > 3 ? `${l.used_in.slice(0, 2).join(', ')} and ${l.used_in.length - 2} more` : l.used_in.join(', ')) },
       { title: 'Active values', dataIndex: 'values', align: 'right', sorter: (a, b) => a.values - b.values },
-      ...(locked ? [] : [{ title: 'Type', key: 'type', filters: [{ text: 'Standard', value: 'standard' }, { text: 'Standard, changed', value: 'changed' }, { text: 'Custom', value: 'own' }], onFilter: (v: unknown, l: ListRow) => v === (l.own ? 'own' : l.changed ? 'changed' : 'standard'), render: (_: unknown, l: ListRow) => (l.own ? 'Custom' : l.changed ? 'Standard, changed' : 'Standard') }]),
+      ...(locked ? [] : origin),
     ]} />
   </Page>;
 }
@@ -52,7 +55,7 @@ export function ListsSetup() {
 export function ListSetup() {
   const { key = '' } = useParams(); const { refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [panel, setPanel] = useState<Value | 'new' | null>(null); const [problem, setProblem] = useState<string | null>(null); const [order, setOrder] = useState<string[] | null>(null); const [moving, setMoving] = useState<Value | null>(null);
   const query = useQuery({ queryKey: ['picklist', key], queryFn: () => act<ListData>('get_picklist', { key }) }); const d = query.data;
-  if (query.error) return <Result status="404" title={(query.error as Error).message || 'Picklist not found'} extra={<Link to="/setup/lists"><Button type="primary">Picklists</Button></Link>} />;
+  if (query.error) return <Stopped error={query.error} onRetry={() => void query.refetch()} to={{ path: '/setup/lists', label: 'Picklists' }} />;
   if (!d) return <Page><Skeleton active /></Page>;
   if (d.stages) return <Navigate to={d.stages} replace />;
   const reload = () => Promise.all([query.refetch(), refresh()]);
@@ -73,7 +76,7 @@ export function ListSetup() {
     <Head title={d.label} tab={d.label} back={{ to: '/setup/lists', label: 'Picklists' }} status={d.locked ? <Status tone="none">Locked</Status> : undefined} about={d.used_in.length > 0 && <span className="fs-used">Used in {d.used_in.map((u, i) => <span key={u.name}>{i > 0 && ', '}{u.to ? <Link to={u.to}>{u.name}</Link> : u.name}</span>)}</span>} actions={mayEdit && <>
       <MoreActions items={[{ key: 'az', label: 'Sort A to Z', disabled: active.length < 2, onClick: () => void run('order_picklist_values', { by_label: true }, 'Order saved') }, { key: 'reset', label: 'Reset to standard', disabled: !d.changed, onClick: () => { reset(); } }]} />
       <Link to={`/setup/history?kind=picklist&item=${encodeURIComponent(key)}`}><Button>History</Button></Link><Button type="primary" onClick={() => setPanel('new')}>Add values</Button></>} />
-    <Notice of={[problem && { tone: 'bad', title: problem }, d.locked && { tone: 'info', title: d.renamed_only ? 'These stages can only be renamed' : 'These values cannot be changed', why: d.locked }]} />
+    <Notice of={[problem && { tone: 'bad', title: problem }, d.locked && { tone: 'info', title: d.renamed_only ? 'These values can only be renamed' : 'These values cannot be changed', why: d.locked }]} />
     {mayEdit && <Tabs activeKey={off ? 'inactive' : 'active'} onChange={(k) => setParams(k === 'inactive' ? { tab: k } : {}, { replace: true })} items={[{ key: 'active', label: `Active (${active.length})` }, { key: 'inactive', label: `Inactive (${inactive.length})` }]} />}
     {!shown.length ? <Nothing title={off ? 'No inactive values' : 'No values'} /> : mayEdit && !off
       ? <SortRows rows={shown.map(row)} onOrder={(keys) => { setOrder(keys); void run('order_picklist_values', { values: keys }, 'Order saved'); }} />
@@ -116,7 +119,7 @@ function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: 
   return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', icon: o.icon ?? 'none', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, tells: o.tells, counts_as: o.counts_as ?? null, moves_to: o.moves_to ?? [], required: o.required ?? [], roles: o.roles ?? [], in_stage: o.in_stage ?? null }} onValuesChange={() => setDirty(true)}
-      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.with_words ? { tells: v.tells?.trim() || null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, ...(data.renamed_only ? {} : { color: v.color, ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.with_words ? { tells: v.tells?.trim() || null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}), ...(data.stage_rules ? { moves_to: v.moves_to ?? [], required: v.required ?? [], roles: v.roles ?? [] } : {}), ...(data.in_stages ? { in_stage: v.in_stage ?? null } : {}) }) }, 'Value saved')}>
       <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
       {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
       {data.counts_as && o.own && <CountsAs of={data.counts_as} />}

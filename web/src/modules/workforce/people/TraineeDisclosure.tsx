@@ -9,7 +9,7 @@ import { DateInput } from '../../../platform/FieldInput';
 
 export function TraineeDisclosure({ memberId }: { memberId: string }) {
   const { meta } = useMeta();
-  const trainee = meta.role.key === 'trainee';
+  const trainee = meta.role.trainee === true;
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm<{ answer: string; disclosed_on: string }>();

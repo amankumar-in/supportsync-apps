@@ -75,7 +75,7 @@ export function FosterPage() {
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : items[0]?.key;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Foster care</Typography.Title></header>
+      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Foster care</Typography.Title></header>
       <Tabs activeKey={tab} onChange={(key) => setParams(key === items[0]!.key ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
     </div>
   );

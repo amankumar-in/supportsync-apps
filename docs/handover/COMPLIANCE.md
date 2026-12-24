@@ -1,45 +1,42 @@
-# Handover: compliance (COMP rows)
+# Handover: clinical documentation and compliance (CLIN and COMP rows)
 
-Written 2026-12-23. Tracker: 116 met, 70 partial, 50 missing of 236; many of the missing ones are cut or belong to other areas.
+Updated 2026-12-24, branch `area/clinical`. The tracker says row by row what is met and where.
+
+## Where things are
+| Work | Code |
+| --- | --- |
+| Notes, signing, supervision, corrections, plan reviews | `api/src/modules/clinical`, `web/src/modules/clinical` |
+| Printing a chart, trainees | `clinical/chart-paper.ts`, `clinical/trainees.ts` |
+| Vital signs, ranges, growth percentiles | `clinical/health-record.ts`, `vital-ranges.ts`, `growth.ts` |
+| Consents an agency asks for, by program, plan and county | `consents/policy.ts` |
+| Privacy incidents, their evidence, notices | `compliance/incidents.ts`, `evidence.ts`, `notices.ts` |
+| Records requests, packets, second reviews, corrections | `compliance/requests.ts`, `packet.ts`, `packet-sources.ts`, `note-review.ts`, `amendments.ts` |
+| Grievances and appeals | `compliance/grievances.ts`, `appeals.ts`, `letters.ts` |
+| Legal holds and retention | `platform/holds.ts`, `compliance/keeping.ts` |
+| Duties, policies, access reviews, chart audits, compliance calendar | `compliance/program.ts`, `chart-audits.ts`, `clocks.ts`, `work.ts` |
+| Outside auditors | `compliance/auditors.ts`, `platform/auditor-scope.ts` |
+| Working while the system is down, SupportSync's own incidents | `compliance/downtime.ts`, `compliance/service-incidents.ts` |
+| Confidential addresses | `platform/confidential-address.ts` |
+| End of an agreement, export, deletion with proof | `platform-console/tenants/closing.ts`, `export/agency-export.ts` |
+| Working offline | `modules/offline`, `web/src/lib/offline`, `web/src/modules/offline` |
+| Location of a community visit | `scheduling/visit-location.ts` |
 
 ## Legal holds and retention: what is safe to rely on
-**Safe to use, with tests** (`api/test/compliance/keeping.db.test.ts`)
-- A hold on a member, an Episode or the whole agency, with or without dates (`api/src/platform/holds.ts`). In doubt a record counts as held.
-- It stops: deleting a record through the engine, moving a document to Trash, deleting it or a version for good, taking its member or Episode off, deleting session recordings and dictations (by hand and on schedule), and wiping a note on a partner.
-- Other staff are told only that the record cannot be deleted. Releasing a hold and changing or approving a period are refused by the server without a password.
-- A member's document cannot be deleted for good before its line of the schedule is approved.
+- A hold on a member, an Episode or the whole agency, with or without dates. In doubt a record counts as held. It stops every deletion by the engine, and code that deletes by itself asks `refuseHeld` or `heldIds`.
+- Erasing for good also asks the retention schedule (`refuseKept`). All periods start as "Not confirmed", and nothing is erased by a period nobody confirmed.
+- The longest of the agency's period, a plan's and a contract term applies, and the answer names it. While a contract runs or an audit is open, nothing is free.
 
-**Not safe to rely on yet**
-- The schedule (`compliance/keeping.ts`) is asked only when a document or a version is deleted for good. Recordings, dictations, messages, drafts and migration files follow their own periods. Moving to Trash is not stopped by the schedule, because nothing is erased.
-- Not every way of erasing was checked. Still to check against holds: merging two members, member website uploads and messages, plan file rows, and any `delete from` outside the engine.
-- Nothing deletes a whole agency by these rules. That job must call `heldIds(agencyId, object, ids)` and `keeping(ctx, object, id)` and report what it left.
-- All periods start as "Not confirmed". The start date is worked out from the dates on file: contracts, coverage, notes, audits. Payer contracts that are not entered are not counted. Counsel should confirm the periods before anything is erased by them.
-- State law texts were read as published by a legal publisher, because the legislature's site refuses automated reading: Welfare and Institutions Code 14124.1, Health and Safety Code 123145. The federal texts came from the eCFR.
-- Typing the password in the browser for these steps was not walked; the server's refusal was checked. Tablet width was not looked at.
-
-## Done
-Privacy incidents, disclosure log, records requests, grievances and appeals (staff, letters, report, member website in English and Spanish), Compliance program page (`/compliance/program`), legal holds and retention pages.
-
-## Left, in this order
-1. Replace `compliance/license.ts` with `licenseOf` in `workforce/license.ts`, naming the accepted types. A registration or an unverified license must not be enough to withhold records. Used in `requests.ts` and `routes/compliance.ts`.
-2. A second review that starts from one held note (`portal_note_hold`), without a records request; the packet shows such a hold to the reviewer.
-3. Lines for grievances, incidents and requests in `test/security/caseload.db.test.ts`; member pickers use the lookup route.
-4. Check the ways of erasing listed above. Show a member's holds on their Compliance tab (`GET /api/compliance/holds/of/:id` exists, no screen uses it).
-5. Member incident reports by type, with clocks, proof and mandated report guidance (COMP-066, 068, 069, 071, 073).
-6. Compliance home and Reports on the new page frame, compliance calendar (219), access reviews (107), small counts hidden in reports.
-7. Chart review sampling (228, with CLIN-264).
-8. Incident contacts (056), a dated plan review with its file, SupportSync's own incidents shown to the agency (026), printable list of the day (062).
-9. Settings page with plan requirements (048). Help articles for legal holds and the retention schedule: not written.
-
-## Known faults
-- Compliance home, Reports and Settings use the old frame; sections in Reports stand too close.
-- No health plan's own layout for the grievance log is confirmed, so the export is general (091 partial).
-- The Duties, Policies, Corrective actions and Access reviews tabs only moved to the new page. Their dialogs were not redesigned.
+## Open, and why
+- COMP-001: the compliance pages stand under one tab. A menu area of their own needs the owner's decision.
+- COMP-091: no health plan's own layout for the grievance log is confirmed, so the export is the general one.
+- COMP-188: a Social Security number can be stored when an agency turns the field on; the retention schedule says so.
+- CLIN-041: the browser's spell check only. Dictation comes from the phone's or computer's own keyboard; dictation inside the product needs a speech service with an agreement.
+- CLIN-211: under 2 years the percentiles need the World Health Organization's tables, which have their own terms of use (`api/src/scripts/load-growth.ts` loads them).
+- CLIN-218, 222, 225, 227, 228, 232: built up to the connection; a prescribing network and drug data are outside services.
 
 ## Decisions and why
 - A hold's coverage never changes after it is placed: place a new one and release the old, so nothing drops out unseen.
-- After a release, records wait for the next review of the schedule. The comparison is by day, so a review on the day of the release does not count.
-- Of the agency's period, a plan's (`plan_requirement.retention_years`) and a contract term, the longest applies, and the answer names it. While a contract runs or an audit is open, nothing is free.
-- Whoever changed a line cannot approve it; approval needs the signed page.
+- Whoever changed a line of the schedule cannot approve it; approval needs the signed page.
 - A grievance goes into a records packet only when the Privacy Officer adds it, without the internal findings.
 - The last day to appeal comes only from `appealDates` (`compliance/appeals.ts`).
+- Offline a person may open the device with a password that counts only there, because a passkey cannot unlock a page that was reloaded without a connection on every phone. It ends 24 hours after the last sign-in.

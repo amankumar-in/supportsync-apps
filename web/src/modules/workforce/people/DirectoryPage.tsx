@@ -2,6 +2,7 @@
 // search and filters.
 import { EnforceNotice, useClearanceList } from './Clearance';
 import { Button, Input, Select, Skeleton, Typography } from 'antd';
+import { StartImport } from '../../imports/StartImport';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { formatDate, formatPhone, fromNow } from '../../../lib/format';
@@ -16,7 +17,7 @@ interface OrgNode { person: { userId: string; name: string; title: string | null
 
 export function DirectoryPage() {
   const { can, meta } = useMeta();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(false); const [importing, setImporting] = useState(false);
   const [q, setQ] = useState('');
   const [role, setRole] = useState<string>();
   const [status, setStatus] = useState<string>('current');
@@ -51,7 +52,7 @@ export function DirectoryPage() {
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (
-    <StaffPageFrame title="Directory" actions={can('setup.users') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button>}>
+    <StaffPageFrame title="Directory" actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <EnforceNotice />
@@ -66,6 +67,7 @@ export function DirectoryPage() {
           <DataTable<Person> opens={{ to: (p) => `/workforce/staff/${p.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
         </>
       )}
+      {importing && <StartImport object="staff" types={[{ key: 'staff', plural: 'Staff' }]} onClose={() => setImporting(false)} />}
       {adding && <AddStaffDialog onClose={() => setAdding(false)} />}
     </StaffPageFrame>
   );
