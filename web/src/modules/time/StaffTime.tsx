@@ -44,7 +44,7 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
         </div>
       </div>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      {view.locked.length > 0 && <Notice of={[{ tone: 'info', title: 'Your time card is approved for part of this week. An approver reopens it before staff time changes.' }]} />}
+      {view.locked.length > 0 && <Notice of={[{ tone: 'info', title: 'Your time card is approved for part of this week. An approver must reopen it before staff time can change.' }]} />}
       {narrow && <Segmented block value={day} onChange={(v) => setDay(String(v))} options={view.days.map((d) => ({ value: d, label: <span className="tm-day-tab">{dayjs(d).format('dd')}<b>{dayjs(d).format('D')}</b></span> }))} />}
       {rows.length === 0 ? <Empty image={null} description="No staff time this week" /> : (
         <div className="tm-grid-wrap">
