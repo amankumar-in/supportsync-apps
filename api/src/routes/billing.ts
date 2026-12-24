@@ -385,8 +385,8 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/override', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ code: z.string().max(60), reason }).parse(request.body);
-    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason) };
+    const body = z.object({ code: z.string().max(60), reason, basis: z.string().max(500).optional() }).parse(request.body);
+    return { charge: await claims.acceptCheck(ctx, params(request), body.code, body.reason, body.basis) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/non-billable', async (request) => {

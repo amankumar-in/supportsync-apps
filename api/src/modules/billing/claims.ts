@@ -490,8 +490,8 @@ export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Pro
 
 /** Changes a charge on a draft claim (a correction before sending, or the edit inside a replacement). */
 /** Accepts a check on a charge. When the charge is on a draft claim, the claim is checked again with it. */
-export async function acceptCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
-  const line = await overrideCheck(ctx, lineId, code, reason); if (line.claim_id) await scrub(ctx, String(line.claim_id)); return line;
+export async function acceptCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
+  const line = await overrideCheck(ctx, lineId, code, reason, basis); if (line.claim_id) await scrub(ctx, String(line.claim_id)); return line;
 }
 
 export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: string): Promise<RecordRow> {

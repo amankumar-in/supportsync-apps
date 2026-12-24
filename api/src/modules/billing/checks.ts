@@ -197,7 +197,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
+export const overridableCodes = [...REVIEWED, 'no_authorization', 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
 /** Programs around a release from custody. Two published sources disagree about their billing, so nothing is billed until the rule is confirmed (PROG-185). */
 export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
 /** The kind of program that service codes are listed under: care after a release is ECM and uses the ECM codes. */
