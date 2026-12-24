@@ -119,6 +119,7 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconNa
   { key: 'calendar', label: 'Calendar', icon: 'calendar' },
   { key: 'signature', label: 'Signature', icon: 'signature' },
   { key: 'phrases', label: 'Text phrases', icon: 'note' },
+  { key: 'spelling', label: 'Spelling', icon: 'check' },
   { key: 'region', label: 'Language and region', icon: 'globe' },
   { key: 'appearance', label: 'Appearance', icon: 'appearance' },
   { key: 'accounts', label: 'Connected accounts', icon: 'plugs' },

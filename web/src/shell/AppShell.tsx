@@ -41,6 +41,7 @@ import { BulkBar } from './BulkBar';
 import { ServiceLines } from './Service';
 import { FavoriteLinks, Star } from './Favorites';
 import { GlobalSearch } from './Search';
+import { Writing } from './Writing';
 import '../styles/nav.css';
 import '../styles/supervision.css';
 
@@ -227,6 +228,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </TitleMark>
           </AppearanceContext.Provider>
       <SigningCheck />
+      <Writing />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}

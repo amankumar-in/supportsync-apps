@@ -14,7 +14,9 @@ import '../modules/assistant/activity.js';
 import '../modules/assistant/filled.js';
 import { decide, isRunning, publicStep, reportCard, say, stopRun, takeCard, type Event } from '../modules/assistant/run.js';
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
-import { speechHealth, SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
+import { SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
+import { visitSettings } from '../modules/visits/settings.js';
+import { voiceProblem } from '../modules/visits/voice.js';
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';
 
 /** What of the person's request goes along with the assistant's own requests: who they are and which agency. */
@@ -33,7 +35,7 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.get('/api/assistant', async (request) => {
     const ctx = await requireMember(request); const problem = await assistantProblem(ctx);
     // Sound is turned into words only by the agency's own speech service. No outside service hears it.
-    return { problem, dictation: problem ? false : (await speechHealth()).ok, conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
+    return { problem, dictation: !problem && !(await voiceProblem(ctx.agency)), conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
   });
   app.get('/api/assistant/conversations/:id', async (request) => {
     const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and (effect = 'final' or card is not null) order by created_at`, [c.id]);
@@ -51,10 +53,11 @@ export async function assistantRoutes(app: FastifyInstance) {
     return stream(request, reply, (emit) => say({ app, headers: passed(request), ctx }, cid, b.text, b.page ?? null, emit, files, b.about ?? null));
   });
   app.addContentTypeParser('audio/l16', { parseAs: 'buffer', bodyLimit: 1024 * 1024 }, (_request, body, done) => done(null, body));
-  // One stretch of speech into words, for the message box. Neither the sound nor the words are kept here.
-  app.post('/api/assistant/dictation', async (request) => {
-    const ctx = await requireMember(request); await assertAssistant(ctx); if (!Buffer.isBuffer(request.body) || request.body.length < 2) throw badRequest('Nothing was recorded.');
-    try { return { text: (await transcribeLive(request.body, 'auto'))?.text ?? '' }; } catch (e) { throw new HttpError(503, 'speech_off', e instanceof SpeechBusy ? 'Speech to text is busy. Try again in a moment.' : 'Speech to text is not connected. Type instead.'); }
+  // Dictation in any text field, and in the assistant's message box: one stretch of speech into words. Neither the sound nor the words are kept.
+  app.get('/api/dictation', async (request) => ({ problem: await voiceProblem((await requireMember(request)).agency) }));
+  app.post('/api/dictation', async (request) => {
+    const ctx = await requireMember(request); const problem = await voiceProblem(ctx.agency); if (problem) throw new HttpError(503, 'speech_off', problem); if (!Buffer.isBuffer(request.body) || request.body.length < 2) throw badRequest('Nothing was recorded.');
+    try { return { text: (await transcribeLive(request.body, 'auto', visitSettings(ctx.agency).capture.vocabulary))?.text ?? '' }; } catch (e) { throw new HttpError(503, 'speech_off', e instanceof SpeechBusy ? 'Dictation is busy. Try again in a moment.' : 'Dictation is not connected. Type instead.'); }
   });
   app.post('/api/assistant/steps/:id', async (request, reply) => {
     const ctx = await requireMember(request); const b = z.object({ confirm: z.boolean() }).parse(request.body); const step = id.parse(request.params).id;

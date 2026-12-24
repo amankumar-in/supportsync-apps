@@ -9,7 +9,7 @@ const MIN_SPEECH_BLOCKS = 4;    // shorter than 0.4 s of speech is a cough or a 
 const MAX_BLOCKS = 100;         // a stretch is cut at 10 s so captions keep up with someone who talks at length
 const FLOOR_RMS = 0.012;
 
-export interface SpeechCapture { stop: () => void }
+export interface SpeechCapture { stop: () => void; /** Hands over what was being said, and then stops. */ finish: () => void }
 
 /** Starts listening. Resolves to null when this browser cannot do it; the visit goes on without this device's captions. */
 export async function startSpeechCapture(stream: MediaStream, onSpeech: (pcm: ArrayBuffer) => void): Promise<SpeechCapture | null> {
@@ -63,13 +63,12 @@ export async function startSpeechCapture(stream: MediaStream, onSpeech: (pcm: Ar
   };
   if (context.state === 'suspended') void context.resume().catch(() => undefined);
 
-  return {
-    stop: () => {
-      node.port.onmessage = null;
-      try { source.disconnect(); node.disconnect(); } catch { /* already gone */ }
-      void context.close().catch(() => undefined);
-    },
+  const stop = () => {
+    node.port.onmessage = null;
+    try { source.disconnect(); node.disconnect(); } catch { /* already gone */ }
+    void context.close().catch(() => undefined);
   };
+  return { stop, finish: () => { flush(); stop(); } };
 }
 
 

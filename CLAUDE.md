@@ -66,6 +66,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
 - `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
   clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
+- **Spelling and dictation** belong to every long text field by themselves (`shell/Writing.tsx`, `lib/spelling`): a screen adds nothing. A field for codes or keys sets `spellCheck={false}`; a field in another language sets `lang`; one with a microphone of its own stands in `data-own-mic`.
+  Words of health care are `lib/spelling/medical-words.txt`, made by `scripts/make-medical-words.mjs`. Code that takes speech as text uses `useDictation` (`platform/dictation.ts`), and the server asks `voiceProblem`; sound and words are not kept.
 - In a drop-down with several choices, Tab leaves the field and changes nothing (`lib/multi-select-tab.ts`, for the whole app).
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
