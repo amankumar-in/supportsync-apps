@@ -30,6 +30,8 @@ export const CODE_SETS: CodeSet[] = [
   { key: 'rarc', label: 'Remittance advice remark codes (RARC)', about: 'Extra detail a payer adds to a reason code.', builtIn: RARC, pattern: /^[A-Z]{1,2}\d{1,4}$/ },
   { key: 'claim_status', label: 'Claim status codes', about: 'What a payer says about a claim it has received.', builtIn: CLAIM_STATUS, pattern: /^\d{1,4}$/ },
   { key: 'claim_status_category', label: 'Claim status category codes', about: 'The broad result of an acknowledgment.', builtIn: CLAIM_STATUS_CATEGORY, pattern: /^[A-Z]\d{1,2}[A-Z]?$/ },
+  { key: 'medi_cal_aid', label: 'Medi-Cal aid codes', about: 'The program a member is covered under, as the state answers it. Meanings are not confirmed until a table is loaded.', builtIn: null, pattern: /^[0-9A-Z]{1,2}$/ },
+  { key: 'medi_cal_ohc', label: 'State other health coverage codes', about: 'What the state says about other insurance. Meanings are not confirmed until a table is loaded.', builtIn: null, pattern: /^[0-9A-Z]$/ },
   { key: 'place_of_service', label: 'Place of service codes', about: 'Where the service took place.', builtIn: PLACE_OF_SERVICE, pattern: /^\d{2}$/ },
   { key: 'modifier', label: 'Modifiers', about: 'Two-character additions to a procedure code.', builtIn: MODIFIERS, pattern: /^[A-Z0-9]{2}$/ },
   { key: 'type_of_bill', label: 'Type of bill codes', about: 'Institutional claims: the kind of facility and bill.', builtIn: null, license: UB_LICENSE, pattern: /^0\d{2}[0-9A-Z]$/ },
