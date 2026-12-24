@@ -61,7 +61,7 @@ export async function fhirRoutes(app: FastifyInstance) {
     try {
       const done = await receiveRecord(c.ctx, { data, fileName: `${c.app.name} ${dayIn(c.agency.timezone, now())}`, connection: { id: c.app.id, name: c.app.name } }); await fhir.logRequest(c.agency.id, { appId: c.app.id, memberId: null, action: 'receive', resource: hl7 ? 'HL7' : 'Document', status: 200, results: done.records.length });
       if (hl7) return reply.type('application/hl7-v2').send(messages.map((m) => acknowledge(m, now(), null)).join('')); return reply.code(201).type(FHIR_JSON).send(JSON.stringify(fhir.outcome('informational', done.repeated ? `Already received as ${done.records[0]!.number}.` : `Received as ${done.records.map((r) => r.number).join(', ')}.`, 'information')));
-    } catch (error) { if (!hl7) throw error; const known = error instanceof HttpError; if (!known) request.log.error(error); return reply.type('application/hl7-v2').send(acknowledge(messages[0] ?? null, now(), known ? error.message : 'The message could not be saved. Send it again.')); }
+    } catch (error) { if (!hl7) throw error; const known = error instanceof HttpError; if (!known) request.log.error(error); await fhir.logRequest(c.agency.id, { appId: c.app.id, memberId: null, action: 'receive', resource: 'HL7', status: known ? error.statusCode : 500, results: 0 }); return reply.type('application/hl7-v2').send(acknowledge(messages[0] ?? null, now(), known ? error.message : 'The message could not be saved. Send it again.')); }
   });
 
   // ----- What a member's app may do beside reading: forms, booking, messages, visit links, documents (portal/connected.ts) -----

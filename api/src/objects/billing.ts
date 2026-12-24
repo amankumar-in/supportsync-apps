@@ -583,7 +583,7 @@ defineObject({
     text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500 }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
     text('acceptance_evidence', 'Plan’s written confirmation', { maxLength: 500, help: 'Location of the plan’s written approval to invoice' }), json('invoice_template', 'Plan invoice template', { readOnly: true }),
     pick('printed_form', 'Printed claim form', 'printed_form', { default: 'not_confirmed' }), text('signature_wording', 'Wording in the signature boxes', { maxLength: 60 }),
-    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), date('starts_on', 'In effect from'), date('ends_on', 'In effect until'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
     pick('stage', 'Step', 'route_stage', { default: 'research', readOnly: true }), json('stage_log', 'Steps so far', { readOnly: true }),
     pick('enrollment_state', 'Medicare enrollment', 'enrollment_state'), text('registered_npis', 'NPIs registered for Medicare', { maxLength: 500, help: 'Ten digits each, separated by commas. A Medicare check for any other NPI is not sent.' }),
     date('agreement_renews_on', 'Agreement renews on'), bool('data_use_accepted', 'Medicare data-use rule accepted'),

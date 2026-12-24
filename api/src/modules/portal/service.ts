@@ -290,12 +290,12 @@ async function viewOf(request: FastifyRequest): Promise<View> {
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
   const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0]; if (account) request.outsider = { agencyId: account.agency.id, id: user.id, name: user.name, kind: 'member website' };
-  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip });
+  return viewFor(user, accounts, { account: wantedAccount, member: request.headers['x-portal-member'], lang: request.headers['x-language'], ip: request.ip, signedIn: (agency) => { request.outsider = { agencyId: agency.id, id: user.id, name: user.name, kind: 'member website' }; } });
 }
-async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string }): Promise<View> {
+async function viewFor(user: SessionUser, accounts: Array<AccountRow & { agency: AgencyRow }>, from: { account?: unknown; member?: unknown; lang?: unknown; ip: string; signedIn?: (agency: AgencyRow) => void }): Promise<View> {
   const account = accounts.find((a) => a.id === from.account) ?? accounts[0];
   if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
-  const agency = account.agency;
+  const agency = account.agency; from.signedIn?.(agency);
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
   const today = todayIn(agency.timezone);
 
