@@ -17,6 +17,8 @@ import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
+import { inAgency } from '../../../db/scope.js';
+import { agencyKey } from '../../migration/agency-key.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
 import { addStaffMember, renewInvitation, cancelInvitation } from '../../workforce/access.js';
@@ -33,8 +35,8 @@ import { closeRequest, getRequest } from './requests.js';
 import { setLimit } from '../usage.js';
 
 /** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
-const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
-  'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
+const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+  'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_template_next', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
   'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
   // Tables point at each other, so a table that cannot be emptied yet is tried again on the next pass.
@@ -67,14 +69,14 @@ export interface Provisioned { id: string; name: string; slug: string; inviteUrl
 export function provisionProblems(input: ProvisionInput, today: string): string[] {
   const out: string[] = [];
   if (input.name.trim().length < 2) out.push('Name is required.');
-  if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name needs 4 to 60 lowercase letters, numbers or dashes.');
+  if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name must be 4 to 60 lowercase letters, numbers, or dashes.');
   if (input.npi && !/^\d{10}$/.test(input.npi)) out.push('Enter a 10-digit NPI.');
   const temporary = input.kind === 'demo' || input.kind === 'trial';
   if (temporary && !input.endsOn) out.push('End date is required for a demo or trial.');
   if (input.endsOn && input.endsOn <= today) out.push('The end date must be in the future.');
   if (input.kind === 'production' && !input.admin) out.push('The first administrator is required.');
   if (input.kind === 'production' && !input.orderReference?.trim()) out.push('The signed order reference is required.');
-  if (input.kind === 'production' && input.demoRecords) out.push('Fictional records go into a demo, trial or practice agency only.');
+  if (input.kind === 'production' && input.demoRecords) out.push('Fictional records can be added only to a demo, trial, or practice agency.');
   if (input.admin && (!input.admin.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.admin.email))) out.push('Enter the administrator’s name and email.');
   return out;
 }
@@ -89,6 +91,8 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   const made = await createAgency({ name: input.name.trim(), slug: input.slug, ...(input.timezone ? { timezone: input.timezone } : {}), ...(input.legalName?.trim() ? { legalName: input.legalName.trim() } : {}), ...(input.npi ? { npi: input.npi } : {}) });
   const id = made.id;
   try {
+    // Its own data key before anyone can sign in; files folder and audit chain are its own by their names (CONS-016).
+    await inAgency(id, () => agencyKey(id));
     await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
@@ -194,7 +198,7 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
     if (!reason) throw badRequest('Reason is required.');
     const [members] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]);
     const [fictional] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]);
-    if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency never becomes a production agency. Create a production agency and copy this one’s setup into it.`);
+    if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency can’t become a production agency. Create a production agency and copy this setup into it.`);
     if (patch.kind === 'production' && fictional!.n) throw badRequest('This agency has fictional members. Create a production agency instead, so fictional and real records never mix.');
     if (patch.kind !== 'production' && members!.n) throw badRequest('This agency has member records, so it stays a production agency.');
     said.push(`kind changed from ${TENANT_KINDS[info.kind]} to ${TENANT_KINDS[patch.kind]}`);

@@ -1,7 +1,7 @@
 // Staff › Credentials. Follows the Medallion provider dashboard and CAQH ProView: every license, certification and
 // check with its expiration and verification state, a worklist of what needs action, exclusion checks against the
 // federal and state lists, and each provider's enrollment with each payer.
-import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Upload } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -11,6 +11,7 @@ import { api, ApiError } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
+import { LogContact, Rosters } from './Enrollment';
 import { usePick } from './helpers';
 import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DateInput, PicklistInput } from '../../../platform/FieldInput';
@@ -49,6 +50,7 @@ export function CredentialsPage() {
         { key: 'credentials', label: 'Licenses and certifications', children: <CredentialList manage={manage} /> },
         { key: 'screening', label: 'Exclusion checks', children: <ScreeningTab manage={manage} /> },
         { key: 'enrollment', label: 'Payer enrollment', children: <EnrollmentTab manage={manage} /> },
+        ...(manage || can('workforce.manage') ? [{ key: 'rosters', label: 'Provider rosters', children: <Rosters /> }] : []),
       ]} />
     </StaffPageFrame>
   );
@@ -84,7 +86,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     { title: 'Expiration date', key: 'exp', defaultSortOrder: 'ascend', sorter: (a, b) => String(a.expiry_date ?? '9999').localeCompare(String(b.expiry_date ?? '9999')), render: (_, c) => (c.expiry_date ? <>{formatDate(c.expiry_date)}{c.days_left != null && c.days_left <= 90 ? <Typography.Text type="secondary"> · {c.days_left < 0 ? `${count(-c.days_left, 'day')} ago` : count(c.days_left, 'day')}</Typography.Text> : null}</> : '') },
     { title: 'Status', key: 'state', render: (_, c) => <CredentialTag state={c.state} /> },
     { title: 'Verification', key: 'ver', responsive: ['md'], render: (_, c) => (c.verification_status === 'verified' ? `Verified ${formatDate(c.verified_on)}` : pick('wf_verification_status', c.verification_status)) },
-    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warns' : 'Blocks'}</Status> : '') },
+    { title: 'Essential', key: 'ess', responsive: ['lg'], render: (_, c) => (c.essential ? <Status tone="none">{c.rule === 'warn' ? 'Warning only' : 'Blocks'}</Status> : '') },
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
   return (
@@ -219,24 +221,20 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
   const data = useWorkforce<Enrollments>('enrollments');
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<string>('open');
-  const [onlyOverdue, setOnlyOverdue] = useState(false);
   if (data.error) return <Notice of={[{ tone: 'bad', title: 'Could not load payer enrollment', why: (data.error as Error).message }]} />;
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = data.data;
-  const rows = d.list.filter((e) => (status === 'all' ? true : status === 'open' ? ['not_started', 'submitted', 'in_process'].includes(e.status) : status === 'active' ? e.active_today : e.status === status) && (!onlyOverdue || e.follow_up_overdue));
-  const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', submitted: 'blue', in_process: 'gold' };
+  const SHOWS: Array<[string, string, (e: Enrollments['list'][number]) => boolean]> = [
+    ['open', 'Pending', (e) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(e.status)], ['late', 'Follow-up overdue', (e) => e.follow_up_overdue], ['active', 'Active', (e) => e.active_today],
+    ['renew', 'Renewals due', (e) => !['current', 'no_expiry'].includes(e.renewal.status)], ['suspended', 'Suspended', (e) => e.status === 'suspended'], ['denied', 'Denied', (e) => e.status === 'denied'], ['ended', 'Ended', (e) => e.status === 'ended'], ['all', 'All', () => true],
+  ];
+  const rows = d.list.filter(SHOWS.find(([key]) => key === status)![2]);
+  const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', suspended: 'red', submitted: 'blue', in_process: 'gold', waitlisted: 'gold' };
   return (
     <div className="wf-stack">
-      <section className="wf-figures" aria-label="Payer enrollment">
-        <div className="wf-figure"><span className="wf-figure-value">{d.counts.pending}</span><span className="wf-figure-label">Pending</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{d.counts.active}</span><span className="wf-figure-label">Active</span></div>
-        <div className={`wf-figure${d.counts.follow_up_overdue ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{d.counts.follow_up_overdue}</span><span className="wf-figure-label">Follow-up overdue</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{d.counts.renewals_due}</span><span className="wf-figure-label">Renewals due</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{d.medianTurnaroundDays ?? ''}</span><span className="wf-figure-label">Median days to decision</span></div>
-      </section>
       <div className="wf-filters">
-        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'open', label: 'Pending' }, { value: 'active', label: 'Active' }, { value: 'denied', label: 'Denied' }, { value: 'ended', label: 'Ended' }, { value: 'all', label: 'All' }]} />
-        <Checkbox checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)}>Follow-up overdue</Checkbox>
+        <Select aria-label="Status" value={status} onChange={setStatus} options={SHOWS.map(([value, label, has]) => ({ value, label: `${label} (${d.list.filter(has).length})` }))} popupMatchSelectWidth={false} />
+        {d.medianTurnaroundDays != null && <span>Median {count(d.medianTurnaroundDays, 'day')} to a decision</span>}
         {manage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add enrollment</Button>}
       </div>
       <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
@@ -246,10 +244,11 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
           { title: 'Payer', dataIndex: 'payer', sorter: (a, b) => String(a.payer ?? '').localeCompare(String(b.payer ?? '')) },
           { title: 'Status', key: 's', render: (_, e) => <Status tone={toneOf(STATUS_COLOR[e.status])}>{pick('wf_enrollment_status', e.status)}</Status> },
           { title: 'Date submitted', key: 'sub', responsive: ['md'], render: (_, e) => (e.submitted_date ? <>{formatDate(e.submitted_date)}{e.days_pending != null ? <Typography.Text type="secondary"> · {count(e.days_pending, 'day')}</Typography.Text> : null}</> : '') },
-          { title: 'Follow-up date', key: 'f', render: (_, e) => (e.follow_up_date ? <span className={e.follow_up_overdue ? 'wf-late' : undefined}>{formatDate(e.follow_up_date)}</span> : '') },
+          { title: 'Follow-up date', key: 'f', render: (_, e) => (e.follow_up_date ? <>{formatDate(e.follow_up_date)}{e.follow_up_overdue && <> <Status tone="bad">Overdue</Status></>}</> : '') },
           { title: 'Effective date', key: 'e', responsive: ['lg'], render: (_, e) => formatDate(e.effective_date) },
           { title: 'Provider number', dataIndex: 'provider_number', responsive: ['xl'] },
           { title: 'Renewal', key: 'r', responsive: ['lg'], render: (_, e) => (e.renewal.status === 'no_expiry' ? '' : e.renewal.label) },
+          ...(manage ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, e: Enrollments['list'][number]) => <LogContact enrollment={e} small /> }] : []),
         ]} />
       {d.byPayer.length > 0 && (
         <section aria-label="By payer">

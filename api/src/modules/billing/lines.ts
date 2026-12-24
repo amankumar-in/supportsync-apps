@@ -5,10 +5,12 @@ import { hasAgreed, notTakingPart } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
+import { benefitOf } from '../benefits/rules.js';
 import { programLimits } from '../programs/limits.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
 import { scopeWarning } from '../workforce/license.js';
 import { agencyFindings } from './agency-checks.js';
+import { ruleValues } from './charge-rules.js';
 import { overlapKind } from './check-extras.js';
 import { codeProblem } from '../clinical/icd10.js';
 import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
@@ -38,7 +40,8 @@ import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type BillingSettings, type Row } from './store.js';
 import { CODED, diagnosisFields, noteDiagnoses } from './note-codes.js';
 import { standardMemberName } from './member-names.js';
-import { codingFrom, providerFor, reportedOn, rulesOf, withoutAmounts } from './payer-rules.js';
+import { refuseOutside } from './code-dates.js';
+import { codingFrom, daysOfRule, providerFor, reportedOn, rulesOf, withoutAmounts } from './payer-rules.js';
 import { computeUnits, isUnitRule, priceLine, REPORTED_ONLY, ruleNeedsMinutes, typedUnits, unitsDiffer, type PaymentBasis, type UnitRule } from './units.js';
 
 const OPEN = ['ready', 'held', 'encounter_only'];
@@ -210,7 +213,7 @@ async function recodeFromNote(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
   await update(ctx, 'service_line', String(line.id), {
     ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, contract_id: contract?.id ?? null,
     staff_classification: classification, rendering_npi: staff?.npi && validNpi(staff.npi) ? staff.npi : null, ...(unitResult && !unitResult.needsMinutes ? { units: unitResult.units, unit_rule_used: unitResult.explanation.slice(0, 250) } : {}),
-  }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
+  }, `Coded after the staff type was set: ${[code, ...modifiers].join(' ')}`);
   return get(ctx, 'service_line', String(line.id));
 }
 
@@ -227,7 +230,7 @@ async function recodeOutreach(ctx: Ctx, line: RecordRow): Promise<RecordRow> {
   const code = chosen.rate?.service_code ?? codeRow?.code ?? null;
   if (!code) return line;
   const modifiers = chosen.rate?.modifiers ?? codeRow?.modifiers ?? [];
-  await update(ctx, 'service_line', String(line.id), { ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, staff_classification: staff.classification }, `Coded once the staff type was known: ${[code, ...modifiers].join(' ')}`);
+  await update(ctx, 'service_line', String(line.id), { ...codeFields(code), modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null, rate_id: chosen.rate?.id ?? null, staff_classification: staff.classification }, `Coded after the staff type was set: ${[code, ...modifiers].join(' ')}`);
   return get(ctx, 'service_line', String(line.id));
 }
 
@@ -322,8 +325,8 @@ export async function codeOptions(ctx: Ctx, input: { programId?: string | null; 
   const contracts = (await rows(ctx, 'payer_contract', `t.status = 'active' and t.effective_from <= $2 and (t.effective_to is null or t.effective_to >= $2) and (t.program_id = $3 or t.program_id is null) and ($4::uuid is null or t.payer_id = $4)`, [input.date, program.id, input.payerId ?? null]));
   const rates = (await Promise.all(contracts.map((c) => contractRates(ctx, String(c.id))))).flat().filter((r) => r.effective_from <= input.date && (!r.effective_to || r.effective_to >= input.date));
   const contracted = forService.filter((c) => rates.some((r) => r.service_code === c.code && sameModifiers(r.modifiers, c.modifiers)));
-  const note = !forService.some((c) => !c.outreach) ? `DHCS has published no procedure code for ${program.name}. The contact is still recorded; billing holds it until a code is published or the plan confirms one in writing.`
-    : !contracted.length ? `No code for ${program.name} has a rate on a contract in force on this date. Leave the code empty; billing adds the rate under Payer contracts and rates.` : null;
+  const note = !forService.some((c) => !c.outreach) ? `DHCS hasn't published a procedure code for ${program.name}. The contact is still recorded, and billing holds it until DHCS publishes a code or the plan confirms one in writing.`
+    : !contracted.length ? `No code for ${program.name} has a rate on a contract in effect on this date. Leave the code blank. Billing adds the rate under Payer contracts and rates.` : null;
   return { program_type: 'cs', restricted: true, options: contracted.map(show), note };
 }
 
@@ -345,7 +348,7 @@ async function authorizationUse(ctx: Ctx, a: Row, c: { id: string; date: string;
 /** The plan approved the service for one provider, by NPI or by name, and the charge names another. A name can be written in several ways, so only a different NPI is certain. */
 async function providerMismatch(ctx: Ctx, a: Row, line: Row): Promise<{ approved: string; certain: boolean } | null> {
   const approved = String(a.approved_provider ?? '').trim(); if (!approved) return null;
-  const { provider: b } = await providerFor(ctx, await find(ctx, 'payer_contract', line.contract_id), String(line.service_date));
+  const { provider: b } = await providerFor(ctx, await find(ctx, 'payer_contract', line.contract_id), String(line.service_date), line);
   const [u] = line.rendering_user_id ? await query<{ name: string }>('select name from "user" where id = $1', [line.rendering_user_id]) : [];
   const npi = approved.match(/\b\d{10}\b/)?.[0]; const npis = [line.rendering_npi, b?.npi].filter(Boolean).map(String); if (npi) return npis.includes(npi) || !npis.length ? null : { approved, certain: true };
   const words = (v: unknown) => new Set(String(v ?? '').toLowerCase().split(/[^a-z]+/).filter((x) => x.length > 2)); const wanted = words(approved); if (!wanted.size) return null;
@@ -379,7 +382,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   if (contract && (contract.effective_from > date || (contract.effective_to && contract.effective_to < date))) contract = payer ? await resolveContract(ctx, payer.id, (line.program_id as string) ?? null, date) : null;
   // The payer's recorded rules in effect on the date. A modifier they added is no part of what the contract and the code library list, so it is left out where those are looked up.
   const payerRules = payer ? await rulesOf(ctx, payer.id, contract?.id ?? null, date) : [];
-  const added = new Set([...payerRules.flatMap((r) => (['required_modifier', 'incident_to', 'telehealth_video', 'telehealth_audio'].includes(String(r.kind)) ? String(r.modifiers ?? '').split(/\s+/) : [])).filter(Boolean)]);
+  // What the agency's own published rules fill in (charge-rules.ts) counts the same way; the payer's rule stands before it.
+  const own = overrides.includes('manual_coding') ? { modifiers: [], pos: null, by: [] } : await ruleValues(ctx, line);
+  const added = new Set([...own.modifiers, ...payerRules.flatMap((r) => (['required_modifier', 'incident_to', 'telehealth_video', 'telehealth_audio'].includes(String(r.kind)) ? String(r.modifiers ?? '').split(/\s+/) : [])).filter(Boolean)]);
   const carried = modifiersOf(line);
   const modifiers = carried.some((m) => added.has(m)) && line.service_code && codeStatus(codes, String(line.service_code), carried) === 'unlisted_modifiers' ? carried.filter((m) => !added.has(m)) : carried;
   const rates = contract ? await contractRates(ctx, contract.id) : [];
@@ -469,7 +474,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     `select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and member_id = $2 and coalesce(service_code, revenue_code) = $3 and to_char(service_date, 'YYYY-MM') = $4 and id <> $5 and status <> 'non_billable'`,
     [ctx.agency.id, line.member_id, keyCode, date.slice(0, 7), line.id]) : [{ used: 0 }];
 
-  const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), settings.filingWarnDays);
+  const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), payer ? daysOfRule(await rulesOf(ctx, payer.id, null, today(ctx)), 'filing_alert', settings.filingWarnDays) : settings.filingWarnDays);
   const diagnoses = [line.diagnosis_1, line.diagnosis_2, line.diagnosis_3, line.diagnosis_4].filter(Boolean) as string[];
   // Community Supports: the DHCS table's own rules for these services.
   const program = await find(ctx, 'program', line.program_id);
@@ -501,7 +506,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const reported = await reportedOn(ctx, { line, payer, rules: payerRules, staff: staffOnDate, form: (line.claim_form as string) ?? (contract?.claim_form as string) ?? null, date });
   const ruled = codingFrom(medicare ? payerRules.filter((r) => !String(r.kind).startsWith('telehealth')) : payerRules, line); const missingModifiers: string[] = [];
   if (payer && !overrides.includes('manual_coding')) {
-    for (const m of new Set([...ruled.modifiers, ...(reported?.modifiers ?? [])])) if (!coding.includes(m)) { if (coding.length < 4) { coding = [...coding, m]; patch[`modifier_${coding.length}`] = m; } else missingModifiers.push(m); }
+    for (const m of new Set([...ruled.modifiers, ...(reported?.modifiers ?? []), ...own.modifiers])) if (!coding.includes(m)) { if (coding.length < 4) { coding = [...coding, m]; patch[`modifier_${coding.length}`] = m; } else missingModifiers.push(m); }
+    ruled.pos ??= own.pos;
     if (ruled.pos && line.place_of_service !== ruled.pos) { patch.place_of_service = ruled.pos; line = { ...line, place_of_service: ruled.pos }; }
   }
   if (reported?.supervisorId && !line.supervising_user_id && (reported.rendering === 'supervisor' || reported.supervising)) { patch.supervising_user_id = reported.supervisorId; line = { ...line, supervising_user_id: reported.supervisorId }; }
@@ -516,13 +522,16 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     // Any other health coverage in force that day pays before Medi-Cal too.
     else otherFirst = (await query<{ name: string }>(`select p.name from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_date <= $3 and (c.end_date is null or c.end_date >= $3) and p.type in ('commercial', 'medicare_advantage') order by coalesce(c.rank, 1) limit 1`, [ctx.agency.id, line.member_id, date]))[0]?.name ?? null;
   }
-  // The rendering person's credentials and payer enrollment on the date, as Workforce holds them.
+  // The rendering person's credentials and payer enrollment on the date, as Workforce holds them. Community health worker, doula and asthma services also
+  // ask how the person qualifies (PROG-152, 164, 171); goods of an asthma remediation do not.
+  const workerFor = line.rendering_user_id && line.service_code !== 'S5165' ? benefitOf((program?.type as string) ?? null) : null;
   let workforce: LineFacts['workforce'] = null;
   if (line.rendering_user_id) {
     const { credentialGate } = await import('../workforce/checks.js');
     const { enrollmentActive } = await import('../workforce/service.js');
     const gate = await credentialGate(ctx.agency.id, String(line.rendering_user_id), 'sign', date);
-    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date) : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
+    workforce = { credential: { blocks: gate.blocks, warnings: gate.warnings }, enrollment: payer ? await enrollmentActive(ctx.agency.id, String(line.rendering_user_id), String(payer.id), date, { county: ((await query<{ county: string | null }>(`select county from o_member where id = $1`, [line.member_id]))[0]?.county) ?? null, own: workerFor === 'doula' }) : null,
+      worker: workerFor ? { benefit: workerFor, payer: (payer?.name as string) ?? null, ...(await (await import('../workforce/worker-files.js')).workerProblem(ctx, String(line.rendering_user_id), workerFor, date)) } : null, scope: await scopeWarning(ctx, String(line.rendering_user_id), line.service_code as string | null, date) };
   }
   const onCase = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
@@ -548,8 +557,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,
       start_time: (line.start_time as string) ?? null, end_time: (line.end_time as string) ?? null, overrides, is_outreach: Boolean(line.is_outreach), has_note: Boolean(line.note_id) },
-    providerProblem: contract && !line.self_pay ? (await providerFor(ctx, contract, date)).problem : null,
-    payerRules: { npi: reported?.problem ?? null, supervisor: reported?.supervisor?.name ?? null, supervised: Boolean(reported?.supervised), missingModifiers, codeOption: wrongOption ? `This plan wants the ${choice!.report_as === 'per_15' ? '15-minute' : 'per-day'} code for this service. Use ${[other!.code, ...other!.modifiers].join(' ')} instead of ${[codeRow!.code, ...codeRow!.modifiers].join(' ')}.` : null },
+    providerProblem: contract && !line.self_pay ? (await providerFor(ctx, contract, date, line)).problem : null,
+    payerRules: { npi: reported?.problem ?? null, supervisor: reported?.supervisor?.name ?? null, supervised: Boolean(reported?.supervised), missingModifiers, referringMissing: !line.referring_provider_id && !line.self_pay && payerRules.some((r) => r.kind === 'referring_provider' && (!r.service_code || r.service_code === line.service_code)), codeOption: wrongOption ? `This plan wants the ${choice!.report_as === 'per_15' ? '15-minute' : 'per-day'} code for this service. Use ${[other!.code, ...other!.modifiers].join(' ')} instead of ${[codeRow!.code, ...codeRow!.modifiers].join(' ')}.` : null },
     code: line.service_code ? codeStatus(codes, String(line.service_code), modifiers) : facilityCode ? 'known' : 'unknown_code',
     noteStatus: note ? String(note.status) : null, evidenceMissing: await evidenceMissing(ctx.agency, line.note_id as string | null),
     payerFound: Boolean(payer),
@@ -570,7 +579,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
   Object.assign(patch, {
     status, hold_reason: await safeHoldReason(ctx, result.status === 'held' ? result.holdReason : null), hold_detail: result.holdDetail ? result.holdDetail.slice(0, 250) : null, hold_reasons: result.holdReasons,
-    check_status: result.verdict, check_results: { verdict: result.verdict, findings: result.findings, checked_at: now().toISOString(), filing: { deadline: filing.deadline, final_deadline: filing.finalDeadline, reduce_percent: filing.reducePercent, state: filing.state, steps: filing.steps.map((s) => ({ until: s.until, reduce_percent: s.reducePercent })) } },
+    check_status: result.verdict, check_results: { verdict: result.verdict, findings: result.findings, set_by: own.by, checked_at: now().toISOString(), filing: { deadline: filing.deadline, final_deadline: filing.finalDeadline, reduce_percent: filing.reducePercent, state: filing.state, steps: filing.steps.map((s) => ({ until: s.until, reduce_percent: s.reducePercent })) } },
     contract_id: contract?.id ?? null, rate_id: rate?.id ?? null, coverage_id: coverage?.id ?? null, authorization_id: waitingFlag ? null : chosen?.id ?? null, auth_counted: result.authCounted && Boolean(chosen) && !waitingFlag,
     filing_deadline: filing.deadline, encounter_only: encounterOnly,
   });
@@ -630,7 +639,7 @@ async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: str
     const key = `payer_contract:${String(line.contract_id ?? 'none')}:setup`;
     if ((await rows(ctx, 'task', `t.source_key = $2 and t.status not in ('done', 'cancelled')`, [key], 'limit 1')).length) continue;
     const [c] = line.contract_id ? await rows(ctx, 'payer_contract', 't.id = $2', [line.contract_id], 'limit 1') : [];
-    await create(ctx, 'task', { subject: `Finish the payer contract setup${c ? ` for ${String(c.name)}` : ''}: ${h.message}`.slice(0, 250), source_key: key, type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
+    await create(ctx, 'task', { subject: `Finish the payer contract setup${c ? ` for ${String(c.name)}` : ''}: ${h.message}`.slice(0, 250), source_key: key, type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message} Charges under this contract are on hold until it’s fixed in Billing setup > Payer contracts.`, source: 'Billing' });
   }
   const mine = holds.filter((x) => !SETUP.includes(x.code));
   // A fix that is still open keeps the day it was first found.
@@ -654,7 +663,7 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
-  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''}\n\nOpen your list: /billing/fixes. Each charge is checked again by itself when the fix is saved.`;
+  const description = `${fixes.slice(0, 25).map((f) => `${f.line_number}: ${f.message}`).join('\n')}${fixes.length > 25 ? `\n…and ${fixes.length - 25} more.` : ''} Open your list: /billing/fixes. Each charge is rechecked when you save the fix.`;
   if (open[0]) await update(ctx, 'task', open[0].id, { subject, description }, 'Billing fixes changed');
   else await create(ctx, 'task', { subject, description, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }
@@ -787,7 +796,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   if (note.type !== 'outreach') {
     const same = await sameEncounterAttempts(ctx, String(note.member_id), date.slice(0, 10), staffId, { start_time: note.start_time, end_time: note.end_time });
     for (const l of same) {
-      await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `${SAME_CONTACT} ${String(note.number)} (one encounter, one charge).` }, 'One encounter, one charge');
+      await update(ctx, 'service_line', l.id, { status: 'non_billable', non_billable_reason: `${SAME_CONTACT} ${String(note.number)} (one charge per visit).` }, 'One encounter, one charge');
       await syncHoldTasks(ctx, await get(ctx, 'service_line', l.id), []);
     }
   }
@@ -795,7 +804,7 @@ export async function captureFromNote(ctx: Ctx, noteId: string): Promise<Capture
   await applyVisit(ctx, noteId, line.id);
   const checked = await get(ctx, 'service_line', line.id);
   if (unitResult && !unitResult.needsMinutes && note.units !== null && note.units !== undefined && Number(note.units) !== unitResult.units) {
-    await logBilling(ctx, `Note ${note.number} says ${count(note.units, 'unit')}; the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
+    await logBilling(ctx, `Note ${note.number} says ${count(note.units, 'unit')}, but the contract’s unit rule gives ${unitResult.units}. The charge uses ${unitResult.units}.`, 'service_line', line.id);
   }
   return { created: true, line: checked };
 }
@@ -864,7 +873,7 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
     const notes = await openTags('billing', () => query<{ number: string; start_time: string | null; end_time: string | null }>(`select number, start_time::text as start_time, end_time::text as end_time from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) order by created_at`,
       [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]));
     const note = notes.find((x) => sameContact(clockIn(ctx.agency.timezone, at0), attempt.duration_minutes === null || attempt.duration_minutes === undefined ? null : Number(attempt.duration_minutes), x.start_time, x.end_time));
-    if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one encounter, one charge).` };
+    if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one charge per visit).` };
   }
   const settings = billingSettings(ctx);
   // The attempt's date in the agency's time zone, as the outreach tracker and every screen show it (not the UTC date).
@@ -936,7 +945,7 @@ export async function closeChargeBatch(ctx: Ctx, batchId: string, input: { contr
   const batch = await recountChargeBatch(ctx, batchId);
   if (batch.status !== 'open') throw badRequest('This batch is already closed.');
   const matches = n(batch.charge_count) === input.controlCount && Math.abs(n(batch.charge_total) - input.controlTotal) < 0.005;
-  if (!matches && !(input.note ?? '').trim()) throw badRequest(`The batch has ${count(batch.charge_count, 'charge')} for $${n(batch.charge_total).toFixed(2)}, which does not match ${input.controlCount} for $${input.controlTotal.toFixed(2)}. Find the difference, or say why in a note to close it anyway.`);
+  if (!matches && !(input.note ?? '').trim()) throw badRequest(`The batch total (${count(batch.charge_count, 'charge')}, $${n(batch.charge_total).toFixed(2)}) doesn't match ${input.controlCount} ($${input.controlTotal.toFixed(2)}). Fix the difference, or add a note explaining it to close the batch anyway.`);
   const saved = await update(ctx, 'charge_batch', batchId, { status: 'closed', control_count: input.controlCount, control_total: round2(input.controlTotal), closed_by: ctx.user.id, closed_at: now().toISOString(), ...(input.note ? { note: input.note.slice(0, 2000) } : {}) }, matches ? 'Closed: matches the day’s work' : `Closed with a difference: ${input.note}`);
   return { batch: saved, matches };
 }
@@ -956,7 +965,8 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (!input.service_code && !input.revenue_code) throw badRequest('Enter a procedure code, or a revenue code for an institutional charge.');
   const status = input.service_code ? codeStatus(codes, input.service_code.toUpperCase(), modifiers) : 'known';
   if (status === 'unknown_code') throw badRequest(`Procedure code ${input.service_code} is not in the code library. Add it under Service codes first.`);
-  if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
+  if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} isn't a valid combination in the code library.`);
+  await refuseOutside(ctx, input.service_date, { code: input.service_code?.toUpperCase() ?? null, modifiers, place: input.place_of_service ?? null, diagnoses: input.diagnoses ?? [] });
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
   if (!input.episode_id || !input.program_id) {
     const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
@@ -974,9 +984,9 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   const staffId = input.rendering_user_id ?? ctx.user.id;
   const staff = await staffFacts(ctx, staffId);
   const overrides: Row[] = [];
-  if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered by hand' });
-  if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered by hand' });
-  if (auth) overrides.push({ code: 'manual_authorization', by: ctx.user.id, at: now().toISOString(), reason: 'Authorization chosen by hand' });
+  if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered manually' });
+  if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered manually' });
+  if (auth) overrides.push({ code: 'manual_authorization', by: ctx.user.id, at: now().toISOString(), reason: 'Authorization chosen manually' });
   const line = await create(ctx, 'service_line', {
     member_id: input.member_id, episode_id: input.episode_id ?? null, payer_id: input.payer_id ?? (coverage?.payer_id as string) ?? null, coverage_id: coverage?.id ?? null, program_id: input.program_id ?? null,
     service_date: input.service_date, minutes: input.minutes ?? null, service_code: input.service_code?.toUpperCase() || null, revenue_code: input.revenue_code || null, modifier_1: modifiers[0] ?? null, modifier_2: modifiers[1] ?? null, modifier_3: modifiers[2] ?? null, modifier_4: modifiers[3] ?? null,
@@ -1017,14 +1027,17 @@ export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordR
 }
 
 /** A person with billing rights accepts a check (for example "these were two separate contacts") and gives the reason. */
-export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
-  if (!overridableCodes.includes(code)) throw badRequest('This check cannot be accepted by hand. Fix what it names instead.');
+export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
+  // A charge goes out without an authorization only on the plan's own word, recorded beside the reason (ELIG-236).
+  const allows = code === 'no_authorization' ? String(basis ?? '').trim() : '';
+  if (code === 'no_authorization' && allows.length < 10) throw badRequest('Record the plan rule or the plan’s answer that allows this charge without an authorization.');
+  if (!overridableCodes.includes(code)) throw badRequest('This check can’t be accepted manually. Fix the problem it names.');
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
   if (claim && (claim.status !== 'draft' || code !== 'units_changed')) throw badRequest('This charge is already on a claim.');
   const overrides = Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : [];
-  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason });
-  await update(ctx, 'service_line', lineId, { overrides }, reason);
+  if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: allows ? `${reason} Allowed by: ${allows}` : reason });
+  await update(ctx, 'service_line', lineId, { overrides, ...(allows ? { auth_release: allows.slice(0, 250) } : {}) }, reason);
   return claim ? checkTypedUnits(ctx, lineId) : recheckLine(ctx, lineId);
 }
 
@@ -1056,8 +1069,8 @@ export async function recheckOpenCharge(ctx: Ctx, lineId: string): Promise<void>
 
 export async function restoreBillable(ctx: Ctx, lineId: string): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
-  if (line.status !== 'non_billable' || line.claim_id) throw badRequest('Only a charge marked not billable can be put back.');
-  if (line.voided_at) throw badRequest('A voided charge stays voided. Create the charge again from its note.');
+  if (line.status !== 'non_billable' || line.claim_id) throw badRequest('Only a charge marked not billable can be restored to billing.');
+  if (line.voided_at) throw badRequest('A voided charge can\'t be restored. Create it again from its note.');
   // A service that a grant or the agency pays, wholly or in part, is never the plan's again without changing what pays for it.
   const others = await paidElsewhere(ctx, line); if (others.length) throw badRequest(`${others.join(' and ')} pays for this service. Change its funding, or take it off the grant, first.`);
   await update(ctx, 'service_line', lineId, { status: 'held', non_billable_reason: null, non_billable_by: null, non_billable_at: null });
@@ -1083,8 +1096,8 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
     case 'note': {
       const signed = ['signed', 'amended'].includes(String(record.status));
       if (signed && record.billable && !record.service_line_id && (type === 'created' || changes.status || changes.billable)) await captureFromNote(ctx, record.id);
-      else if (record.service_line_id && signed && CODED.some((k) => changes[k])) await recodeDiagnoses(ctx, record).catch(logFailure('Taking the codes of a note to its charge'));
-      else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(logFailure('Checking the charge of a changed note'));
+      else if (record.service_line_id && signed && CODED.some((k) => changes[k])) await recodeDiagnoses(ctx, record).catch(logFailure('Copy a note’s codes to its charge'));
+      else if (record.service_line_id && changes.status) await recheckLine(ctx, String(record.service_line_id)).catch(logFailure('Recheck the charge after a note change'));
       break;
     }
     case 'outreach_attempt':
@@ -1132,6 +1145,17 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
         await refreshFilingDeadlines(ctx, { contractId: record.id });
       }
       break;
+    case 'payer_enrollment':
+      // A provider's enrollment with a payer holds or frees that provider's charges to it (WORK-056). A group enrollment covers everybody.
+      if (record.payer_id && (type === 'created' || ['status', 'effective_date', 'end_date', 'payer_id', 'user_id', 'kind', 'counties'].some((k) => changes[k]))) {
+        const payers = [...new Set([record.payer_id, changes.payer_id?.from].filter(Boolean))]; const everyone = record.kind !== 'individual' || changes.kind || changes.user_id;
+        await recheckWhere(ctx, `t.payer_id = any($2::uuid[])${everyone ? '' : ' and t.rendering_user_id = $3'}`, everyone ? [payers] : [payers, record.user_id]);
+      }
+      break;
+    case 'program_qualification': case 'staff_credential':
+      // A certificate that is renewed, or a qualification that is completed, frees that person's charges.
+      if (record.user_id) await recheckWhere(ctx, `t.rendering_user_id = $2`, [record.user_id]);
+      break;
     case 'payer_coding_rule':
       if (record.payer_id) await recheckWhere(ctx, `t.payer_id = $2`, [record.payer_id]);
       break;
@@ -1161,7 +1185,7 @@ export async function supervisorOfRecord(agencyId: string, userId: string | null
 // A finding's sentence is saved with the charge, and with the claim it is on. Those saved before the Staff area had its
 // name are reworded once, so the screens never send anyone to a menu that does not exist.
 const REWORDED: Array<[string, string]> = [
-  ['The staff type was set by hand; no license or certification is on file in Workforce to support it.', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.'],
+  ['The staff type was set manually; no license or certification is on file in Workforce to support it.', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.'],
   ['Verify the license in Workforce, under Credentials.', 'Verify the license under Staff > Credentials.'],
 ];
 for (const [table, column] of [['o_service_line', 'check_results'], ['o_claim', 'scrub_results']] as const) for (const [before, after] of REWORDED) {

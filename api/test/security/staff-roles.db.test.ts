@@ -42,7 +42,7 @@ describe.skipIf(!url)('roles of staff', () => {
 
   it('retires a role that somebody had, and deletes one that nobody had', async () => {
     const make = async (name: string) => (await send('ada', 'POST', '/api/setup/roles', { name, permissions: ['task.view'], recordAccess: 'own' })).b.id as string; const [used, never] = [await make('ZZTEST Used'), await make('ZZTEST Never')];
-    await act('ada', 'add_staff_role', { user_id: people.mia!.id, role_id: used }); expect((await send('ada', 'DELETE', `/api/setup/roles/${used}`)).s).toBe(400); await act('ada', 'remove_staff_role', { user_id: people.mia!.id, role_id: used });
+    await act('ada', 'add_staff_role', { user_id: people.mia!.id, role_id: used }); expect((await send('ada', 'DELETE', `/api/setup/roles/${used}`)).s).toBe(409); await act('ada', 'remove_staff_role', { user_id: people.mia!.id, role_id: used });
     expect((await send('ada', 'DELETE', `/api/setup/roles/${used}`)).s).toBeLessThan(300); expect((await send('ada', 'DELETE', `/api/setup/roles/${never}`)).s).toBeLessThan(300);
     expect((await db.query<{ id: string }>(`select id from role where id = any($1::uuid[])`, [[used, never]])).map((r) => r.id)).toEqual([used]); expect((await act('ada', 'add_staff_role', { user_id: people.mia!.id, role_id: used })).s).toBe(400);
     expect((await send('ada', 'GET', '/api/setup/roles')).b.roles.some((r: any) => r.id === used)).toBe(false); expect((await send('ada', 'POST', `/api/setup/roles/${used}/restore`, {})).s).toBe(200);

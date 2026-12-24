@@ -176,7 +176,7 @@ describe.skipIf(!url)('screening and assessment', () => {
     expect(await open(`toc:${decision.id}:destination`)).toHaveLength(1);
     await expect(forms.saveResponse(cm, id, { extra_note: 'x' }, { merge: true })).rejects.toThrow('takes no other fields');
     await expect(forms.saveResponse(cm, id, { b25: '123-45-6789' }, { merge: true })).rejects.toThrow('Social Security');
-    await expect(forms.saveResponse(cm, id, { b25: '91234568B' }, { merge: true })).rejects.toThrow('as it is on the member record');
+    await expect(forms.saveResponse(cm, id, { b25: '91234568B' }, { merge: true })).rejects.toThrow('exactly as it appears on the member record');
     await expect(forms.saveResponse(cm, id, { b49: '(805) 555-0100' }, { merge: true })).rejects.toThrow('only from a verified contact');
     const contact = await engine.createRecord(admin, 'destination_contact', { name: 'ZZTEST County MHP', kind: 'county_mhp', fax: '8055550100', phone: '8055550101' });
     await expect(act(cm, 'fill_destination_contact', { response_id: id })).rejects.toThrow('No verified');

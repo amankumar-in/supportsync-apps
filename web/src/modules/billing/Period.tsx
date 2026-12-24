@@ -33,7 +33,7 @@ export function usePeriod(usual = 'six_months') {
 export function PeriodSelect({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
   const preset = PRESETS.find((p) => { const [a, b] = rangeOf(p.value); return a === from && b === to; })?.value;
   return <>
-    <Select className="bl-filter" aria-label="Period" value={preset ?? 'custom'} options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Chosen dates' }])]} onChange={(key) => { if (key !== 'custom') onChange(...rangeOf(key)); }} />
+    <Select className="bl-filter" aria-label="Period" value={preset ?? 'custom'} options={[...PRESETS.map((p) => ({ value: p.value, label: p.label })), ...(preset ? [] : [{ value: 'custom', label: 'Date range' }])]} onChange={(key) => { if (key !== 'custom') onChange(...rangeOf(key)); }} />
     <DatePicker.RangePicker aria-label="Dates of service" allowClear={false} format={DATE_FORMATS} value={[dayjs(from), dayjs(to)]} onChange={(d) => { if (d?.[0] && d[1]) onChange(d[0].format(DAY), d[1].format(DAY)); }} />
   </>;
 }

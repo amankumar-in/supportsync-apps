@@ -28,8 +28,8 @@ export async function storeAnswerFile(row: { id: string; agency_id: string; memb
   const name = cleanName(fileName);
   const { mime, extension } = checkFileType(name, received.head);
   const label = tr(field.label, 'en');
-  if (v.fileTypes?.length && !v.fileTypes.some((t) => t.replace('.', '').toLowerCase() === extension || (t.endsWith('/*') && mime.startsWith(t.slice(0, -1))))) throw badRequest(`${label}: send one of these: ${v.fileTypes.join(', ')}.`);
-  if (field.capture && !CAPTURE[field.capture]!.test(mime)) throw badRequest(`${label}: send a ${field.capture}.`);
+  if (v.fileTypes?.length && !v.fileTypes.some((t) => t.replace('.', '').toLowerCase() === extension || (t.endsWith('/*') && mime.startsWith(t.slice(0, -1))))) throw badRequest(`${label}: upload one of these file types: ${v.fileTypes.join(', ')}.`);
+  if (field.capture && !CAPTURE[field.capture]!.test(mime)) throw badRequest(`${label}: upload a ${field.capture}.`);
   if (v.maxFileMb && received.size > v.maxFileMb * 1024 * 1024) throw badRequest(`${label}: each file can be up to ${v.maxFileMb} MB.`);
   const [n] = await query<{ n: number }>(`select count(*)::int as n from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id]);
   // A removed file stays on record, so the cap on what a link can send is wider than what one question keeps.

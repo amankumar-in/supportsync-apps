@@ -17,3 +17,7 @@
   .pc-task-row > :first-child { grid-column: 1 / -1; }
   .pc-task-head { display: none; }
 }
+/* The words of a certificate, read before they are signed. */
+.pc-certificate { max-height: 40vh; margin-bottom: 16px; padding: 16px; overflow-y: auto; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); }
+.pc-certificate h4 { margin: 12px 0 4px; }
+.pc-certificate p { margin: 0 0 4px; }

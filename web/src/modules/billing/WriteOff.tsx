@@ -16,8 +16,8 @@ function Fields({ balance, one }: { balance: number | null; one: boolean }) {
     <>
       <SecondPerson step="write_off" />
       <Form.Item name="reason" label="Reason" rules={[required('Reason')]}><Select placeholder="Select" showSearch={searchBox(reasons.length)} options={reasons.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-      {one && <Form.Item name="amount" label="Amount" extra="Left empty, the whole balance."><InputNumber className="ss-full" min={0.01} max={balance ?? undefined} precision={2} prefix="$" placeholder={balance ? balance.toFixed(2) : undefined} /></Form.Item>}
-      <AiText place="billing" field="write_off_note" name="notes" label="Note to approver" rules={[required('Note to approver'), { min: 5, message: 'Say a little more.' }]} placeholder="What was tried, and why it stops here" />
+      {one && <Form.Item name="amount" label="Amount" extra="Leave blank to write off the whole balance."><InputNumber className="ss-full" min={0.01} max={balance ?? undefined} precision={2} prefix="$" placeholder={balance ? balance.toFixed(2) : undefined} /></Form.Item>}
+      <AiText place="billing" field="write_off_note" name="notes" label="Note to approver" rules={[required('Note to approver'), { min: 5, message: 'Add more detail.' }]} placeholder="Steps taken and reason for writing off" />
     </>
   );
 }

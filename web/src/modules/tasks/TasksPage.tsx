@@ -77,7 +77,7 @@ export function TasksPage() {
   );
   const sortSelect = layout !== 'calendar' && layout !== 'timeline' && (
     <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm"
-      options={[{ value: 'manual', label: 'My order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
+      options={[{ value: 'manual', label: 'Manual order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
   );
   const groupSelect = layout === 'list' && (
     <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm"
@@ -195,7 +195,7 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
       const r = await api<{ taken: number; skipped: Array<{ id: string; reason: string }> }>('/api/tasks/take', { json: { ids } });
       setSelected([]); actions.refresh();
       if (r.skipped.length) void message.warning(`${r.taken} taken. ${r.skipped.length} not taken: ${r.skipped[0]!.reason}`);
-      else void message.success(r.taken === 1 ? 'Taken: it is in your Recently assigned' : `${r.taken} taken: they are in your Recently assigned`);
+      else void message.success(r.taken === 1 ? 'Task taken. It’s in Recently assigned.' : `${r.taken} tasks taken. They’re in Recently assigned.`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not take tasks.'); }
   };
   const route = async (ids: string[], values: Record<string, unknown>, done: string) => {

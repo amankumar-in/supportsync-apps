@@ -29,6 +29,7 @@ export const ALLOWED_TYPES: Record<string, { mime: string; label: string; magic?
   tiff: { mime: 'image/tiff', label: 'Scan' },
   bmp: { mime: 'image/bmp', label: 'Picture' },
   txt: { mime: 'text/plain', label: 'Text', magic: 'text' },
+  vtt: { mime: 'text/vtt', label: 'Captions', magic: 'text' },
   csv: { mime: 'text/csv', label: 'Spreadsheet (CSV)', magic: 'text' },
   rtf: { mime: 'application/rtf', label: 'Document' },
   doc: { mime: 'application/msword', label: 'Word document', magic: 'ole' },

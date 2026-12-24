@@ -48,7 +48,7 @@ describe.skipIf(!url)('helper access', () => {
   const base = { scopes: ['appointments', 'todos'], basis: 'court_order', expires_on: '2099-01-01', proof: 'Court order seen' };
 
   it('refuses a grant without proof, with a past date, for the wrong basis, or naming a sensitive Episode', async () => {
-    await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, proof: '' })).rejects.toThrow(/Say what you checked/);
+    await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, proof: '' })).rejects.toThrow(/Description of what you checked is required/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, expires_on: '2000-01-01' })).rejects.toThrow(/after today/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, basis: 'parent_guardian_of_minor' })).rejects.toThrow(/18 or older/);
     await expect(portal.saveGrant(admin, memberId, null, { ...base, contact_id: helperId, basis: 'member_choice' })).rejects.toThrow(/signed permission/);
@@ -60,7 +60,7 @@ describe.skipIf(!url)('helper access', () => {
     expect(saved.waiting).toBe(true);
     expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
     const [request] = await db.query<{ id: string }>(`select id from approval_request where agency_id = $1 and record_id = $2 and status = 'pending'`, [admin.agency.id, helperId]);
-    await expect(portal.approveGrant(admin, memberId, saved.id!)).rejects.toThrow(/Another person/);
+    await expect(portal.approveGrant(admin, memberId, saved.id!)).rejects.toThrow(/You checked the proof, so someone else must approve it/);
     await approvals.decide(second, request!.id, 'approve');
     expect((await portal.mayBeTold(admin, memberId)).get(helperId)!.basis).toBe('none');
   });

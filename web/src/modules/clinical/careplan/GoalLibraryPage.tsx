@@ -75,7 +75,7 @@ export function GoalLibraryPage() {
   return (
     <Page>
       <Head title="Care plan library" actions={<>{can('setup.customize') && <MoreActions items={[{ key: 'settings', label: 'Care plan settings', onClick: () => setSettings(true) }]} />}{canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
-        <Space.Compact><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="down" size={12} />} aria-label="Kind of template" /></Dropdown></Space.Compact>
+        <Space.Compact><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="down" size={12} />} aria-label="Template type" /></Dropdown></Space.Compact>
       ) : null}</>} />
       {settings && <PlanSettings onClose={() => setSettings(false)} />}
       <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
@@ -107,7 +107,7 @@ export function GoalLibraryPage() {
                   <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
                     { key: 'r', label: t.status === 'inactive' ? 'Reactivate' : 'Retire', onClick: () => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Reactivated' : 'Retired') },
                     ...(can('care_plan_template.delete') ? [{ type: 'divider' as const }, { key: 'd', danger: true, label: 'Delete', onClick: () => void modal.confirm({ title: 'Delete template?', content: 'Existing care plans are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') }) }] : []),
-                  ] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More for ${t.title}`} /></Dropdown>
+                  ] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${t.title}`} /></Dropdown>
                 ),
               }] : []),
             ]}

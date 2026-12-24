@@ -33,7 +33,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         {namesService(Form.useWatch('displayName', form)) && <Alert type="warning" showIcon className="ss-gap-bottom" title="This name may tell what kind of care you give. Use a general name." />}
         <Form.Item name="displayName" label="Agency name in texts" extra="The agency’s general name, never a service or program." rules={[{ required: true, whitespace: true, message: 'Agency name in texts is required.' }]}><Input maxLength={40} /></Form.Item>
         <Form.Item name="inboundEmail" label="Email address" rules={[{ type: 'email', message: 'Enter an email address such as care@example.org.' }]}><Input maxLength={120} placeholder="care@example.org" /></Form.Item>
-        <div className="msg-pair"><Form.Item name="helpPhone" label="Phone number for help"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="secureLink" label="Link to secure messages" extra="Empty: your member website." rules={[{ type: 'url', message: 'Enter a link that starts with https://.' }]}><Input maxLength={300} placeholder="https://" /></Form.Item></div>
+        <div className="msg-pair"><Form.Item name="helpPhone" label="Phone number for help"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="secureLink" label="Link to secure messages" extra="If blank, your member website is used." rules={[{ type: 'url', message: 'Enter a link that starts with https://.' }]}><Input maxLength={300} placeholder="https://" /></Form.Item></div>
         <Form.Item name="discreetName" label="Name in discreet notifications" extra="A name that does not say what your agency does, such as its initials."><Input maxLength={30} /></Form.Item>
       </Section>
       <Section title="Always on">
@@ -44,17 +44,16 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
         </ul>
       </Section>
       <Section title="Quiet hours and limits" extra={unsure}>
-        <Form.Item label="No texts between" extra="In the person’s own time. Quiet hours on their record come first."><div className="msg-inline"><Form.Item name="quietStart" noStyle><Time label="Quiet hours start" /></Form.Item><span>and</span><Form.Item name="quietEnd" noStyle dependencies={['quietStart']} rules={[({ getFieldValue }) => ({ validator: (_, end) => (Boolean(end) === Boolean(getFieldValue('quietStart')) ? Promise.resolve() : Promise.reject(new Error('Enter both times, or neither.'))) })]}><Time label="Quiet hours end" /></Form.Item></div></Form.Item>
+        <Form.Item label="No texts between" extra="In the person’s time zone. Quiet hours on their record come first."><div className="msg-inline"><Form.Item name="quietStart" noStyle><Time label="Quiet hours start" /></Form.Item><span>and</span><Form.Item name="quietEnd" noStyle dependencies={['quietStart']} rules={[({ getFieldValue }) => ({ validator: (_, end) => (Boolean(end) === Boolean(getFieldValue('quietStart')) ? Promise.resolve() : Promise.reject(new Error('Enter both times, or neither.'))) })]}><Time label="Quiet hours end" /></Form.Item></div></Form.Item>
         <div className="msg-pair"><Form.Item name="capPerDay" label="Texts to one number in a day"><InputNumber min={0} max={50} precision={0} placeholder="No limit" /></Form.Item><Form.Item name="capPerWeek" label="Texts to one number in a week"><InputNumber min={0} max={200} precision={0} placeholder="No limit" /></Form.Item></div>
         <p className="msg-quiet">Without a written agreement the federal limits always hold: 1 text a day, 3 a week, under 160 characters, nothing about bills.</p>
-        <Form.Item name="urgentThroughQuiet" valuePropName="checked"><Checkbox>Urgent alerts reach staff during their own quiet hours</Checkbox></Form.Item>
         <Form.Item name="maxSmsLength" label="Longest text" extra="In characters, with the agency name and the way to opt out."><InputNumber min={70} max={1600} precision={0} placeholder="No limit" /></Form.Item>
       </Section>
       <Section title="Agreement to texts" extra={unsure}>
         <Form.Item name="givenTopics" label="Allowed without a written agreement" extra="Only to a number that the person gave for their care. Everything else needs a written agreement."><Checkbox.Group className="msg-topics" options={data.topics.filter((t) => !t.always_written)} /></Form.Item>
         <Form.Item name="requireVerified" valuePropName="checked"><Checkbox>Only to numbers and addresses that were confirmed</Checkbox></Form.Item>
         <Form.Item name="startRestores" valuePropName="checked"><Checkbox>A reply of START turns texts on again after an opt-out</Checkbox></Form.Item>
-        <Form.Item name="textDetails" label="Day, time and place of an appointment in a text" rules={[{ required: true, message: 'Choose who gets the details.' }]}><Choose options={[{ value: 'agreed', label: 'Members who agreed', note: 'After the warning that texts are not encrypted.' }, { value: 'all', label: 'Everybody', note: 'Not confirmed. Ask your counsel first.' }]} /></Form.Item>
+        <Form.Item name="textDetails" label="Day, time and place of an appointment in a text" rules={[{ required: true, message: 'Choose who gets the details.' }]}><Choose options={[{ value: 'agreed', label: 'Members who agreed', note: 'After the warning that texts are not encrypted.' }, { value: 'all', label: 'Everyone', note: 'Not confirmed. Ask your counsel first.' }]} /></Form.Item>
         <Form.Item name="capsConfirmed" valuePropName="checked"><Checkbox>Counsel reviewed the quiet hours, the limits and the texts without a written agreement</Checkbox></Form.Item>
       </Section>
       <Section title="Wording">

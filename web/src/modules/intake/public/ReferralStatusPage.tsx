@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Skeleton, Typography } from 'antd';
 import { useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
+import { formatDate, formatPhone } from '../../../lib/format';
 import { Facts } from '../../../ui/Page';
 import { PublicFrame } from '../../calendar/public/PublicFrame';
 
@@ -18,8 +18,8 @@ export function ReferralStatusPage() {
   return (
     <PublicFrame agency={d.agency}>
       <h1 className="ss-page-name">{d.status}</h1>
-      <Facts items={[['Referral', d.reference], ['Received', d.received_at ? formatDate(d.received_at) : 'Not recorded']]} />
-      {d.agency.phone && <Typography.Paragraph type="secondary">Questions? Call {d.agency.phone}.</Typography.Paragraph>}
+      <Facts items={[['Referral number', d.reference], ['Date received', d.received_at ? formatDate(d.received_at) : 'Not recorded']]} />
+      {d.agency.phone && <Typography.Paragraph type="secondary">Questions? Call {formatPhone(d.agency.phone)}.</Typography.Paragraph>}
     </PublicFrame>
   );
 }

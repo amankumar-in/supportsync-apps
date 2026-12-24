@@ -50,11 +50,11 @@ defineAction({
     queue_id: z.string().uuid().nullish().describe('The team inbox it feeds. Needed for a team mailbox.'),
   }),
   run: async (ctx, i) => {
-    if (i.purpose !== 'personal' && !ctx.can('setup.customize')) throw forbidden('Only someone who customizes the product adds shared mailboxes.');
-    if (i.purpose === 'intake' && !ctx.can('intake.mailbox')) throw forbidden('Your role does not read the intake mailbox.');
-    if (i.purpose === 'team' && !i.queue_id) throw badRequest('Choose the team inbox it feeds.');
+    if (i.purpose !== 'personal' && !ctx.can('setup.customize')) throw forbidden('Only users who can customize the product can add shared mailboxes.');
+    if (i.purpose === 'intake' && !ctx.can('intake.mailbox')) throw forbidden('Your role doesn’t have access to the intake mailbox.');
+    if (i.purpose === 'team' && !i.queue_id) throw badRequest('Choose the team inbox it delivers to.');
     const address = i.address.trim().toLowerCase();
-    if (isNumber(i.provider)) { if (address.replace(/\D/g, '').length < 10) throw fieldError('address', 'Enter a number with its area code.'); if (i.purpose !== 'team') throw fieldError('purpose', 'A fax or phone line feeds a team inbox.'); }
+    if (isNumber(i.provider)) { if (address.replace(/\D/g, '').length < 10) throw fieldError('address', 'Enter a number with its area code.'); if (i.purpose !== 'team') throw fieldError('purpose', 'A fax or phone line delivers to a team inbox.'); }
     else if (!z.email().safeParse(address).success) throw fieldError('address', 'Enter an email address.');
     if (i.purpose === 'team' && !isNumber(i.provider)) {
       const set = await query(`update o_message_queue set email_address = $3 where id = $1 and agency_id = $2 and deleted_at is null returning id`, [i.queue_id, ctx.agency.id, address]);
@@ -80,13 +80,13 @@ defineAction({
 });
 
 defineAction({
-  name: 'add_mailbox_email', title: 'Add an email by hand', effect: 'final', permission: ['conversation.edit'], description: 'Takes in an email saved as an .eml file, the way the mailbox’s own mail will arrive.',
+  name: 'add_mailbox_email', title: 'Add an email manually', effect: 'final', permission: ['conversation.edit'], description: 'Takes in an email saved as an .eml file, the way the mailbox’s own mail will arrive.',
   input: z.object({ id: z.string().uuid().describe('The mailbox it was sent to.'), email: z.string().min(10).max(2_000_000).describe('The whole saved email.') }),
   run: async (ctx, i) => {
     const box = await mine(ctx, i.id);
     if (isNumber(box.provider)) throw badRequest('Add the fax or the recording to this line.');
     if (box.purpose === 'intake') {
-      if (!ctx.can('intake.mailbox')) throw forbidden('Your role does not read the intake mailbox.');
+      if (!ctx.can('intake.mailbox')) throw forbidden('Your role doesn’t have access to the intake mailbox.');
       const added = await intakeEmail(ctx, Buffer.from(i.email, 'utf8'));
       return { place: 'intake', added: added.added };
     }
@@ -113,7 +113,7 @@ defineAction({
     if (!isNumber(box.provider)) throw badRequest('This is not a fax or phone line.');
     const data = Buffer.from(i.data, 'base64'); const fax = box.provider === 'fax';
     const audio = /\.(mp3|m4a|wav|ogg)$/i.exec(i.file_name)?.[1]?.toLowerCase();
-    if (fax ? data.subarray(0, 5).toString() !== '%PDF-' : !audio) throw fieldError('data', fax ? 'A fax is a PDF file.' : 'A voicemail is an MP3, M4A, WAV or OGG file.');
+    if (fax ? data.subarray(0, 5).toString() !== '%PDF-' : !audio) throw fieldError('data', fax ? 'A fax must be a PDF file.' : 'A voicemail must be an MP3, M4A, WAV, or OGG file.');
     await assertClean(data); const thread = await createThread(ctx, { subject: `${fax ? 'Fax' : 'Voicemail'} from ${i.from}`, queueId: box.queue_id });
     const file = await keepFile(ctx.agency.id, { name: i.file_name, mime: fax ? 'application/pdf' : audio === 'mp3' ? 'audio/mpeg' : audio === 'm4a' ? 'audio/mp4' : `audio/${audio}`, data, object: 'conversation', recordId: thread.id, uploadedBy: ctx.user.id });
     await keepReceived(ctx.agency.id, thread.id, { channel: fax ? 'fax' : 'voicemail', from: i.from, to: box.address, file, body: fax ? `Fax received on ${box.address} from ${i.from}.` : `Voicemail received on ${box.address} from ${i.from}. No transcript: no transcription service is connected.` });

@@ -9,7 +9,8 @@ import { fieldError } from '../../platform/actions.js';
 import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { claimMac, macFor, macsOf, servicePlace } from './medicare-mac.js';
-import { billingPeople, providerFor, reportedOn, rulesOf } from './payer-rules.js';
+import { billingPeople, daysOfRule, providerFor, reportedOn, rulesOf } from './payer-rules.js';
+import { withIdentity } from './claim-identity.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
@@ -288,7 +289,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
     supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, ...(facility ? { facility: facility.doc } : {}), lines: lineDocs,
   };
-  return placed(doc, taxonomyRule as InterchangeOptions['taxonomy']);
+  return placed(await withIdentity(ctx, doc, claim, provider, lines), taxonomyRule as InterchangeOptions['taxonomy']);
 }
 
 /** Brings a claim's totals up to date from its charges and the ledger. */
@@ -356,7 +357,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     const invoiced = !contract?.invoice_format && ((line.claim_form ?? contract?.claim_form) === 'invoice' || byInvoice.get(line.payer_id));
     const grouping = invoiced ? 'invoice' : contract?.claim_grouping ?? 'member_month';
     const period = grouping === 'invoice' ? `${date}|${line.rendering_user_id ?? ''}` : grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
-    const { provider, problem } = await providerFor(ctx, contract, date); if (problem) { skipped.push({ line: line.number, reason: problem }); continue; }
+    const { provider, problem } = await providerFor(ctx, contract, date, line); if (problem) { skipped.push({ line: line.number, reason: problem }); continue; }
     // Services of two Medicare contractors never share a claim.
     if (!macs.has(line.payer_id)) macs.set(line.payer_id, isMedicareB(await raw(ctx, 'payer', line.payer_id)) ? await macsOf(ctx, line.payer_id) : []);
     const contractors = macs.get(line.payer_id)!; const mac = contractors.length ? macFor(contractors, servicePlace(line, { provider, member: await raw(ctx, 'member', line.member_id), site: await siteOf(ctx, line) }), date)?.id ?? 'none' : '';
@@ -394,7 +395,7 @@ const findBy = (lines: Row[]) => ({ staff_ids: distinct(lines.map((l) => l.rende
 export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { claim: RecordRow }> {
   let claim = await get(ctx, 'claim', claimId);
   // A draft made before the county's own invoice format was on the contract becomes an invoice.
-  if (claim.status === 'draft' && claim.form !== 'invoice' && await countyFormat(ctx, claim)) claim = await update(ctx, 'claim', claimId, { form: 'invoice' }, 'The county contract takes only its own invoice');
+  if (claim.status === 'draft' && claim.form !== 'invoice' && await countyFormat(ctx, claim)) claim = await update(ctx, 'claim', claimId, { form: 'invoice' }, 'The county contract accepts only its own invoice');
   // A charge whose rate or fee was missing when it was made gets it now; a price somebody typed stays (BILL-088).
   if (claim.status === 'draft' && claim.frequency !== '8' && !claim.primary_claim_id) {
     let filled = false; for (const l of await loadClaimLines(ctx, claim)) if (l.charge === null || l.charge === undefined) filled = (await repriceLine(ctx, l.id)).charge !== null || filled;
@@ -414,7 +415,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
     }
   }
   const sent = SENT.includes(String(claim.status)) || isVoid || claim.frequency === '7';
-  const filing = doc.serviceFrom && !sent ? filingStatus(doc.serviceFrom, filingTerms(contract, payer), today(ctx), settings.filingWarnDays) : { state: 'on_time', message: '' };
+  const filing = doc.serviceFrom && !sent ? filingStatus(doc.serviceFrom, filingTerms(contract, payer), today(ctx), payer ? daysOfRule(await rulesOf(ctx, payer.id, null, today(ctx)), 'filing_alert', settings.filingWarnDays) : settings.filingWarnDays) : { state: 'on_time', message: '' };
   const other = !isVoid && !claim.primary_claim_id && lines.length ? await query<{ number: string }>(
     `select c.number from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.id <> $2 and c.status not in ('voided', 'superseded') and c.primary_claim_id is null and coalesce(c.frequency, '1') <> '8'
         and exists (select 1 from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.member_id = $3 and (l.service_date, coalesce(l.service_code, l.revenue_code)) in (select service_date, coalesce(service_code, revenue_code) from o_service_line where claim_id = $2 and deleted_at is null)
@@ -500,7 +501,7 @@ async function releaseLines(ctx: Ctx, lines: Row[]): Promise<void> {
 
 export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
-  if (claim.status !== 'draft') throw badRequest('Charges can be taken off a draft claim only.');
+  if (claim.status !== 'draft') throw badRequest('Charges can only be removed from a draft claim.');
   const lines = (await loadClaimLines(ctx, claim)).filter((l) => l.id === lineId);
   if (!lines.length || claim.primary_claim_id) throw badRequest('That charge is not on this claim.');
   await releaseLines(ctx, lines);
@@ -510,8 +511,8 @@ export async function removeLine(ctx: Ctx, claimId: string, lineId: string): Pro
 
 /** Changes a charge on a draft claim (a correction before sending, or the edit inside a replacement). */
 /** Accepts a check on a charge. When the charge is on a draft claim, the claim is checked again with it. */
-export async function acceptCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
-  const line = await overrideCheck(ctx, lineId, code, reason); if (line.claim_id) await scrub(ctx, String(line.claim_id)); return line;
+export async function acceptCheck(ctx: Ctx, lineId: string, code: string, reason: string, basis?: string): Promise<RecordRow> {
+  const line = await overrideCheck(ctx, lineId, code, reason, basis); if (line.claim_id) await scrub(ctx, String(line.claim_id)); return line;
 }
 
 export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: string): Promise<RecordRow> {
@@ -743,7 +744,7 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
   if (['transmitted', 'acknowledged'].includes(String(batch.status)) && !left.length) throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
   if (batch.status === 'simulated') throw conflict(`Batch ${batch.number} was simulated. Prepare a new batch to send its claims.`);
   if (!['prepared', 'failed', 'stopped', 'transmitted', 'acknowledged'].includes(String(batch.status)) || !batch.file_content) throw badRequest('This batch has no file to send.');
-  if (!left.length) throw conflict('Nothing in this batch waits to be sent.');
+  if (!left.length) throw conflict('Nothing in this batch is waiting to be sent.');
   // The file holds each claim as it was approved. A claim that changed since then does not leave in it.
   for (const s of left) { const c = await get(ctx, 'claim', s.claim_id); if (c.status !== 'approved' || c.batch_id !== batch.number) throw conflict(`Claim ${c.number} changed after this batch was made, so its file is out of date. Cancel the batch and make a new one.`); }
   const same = await rows(ctx, 'billing_batch', `t.file_sha256 = $2 and t.id <> $3 and t.status in ('transmitted', 'acknowledged')`, [batch.file_sha256, batchId], 'limit 1');
@@ -806,7 +807,7 @@ export async function printedSignature(ctx: Ctx, claim: Row): Promise<string | n
 export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
-  await notWaiting(ctx, claimId, 'so that the claim does not go twice');
+  await notWaiting(ctx, claimId, 'so the claim isn\'t sent twice');
   if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
   if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
   if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }

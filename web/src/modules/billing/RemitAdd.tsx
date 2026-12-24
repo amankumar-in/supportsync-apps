@@ -17,7 +17,7 @@ import { count, errorText, FormError, Money, money, NoAccess, paths, readFileTex
 import type { EdiImportResult } from './types';
 
 type Way = 'file' | 'paste' | 'hand' | 'roster';
-const WAYS: Array<{ value: Way; label: string }> = [{ value: 'file', label: 'Payer’s file' }, { value: 'paste', label: 'Pasted text' }, { value: 'hand', label: 'By hand' }, { value: 'roster', label: 'Roster' }];
+const WAYS: Array<{ value: Way; label: string }> = [{ value: 'file', label: 'Payer’s file' }, { value: 'paste', label: 'Pasted text' }, { value: 'hand', label: 'Manual' }, { value: 'roster', label: 'Roster' }];
 const BACK = { to: paths.remittances, label: 'Remittances' };
 
 export function RemitAddPage() {
@@ -26,19 +26,19 @@ export function RemitAddPage() {
   return (
     <Page>
       <Head title="Add remittance" back={BACK} />
-      <div className="bl-rem-way"><Choose label="How it came" options={WAYS} value={way} onChange={(w) => setParams(w === 'file' ? {} : { way: w }, { replace: true })} /></div>
+      <div className="bl-rem-way"><Choose label="Source" options={WAYS} value={way} onChange={(w) => setParams(w === 'file' ? {} : { way: w }, { replace: true })} /></div>
       {way === 'hand' ? <RemitManual onCancel={cancel} onSaved={(s) => { message.success(s.posting?.posted ? `${count(s.posting.posted, 'line')} posted` : 'Remittance saved'); navigate(paths.remittance(s.remittance.id)); }} />
         : way === 'roster' ? <RemitRoster onCancel={cancel} onSaved={(r) => navigate(r.open ? `${paths.remittance(r.id)}?tab=unmatched` : paths.remittance(r.id))} /> : <FromFile key={way} paste={way === 'paste'} onCancel={cancel} />}
     </Page>
   );
 }
 
-const outcome = (c: ParsedClaim) => (c.status === '22' ? <Status tone="bad">Taken back</Status> : c.status === '4' || (c.paid === 0 && c.charge !== 0) ? <Status tone="bad">Denied</Status> : c.paid < c.charge ? <Status tone="warn">Partly paid</Status> : <Status tone="good">Paid</Status>);
+const outcome = (c: ParsedClaim) => (c.status === '22' ? <Status tone="bad">Recouped</Status> : c.status === '4' || (c.paid === 0 && c.charge !== 0) ? <Status tone="bad">Denied</Status> : c.paid < c.charge ? <Status tone="warn">Partly paid</Status> : <Status tone="good">Paid</Status>);
 function Preview({ remit, title }: { remit: ParsedRemit; title: string }) {
   const plb = sum(remit.providerAdjustments.map((a) => a.amount));
   return (
     <Section title={title} count={remit.claims.length}>
-      <Facts items={[['Payer', remit.payer.name ?? 'Not named'], ['Paid', <Money key="p" value={remit.payment.amount} strong />], ['Payment date', formatDate(remit.payment.date) || 'Not given'], [METHODS[remit.payment.method] ?? 'Reference', remit.payment.trace ?? 'No number'], plb !== 0 && ['Adjustments of the payment', money(-plb)]]} />
+      <Facts items={[['Payer', remit.payer.name ?? 'Not named'], ['Paid', <Money key="p" value={remit.payment.amount} strong />], ['Payment date', formatDate(remit.payment.date) || 'Not provided'], [METHODS[remit.payment.method] ?? 'Reference', remit.payment.trace ?? 'No number'], plb !== 0 && ['Adjustments of the payment', money(-plb)]]} />
       <DataTable<ParsedClaim> opens={null} rowKey={(c) => `${c.patientControlNumber}-${c.payerClaimNumber}`} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} dataSource={remit.claims} cards={['Paid', 'Billed', 'Result']} columns={[
         { title: 'Member', key: 'm', render: (_, c) => <><b className="ss-keep">{[c.patient?.lastName, c.patient?.firstName].filter(Boolean).join(', ') || 'No name'}</b><span className="bl-under">{c.patientControlNumber || 'No claim number'}</span></> }, { title: 'Lines', key: 'l', align: 'right', render: (_, c) => c.services.length || 1 }, { title: 'Result', key: 'r', render: (_, c) => outcome(c) },
         { title: 'Billed', key: 'b', align: 'right', render: (_, c) => <Money value={c.charge} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, c) => <Money value={c.paid} strong /> },
@@ -69,7 +69,7 @@ function FromFile({ paste, onCancel }: { paste: boolean; onCancel: () => void })
   const off = (read ?? []).filter((r) => !r.balanced || r.issues.length);
   return (
     <>
-      <Notice of={[other && { tone: 'warn', title: `This is ${KIND_WORDS[other] ?? 'another kind of file'}, not a remittance`, why: 'Answers to claims are imported under Batches.', action: <Link to={paths.batches}><Button size="small">Batches</Button></Link> }, twice && { tone: 'warn', title: twice, why: 'Nothing was added.' }, off.length > 0 && { tone: 'warn', title: off.length === 1 ? 'The payer’s figures don’t add up' : `${count(off.length, 'payment')} with figures that don’t add up`, why: 'It can be saved. Lines that don’t add up wait until you say what the difference is.', details: <ul className="bl-plain">{off.flatMap((r) => r.issues).map((x) => <li key={x}>{x}</li>)}</ul> }]} />
+      <Notice of={[other && { tone: 'warn', title: `This is ${KIND_WORDS[other] ?? 'another kind of file'}, not a remittance`, why: 'Answers to claims are imported under Batches.', action: <Link to={paths.batches}><Button size="small">Batches</Button></Link> }, twice && { tone: 'warn', title: twice, why: 'Nothing was added.' }, off.length > 0 && { tone: 'warn', title: off.length === 1 ? 'The payer’s figures don’t add up' : `${count(off.length, 'payment')} with figures that don’t add up`, why: 'You can save it. Lines that don’t add up stay on hold until you enter the reason for the difference.', details: <ul className="bl-plain">{off.flatMap((r) => r.issues).map((x) => <li key={x}>{x}</li>)}</ul> }]} />
       {paste ? <div className="bl-rem-paste"><Input.TextArea rows={8} aria-label="Text of the 835" placeholder="Paste the text of the 835. It starts with ISA*00*" value={text} onChange={(e) => { setText(e.target.value); clear(); }} /><Button loading={busy === 'read'} disabled={!text.trim()} onClick={() => void open(text)}>Read</Button></div>
         : <Upload.Dragger accept=".edi,.txt,.835,.x12,.era,text/plain" multiple={false} showUploadList={false} beforeUpload={(f) => { void readFileText(f).then((c) => open(c, f.name)).catch((e: unknown) => setError(errorText(e))); return false; }}><p><Icon name="upload" size={24} /></p><p><b>{name ?? 'Drop the 835 here, or select a file'}</b></p></Upload.Dragger>}
       <FormError>{error}</FormError>

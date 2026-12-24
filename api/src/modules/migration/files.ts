@@ -16,7 +16,7 @@ import { guessFields, isCredential, profile } from '../imports/detect.js';
 import { agencyKey, seal, unseal } from './agency-key.js';
 import { fhirLeftOut, fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
-import { OWN_EXPORT, ownKind } from './own-export.js';
+import { describesExport, OWN_EXPORT, ownKind } from './own-export.js';
 import { LEFT_OUT, TARGETS, targetFields } from './targets.js';
 import { looksLikeZip, readZip } from './unzip.js';
 
@@ -29,7 +29,7 @@ async function keep(agencyId: string, id: string, data: Buffer): Promise<void> {
 export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha256' | 'state'>): Promise<Buffer> {
   if (f.state === 'disposed') throw badRequest('This file was destroyed after sign-off.'); let data: Buffer;
   try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
-  if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file no longer matches its fingerprint. Stop and tell the privacy approver.'); return data;
+  if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file has changed since it was saved. Stop and tell the privacy approver.'); return data;
 }
 /** A copy counts as destroyed only when it is gone. */
 export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });
@@ -50,11 +50,11 @@ export function uploadBlocked(p: Project, baa: string | null): string | null {
   if (p.kind === 'real' && !baa) return 'A signed business associate agreement must be on file before real data is uploaded.'; return null;
 }
 
-export interface Uploaded { added: number; same: number; unreadable: number; files: Array<{ id: string; name: string; problem: string | null; rows: number | null }> }
+export interface Uploaded { added: number; same: number; unreadable: number; /** Files that only describe an export of ours. */ described: number; files: Array<{ id: string; name: string; problem: string | null; rows: number | null }> }
 export async function stage(ctx: Ctx, projectId: string, name: string, data: Buffer, waveId: string | null = null): Promise<Uploaded> {
   const p = await openProject(ctx, projectId); const { platformInfo } = await import('../platform-console/tenant-info.js'); const blocked = uploadBlocked(p, platformInfo(ctx.agency).baaReference); if (blocked) throw badRequest(blocked); if (!data.length) throw badRequest('This file is empty.');
   if (waveId && !(await query(`select 1 from mig_wave where id = $1 and project_id = $2`, [waveId, p.id])).length) throw badRequest('Select a wave.');
-  const out: Uploaded = { added: 0, same: 0, unreadable: 0, files: [] }; const xlsx = /\.xls[xm]$/i.test(name);
+  const out: Uploaded = { added: 0, same: 0, unreadable: 0, described: 0, files: [] }; const xlsx = /\.xls[xm]$/i.test(name);
   if (looksLikeZip(data) && !xlsx && ext(name) !== 'docx') for (const e of readZip(data)) await one(ctx, p, waveId, e.path, e.data, e.problem, out); else await one(ctx, p, waveId, name, data, null, out);
   await log(ctx, p.id, 'upload', `${out.added} added, ${out.same} already there, ${out.unreadable} unreadable`, name); if (out.added) { await reach(p.id, 'inventory'); await refreshCategories(p.id); } return out;
 }
@@ -62,6 +62,7 @@ export async function stage(ctx: Ctx, projectId: string, name: string, data: Buf
 async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, data: Buffer | null, problem: string | null, out: Uploaded): Promise<void> {
   const name = full.split('/').at(-1)!.slice(0, 250); const folder = full.includes('/') ? full.slice(0, full.lastIndexOf('/')).slice(0, 500) : null; const sha = sha256Of(data ?? Buffer.from(`unreadable:${full}`));
   if ((await query(`select 1 from mig_file where project_id = $1 and sha256 = $2 and coalesce(folder, '') = coalesce($3, '') and name = $4 and state = 'staged'`, [p.id, sha, folder, name])).length) { out.same++; return; }
+  if (data && !problem && describesExport(name, data)) { out.described++; return; }
   const type = ext(name); let scan = 'not scanned'; let why = problem; const sheets: Array<Partial<FileRow>> = [];
   if (data && virusScanner().connected) {
     const r = await scanBytes(data).catch(() => null);

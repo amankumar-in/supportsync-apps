@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
+import { memberReach } from '../members/contact-use.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, logEvent, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
@@ -39,10 +40,11 @@ export async function startingAnswers(ctx: Ctx, decision: RecordRow): Promise<An
   const m = await getRecord(ctx, 'member', String(decision.member_id));
   const destination = String(decision.destination);
   const found = await verified(ctx, destination);
+  const home = memberReach(m, 'print').address;
   const base: Answers = {
     b01: destination === 'county_mhp' ? 'mcp' : 'county_mhp', b41: decision.kind,
     b11: [m.first_name, m.middle_name, m.last_name].filter(Boolean).join(' '), b12: m.date_of_birth ? String(m.date_of_birth).slice(0, 10) : null, b13: m.preferred_name,
-    b17: [m.street, m.unit].filter(Boolean).join(', '), b18: m.city, b19: m.state, b20: m.zip, b21: m.phone, b22: m.email, b25: m.cin,
+    b17: [home?.street, home?.unit].filter(Boolean).join(', '), b18: home?.city, b19: home?.state, b20: home?.zip, b21: m.phone, b22: m.email, b25: m.cin,
     ...(found.length === 1 ? contactAnswers(destination, found[0]!) : {}),
   };
   return Object.fromEntries(Object.entries(base).filter(([, v]) => v !== null && v !== undefined && v !== ''));
@@ -63,17 +65,17 @@ export function checkAnswers(current: Answers, next: Answers, cin: string | null
   if (extra.length) throw badRequest('This state form takes no other fields. Attach anything more as a document.');
   const number = String(next.b25 ?? '').trim();
   if (number && /^\d{3}[- ]?\d{2}[- ]?\d{4}$/.test(number)) throw fieldError('b25', 'This looks like a Social Security number. Enter the Medi-Cal ID (CIN) only.');
-  if (number && number.toUpperCase() !== String(cin ?? '').toUpperCase()) throw fieldError('b25', cin ? 'Enter the member’s Medi-Cal ID (CIN) as it is on the member record.' : 'The member record has no Medi-Cal ID (CIN). Record it there first.');
-  for (const key of DESTINATION_KEYS) if (String(next[key] ?? '') !== String(current[key] ?? '')) throw fieldError(key, 'Destination contacts are filled only from a verified contact.');
+  if (number && number.toUpperCase() !== String(cin ?? '').toUpperCase()) throw fieldError('b25', cin ? 'Enter the member’s Medi-Cal ID (CIN) exactly as it appears on the member record.' : 'The member record has no Medi-Cal ID (CIN). Record it there first.');
+  for (const key of DESTINATION_KEYS) if (String(next[key] ?? '') !== String(current[key] ?? '')) throw fieldError(key, 'Destination contacts can be filled in only from a verified contact.');
 }
 
 /** Puts a verified contact into the destination fields. */
 export async function fillDestination(ctx: Ctx, responseId: string, contactId?: string | null) {
   assertCan(ctx, 'form_response.edit');
   const response = await getRecord(ctx, 'form_response', responseId);
-  if (response.form_key !== TOOL_KEY || response.status !== 'draft') throw badRequest('Only an open Transition of Care Tool takes a destination contact.');
+  if (response.form_key !== TOOL_KEY || response.status !== 'draft') throw badRequest('You can add a destination contact only to an open Transition of Care Tool.');
   const [decision] = await query<RecordRow>(`select * from o_transition_decision where agency_id = $1 and response_id = $2 and deleted_at is null`, [ctx.agency.id, responseId]);
-  if (!decision) throw badRequest('No decision is tied to this form.');
+  if (!decision) throw badRequest('No decision is linked to this form.');
   const destination = String(decision.destination);
   const found = await verified(ctx, destination);
   const contact = contactId ? found.find((c) => c.id === contactId) : found.length === 1 ? found[0] : undefined;
@@ -120,7 +122,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'fill_destination_contact', title: 'Fill the destination contact', effect: 'change', permission: ['form_response.edit'],
+  name: 'fill_destination_contact', title: 'Fill in the destination contact', effect: 'change', permission: ['form_response.edit'],
   description: 'Fills the destination plan fields of an open Transition of Care Tool from a verified contact.',
   input: z.object({ response_id: z.uuid().describe('The open Transition of Care Tool.'), contact_id: z.uuid().nullish().describe('The verified contact, when more than one applies.') }),
   run: (ctx, i) => fillDestination(ctx, i.response_id, i.contact_id),

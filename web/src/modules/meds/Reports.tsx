@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
-import { saveCsv } from '../../lib/csv';
+import { useSaveRows } from '../../platform/save-rows';
 import { agencyToday, formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
@@ -17,10 +17,10 @@ interface Column { title: string; read: (r: Row) => string | number | null; righ
 const col = (title: string, key: string): Column => ({ title, read: (r) => (key === 'due_at' || key === 'at' ? formatDateTime(r[key]) : r[key] ?? null), right: typeof key === 'string' && !['member', 'name', 'number', 'program', 'due_at', 'at'].includes(key) });
 
 export function Reports() {
-  const today = agencyToday(); const [from, setFrom] = useState(`${today.slice(0, 7)}-01`); const [to, setTo] = useState(today);
+  const save = useSaveRows(); const today = agencyToday(); const [from, setFrom] = useState(`${today.slice(0, 7)}-01`); const [to, setTo] = useState(today);
   const q = useQuery({ queryKey: ['meds', 'reports', from, to], queryFn: () => api<Data>(`/api/meds/reports?from=${from}&to=${to}`), enabled: from <= to }); const d = q.data;
   const block = (title: string, rows: Row[], columns: Column[], opens: ((r: Row) => string) | null) => (
-    <Section title={title} extra={<Button icon={<Icon name="download" />} disabled={!rows.length} aria-label={`Export ${title.toLowerCase()}`} onClick={() => saveCsv(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button>}>
+    <Section title={title} extra={save && <Button icon={<Icon name="download" />} disabled={!rows.length} aria-label={`Export ${title.toLowerCase()}`} onClick={() => save(`${title} ${from} to ${to}`, columns.map((c) => c.title), rows.map((r) => columns.map((c) => c.read(r))))}>Export</Button>}>
       <DataTable<Row> rowKey={(r) => JSON.stringify(r)} dataSource={rows} opens={opens ? { to: opens } : null} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in this period' }} columns={columns.map((c, i) => ({ title: c.title, align: c.right ? 'right' as const : undefined, render: (_: unknown, r: Row) => (i ? c.read(r) : <strong>{c.read(r)}</strong>) }))} />
     </Section>
   );

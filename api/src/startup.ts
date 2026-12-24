@@ -19,7 +19,7 @@ import { fillAcceptanceDates, moveReferralPaths } from './modules/clinical/refer
 import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
-import { closeAuditToSupervisors, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles } from './modules/compliance/role-sync.js';
+import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
@@ -29,7 +29,8 @@ import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
-import { grantFromServer } from './modules/platform-console/server-operator.js';
+import { grantFromServer, removeFromServer } from './modules/platform-console/server-operator.js';
+import { demoHoursFromServer } from './modules/platform-console/server-demo-hours.js';
 import { clearAutoClose } from './modules/messaging/settings.js';
 import { moveNumbers } from './modules/messaging/numbers.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
@@ -49,15 +50,18 @@ export const START_STEPS: StartStep[] = [
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
   { key: 'audit_supervisor', failed: 'The audit log could not be closed to supervisors', run: closeAuditToSupervisors },
+  { key: 'hold_lifters', failed: 'Lifting safety holds could not be left to supervisors and safety administrators', run: leaveHoldsToSafety },
   { key: 'partner_role', failed: 'Referrals could not be taken from the partner role', run: removeReferralsFromPartnerRole },
   { key: 'plan_form_roles', failed: 'Roles for plan forms could not be kept', run: keepPlanFormRoles },
   { key: 'plan_file_roles', failed: 'Roles for plan files could not be kept', run: keepPlanFileRoles },
   { key: 'report_approvers', failed: 'Roles that approve reports could not be kept', run: keepReportApprovers },
   { key: 'intake_mailbox_roles', failed: 'Roles for the intake mailbox could not be kept', run: keepIntakeMailboxRoles },
   { key: 'task_roles', failed: 'Roles for tasks could not be kept', run: keepTaskRoles },
+  { key: 'funding_roles', failed: 'Roles for funding and contracts could not be kept', run: keepFundingRoles },
   { key: 'member_message_roles', failed: 'Roles for member messages could not be kept', run: keepMemberMessageRoles },
   { key: 'portal_content_roles', failed: 'Roles for member website content could not be kept', run: keepPortalContentRoles },
   { key: 'automation_roles', failed: 'Roles for automation rules could not be kept', run: keepAutomationRoles },
+  { key: 'record_rights', failed: 'Rights per record type could not be given', run: grantRecordRights },
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },
@@ -89,6 +93,8 @@ export const START_STEPS: StartStep[] = [
   { key: 'supervision_hours', failed: 'Signed supervision sessions could not be added to the hours', run: countSignedSessions },
   { key: 'first_operator', failed: 'The first Operator could not be set', run: ensureFirstOperator },
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
+  { key: 'server_operator_removal', failed: 'The Operator of the server setting could not be removed', run: removeFromServer },
+  { key: 'server_demo_hours', failed: 'The demo hours of the server setting could not be set', run: demoHoursFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
   { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
@@ -105,7 +111,7 @@ export interface StartFailure { key: string; failed: string; error: unknown }
 export async function runStartSteps(log: { error: (o: unknown, m: string) => void; info?: (m: string) => void }, steps: StartStep[] = START_STEPS, waitForAll = false): Promise<StartFailure[]> {
   const failures: StartFailure[] = [];
   const one = async (s: StartStep) => {
-    let error: unknown = null; try { const said = await s.run(); if (s.key === 'server_operator' && said !== 'none') log.info?.(`OPERATOR_GRANT: ${String(said)}`); } catch (e) { error = e ?? new Error('Unknown'); }
+    let error: unknown = null; try { const said = await s.run(); const setting = { server_operator: 'OPERATOR_GRANT', server_operator_removal: 'OPERATOR_REMOVE', server_demo_hours: 'DEMO_HOURS' }[s.key]; if (setting && said !== 'none') log.info?.(`${setting}: ${String(said)}`); } catch (e) { error = e ?? new Error('Unknown'); }
     if (error) { failures.push({ key: s.key, failed: s.failed, error }); log.error(error, s.failed); }
     await query(`insert into pc_check (name, agency_id, ok, n, detail, at) values ($1, null, $2, null, $3, $4) on conflict (name, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) do update set ok = excluded.ok, detail = excluded.detail, at = excluded.at`,
       [`start:${s.key}`, !error, error ? s.failed : null, now()]).catch((e: unknown) => log.error(e, `The result of the start step ${s.key} could not be kept`));

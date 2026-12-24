@@ -164,7 +164,7 @@
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .bl-star.ant-btn { color: var(--ant-color-warning); }
 .bl-tpl-lines { display: grid; gap: 4px; margin-bottom: 20px; justify-items: start; }
-.bl-tpl-line { display: grid; grid-template-columns: 110px 170px 130px minmax(0, 1fr) 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
+.bl-tpl-line { display: grid; grid-template-columns: 90px 110px 80px minmax(0, 1fr) 130px 100px 32px; gap: 0 12px; align-items: end; width: 100%; }
 .bl-tpl-line .ant-form-item { margin-bottom: 12px; }
 @media (max-width: 767px) { .bl-tpl-head, .bl-tpl-line { grid-template-columns: minmax(0, 1fr); } }
 

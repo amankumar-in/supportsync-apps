@@ -3,7 +3,8 @@
 import { query, transaction } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
-import { badRequest, notFound } from '../../../lib/errors.js';
+import { inAgency } from '../../../db/scope.js';
+import { badRequest, logFailure, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { FORMS_ITEM } from './review.js';
 import { chainHash, type Operator } from '../access.js';
@@ -58,7 +59,13 @@ async function withRecord<T>(cellId: string, agencyId: string | null, change: (r
     await q(`update pc_cell set golive_status = $2, production = $3, approvals = $4, production_info = $5, last_hash = $6 where id = $1`,
       [cellId, record.state.status, record.state.production, JSON.stringify(record.state.approvals), holder.info ? JSON.stringify(holder.info) : null, record.state.lastHash]);
     return result;
-  });
+  }).then(async (result) => { await planGoesLive(cellId); return result; });
+}
+
+/** A plan and program that went into production has its funding source from that moment (WORK-181). */
+async function planGoesLive(cellId: string): Promise<void> {
+  const [cell] = await query<{ agency_id: string; production: string }>(`select agency_id, production from pc_cell where id = $1`, [cellId]); if (!cell || cell.production === 'hold') return;
+  await inAgency(cell.agency_id, async () => (await import('../../time/cost-codes.js')).sourcesOfAgency(cell.agency_id)).catch(logFailure('funding source of a plan in production'));
 }
 
 export async function goLiveView(cellId: string, agencyId?: string) {

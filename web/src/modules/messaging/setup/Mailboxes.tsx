@@ -42,7 +42,7 @@ export function Mailboxes() {
             isNumber(b.provider)
               ? { key: 'file', label: <Upload accept={b.provider === 'fax' ? '.pdf,application/pdf' : 'audio/*'} showUploadList={false} beforeUpload={(file) => { setFrom(''); setReceived({ box: b, file }); return false; }}>{b.provider === 'fax' ? 'Add a received fax' : 'Add a voicemail'}</Upload> }
               : { key: 'email', label: <Upload accept=".eml,message/rfc822" showUploadList={false} beforeUpload={(file) => { void file.text().then((email) => run(() => act('add_mailbox_email', { id: b.id, email }), 'Email added')); return false; }}>Add an email file</Upload> },
-            { key: 'remove', label: 'Remove', danger: true, onClick: () => modal.confirm({ title: `Remove ${b.address}?`, content: 'What already came in stays.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => act('remove_mailbox', { id: b.id }), 'Mailbox removed') }) },
+            { key: 'remove', label: 'Remove', danger: true, onClick: () => modal.confirm({ title: `Remove ${b.address}?`, content: 'Items already received are kept.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run(() => act('remove_mailbox', { id: b.id }), 'Mailbox removed') }) },
           ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`More actions for ${b.address}`} /></Dropdown>
         ) },
       ]} />

@@ -40,7 +40,7 @@ export function decode(data: Buffer): string {
 }
 
 export function readAny(data: Buffer, timezone: string): { format: Format; summaries: Summary[] } {
-  if (data.subarray(0, 5).toString('latin1') === '%PDF-') throw badRequest('A PDF has no entries to read. Add it to the member’s documents instead.');
+  if (data.subarray(0, 5).toString('latin1') === '%PDF-') throw badRequest('A PDF can’t be imported as a record. Add it to the member’s documents.');
   if (data.includes(0) && !(data[0] === 0xff && data[1] === 0xfe)) throw badRequest('This file is not a health record. Choose a C-CDA, CCR, FHIR or HL7 file.');
   const text = decode(data).replace(/^\uFEFF/, ''); const start = text.trimStart(); const zoned = zonedFor(timezone);
   if (looksLikeHl7(text)) return { format: 'hl7', summaries: readHl7(text, zoned).map((m) => m.summary) };

@@ -84,7 +84,7 @@ export function SpokenConsent({ v, member, set, onClose, after }: Pick<Tools, 'v
   };
   return (
     <Ask title="Record verbal consent" ok="Record consent" wide onClose={onClose} onOk={save}>
-      <p>{member.name} answers aloud. A second person hears it.</p>
+      <p>{member.name} answers aloud, with a second person listening as a witness.</p>
       {form ? <Script formKey={form.key} lang={lang} onLang={setLang} /> : forms.data && <Alert className="ss-gap-bottom" type="warning" showIcon title="No active consent form covers telehealth." action={<Link to="/admin/consent-forms">Consent forms</Link>} />}
       <Form.Item name="script" valuePropName="checked" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Read the script aloud first.'))) }]}><Checkbox>I read this script aloud</Checkbox></Form.Item>
       <Form.Item name="video" label="Agrees to video visits" rules={needed('An answer')}><Choose options={answers} label="Agrees to video visits" /></Form.Item>
@@ -105,7 +105,7 @@ export function ConsentFirst({ v, onClose, onSpoken, again, askLater }: Pick<Too
   const { can } = useMeta(); const missing = v.checks.consent.missing; const spoken = can('consent.create') && can('signature_request.create');
   return (
     <Ask title={`Consent to ${kindWord(v)} visits is missing`} ok={askLater} wide onClose={onClose} onOk={again}>
-      <p>{missing.map((m) => m.name).join(', ') || 'The member'} {missing.length > 1 ? 'have' : 'has'} not agreed to {kindWord(v)} visits. Ask before care begins: without a yes the visit can’t be completed.</p>
+      <p>{missing.map((m) => m.name).join(', ') || 'The member'} {missing.length > 1 ? 'have' : 'has'} not agreed to {kindWord(v)} visits. Ask before care begins: without consent, the visit can’t be completed.</p>
       <ul className="vv-plain">{missing.map((m) => <li key={m.id} className="vv-choice"><span><b>{m.name}</b> {m.waiting ? 'Pending signature' : 'Not on file'}</span><span className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={v.checks.consent.type} size="small" label="Send consent" />}{spoken && <Button size="small" onClick={() => { onClose(); onSpoken(m); }}>Record verbal consent</Button>}</span></li>)}</ul>
     </Ask>
   );

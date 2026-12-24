@@ -5,7 +5,7 @@
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography, Flex } from 'antd';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmbedDialog } from './EmbedDialog';
@@ -116,20 +116,21 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
   const initial = { mode: 'instant', assignment: 'one', client_rule: 'anyone', window_days: 30, min_notice_minutes: 240, slot_increment: 30, allow_reschedule: true, allow_cancel: true, show_staff_names: true, active: false, access: 'public', cancel_cutoff_hours: 24, offer_text_consent: true, follow_up_hours: 2, ...loaded, languages: id ? pageLanguages(loaded?.languages) : ['en', 'es'] };
   return (
     <Drawer open onClose={onClose} size={760} title={id ? 'Edit booking page' : 'New booking page'} destroyOnHidden
-      extra={<Space>{id && <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button>}<Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></Space>}>
+      extra={id ? <Button danger icon={<DeleteOutlined />} onClick={remove}>Delete</Button> : null}
+      footer={<Flex justify="flex-end" gap={8}><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>{id ? 'Save' : 'Create booking page'}</Button></Flex>}>
       <Form form={form} layout="vertical" initialValues={initial}>
         <Row gutter={16}>
           <Col xs={24} md={14}><Form.Item name="name" label="Page title" rules={[{ required: true, message: 'Page title is required.' }]}><Input maxLength={120} placeholder="ECM intake visit" /></Form.Item></Col>
-          <Col xs={24} md={10}><Form.Item name="slug" label="URL ending" rules={[{ required: true, message: 'URL ending is required.' }, { pattern: /^[a-z0-9-]{2,60}$/, message: 'Enter lowercase letters, numbers, and dashes.' }]}><Input maxLength={60} placeholder="ecm-intake" /></Form.Item></Col>
+          <Col xs={24} md={10}><Form.Item name="slug" label="URL ending" rules={[{ required: true, message: 'URL ending is required.' }, { pattern: /^[a-z0-9-]{3,60}$/, message: 'Enter lowercase letters, numbers, and dashes.' }]}><Input maxLength={60} placeholder="ecm-intake" /></Form.Item></Col>
         </Row>
         <Form.Item name="description" label="Introduction"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         <Typography.Title level={5}>Staff and types</Typography.Title>
         <Form.Item name="staff_ids" label="Staff" rules={[{ required: true, message: 'Staff is required.' }]}><StaffSelect multiple placeholder="Select staff" /></Form.Item>
         <Form.Item name="appointment_type_ids" label="Appointment types" rules={[{ required: true, message: 'Appointment types is required.' }]}>
-          <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min${t.online_bookable === false ? ' (not bookable online)' : ''}` }))} placeholder="Select types" />
+          <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, disabled: !t.online_bookable && !((loaded?.appointment_type_ids as string[] | undefined) ?? []).includes(t.id), label: `${t.name} · ${t.default_duration} min${t.online_bookable ? '' : ' (Online booking is off)'}` }))} placeholder="Select types" />
         </Form.Item>
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="assignment" required label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor picks' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="assignment" required label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor chooses' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="mode" required label="Booking mode"><Radio.Group options={[{ value: 'instant', label: 'Instant booking' }, { value: 'request', label: 'Approval required' }]} /></Form.Item></Col>
         </Row>
         <Row gutter={16}>
@@ -210,7 +211,7 @@ function QuestionsEditor({ value, onChange }: { value: Question[]; onChange: (q:
             <Input value={q.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Question" maxLength={200} aria-label="Question" className="calf-question-label" />
             <Select value={q.type} onChange={(type) => set(i, { type })} options={[{ value: 'text', label: 'Short answer' }, { value: 'textarea', label: 'Paragraph' }, { value: 'dropdown', label: 'Dropdown' }, { value: 'multiselect', label: 'Multiple choice' }, { value: 'checkbox', label: 'Checkbox' }, { value: 'phone', label: 'Phone number' }]} aria-label="Answer type" />
             <Checkbox checked={q.required} onChange={(e) => set(i, { required: e.target.checked })}>Required</Checkbox>
-            <Checkbox checked={q.before === true} onChange={(e) => set(i, { before: e.target.checked })}>Ask before times</Checkbox>
+            <Checkbox checked={q.before === true} onChange={(e) => set(i, { before: e.target.checked })}>Ask before showing times</Checkbox>
             <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove question" onClick={() => onChange(value.filter((_, j) => j !== i))} />
           </Space>
           {(q.type === 'dropdown' || q.type === 'multiselect') && <Select mode="tags" className="ss-full ss-gap-top" value={q.options ?? []} onChange={(options) => set(i, { options })} placeholder="Add choices" aria-label="Choices" />}

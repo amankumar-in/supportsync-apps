@@ -6,6 +6,12 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-duration { display: flex; gap: var(--ss-8); }
 .ss-duration > * { flex: 1; min-width: 0; }
+/* An address by its parts, a file with its button, and a covered value. */
+.ss-address { display: grid; gap: var(--ss-8); }
+.ss-address > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-8); }
+.ss-file { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); }
+.ss-file > .ant-progress { grid-column: 1 / -1; }
+.ss-covered { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); }
 /* The icon changes under the pointer; the press belongs to the star around it. */
 .ant-rate-star .anticon { pointer-events: none; }
 .ss-rating { font-size: inherit; white-space: nowrap; }
@@ -59,6 +65,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; pointer-events: none; user-select: none; }
 /* The words stand in the open sky of the picture, which is light in both themes. */
 .ss-auth-greeting { position: relative; max-width: 11em; margin: 0; padding: var(--ss-48) var(--ss-48) 0; font-family: var(--ss-font-display); font-weight: 700; font-size: clamp(32px, 3.2vw, 48px); line-height: 1.1; letter-spacing: -0.025em; color: var(--ss-navy); text-wrap: balance; }
+.ss-auth-art[data-own] { object-position: 50% 50%; }
 :root[data-theme='dark'] .ss-auth-art { filter: brightness(0.86); }
 @media (max-width: 1100px) {
   .ss-auth { grid-template-columns: minmax(380px, 1fr) minmax(0, 1fr); }
@@ -118,7 +125,6 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-user-menu-head span { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .ss-new-dot .ant-badge-dot { background: var(--ss-coral); box-shadow: 0 0 0 2px var(--ss-surface); }
 .ss-notifications { width: min(380px, 86vw); max-height: 60vh; overflow-y: auto; }
-.ss-notifications-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .ss-notice { cursor: pointer; }
 .ss-notice-unread { background: var(--ss-coral-tint); }
 
@@ -354,8 +360,13 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-table-away { margin: 0; padding: var(--ss-8) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .ss-table-away .ant-btn { padding: 0; height: auto; font-size: inherit; }
 
-/* An empty table says so in readable words. */
-.ant-table-wrapper .ant-table-placeholder .ant-table-cell, .ant-table-wrapper .ant-table-expanded-row-fixed { color: var(--ant-color-text-tertiary); }
+/* A table without rows (platform/DataTable.tsx): its words, and no heads. */
+.dt-empty { padding-block: var(--ss-12); color: var(--ant-color-text-secondary); text-align: start; }
+.dt-empty > p { margin: 0; }
+.dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
+.dt-empty:has(> .pg-nothing) { padding-block: 0; }
+/* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -480,8 +491,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
 /* An empty part of a record page is one quiet line with its button, not a page of its own. */
-td .pg-nothing p { margin-inline: auto; }
-:is(.ss-list-embedded, .crm-tab) > .pg-nothing { padding: var(--ss-8) 0; }
+:is(.ss-list-embedded, .crm-tab) > :is(.pg-nothing, .dt-empty > .pg-nothing) { padding: var(--ss-8) 0; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: 4px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
@@ -732,3 +742,14 @@ main:focus { outline: none; }
 
 /* A small switch is pressed with a finger too: the area around it counts, the look stays. */
 @media (pointer: coarse) { .ant-switch-small { position: relative; } .ant-switch-small::after { content: ''; position: absolute; inset: calc(var(--ss-16) * -0.9) calc(var(--ss-8) * -1); } }
+
+/* Roles, what a person can do, and copying access */
+.rl-gap { margin-top: 24px; }
+.rl-note { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
+.rl-level { width: min(16.25rem, 100%); }
+.rl-checks { display: grid; gap: 10px; }
+.rl-why { margin: 0; padding-left: 18px; }
+.rl-why li + li { margin-top: 6px; }
+.rl-people { list-style: none; margin: 0 0 8px; padding: 0; }
+.rl-people li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
+.rl-people span { color: var(--ant-color-text-secondary); }

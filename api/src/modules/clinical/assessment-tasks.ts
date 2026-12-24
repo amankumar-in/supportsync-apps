@@ -143,7 +143,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
 defineAction({
   name: 'record_needs_change', title: 'Record a change in needs', effect: 'change', permission: ['reassessment_offer.view', 'form_response.create'],
   description: 'Records that a member’s needs changed, and offers a reassessment. The reassessment task is made only when a person accepts the offer.',
-  input: z.object({ member_id: z.uuid().describe('The member.'), detail: z.string().trim().min(3, 'What changed is required.').max(1000).describe('What changed.') }),
+  input: z.object({ member_id: z.uuid().describe('The member.'), detail: z.string().trim().min(3, 'Describe what changed.').max(1000).describe('What changed.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
     const saved = await offer(ctx, i.member_id, 'needs_change', i.detail, null);

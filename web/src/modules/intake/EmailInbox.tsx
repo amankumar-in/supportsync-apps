@@ -47,7 +47,7 @@ export function EmailInbox() {
     <>
       <Alert type="info" showIcon className="ss-gap-bottom"
         title={box.data?.mailbox ? `${box.data.mailbox}: not connected` : 'No shared mailbox is connected'}
-        description="A saved email can be added by hand. It is not a referral until someone keys it."
+        description="A saved email can be added by hand. It is not a referral until someone enters it."
         action={can('setup.agency') ? <Button size="small" onClick={() => setAddress(box.data?.mailbox ?? '')}>Set address</Button> : undefined} />
       {can('referral.create') && can('intake.mailbox') && <div className="ri-toolbar"><Upload accept=".eml,message/rfc822" showUploadList={false} beforeUpload={add}><Button icon={<UploadOutlined />}>Add saved email</Button></Upload></div>}
       <DataTable<Email> rowKey="id" size="small" loading={box.isLoading} dataSource={box.data?.emails} pagination={false} opens={{ run: (r) => setOpen(r.id) }} cards={['subject', 'from', 'receivedAt']}
@@ -59,7 +59,7 @@ export function EmailInbox() {
       <Drawer title={mail.data?.subject} open={Boolean(open)} onClose={() => setOpen(null)} size="large" destroyOnHidden
         footer={<Space wrap className="ri-accept-line">
           <Button onClick={() => setDropping('')}>Not a referral</Button>
-          {can('referral.create') && <Button type="primary" disabled={!mail.data} onClick={() => setKeying(true)}>Key referral</Button>}
+          {can('referral.create') && <Button type="primary" disabled={!mail.data} onClick={() => setKeying(true)}>Enter referral</Button>}
         </Space>}>
         {mail.data && (
           <>
@@ -72,7 +72,7 @@ export function EmailInbox() {
       </Drawer>
       <RecordForm object="referral" open={keying} onClose={() => setKeying(false)} title="New referral" defaults={{ direction: 'in', status: 'new', arrived_by: 'Email' }}
         onSaved={(r) => { setKeying(false); void run('settle_intake_email', { message_id: open, referral_id: r.id }).then((ok) => { if (!ok) return; if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); setOpen(null); } else navigate(`/referrals/${String(r.id)}`); }); }} />
-      <Modal title="Not a referral" open={dropping !== null} onCancel={() => setDropping(null)} okText="Set aside" okButtonProps={{ disabled: !dropping?.trim() }} destroyOnHidden
+      <Modal title="Not a referral" open={dropping !== null} onCancel={() => setDropping(null)} okText="Dismiss" okButtonProps={{ disabled: !dropping?.trim() }} destroyOnHidden
         onOk={async () => { if (await run('settle_intake_email', { message_id: open, reason: dropping })) { setDropping(null); setOpen(null); } }}>
         <Input.TextArea aria-label="Reason" placeholder="Reason" rows={3} maxLength={500} value={dropping ?? ''} onChange={(e) => setDropping(e.target.value)} />
       </Modal>

@@ -104,11 +104,11 @@ function WorksheetView({ claim }: { claim: Claim }) {
 /** The data for the payer's own correction form or website, with what changed (BILL-208). */
 function CorrectionView({ claim }: { claim: Claim }) {
   const { data, wait } = useForm<Record<string, unknown> & { layout: string; method: string }>(claim, 'correction-form', 'Could not load the correction'); if (!data) return wait; const { layout, method, ...tables } = data;
-  return <><Notice of={[method === 'not_confirmed' && { tone: 'warn', title: 'How this payer takes corrections is not confirmed', why: 'Ask the payer before sending this one.', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf('payer', claim.payer_id, 'correction_method')}>Health plan</Link> }]} />{method !== 'not_confirmed' && <p>{layout}</p>}<Groups tables={tables} /></>;
+  return <><Notice of={[method === 'not_confirmed' && { tone: 'warn', title: 'This payer’s correction process isn’t confirmed', why: 'Ask the payer before sending this one.', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={placeOf('payer', claim.payer_id, 'correction_method')}>Health plan</Link> }]} />{method !== 'not_confirmed' && <p>{layout}</p>}<Groups tables={tables} /></>;
 }
 function InvoiceView({ claim }: { claim: Claim }) {
   const { data, wait } = useForm<Record<string, unknown> & { layout?: string; sent?: boolean }>(claim, 'invoice', 'Could not load the invoice'); if (!data) return wait; const { layout, sent, ...tables } = data;
-  return <><p>{sent ? 'As it was sent' : 'The invoice number is given when the submission is recorded'}{layout ? `. ${layout}` : ''}</p><Groups tables={tables} /></>;
+  return <><p>{sent ? 'As submitted' : 'The invoice number is assigned when the submission is recorded'}{layout ? `. ${layout}` : ''}</p><Groups tables={tables} /></>;
 }
 /** Named groups of values: an object becomes names and values, a list becomes a table. */
 function Groups({ tables }: { tables: Record<string, unknown> }) {

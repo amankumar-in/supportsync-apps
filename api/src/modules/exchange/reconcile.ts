@@ -99,7 +99,7 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
     if (!line) {
       // A note that says it is not billable, and an attempt that does not count toward billing, are reported without a charge on purpose.
       if (c.billable === false) { m.notBillable += 1; continue; }
-      if (c.why) { m.differences.push({ code: 'not_signed', date: c.date, what, message: 'The file does not count this contact, because its note is not signed yet. A charge is made when it is signed.', link: notePath }); continue; }
+      if (c.why) { m.differences.push({ code: 'not_signed', date: c.date, what, message: 'Not counted because the note isn’t signed. Signing it creates the charge.', link: notePath }); continue; }
       m.differences.push({ code: 'no_charge', date: c.date, what, message: 'The file counts this contact and no charge exists for it.', link: notePath });
     } else if (line.status === 'non_billable') m.notBillable += 1;
     else if (line.status === 'held') m.differences.push({ code: 'held', date: c.date, what, message: `Charge ${line.number} is on hold${line.hold_detail ? `: ${line.hold_detail}` : line.hold_reason ? `: ${line.hold_reason.replace(/_/g, ' ')}` : ''}.`, link: chargePath(line) });
@@ -114,8 +114,8 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
     const why = whyNot.get(line.note_id ?? '') ?? whyNot.get(line.outreach_attempt_id ?? ''); if (why === 'without_member' || why === 'same_contact') { matched.add(line.id); continue; }
     const m = of(line.member_id);
     const what = `Charge ${line.number}${line.code ? ` (${line.code})` : ''}`;
-    if (!inFile.has(line.member_id)) m.differences.push({ code: 'billed_member_not_in_file', date: line.date, what, message: leftOut.has(line.member_id) ? 'A service was billed in this period for a member whose row a reviewer left out of this file.' : 'A service was billed in this period for a member who has no row in this file.', link: chargePath(line) });
-    else m.differences.push({ code: 'billed_not_reported', date: line.date, what, message: why ? WHY[why as keyof typeof WHY] : line.note_id || line.outreach_attempt_id ? 'This charge comes from a contact the file does not count (another case, or a contact changed after the file was built).' : 'This charge was entered by hand and has no note or outreach attempt behind it, so the file does not count it.', link: chargePath(line) });
+    if (!inFile.has(line.member_id)) m.differences.push({ code: 'billed_member_not_in_file', date: line.date, what, message: leftOut.has(line.member_id) ? 'A service was billed for a member whose row was excluded from this file.' : 'A service was billed in this period for a member who has no row in this file.', link: chargePath(line) });
+    else m.differences.push({ code: 'billed_not_reported', date: line.date, what, message: why ? WHY[why as keyof typeof WHY] : line.note_id || line.outreach_attempt_id ? 'This charge comes from a contact the file does not count (another case, or a contact changed after the file was built).' : 'This charge was entered manually with no note or outreach attempt, so the file doesn’t count it.', link: chargePath(line) });
   }
   const list = [...members.values()].map((m) => ({ ...m, differences: m.differences.sort((a, b) => a.date.localeCompare(b.date)) })).sort((a, b) => b.differences.length - a.differences.length || a.member.localeCompare(b.member));
   const all = list.flatMap((m) => m.differences);

@@ -12,7 +12,7 @@ import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
 import { startWords } from './lib/own-words';
-import { BrandContext } from './lib/brand';
+import { BrandContext, setPageIcon } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
 import './console/staff';
@@ -22,6 +22,7 @@ import './modules/guidance';
 
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
+import { ClosedPage } from './shell/Service';
 const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
@@ -38,6 +39,7 @@ const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then(
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
 const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
+const OpenFormPage = lazy(() => import('./modules/clinical/forms/OpenFormPage').then((m) => ({ default: m.OpenFormPage })));
 const PublicFormPage = lazy(() => import('./modules/clinical/forms/PublicFormPage').then((m) => ({ default: m.PublicFormPage })));
 const OfferPublicPage = lazy(() => import('./modules/calendar/public/OfferPublicPage').then((m) => ({ default: m.OfferPublicPage })));
 const CheckInPublicPage = lazy(() => import('./modules/calendar/public/CheckInPublicPage').then((m) => ({ default: m.CheckInPublicPage })));
@@ -53,6 +55,7 @@ const PayPage = lazy(() => import('./modules/billing/public/PayPage').then((m) =
 const ClassInvitePublicPage = lazy(() => import('./modules/calendar/public/ClassInvitePublicPage').then((m) => ({ default: m.ClassInvitePublicPage })));
 const OnboardingPublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.OnboardingPublicPage })));
 const StatusPage = lazy(() => import('./modules/status/StatusPage').then((m) => ({ default: m.StatusPage })));
+const ExportFormatPage = lazy(() => import('./modules/export/FormatPage').then((m) => ({ default: m.FormatPage })));
 const QuestionnairePublicPage = lazy(() => import('./onboarding/OnboardingPublicPage').then((m) => ({ default: m.QuestionnairePublicPage })));
 const PublicSite = lazy(() => import('./public/PublicSite').then((m) => ({ default: m.PublicSite })));
 const ConsoleApp = lazy(() => import('./console/ConsoleApp').then((m) => ({ default: m.ConsoleApp })));
@@ -63,6 +66,9 @@ export type Appearance = 'light' | 'dark' | 'system';
 /** Wording and behavior shared by every component: US English, "25 per page", close buttons on the right of drawers. */
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
+/** The button of a search box and the one with the tabs that did not fit are pictures: here they get their names (WCAG 4.1.2). */
+const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
+const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
@@ -99,7 +105,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   const location = useLocation();
   const { data, error, isLoading, refetch } = useMetaQuery();
   useEffect(() => {
-    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
+    if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);
   if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
@@ -139,16 +145,18 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!/^\/(my|sign-in|forgot-password|reset-password|choose)(\/|$)/.test(pathname)) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM} inputSearch={SEARCH} tabs={TABS}>
       <BrandContext value={setBrand}>
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
+        {!/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>
             <Route path="/sign-in" element={<SignInPage />} />
             <Route path="/security" element={<SecurityPage />} />
             <Route path="/status" element={<StatusPage />} />
+            <Route path="/export-format" element={<ExportFormatPage />} />
             <Route path="/access-hours" element={<AfterHoursPage />} />
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
@@ -173,6 +181,7 @@ export function App() {
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/connect/:id" element={<ConnectPage />} />
             <Route path="/shared/:slug" element={<SharedRecordPage />} />
+            <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />

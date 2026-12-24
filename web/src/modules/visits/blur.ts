@@ -13,8 +13,8 @@ const loadScript = (): Promise<void> => {
   loading ??= new Promise<void>((resolve, reject) => {
     const el = document.createElement('script');
     el.src = `${BASE}/selfie_segmentation.js`; el.async = true;
-    el.onload = () => (window.SelfieSegmentation ? resolve() : reject(new Error('The segmentation script did not load.')));
-    el.onerror = () => { loading = null; reject(new Error('The segmentation script could not be loaded.')); };
+    el.onload = () => (window.SelfieSegmentation ? resolve() : reject(new Error('Background blur couldn’t load.')));
+    el.onerror = () => { loading = null; reject(new Error('Background blur couldn’t load.')); };
     document.head.appendChild(el);
   });
   return loading;

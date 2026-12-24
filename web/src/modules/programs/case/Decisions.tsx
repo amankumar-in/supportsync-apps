@@ -14,7 +14,7 @@ import { Ask } from '../Ask';
 
 const ENDS = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
 const SUPERVISES = ['supervisor', 'agency_admin'];
-const why = (label: string) => [{ required: true, min: 10, whitespace: true, message: `${label} is required, in a sentence.` }];
+const why = (label: string) => [{ required: true, min: 10, whitespace: true, message: `Enter at least a sentence for ${label}.` }];
 
 /** On a transition that may end the case: the open question, or what was decided. */
 export function CaseDecision({ transition, facts }: { transition: RecordRow; /** The rule behind the decision with its source: the first one stands in the question. */ facts?: string[] }) {
@@ -49,7 +49,7 @@ export function CloseAfterDenial({ authorization }: { authorization: RecordRow }
       {open && (
         <Ask title="Close the case" ok="Start closing" done="Closing started" onClose={() => setOpen(false)} run={async (v) => { const out = await act<{ path: string }>('close_after_denial', { authorization_id: authorization.id, reason: v.reason }); void go(out.path); }}>
           <p className="pr-lead">Every care record is kept. The plan sends the member the notice with appeal rights.</p>
-          <Form.Item name="reason" label="Why the case closes instead of a new request or an appeal" rules={why('Reason')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
+          <Form.Item name="reason" label="Reason for closing instead of a new request or an appeal" rules={why('Reason')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={1000} /></Form.Item>
         </Ask>
       )}
     </>

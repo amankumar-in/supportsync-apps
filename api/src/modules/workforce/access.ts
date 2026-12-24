@@ -69,7 +69,7 @@ export async function recoveryCode(ctx: Ctx, target: { user_id: string; name: st
 }
 
 export interface NewStaff {
-  name: string; email: string; roleId: string; teamId?: string | null;
+  name: string; email: string; roleId: string; teamId?: string | null; programIds?: string[];
   profile?: { job_title?: string | null; department?: string | null; employment_type?: string | null; supervisor_id?: string | null; start_date?: string | null; work_phone?: string | null; credential_suffix?: string | null; npi?: string | null; staff_classification?: string | null; site_id?: string | null; is_external?: boolean; external_organization?: string | null };
 }
 
@@ -87,16 +87,19 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
     const created = await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' });
     user = { id: created.id };
   }
+  const programs = input.programIds?.length ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, input.programIds])).map((p) => p.id) : [];
   const at = now();
   await query(`insert into membership (agency_id, user_id, role_id, team_id, status, created_at, updated_at) values ($1,$2,$3,$4,'invited',$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at]);
   const { is_external: external, external_organization: organization, ...details } = input.profile ?? {};
   try {
-    await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null }), SYS);
+    await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null, ...(programs.length ? { program_ids: programs } : {}) }), SYS);
   } catch (error) {
     // A detail was refused (an NPI that is not valid, for example): nothing of the person is left behind.
     await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
     throw error;
   }
+  // What the programs ask for (courses, screenings) is assigned at once.
+  if (programs.length) await (await import('./service.js')).syncAssignments(ctx, user.id);
   const invitation = await newInvitation(ctx, email, name, role.id);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
   return { ...invitation, user_id: user.id };
@@ -123,7 +126,10 @@ export async function staffAccess(ctx: Ctx, userId: string) {
     `select i.id, i.token, i.expires_at, i.created_at, u.name as invited_by from invitation i left join "user" u on u.id = i.invited_by where i.agency_id = $1 and i.email = $2 and i.accepted_at is null and i.revoked_at is null order by i.created_at desc limit 1`, [ctx.agency.id, account.email]);
   const [accepted] = await query<{ accepted_at: string }>(`select accepted_at from invitation where agency_id = $1 and email = $2 and accepted_at is not null order by accepted_at desc limit 1`, [ctx.agency.id, account.email]);
   const [seen] = await queryAs<{ at: string | null }>('sign-in', `select max(updated_at) as at from session where user_id = $1`, [userId]);
+  const [places] = await query<{ site_id: string | null; site: string | null; program_ids: string[] | null; programs: string[] }>(`select p.site_id, s.name as site, p.program_ids, array(select g.name from o_program g where g.agency_id = p.agency_id and g.deleted_at is null and p.program_ids ? g.id::text order by g.name) as programs
+    from o_staff_profile p left join o_site s on s.id = p.site_id and s.deleted_at is null where p.agency_id = $1 and p.user_id = $2 and p.deleted_at is null`, [ctx.agency.id, userId]);
   return {
+    site_id: places?.site ? places.site_id : null, site: places?.site ?? null, program_ids: places?.program_ids ?? [], programs: places?.programs ?? [], can_change_places: ctx.can('workforce.manage'),
     membership_id: account.id, user_id: userId, name: account.name, email: account.email, status: account.status, role_id: account.role_id, role_name: account.role_name, team_id: account.team_id, passkeys: (await waysOf(userId)).passkeys, two_factor: account.two_factor, added_at: account.created_at,
     last_active: seen?.at ?? null, joined_at: accepted?.accepted_at ?? null, never_joined: await neverJoined(ctx.agency.id, account.email), self: userId === ctx.user.id, can_change_role: ctx.can('setup.roles'),
     invitation: open ? { ...open, expired: new Date(open.expires_at) < now() } : null,
@@ -160,7 +166,7 @@ export async function correctEmail(ctx: Ctx, userId: string, next: string): Prom
   const account = await accountOf(ctx, userId);
   const email = next.trim().toLowerCase();
   if (email === account.email) return;
-  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so their sign-in email can no longer be changed here.');
+  if (!(await neverJoined(ctx.agency.id, account.email))) throw badRequest('This person has joined, so you can no longer change their sign-in email here.');
   if ((await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2`, [userId, ctx.agency.id])).length || (await queryAs('sign-in', `select 1 from account where user_id = $1`, [userId])).length) throw badRequest('This email is already used to sign in elsewhere, so it cannot be changed here.');
   if ((await query(`select 1 from "user" where email = $1`, [email])).length) throw conflict('Another person already uses this email.');
   await query(`update "user" set email = $2, updated_at = $3 where id = $1`, [userId, email, now()]);
@@ -187,7 +193,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
   const signsInAlready = await hasPassword(found.email);
   if (!signsInAlready && !input.password) throw badRequest('Password is required.');
-  if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email }); if (why) throw fieldError('password', why); }
+  if (!signsInAlready) { const why = await passwordProblem(input.password!, { name: input.name ?? found.name, email: found.email, agencyId: found.agency_id }); if (why) throw fieldError('password', why); }
   // The link alone activates nothing. Asked last, so that a refused password costs no try.
   const [invited] = await query<{ id: string }>(`select id from "user" where email = $1`, [found.email]); const { checkCode } = await import('../portal/recovery.js');
   if (!input.code?.trim()) throw fieldError('code', 'Enrollment code is required.');

@@ -67,22 +67,37 @@ export function readNote(html: string): { text: string; html: string | null } {
 
 export interface NoteInput { rich?: string | null; files?: string[]; mentions?: string[] }
 /** The marks a note keeps beside its text. Colleagues it names must be able to open the record, and its files must be the record's own. */
-export async function noteMarks(ctx: Ctx, object: string, recordId: string, text: string, html: string | null, input: NoteInput): Promise<Record<string, unknown>> {
-  const marks: Record<string, unknown> = {}; if (html) marks.rich = html;
+export async function noteMarks(ctx: Ctx, object: string, recordId: string, text: string, html: string | null, input: NoteInput): Promise<Record<string, unknown> & { not_told?: string[] }> {
+  const marks: Record<string, unknown> & { not_told?: string[] } = {}; if (html) marks.rich = html;
   if (input.files?.length) {
     const ids = [...new Set(input.files)]; const { listDocuments } = await import('../modules/documents/files.js');
     const own = ctx.can('document.view') ? (await listDocuments(ctx, { object, recordId, viaRecord: true, pageSize: 500 })).documents : [];
     if (ids.some((id) => !own.some((o) => o.id === id))) throw badRequest('A file of this note is no longer on the record. Attach it again.');
     marks.files = ids;
   }
+  const groups = await groupMentions(ctx, object, recordId, text, input.mentions ?? []); if (groups.names.length) { marks.mention_groups = groups.names; if (groups.shut.length) marks.not_told = groups.shut; }
   if (input.mentions?.length) {
     const people = (await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and u.id = any($2)`, [ctx.agency.id, input.mentions])).filter((p) => text.includes(`@${p.name}`));
     const { ctxForUser } = await import('../modules/reports/store.js'); const closed: string[] = [];
     for (const p of people) { const theirs = p.id === ctx.user.id ? ctx : await ctxForUser(ctx.agency.id, p.id); if (!theirs?.can(`${object}.view`) || !(await visibleIds(theirs, object, [recordId])).has(recordId)) closed.push(p.name); }
     if (closed.length) throw fieldError('body', `${closed.join(' and ')} cannot open this record. Take the name out.`);
-    if (people.length) marks.mentions = people.map((p) => p.id);
+    if (people.length || groups.people.length) marks.mentions = [...new Set([...people.map((p) => p.id), ...groups.people])];
   }
   return marks;
+}
+
+/** A team or a role stands for its people (`team:<id>`, `role:<id>`). Whoever cannot open the record is left out, and the writer hears who. */
+export async function groupMentions(ctx: Ctx, object: string, recordId: string, text: string, ids: string[]): Promise<{ names: string[]; people: string[]; shut: string[] }> {
+  const out = { names: [] as string[], people: [] as string[], shut: [] as string[] }; const of = (kind: string) => ids.filter((i) => i.startsWith(`${kind}:`)).map((i) => i.slice(5)).filter((i) => /^[0-9a-f-]{36}$/.test(i)); const teams = of('team'); const roles = of('role'); if (!teams.length && !roles.length) return out;
+  const found = await query<{ group_name: string; id: string; name: string }>(
+    `select t.name as group_name, u.id, u.name from team t join membership m on m.team_id = t.id and m.agency_id = t.agency_id and m.status = 'active' join "user" u on u.id = m.user_id where t.agency_id = $1 and t.id = any($2::uuid[])
+     union select r.name, u.id, u.name from role r join membership m on m.agency_id = r.agency_id and m.status = 'active' and (m.role_id = r.id or exists (select 1 from staff_role s where s.agency_id = m.agency_id and s.user_id = m.user_id and s.role_id = r.id and s.ends_on is null)) join "user" u on u.id = m.user_id where r.agency_id = $1 and r.id = any($3::uuid[]) and r.retired_at is null`, [ctx.agency.id, teams, roles]);
+  const { ctxForUser } = await import('../modules/reports/store.js'); const seen = new Map<string, boolean>();
+  for (const p of found.filter((x) => text.includes(`@${x.group_name}`))) {
+    if (!out.names.includes(p.group_name)) out.names.push(p.group_name); if (p.id === ctx.user.id || seen.has(p.id)) continue;
+    const theirs = await ctxForUser(ctx.agency.id, p.id); const may = Boolean(theirs?.can(`${object}.view`) && (await visibleIds(theirs, object, [recordId])).has(recordId)); seen.set(p.id, may); (may ? out.people : out.shut).push(may ? p.id : p.name);
+  }
+  return out;
 }
 
 /** Tells the people a note names, once each. The notice says where the note is and nothing of what it says. */

@@ -34,7 +34,7 @@ export function EcmSummaryPage() {
   return (
     <Page className="ss-report">
       <Head title="ECM provider summary" tab="ECM provider summary" back={{ to: '/reports', label: 'Reports' }} about="For the agency’s own use. Not a state or health plan format."
-        actions={can('data.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'xlsx', label: 'Excel' }], onClick: ({ key }) => save(key) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>} />
+        actions={can('data.export&episode.export') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'xlsx', label: 'Excel' }], onClick: ({ key }) => save(key) }}><Button type="primary" icon={<Icon name="download" />}>Export</Button></Dropdown>} />
       <div className="ss-dash-filters ss-no-print" role="group" aria-label="Filters">
         <Select className="ss-dash-filter" aria-label="Period" value={period} onChange={(v) => { setPeriod(v); if (v !== 'custom') setRange(daysOf(v)); }} options={PERIODS} showSearch={false} />
         {period === 'custom' && <DatePicker.RangePicker className="ss-dash-filter-wide" allowClear={false} format={DATE_FORMATS} aria-label="Dates" value={[dayjs(range[0]), dayjs(range[1])]} onChange={(next) => next?.[0] && next[1] && setRange([next[0].format('YYYY-MM-DD'), next[1].format('YYYY-MM-DD')])} />}

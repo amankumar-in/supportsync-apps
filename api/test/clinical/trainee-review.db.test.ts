@@ -28,12 +28,15 @@ describe.skipIf(!url)('trainees and reviews', () => {
     expect(await sees()).toEqual([member]); await expect(engine.getRecord(trainee, 'member', member)).resolves.toBeTruthy();
     await engine.updateRecord(admin, 'member', member, { safety_hold: true, safety_hold_reason: 'ZZTEST reason' });
     expect(await sees()).toEqual([]); await expect(engine.getRecord(trainee, 'member', member)).rejects.toMatchObject({ statusCode: 404 });
+    // The lead the member came from follows the member; another lead stays open, with either reach.
+    trainee.permissions.add('lead.view'); const lead = async (last_name: string, more = {}) => (await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST', last_name, source: 'phone_call', owner_id: trainee.user.id, ...more }, { system: true, skipHooks: true })).id; await lead('Became', { converted_member_id: member }); const free = await lead('Free');
+    for (const reach of ['own', 'all'] as const) { trainee.role.record_access = reach; expect((await engine.listRecords(trainee, 'lead', {})).records.map((r: any) => r.id), reach).toEqual([free]); }
     await expect(act(trainee, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: true, reason: 'me' })).rejects.toMatchObject({ statusCode: expect.any(Number) });
     await expect(act(supervisor, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: true })).rejects.toMatchObject({ statusCode: 400 });
     await act(supervisor, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: true, reason: 'Works with this member' }); expect(await sees()).toEqual([member]);
     await act(supervisor, 'set_trainee_hold_access', { member_id: member, user_id: trainee.user.id, allowed: false }); expect(await sees()).toEqual([]);
     trainee.role.record_access = 'own'; expect(await sees()).toEqual([]); await expect(engine.getRecord(trainee, 'member', member)).rejects.toMatchObject({ statusCode: 404 }); trainee.role.record_access = 'all';
-    await engine.updateRecord(admin, 'member', member, { safety_hold: false, safety_hold_reason: 'ZZTEST over' }); expect(await sees()).toEqual([member]);
+    await engine.updateRecord(supervisor, 'member', member, { safety_hold: false, safety_hold_reason: 'ZZTEST over' }); expect(await sees()).toEqual([member]);
   });
 
   it('keeps an approval until the checklist is ticked, and shows what changed after a return', async () => {

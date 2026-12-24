@@ -20,8 +20,8 @@ const CARDS: Record<string, (ctx: Ctx, input: Record<string, unknown>) => Promis
         where b.agency_id = $1 and b.id = $2 and b.deleted_at is null group by b.id, p.short_name, p.name`, [ctx.agency.id, input.id]);
     if (!b || !b.claims?.length) return null; const n = b.claims.length; const names = n <= 3 ? b.claims.join(', ') : `${b.claims[0]} to ${b.claims.at(-1)}`;
     const who = b.payer ?? 'the payer';
-    return { steps: [`Found ${count(n, 'claim')} ready for ${who} in batch ${b.number}`, b.errors ? `Last check found errors on ${count(b.errors, 'claim')}` : b.unchecked ? `${count(b.unchecked, 'claim')} not checked yet` : 'Checked for errors: none found'],
-      lead: `The batch is ready. ${n === 1 ? 'A claim' : 'Claims'} can’t be taken back after ${n === 1 ? 'it is' : 'they are'} sent, so please confirm.`, title: `Send ${count(n, 'claim')} to ${who}`, button: n === 1 ? 'Send claim' : 'Send claims', details: [{ label: 'Batch', value: b.number, path: `/billing/batches/${b.id}` }, { label: 'Claims', value: names }, { label: 'Total charge', value: money(b.total) }, { label: 'Dates of service', value: span(b.first, b.last) }] };
+    return { steps: [`Found ${count(n, 'claim')} ready for ${who} in batch ${b.number}`, b.errors ? `The last check found errors on ${count(b.errors, 'claim')}` : b.unchecked ? `${count(b.unchecked, 'claim')} not checked yet` : 'Checked for errors: none found'],
+      lead: `The batch is ready. ${n === 1 ? 'A claim' : 'Claims'} can’t be recalled after ${n === 1 ? 'it is' : 'they are'} sent, so please confirm.`, title: `Send ${count(n, 'claim')} to ${who}`, button: n === 1 ? 'Send claim' : 'Send claims', details: [{ label: 'Batch', value: b.number, path: `/billing/batches/${b.id}` }, { label: 'Claims', value: names }, { label: 'Total charge', value: money(b.total) }, { label: 'Dates of service', value: span(b.first, b.last) }] };
   },
 };
 /** A card's own words, or null when the action has none. A fault here never blocks the card: the general one is shown. */

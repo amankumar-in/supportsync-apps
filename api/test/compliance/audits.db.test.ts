@@ -47,7 +47,7 @@ describe.skipIf(!url)('chart audits, access reviews and outside reports', () => 
     const review = await program_.startAccessReview(f.officer); const people = review.people as ReviewedPerson[];
     expect(people).toHaveLength(4);
     await expect(program_.decideAccess(f.officer, review.id, f.officer.user.id, 'keep', null)).rejects.toThrow(/Another person/);
-    await expect(program_.decideAccess(f.officer, review.id, f.worker.user.id, 'remove', null)).rejects.toThrow(/Say why/);
+    await expect(program_.decideAccess(f.officer, review.id, f.worker.user.id, 'remove', null)).rejects.toThrow(/Enter why/);
     await expect(program_.signAccessReview(f.officer, review.id)).rejects.toThrow(/3 left/);
     await program_.decideAccess(f.officer, review.id, f.worker.user.id, 'remove', 'Left the agency.');
     for (const p of [f.backup, f.reviewer]) await program_.decideAccess(f.officer, review.id, p.user.id, 'keep', null);

@@ -14,7 +14,7 @@ describe.skipIf(!url)('claims sent by hand', () => {
 
   it('takes a paper claim from the mail to the payment', async () => {
     await t.useRoute(t.payer.id, 'paper'); const { claim, line } = await t.approvedClaim(); expect(await way(claim.id)).toEqual({ way: 'paper', because: null });
-    await expect(t.claims.createBatch(t.approver, { claimIds: [claim.id] })).rejects.toThrow(/on paper|does not cover/);
+    await expect(t.claims.createBatch(t.approver, { claimIds: [claim.id] })).rejects.toThrow(/on paper|doesn’t cover/);
     await expect(t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'accepted', on: '2026-12-10', payer_claim_number: 'ZZ1' })).rejects.toThrow('Only a claim that was sent');
     await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'paper', confirmation: 'ZZTEST certified mail 1' });
     const on = await sentOn(claim.id);
@@ -52,7 +52,7 @@ describe.skipIf(!url)('claims sent by hand', () => {
     // A Medi-Cal plan has its own 30 and 90 days to pay, counted from when it has the claim.
     const timing = (await t.claims.claimDetail(t.ctx, typed.claim.id)).plan_payment!;
     expect((Date.parse(timing.mostly_by) - Date.parse(timing.received_on)) / 86400000).toBe(30); expect((Date.parse(timing.nearly_all_by) - Date.parse(timing.received_on)) / 86400000).toBe(90);
-    await expect(t.claims.recordManualSubmission(t.approver, next.claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('does not cover');
+    await expect(t.claims.recordManualSubmission(t.approver, next.claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('doesn’t cover this submission method');
     // The one already sent is answered by hand, and its correction goes the new way with the payer's number.
     const day = await sentOn(sent.claim.id);
     await t.act(t.approver, 'record_payer_answer', { claim_id: sent.claim.id, answer: 'accepted', on: day }); const fix = await t.claims.replaceClaim(t.ctx, sent.claim.id, 'ZZTEST units'); expect(await way(fix.id)).toEqual({ way: 'edi_837p', because: null });
@@ -71,9 +71,9 @@ describe.skipIf(!url)('claims sent by hand', () => {
   it('records one claim that a person chose to send another way, and names a payer without an approved route', async () => {
     await t.useRoute(t.payer.id, 'direct_edi'); const { claim } = await t.approvedClaim(); await t.act(t.approver, 'set_claim_way', { claim_id: claim.id, way: 'portal', reason: 'ZZTEST file service down' });
     const missing = async () => (await t.claims.claimDetail(t.ctx, claim.id)).route_missing; expect(await missing()).toBeNull();
-    await expect(t.claims.recordManualSubmission(t.approver, claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('does not cover');
+    await expect(t.claims.recordManualSubmission(t.approver, claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('doesn’t cover');
     await t.sql(`update o_billing_route set status = 'draft' where payer_id = $1 and transaction = 'claims_out'`, [t.payer.id]); expect(await missing()).toBeTruthy(); const { refuseWithoutRoute } = await import('../../src/modules/billing/claim-hand.js');
-    await expect(refuseWithoutRoute(t.ctx, await t.read('claim', claim.id))).rejects.toThrow('No approved route is on the register');
+    await expect(refuseWithoutRoute(t.ctx, await t.read('claim', claim.id))).rejects.toThrow('There’s no approved route');
     await t.useRoute(t.payer.id, 'direct_edi'); const { submission } = await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST950' });
     expect(submission).toMatchObject({ transport: 'manual', route: 'portal' }); expect(await missing()).toBeNull();
   });
@@ -82,6 +82,6 @@ describe.skipIf(!url)('claims sent by hand', () => {
     await t.useRoute(t.payer.id, 'portal'); const { claim } = await t.approvedClaim(); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST900A' });
     const back = await t.act(t.approver, 'undo_hand_submission', { claim_id: claim.id, reason: 'ZZTEST wrong claim' }); expect(back.claim).toMatchObject({ status: 'approved', submitted_at: null, payer_claim_number: null });
     await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST901' }); const day = await sentOn(claim.id);
-    await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'accepted', on: day }); await expect(t.act(t.approver, 'undo_hand_submission', { claim_id: claim.id, reason: 'ZZTEST' })).rejects.toThrow('no answer from the payer');
+    await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'accepted', on: day }); await expect(t.act(t.approver, 'undo_hand_submission', { claim_id: claim.id, reason: 'ZZTEST' })).rejects.toThrow('no payer response');
   });
 });

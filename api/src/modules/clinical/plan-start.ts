@@ -147,7 +147,7 @@ defineAction({
     // "No need" is a finding. The assistant may pass on only what the signed assessment found; a person marks the rest on the plan.
     if (assistantScope() && i.no_need.length) {
       const a = await signedAssessment(ctx, episode, i.assessment_id); const found = new Set(a ? goalsFromAssessment(a.answers, a).no_need.map((n) => n.domain) : []); const made = i.no_need.filter((d) => !found.has(d));
-      if (made.length) throw badRequest(`The signed assessment does not say that there is no need in: ${made.map((d) => areaName.get(d) ?? d).join(', ')}. Leave these areas open.`);
+      if (made.length) throw badRequest(`The signed assessment doesn’t rule out needs in: ${made.map((d) => areaName.get(d) ?? d).join(', ')}. Leave these areas open.`);
     }
     if (i.care_plan_id) { plan = await getRecord(ctx, 'care_plan', i.care_plan_id); if (plan.episode_id !== i.episode_id) throw notFound('Care plan'); if (!['draft', 'returned'].includes(String(plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.'); }
     else plan = (await createCarePlan(ctx, { episodeId: i.episode_id, assessmentId: i.assessment_id ?? null, ...(i.start_date ? { startDate: i.start_date } : {}), ...(i.review_cycle_months ? { reviewCycleMonths: i.review_cycle_months } : {}) })).plan as Row;
@@ -179,7 +179,7 @@ defineAction({
     mayEdit(ctx); const t = await getRecord(ctx, 'care_plan_set', i.id); const today = todayOf(ctx);
     if (i.step === 'review') { if (!ctx.can('notes.cosign')) throw forbidden('A supervisor or clinician who approves care plans reviews a template.'); if (t.status === 'retired') throw badRequest('This template is retired.'); await sysUpdate(ctx, 'care_plan_set', i.id, { reviewed_by_name: ctx.user.name, reviewed_on: today }); }
     else if (i.step === 'retire') { if (t.status === 'retired') throw badRequest('This template is already retired.'); await sysUpdate(ctx, 'care_plan_set', i.id, { status: 'retired', retired_on: today }); }
-    else { if (t.status !== 'draft') throw badRequest('Only a draft is published.'); for (const old of await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'active' and deleted_at is null`, [ctx.agency.id, t.lineage_id])) await sysUpdate(ctx, 'care_plan_set', old.id, { status: 'retired', retired_on: today }); await sysUpdate(ctx, 'care_plan_set', i.id, { status: 'active', published_on: today }); }
+    else { if (t.status !== 'draft') throw badRequest('Only drafts can be published.'); for (const old of await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'active' and deleted_at is null`, [ctx.agency.id, t.lineage_id])) await sysUpdate(ctx, 'care_plan_set', old.id, { status: 'retired', retired_on: today }); await sysUpdate(ctx, 'care_plan_set', i.id, { status: 'active', published_on: today }); }
     return { ok: true };
   },
 });

@@ -52,7 +52,7 @@ export async function rulesFor(query: Q, agencyId: string, programId: unknown): 
   return rulesOf(p?.type);
 }
 /** Payers whose money does not depend on the member's coverage. */
-const NO_COVERAGE = ['grant', 'self_pay', 'county'];
+export const NO_COVERAGE = ['grant', 'self_pay', 'county'];
 export async function asksCoverage(query: Q, agencyId: string, rules: ProgramRules, payerId: unknown): Promise<boolean> {
   if (rules.coverage !== 'payer') return rules.coverage === 'always';
   if (!payerId) return false; const [p] = await query<{ type: string | null }>(`select type from o_payer where id = $1 and agency_id = $2`, [payerId, agencyId]); return Boolean(p) && !NO_COVERAGE.includes(String(p!.type));

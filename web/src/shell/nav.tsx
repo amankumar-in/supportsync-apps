@@ -63,7 +63,7 @@ const AREAS: AreaDef[] = [
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
     { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },
     { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
-    { label: 'Contracts', path: '/o/agency_contract', permission: 'workforce.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
+    { label: 'Contracts', path: '/o/agency_contract', permission: 'contracts.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
     { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates', more: true },
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
@@ -103,6 +103,7 @@ const ADMIN: AdminGroupDef[] = [
   ] },
   { key: 'staff', label: 'Staff', icon: 'staff', description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
+    { label: 'Funding sources and cost codes', path: '/funding/sources', permission: 'funding.manage', keywords: 'funding source cost code GL code program code default allocation' },
     { label: 'Time card settings', path: '/admin/time-cards', permission: 'time.manage', keywords: 'time clock pay period overtime rule meal period payroll codes mileage rate waiver exempt' },
   ] },
   { key: 'security', label: 'Security and compliance', icon: 'shield', description: 'Security, audit log, disclosure log', pages: [
@@ -178,6 +179,13 @@ export function buildAdmin(objects: ObjectDef[], can: (permission: string) => bo
 }
 
 /** Admin is for people who configure the agency. */
+/** The icons in the top bar: where most people go many times a day, also while the menu is narrow. Only what the menu of this person has (PLAT-119). */
+export const shortcuts = (areas: NavArea[]) => ['inbox', 'tasks', 'calendar'].flatMap((key) => areas.find((a) => a.key === key) ?? []);
+/** The four areas in the bar of a phone follow the person's work: billing for who posts payments, referrals for who has no caseload; everybody else the calendar and members. */
+export function phoneAreas(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
+  const order = can('billing.post') && !can('note.create') ? ['home', 'tasks', 'billing', 'members', 'inbox'] : !can('member.view') ? ['home', 'tasks', 'calendar', 'partners', 'referrals', 'inbox'] : ['home', 'tasks', 'calendar', 'members', 'inbox'];
+  return order.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+}
 export const isAdmin = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
 
 const matches = (pathname: string, prefix: string) => (prefix === '/' ? pathname === '/' : pathname === prefix || pathname.startsWith(`${prefix}/`));

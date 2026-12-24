@@ -3,6 +3,7 @@
 // recorded (episodes, outreach attempts, notes, referral status, closure reasons), checked against
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
+import { REVEAL } from '../../platform/confidential-address.js';
 import { notTakingPart } from '../casework/engagement.js';
 import { memberReach } from '../members/contact-use.js';
 import { closeTask } from '../clinical/common.js';
@@ -96,7 +97,7 @@ async function referralColumns(b: BuildContext, ids: LoopIds, e: Record<string, 
   const fix: Link = { object: 'referral', id: String(e.referral_id), label: 'Referral' }; const [first, ...more] = entries.get(String(e.referral_id)) ?? [];
   if (first) return { values: loopValues(b, ids, first), used: [first.id], more, notes: reasonNotes(ids, first, e.referral_id) };
   const past = (await entriesOf(b.ctx.agency.id, String(e.referral_id))).filter((x) => !x.replaced); const last = past.at(-1);
-  if (last?.source === 'plan') say({ level: 'warning', message: 'The plan closed this referral when it denied the service. Its own decision is not reported back.', fix });
+  if (last?.source === 'plan') say({ level: 'warning', message: 'The plan closed this referral when it denied the service, so no status is reported back.', fix });
   else if (last && b.settings.repeatReferralStatus[String(b.payer.id)]) return { values: loopValues(b, ids, last), used: [], more: [], notes: reasonNotes(ids, last, e.referral_id) };
   else if (last) say({ level: 'warning', message: `No new referral status in this period. The last one, ${STATUS_NAME[last.status]} on ${last.on_date}, was already reported.`, fix });
   else say({ message: 'No referral status is recorded (Accepted, Declined, Pending, Outreach Initiated or Referral Loop Closed).', fix });
@@ -219,7 +220,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
     const phoneChanged = Boolean(phone && moved.phone.has(String(e.member_id)) && phone !== planPhone);
     const reach = memberReach(e, 'plan_file'); const holdAddress = addressChanged && !reach.address; const holdPhone = phoneChanged && !reach.phone;
     const held = holdAddress || holdPhone ? heldFingerprint(e, holdAddress, holdPhone) : undefined;
-    if (held) extraNotes.push({ row: 0, column: HELD, label: null, level: 'error', code: 'protected_contact', message: `The ${[holdAddress && 'address', holdPhone && 'phone number'].filter(Boolean).join(' and ')} changed in this period and is protected (${e.safety_hold === true ? 'safety hold' : 'confidential'}). It is not in the file. Decide whether the plan gets it.`, fix: null });
+    if (held) extraNotes.push({ row: 0, column: HELD, label: null, level: 'error', code: 'protected_contact', message: `The protected ${[holdAddress && 'address', holdPhone && 'phone number'].filter(Boolean).join(' and ')} changed in this period (${e.safety_hold === true ? 'safety hold' : 'confidential'}) and was left out of the file. Decide whether to send it to the plan.`, fix: null });
     values[R('Member New Address Indicator')] = addressChanged && !holdAddress ? '1' : '0';
     if (addressChanged && !holdAddress) {
       values[R('Member Residential Address')] = street;
@@ -250,7 +251,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
       const closedRule = x.ecmEngagementWhenClosed as { enrolled: string; declinedReasons: string[]; declined: string };
       const why = notTakingPart(e);
       engagement = enrolled ? closedRule.enrolled : why === 'excluded' ? '5' : why === 'declined' || closedRule.declinedReasons.includes(String(e.closure_reason ?? '')) ? closedRule.declined : '';
-      if (!engagement) hints[R('Status of Member Engagement')] = { message: 'This episode was closed before the member enrolled, and the reason does not say whether the member declined (4) or was excluded (5). Record why on the episode, under Closure.', fix: episodeLink };
+      if (!engagement) hints[R('Status of Member Engagement')] = { message: 'This episode closed before enrollment, and the reason doesn’t show whether the member declined (4) or was excluded (5). Record why under Closure.', fix: episodeLink };
     } else if (!e.id) engagement = '1';
     else if (!enrolled && notTakingPart(e)) engagement = notTakingPart(e) === 'excluded' ? '5' : '4';
     else engagement = (x.ecmEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
@@ -315,7 +316,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
     `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
             m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, coalesce(o.staff_classification, sa.staff_classification) as classification
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id left join staff_account sa on sa.user_id = o.staff_id and sa.agency_id = o.agency_id
-      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
+      where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and ${isEcmSql('p')} and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and (e.enrolled_on is null or (o.attempted_at at time zone $5)::date <= e.enrolled_on)
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)
@@ -329,9 +330,9 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
     const cin = String(o.cin ?? o.plan_member_id ?? '').toUpperCase();
     if (!cin) hints[O('Member Client Index Number (CIN)')] = { message: 'The member has no Medi-Cal ID (CIN) on file.', fix: memberLink };
     const type = o.classification === 'clinical' ? '1' : o.classification === 'non_clinical' ? '2' : '';
-    if (!type) hints[O('Provider Type')] = { message: o.staff_name ? `It is not recorded whether ${String(o.staff_name)} is clinical or non-clinical staff.` : 'No staff member is recorded on this outreach attempt.', fix: o.staff_name ? { path: '/workforce/staff', label: 'Staff' } : attemptLink };
+    if (!type) hints[O('Provider Type')] = { message: o.staff_name ? `${String(o.staff_name)}’s clinical or non-clinical staff type isn’t recorded.` : 'No staff member is recorded on this outreach attempt.', fix: o.staff_name ? { path: '/workforce/staff', label: 'Staff' } : attemptLink };
     const method = methods[String(o.method)] ?? '';
-    if (!method) hints[O('Outreach Attempt Method')] = { message: `The method recorded (${String(o.method)}) is neither in person nor by phone or electronic means, the two choices this file has. Leave this attempt out, or correct it if the method is wrong.`, fix: attemptLink };
+    if (!method) hints[O('Outreach Attempt Method')] = { message: `Contact method “${String(o.method)}” isn’t in person, phone, or electronic. Exclude this attempt or correct the method.`, fix: attemptLink };
     out.push({
       key: `attempt:${String(o.id)}`, memberId: String(o.member_id), memberLabel: `${String(o.last_name)}, ${String(o.first_name)}`,
       values: { [O('Member Client Index Number (CIN)')]: cin, [O('Provider Type')]: type, [O('Date of Outreach Attempt (MM/DD/YYYY)')]: isoToStatewide(o.attempted_on), [O('Outreach Attempt Method')]: method },
@@ -364,7 +365,7 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
     const programName = String(e.program_name ?? '').trim().toLowerCase();
     const service = serviceColumns.find((c) => c.id === chosen) ?? serviceColumns.find((c) => c.label.split(': ').slice(1).join(': ').toLowerCase() === programName) ?? null;
     if (service) values[service.id] = '1';
-    else for (const c of serviceColumns) hints[c.id] = { message: `It is not set which Community Support the program “${String(e.program_name)}” delivers.`, fix: SETTINGS_FIX, once: 'Community Support' };
+    else for (const c of serviceColumns) hints[c.id] = { message: `Select the Community Support for the program “${String(e.program_name)}”.`, fix: SETTINGS_FIX, once: 'Community Support' };
 
     const start = day(e.benefit_start) || day(e.enrolled_on);
     const engagement = (x.csEngagementByStage as Record<string, string>)[String(e.stage)] ?? '';
@@ -380,7 +381,7 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
     if (engagement === '4') {
       // Community Supports has its own 16 discontinuation codes. The episode's ECM reason (15 codes) is a different list and is never translated.
       values[C('Discontinuation Reason Code')] = pick('cs_discontinue', e.cs_discontinue_code ?? custom.cs_discontinue_code);
-      if (!values[C('Discontinuation Reason Code')]) hints[C('Discontinuation Reason Code')] = { message: 'Services ended. Choose the Community Supports discontinuation reason on the episode. Its list differs from the ECM list, so the closure reason is not carried over.', fix: episodeLink };
+      if (!values[C('Discontinuation Reason Code')]) hints[C('Discontinuation Reason Code')] = { message: 'Services ended. Select the Community Supports discontinuation reason on the episode (not the ECM closure reason).', fix: episodeLink };
       values[C('Community Supports Services End Date (MM/DD/YYYY)')] = isoToStatewide(day(e.benefit_end) || day(e.closed_on));
     }
     const loopIds = { status: C('Referral Status'), date: C('Date of Referral Status (MM/DD/YYYY)'), reason: C('Reason for Referral Loop Closure') };
@@ -509,7 +510,7 @@ export async function startOutbound(ctx: Ctx, input: StartInput): Promise<Record
 export async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: string): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound' || !isOutboundKind(file.kind)) throw badRequest('This is not a file prepared for a plan.');
-  if (!statuses.includes(String(file.status))) throw conflict(`This file is “${statusText(String(file.status))}” and cannot be ${verb} now.`);
+  if (!statuses.includes(String(file.status))) throw conflict(`This file is “${statusText(String(file.status))}”, so it can’t be ${verb}.`);
   return file;
 }
 const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', simulated: 'simulated, not sent', recorded: 'recorded manually', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', accepted: 'accepted by the plan', rejected: 'rejected by the plan', cancelled: 'canceled' };
@@ -567,7 +568,7 @@ export async function editRow(ctx: Ctx, rowId: string, input: { reason?: string;
   let excluded = row.excluded;
   let excludedReason = row.excluded_reason;
   if (input.excluded !== undefined && input.excluded !== row.excluded) {
-    if (input.excluded && !input.reason?.trim()) throw badRequest('Say why this row is being left out.');
+    if (input.excluded && !input.reason?.trim()) throw badRequest('Reason for excluding the row is required.');
     excluded = input.excluded; excludedReason = input.excluded ? input.reason!.trim() : null;
     await logEvent(ctx, file.id, input.excluded ? 'row_left_out' : 'row_put_back', `Row ${row.row_index + 1} (${row.member_label ?? ''}) ${input.excluded ? `left out. Reason: ${excludedReason}` : 'put back in'}.`, { rowId });
   }
@@ -585,7 +586,8 @@ export async function decideProtectedContact(ctx: Ctx, rowId: string, input: { s
   const held = row.result?.held; if (!held) throw badRequest('Nothing on this row is protected.');
   if (!input.reason.trim()) throw badRequest('Reason is required.');
   // The person's own access to the member applies: whoever may not see the address may not decide to send it.
-  const m = await getRecord(ctx, 'member', String(row.member_id)); const facts = { ...m, member_id: m.id };
+  const seen = await getRecord(ctx, 'member', String(row.member_id)); if (seen.confidential_address === true && !ctx.can(REVEAL)) throw forbidden('This address is confidential. Whoever may see confidential addresses decides what the plan gets.');
+  const m = await getRecord(ctx, 'member', seen.id, { system: true, audit: false }); const facts = { ...m, member_id: m.id };
   const which = [[true, true], [true, false], [false, true]].find(([a, p]) => heldFingerprint(facts, a!, p!) === held);
   if (!which) throw conflict('The member’s record changed. Update the rows from the records, and then decide.');
   const [address, phone] = which; const mark = (value: string) => ({ value, reason: input.reason.trim(), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString(), fingerprint: held });
@@ -607,7 +609,7 @@ export async function submitOutbound(ctx: Ctx, fileId: string, input: { reasons?
   const changes = changesText(await changesSinceBuilt(ctx, file));
   if (changes) {
     await refreshOutbound(ctx, fileId);
-    throw conflict(`Records changed after this file was prepared: ${changes}. The rows are now up to date. Review them, then submit again.`);
+    throw conflict(`Records changed, so the rows were updated: ${changes}. Review them, then submit again.`);
   }
   const s = await outboundSummary(fileId);
   if (!s.included) throw badRequest('There are no rows to send for this period.');
@@ -627,13 +629,13 @@ export async function submitOutbound(ctx: Ctx, fileId: string, input: { reasons?
 export async function decideOutbound(ctx: Ctx, fileId: string, input: { approve: boolean; note?: string }): Promise<RecordRow> {
   const file = await draftFile(ctx, fileId, ['awaiting_approval'], input.approve ? 'approved' : 'sent back');
   if (!input.approve) {
-    if (!input.note?.trim()) throw badRequest('Say what needs to change.');
+    if (!input.note?.trim()) throw badRequest('Enter what needs to change.');
     const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'draft', submitted_at: null }, { system: true });
     await logEvent(ctx, fileId, 'sent_back', `Sent back to the preparer: ${input.note.trim()}`);
     return saved;
   }
   const settings = await getSettings(ctx.agency.id);
-  if (settings.requireSecondApprover && file.prepared_by === ctx.user.id) throw forbidden('This agency requires a second person to approve a file. You prepared this one, so someone else must approve it.');
+  if (settings.requireSecondApprover && file.prepared_by === ctx.user.id) throw forbidden('Your agency requires a second approver. Someone else must approve this file.');
   const changes = changesText(await changesSinceBuilt(ctx, file));
   if (changes) throw conflict(`Records changed after this file was submitted: ${changes}. Return it to the preparer to update the rows.`);
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString() }, { system: true });
@@ -645,7 +647,7 @@ export async function decideOutbound(ctx: Ctx, fileId: string, input: { approve:
 export async function generateOutbound(ctx: Ctx, fileId: string): Promise<RecordRow> {
   // An approved file is made once. A practice file may be made again after the plan confirms its layout, so it can then be sent.
   const file = await draftFile(ctx, fileId, ['approved', 'generated'], 'made');
-  if (file.status === 'generated' && file.practice !== true) throw conflict('This file has already been made. Download or send it.');
+  if (file.status === 'generated' && file.practice !== true) throw conflict('This file was already generated. Download or send it.');
   const kind = file.kind as OutboundKind;
   const profileRecord = await requireProfile(ctx, String(file.payer_id), String(file.profile_id));
   const profile = profileWith(profileRecord, kind, String(file.schema_version));
@@ -659,7 +661,7 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
   const baseName = fileNameFor(kind, packagingOf(profile, kind), { npi: ctx.agency.npi, provider: ctx.agency.legal_name || ctx.agency.name, periodStart: day(file.period_start), periodEnd: day(file.period_end), producedAt: now(), timezone: ctx.agency.timezone });
   const fileName = `${practice ? 'PRACTICE_' : ''}${baseName}`;
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'generated', file_name: fileName, sha256: kept.sha256, size_bytes: kept.size, content_type: contentType, generated_at: now().toISOString(), practice, profile_version: Number(profileRecord.version ?? 1), row_count: rows.length }, { system: true });
-  await logEvent(ctx, fileId, 'made', `Made ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
+  await logEvent(ctx, fileId, 'made', `Generated ${fileName} (${rows.length} row${rows.length === 1 ? '' : 's'}).${practice ? ' Practice file: the plan has not confirmed its layout.' : ''}`, { sha256: kept.sha256, size: kept.size, profileStatus: profile.status });
   await sendWhenMade(ctx, saved); return getRecord(ctx, 'exchange_file', fileId, { system: true });
 }
 
@@ -685,7 +687,7 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
 
 export async function cancelOutbound(ctx: Ctx, fileId: string, reason: string): Promise<RecordRow> {
   await draftFile(ctx, fileId, ['draft', 'awaiting_approval', 'approved', 'generated'], 'cancelled');
-  if (!reason.trim()) throw badRequest('Say why this file is being canceled.');
+  if (!reason.trim()) throw badRequest('Enter why you’re canceling this file.');
   await dropSends(ctx, fileId);
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'cancelled' }, { system: true });
   await syncGapTasks(ctx, fileId); await logEvent(ctx, fileId, 'cancelled', `Canceled: ${reason.trim()}`);

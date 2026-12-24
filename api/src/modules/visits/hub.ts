@@ -33,7 +33,7 @@ interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>
 /** Sound recording for the visit note. It runs only while every person in the visit has agreed: it waits when somebody new comes in, and
  *  ends when a person takes their agreement back. `id` is the run in visit_capture; `words` says that the devices also send speech for the transcript. */
 interface Recording { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; bySeat: string | null; why: 'host' | 'joined' | null; words: boolean; answers: Map<string, Agreed> }
-interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>;
+interface Room { visitId: string; agencyId: string; conns: Map<string, Conn>; spotlight: string | null; hands: number; board: Board; breakout: Breakout; recording: Recording; captions: NodeJS.Timeout | null; live: LiveCaptions | null; inFlight: Map<string, number>; language: string; vocabulary: string[]; /** Who took their agreement back and still says what happens to the part already recorded. */ asked: Map<string, string>; /** The captions of this room are in the AI activity log once. */ logged?: boolean;
   /** Who reads captions, and in which language. */ readers: Map<string, CaptionLanguage>; saveChat: boolean; private: boolean;
   /** Observers waiting for the member's answer, and who answered. */ observing: Map<string, Map<string, boolean>>; names: NameRules }
 /** Captions made from what people say: each person's device sends its own speech, so every line has a name. */
@@ -290,6 +290,7 @@ async function speech(room: Room, conn: Conn, pcm: Buffer): Promise<void> {
   if (running >= 2) return;
   room.inFlight.set(conn.seat.id, running + 1);
   const at = now();
+  if (!room.logged) { room.logged = true; void import('./speech-log.js').then((m) => m.logSpeech(room.agencyId, conn.seat.user_id ?? `visit:${room.visitId}`, 'visit', 'captions', 'speech service')).catch(logFailure('caption log')); }
   try {
     const { transcribeLive } = await import('./speech.js');
     const heard = await transcribeLive(pcm, room.language, room.vocabulary);
@@ -477,7 +478,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const v = await visit(); const owner = await agencyOf(v.agency_id); const rule = visitSettings(owner ?? { settings: {} }).capture.onWithdraw; const run = r.id;
       if (run && rule === 'ask') room.asked.set(conn.seat.id, run);
       await query(`update video_visit set capture_declined = $2 where id = $1`, [v.id, JSON.stringify({ name: conn.seat.name, at: now().toISOString() })]);
-      await endRecording(room, v, conn.seat, 'withdrawn', 'agreement taken back', { name: conn.seat.name, at: now().toISOString(), choice: null });
+      await endRecording(room, v, conn.seat, 'withdrawn', 'consent withdrawn', { name: conn.seat.name, at: now().toISOString(), choice: null });
       if (!run) return;
       if (rule === 'ask') send(conn, { t: 'withdrawn_ask', id: run }); else { const { settleWithdrawn } = await import('./recordings.js'); await settleWithdrawn(v, run, rule, actor(conn.seat)); }
       return;
@@ -588,11 +589,11 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       const who = kind === 'admit_all' ? [...room.conns.values()].filter((c) => c.seat.state === 'waiting') : target && target.seat.state === 'waiting' ? [target] : [];
       const v = await visit();
       for (const c of who) {
-        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let somebody else in.' }); break; }
-        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This visit holds ${mediaProvider().maxParticipants} people at once with the current video service. Nobody else can be let in.` }); break; }
+        if (room.private && admitted(room).length >= 2) { send(conn, { t: 'error', message: 'End-to-end encryption is for a visit of two people. Turn it off to let someone else in.' }); break; }
+        if (admitted(room).length >= mediaProvider().maxParticipants) { send(conn, { t: 'error', message: `This video service allows ${mediaProvider().maxParticipants} participants. The visit is full.` }); break; }
         if (c.seat.role === 'staff' && c.seat.guest_role === OBSERVER) {
           const members = admitted(room).filter((x) => x.seat.role === 'member');
-          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether somebody may observe.' }); continue; }
+          if (!members.length) { send(conn, { t: 'error', message: 'Let the member in first. They decide whether someone may observe.' }); continue; }
           room.observing.set(c.seat.id, new Map(members.map((x) => [x.seat.id, false])));
           await writeLog(v, { kind: 'observer_asked', seat: conn.seat, detail: { observer: c.seat.name } });
           for (const x of members) send(x, { t: 'observe', state: 'asking', seat: c.seat.id, name: c.seat.name }); send(conn, { t: 'observe', state: 'waiting', seat: c.seat.id, name: c.seat.name, of: members.map((x) => x.seat.name) });

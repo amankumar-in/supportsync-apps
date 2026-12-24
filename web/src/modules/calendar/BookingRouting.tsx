@@ -26,7 +26,7 @@ export function RoutingEditor({ value, onChange, questions, types }: { value: Ro
             const setWhen = (patch: Partial<typeof c>) => setRule(i, { when: rule.when.map((w, n) => (n === k ? { ...w, ...patch } : w)) });
             return (
               <div key={k} className="calf-rule-row">
-                {k === 0 ? <span className="calf-rule-word">If</span> : <Select size="small" value={rule.match ?? 'all'} onChange={(match) => setRule(i, { match })} options={[{ value: 'all', label: 'and' }, { value: 'any', label: 'or' }]} aria-label="And or or" className="calf-rule-word" />}
+                {k === 0 ? <span className="calf-rule-word">If</span> : <Select size="small" value={rule.match ?? 'all'} onChange={(match) => setRule(i, { match })} options={[{ value: 'all', label: 'and' }, { value: 'any', label: 'or' }]} aria-label="AND / OR" className="calf-rule-word" />}
                 <Select value={c.question || undefined} onChange={(question) => setWhen({ question, in: [] })} options={first.map((x) => ({ value: x.key, label: x.label }))} placeholder="Question" aria-label="Question" className="calf-rule-grow" />
                 <span>is</span>
                 <Select mode="multiple" value={c.in} onChange={(list) => setWhen({ in: list })} options={(q?.type === 'checkbox' ? ['Yes', 'No'] : q?.options ?? []).map((o) => ({ value: o, label: o }))} placeholder="Answers" aria-label="Answers" className="calf-rule-grow" />

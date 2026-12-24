@@ -45,7 +45,7 @@ export function DiagnosisCodes({ id, value, onChange, choices }: { id?: string; 
     { label: 'Favorites', options: (favorites.data?.codes ?? []).filter((f) => f.kind === 'diagnosis' && has(`${f.code} ${f.label ?? ''}`) && once(f.code)).map((f) => line(f.code, f.label ?? '')) },
     { label: 'ICD-10-CM', options: (found.data?.results ?? []).filter((r) => r.billable && once(r.code)).map((r) => line(r.code, r.description)) },
   ].filter((g) => g.options.length);
-  return <Select id={id} mode="tags" value={value} onChange={(v) => { onChange?.(v.map((x) => x.toUpperCase())); setQ(''); }} tokenSeparators={[' ', ',']} showSearch={{ filterOption: false, onSearch: setQ }} options={groups} placeholder="Code or description" tagRender={(t) => <span className="bl-dx-tag"><b>{String.fromCharCode(65 + Math.max(0, (value ?? []).indexOf(String(t.value))))}</b><span className="bl-code">{t.value}</span><button type="button" aria-label={`Remove ${t.value}`} onMouseDown={(e) => e.stopPropagation()} onClick={t.onClose}>×</button></span>} notFoundContent={q.trim().length < 2 ? 'Type a code or words' : found.isFetching ? 'Searching…' : 'No matching codes'} />;
+  return <Select id={id} mode="tags" value={value} onChange={(v) => { onChange?.(v.map((x) => x.toUpperCase())); setQ(''); }} tokenSeparators={[' ', ',']} showSearch={{ filterOption: false, onSearch: setQ }} options={groups} placeholder="Code or description" tagRender={(t) => <span className="bl-dx-tag"><b>{String.fromCharCode(65 + Math.max(0, (value ?? []).indexOf(String(t.value))))}</b><span className="bl-code">{t.value}</span><button type="button" aria-label={`Remove ${t.value}`} onMouseDown={(e) => e.stopPropagation()} onClick={t.onClose}>×</button></span>} notFoundContent={q.trim().length < 2 ? 'Search by code or description' : found.isFetching ? 'Searching…' : 'No matching codes'} />;
 }
 
 // ----- Correct a charge -----
@@ -80,7 +80,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={first} className="bl-form">
       <div className="bl-form-row">
         <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="service_to" label="Last day, when more than one"><DateInput /></Form.Item>
+        <Form.Item name="service_to" label="End date (if multiple days)"><DateInput /></Form.Item>
       </div>
       <div className="bl-form-row">
         <Form.Item name="service_code" required label="Procedure code" dependencies={['revenue_code']} rules={[codeRule(form as unknown as FormInstance)]}><Input maxLength={5} className="bl-mono" /></Form.Item>
@@ -158,7 +158,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
     return [...starred.filter((f) => !q || `${f.code} ${f.modifiers} ${f.label ?? ''}`.toLowerCase().includes(q)).map((f) => row(f.code, f.modifiers, f.label ?? '', true)), ...((library.data?.records ?? []) as CodeRow[]).map((c) => row(String(c.code ?? ''), String(c.modifiers ?? '').trim(), String(c.name ?? c.description ?? ''), false))].filter((x) => x !== null);
   }, [library.data, favorites.data, codeSearch]);
 
-  const pickTemplate = (t: ChargeTemplate | null) => { setTemplate(t); const l = t?.lines[0]; if (t?.program_id) set({ program_id: t.program_id }); if (t && l && t.lines.length === 1) set({ service_code: l.service_code, modifiers: l.modifiers, units: l.units, ...(l.place_of_service ? { place_of_service: l.place_of_service } : {}), telehealth: l.telehealth }); };
+  const pickTemplate = (t: ChargeTemplate | null) => { setTemplate(t); const l = t?.lines[0]; if (t?.program_id) set({ program_id: t.program_id }); if (t && l && t.lines.length === 1) set({ service_code: l.service_code, modifiers: l.modifiers, units: l.units, ...(l.pointers?.length ? { diagnoses: l.pointers.map((p) => upper((form.getFieldValue('diagnoses') as string[] | undefined) ?? [])[p - 1]).filter((x): x is string => Boolean(x)) } : {}), ...(l.place_of_service ? { place_of_service: l.place_of_service } : {}), telehealth: l.telehealth }); };
   const cancel = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard this charge?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async (more: boolean) => {
     if (!(await form.validateFields().catch(() => null))) return; const v = form.getFieldsValue(true) as NewValues; setBusy(more ? 'more' : 'one'); setError(null);
@@ -182,7 +182,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
     <Drawer open onClose={cancel} size={640} rootClassName="bl-phone-drawer" title="Add charge" destroyOnHidden
       footer={<><FormError>{error}</FormError>{p && !many && <p className="bl-form-sum"><span>{count(p.units, 'unit')}</span><b>{w?.charge !== null && w?.charge !== undefined ? formatMoney(w.charge) : p.charge === null ? 'No rate on file' : formatMoney(p.charge)}</b></p>}
         <div className="bl-dialog-foot"><span>{!visit && <Button loading={busy === 'more'} disabled={busy === 'one'} onClick={() => void save(true)}>Save and add another</Button>}</span><Button onClick={cancel}>Cancel</Button><Button type="primary" loading={busy === 'one'} disabled={busy === 'more'} onClick={() => void save(false)}>{many ? `Save ${count(many.lines.length, 'charge')}` : 'Save charge'}</Button></div></>}>
-      <Notice of={[Boolean(p?.duplicates.length) && { tone: 'warn', title: 'The member has this service on this date already', why: 'A second one is held until a person accepts it.', action: p!.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>) }, p?.scope && { tone: 'warn', title: p.scope }, defaults.error && { tone: 'warn', title: 'The member’s case and coverage could not be read', why: 'Fill in the fields, or try again.', action: <Button size="small" onClick={() => void defaults.refetch()}>Try again</Button> }, d?.more_cases && !w?.episode_id && { tone: 'info', title: 'The member has more than one open case', why: 'Choose the case this service belongs to.' }]} />
+      <Notice of={[Boolean(p?.duplicates.length) && { tone: 'warn', title: 'The member has this service on this date already', why: 'A duplicate is held until someone approves it.', action: p!.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>) }, p?.scope && { tone: 'warn', title: p.scope }, defaults.error && { tone: 'warn', title: 'The member’s case and coverage could not be read', why: 'Fill in the fields, or try again.', action: <Button size="small" onClick={() => void defaults.refetch()}>Try again</Button> }, d?.more_cases && !w?.episode_id && { tone: 'info', title: 'The member has more than one open case', why: 'Choose the case this service belongs to.' }]} />
       <Form form={form} layout="vertical" requiredMark="optional" className="bl-form" initialValues={{ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values }}>
         <div className="bl-form-row">
           <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Name or member number" /></Form.Item>
@@ -226,12 +226,12 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         </div>
         {!many && <Fold title="More" summary="Last day, site, amount, line note, claim type, revenue code">
           <div className="bl-form-row">
-            <Form.Item name="service_to" label="Last day, when more than one"><DateInput /></Form.Item><Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={d?.names.site ?? undefined} /></Form.Item>
+            <Form.Item name="service_to" label="End date (if multiple days)"><DateInput /></Form.Item><Form.Item name="site_id" label="Site"><LookupInput object="site" initialLabel={d?.names.site ?? undefined} /></Form.Item>
             <Form.Item name="charge" label="Charge amount"><InputNumber min={0} precision={2} prefix="$" className="ss-full" placeholder="From the contract" /></Form.Item><Form.Item name="revenue_code" label="Revenue code" rules={[revenueRule]}><Input maxLength={4} className="bl-mono" /></Form.Item>
           </div>
           <Form.Item name="claim_form" required label="Claim type"><Choose options={[{ value: '837p', label: 'Professional' }, { value: '837i', label: 'Institutional' }]} /></Form.Item>
           <Form.Item name="line_note" label="Line note"><Input maxLength={80} /></Form.Item>
-          <Form.Item name="no_claim" valuePropName="checked"><Checkbox>Keep for the record, without a claim</Checkbox></Form.Item>
+          <Form.Item name="no_claim" valuePropName="checked"><Checkbox>Record only (no claim)</Checkbox></Form.Item>
         </Fold>}
       </Form>
     </Drawer>

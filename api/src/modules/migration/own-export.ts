@@ -12,13 +12,19 @@ import type { FieldDef } from '../../platform/types.js';
 import { loadLink, loadMessage, loadParticipant, MESSAGE_HEADS, type MessageLoad } from '../messaging/transfer.js';
 import { loadPart, loadSetting, SETTINGS_HEAD, partKey, partOf, PARTS_MORE, type PartLoad } from '../export/setup-tables.js';
 import { invalidateAgencySetup } from '../../platform/engine.js';
+import { INDEX_HEAD, publicFormat } from '../export/export-format.js';
 import type { FileRow } from './tables.js';
 
 export const OWN_EXPORT = 'own';
-const HEAD = ['File,What it holds,Rows', 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
+const HEAD = ['File,What it holds,Rows', INDEX_HEAD.join(), 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
 /** Which record type a file of our export holds: its key, "activity", or null for a file that is not of ours. */
 export function ownKind(name: string, headers: string[]): string | null {
   const key = name.split('/').at(-1)!.replace(/\.csv$/i, ''); if (HEAD.includes(headers.join())) return 'index'; if (headers.join() === SETTINGS_HEAD.join() && key === 'settings') return 'settings'; const part = partOf(name); if (part && headers.includes(part.noId ? part.same[0]! : 'id')) return `part_${part.table}`; if (key === 'activity' && headers[0] === 'Entry ID') return 'activity'; for (const k of ['people', 'messages', 'links'] as const) if (headers.join() === MESSAGE_HEADS[k].join()) return `msg_${k}`; return headers[0] === 'Record ID' && headers.includes('Created by ID') && getObject(key) ? key : null;
+}
+/** The papers beside our export (what is in it, what each column is, who made it) describe the records and are none: they are not taken in. */
+export function describesExport(name: string, data: Buffer): boolean {
+  if (name === 'about this export.txt') return data.toString('utf8').includes('This export holds protected health information.');
+  return (name === 'manifest.json' || name === 'format.json') && data.subarray(0, 300).toString('utf8').includes(`"name": "${publicFormat().name}"`);
 }
 export interface OwnTable { file: FileRow; kind: string; headers: string[]; rows: string[][] }
 interface Column { field: FieldDef | null; key: string; at: number; label?: number }
@@ -67,7 +73,7 @@ export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
         await atOnce(async () => {
         // Setup that a new agency already has (a program, a payer, a template) is used, not made twice.
         const twin = def.phi || def.fields.some((f) => f.type === 'lookup' && f.required) ? null : (await query<{ id: string }>(`select t.id from ${table} t where t.agency_id = $1 and t.deleted_at is null and ${nameExpr(def)} = (select ${nameExpr(def)} from jsonb_populate_record(null::${table}, $2::jsonb) t) limit 1`, [agency, JSON.stringify(values)]))[0]; if (twin && !(await hasOwn(agency, t.kind, twin.id))) { ids.set(ext, twin.id); await w.remember(t.kind, t.file, i + 1, ext, twin.id, []); batch.push({ ...base, state: 'unchanged', record_id: twin.id, detail: 'Already in this agency.' }); return; }
-        let file: { data: Buffer; text: string | null } | null = null; if (t.kind === 'document' && values.sha256) { file = await w.document(String(values.number ?? ''), String(values.name ?? '')); if (!file) throw new Error('The file of this document is not in the export.'); if ((await import('../documents/storage.js')).sha256Of(file.data) !== values.sha256) throw new Error('The file of this document does not match its fingerprint.'); }
+        let file: { data: Buffer; text: string | null } | null = null; if (t.kind === 'document' && values.sha256) { file = await w.document(String(values.number ?? ''), String(values.name ?? '')); if (!file) throw new Error('The file of this document is not in the export.'); if ((await import('../documents/storage.js')).sha256Of(file.data) !== values.sha256) throw new Error('This document’s file has changed since it was saved.'); }
         const createdBy = w.staff.get(bare(r[t.headers.indexOf('Created by')] ?? '').trim()) ?? ctx.user.id; const created = r[t.headers.indexOf('Created')] || now().toISOString(); const changed = r[t.headers.indexOf('Last changed')] || created; const keys = Object.keys(values);
         const [row] = await query<{ id: string }>(`insert into ${table} (agency_id, custom, created_at, created_by, updated_at, updated_by${keys.map((k) => `, "${k}"`).join('')}) values ($1,$2,$3,$4,$5,$4${keys.map((_, k) => `, $${k + 6}`).join('')}) returning id`, [agency, JSON.stringify(custom), created, createdBy, changed, ...keys.map((k) => values[k])]); const id = row!.id; ids.set(ext, id);
         if (file) { await w.keep(file.data, String(values.mime ?? 'application/octet-stream')); const [v] = await query<{ id: string }>(`insert into doc_version (agency_id, document_id, version, sha256, size, mime, name, note, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [agency, id, values.version ?? 1, values.sha256, file.data.length, values.mime ?? 'application/octet-stream', values.name, 'Loaded from a full export', createdBy, created]); await query(`update o_document set current_version_id = $2 where id = $1`, [id, v!.id]); const { indexDocument } = await import('../documents/files.js'); await indexDocument(agency, id, file.text === null ? null : { text: file.text, with: 'known' }); }
@@ -86,7 +92,7 @@ export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
   }
   for (const [kind, n] of highest) await query(`insert into counter (agency_id, key, value) values ($1,$2,$3) on conflict (agency_id, key) do update set value = greatest(counter.value, excluded.value)`, [agency, kind, n]);
   for (const t of tables.filter((x) => x.kind === 'activity')) {
-    const at = (h: string) => t.headers.indexOf(h); const out: OwnResult[] = []; for (const [i, r] of t.rows.entries()) { const target = ids.get(r[at('Record ID')]!); const base = { file_id: t.file.id, n: i + 1, object: 'activity', external_id: r[0]!, member_key: null, reason: null, record_id: null, before: null }; if (!target) { out.push({ ...base, state: 'failed', reason: 'refused', detail: 'The record this entry belongs to is not here.' }); continue; }
+    const at = (h: string) => t.headers.indexOf(h); const out: OwnResult[] = []; for (const [i, r] of t.rows.entries()) { const target = ids.get(r[at('Record ID')]!); const base = { file_id: t.file.id, n: i + 1, object: 'activity', external_id: r[0]!, member_key: null, reason: null, record_id: null, before: null }; if (!target) { out.push({ ...base, state: 'failed', reason: 'refused', detail: 'The record this entry belongs to wasn’t found.' }); continue; }
       const [has] = await query(`select 1 from activity where agency_id = $1 and object = $2 and record_id = $3 and occurred_at = $4 and coalesce(body, '') = $5 and type = $6 limit 1`, [agency, r[at('Record type')], target, r[at('Date')], bare(r[at('Text')] ?? ''), r[at('Type')]]); if (has) { out.push({ ...base, state: 'unchanged', detail: null }); continue; }
       await query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$7,$7)`, [agency, r[at('Record type')], target, r[at('Type')], bare(r[at('Subject')] ?? '') || null, bare(r[at('Text')] ?? '') || null, r[at('Date')], w.staff.get(bare(r[at('Staff')] ?? '').trim()) ?? null]); out.push({ ...base, state: 'created', detail: null }); }
     if (!(await w.done(out))) return false;

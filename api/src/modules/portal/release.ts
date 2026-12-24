@@ -8,6 +8,7 @@
 //   171.201(e) the member may ask for the decision to be reviewed (164.524(a)(4)).
 // Psychotherapy notes are outside the right of access (164.524(a)(1)(i), 171.202(d)) and are never shown.
 // This module reads notes. It never changes one.
+import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -71,7 +72,7 @@ export async function noteSharing(ctx: Ctx, note: Record<string, unknown>): Prom
 }
 
 defineAction({
-  name: 'note_member_hold', title: 'See whether a note is held from the member', effect: 'read', permission: ['notes.sign'],
+  name: 'note_member_hold', title: 'View note holds', effect: 'read', permission: ['notes.sign'],
   description: 'Says whether one signed note is held back from the member website, and why.', input: z.object({ note_id: z.string().describe('The note.') }),
   run: async (ctx, i) => { await theirNote(ctx, i.note_id); return { hold: await openHold(ctx.agency.id, i.note_id), reasons: reasons.map((value) => ({ value, label: HOLD_REASONS[value].label })) }; },
 });
@@ -80,7 +81,7 @@ defineAction({
   description: 'Keeps one note off the member website because reading it is likely to cause harm. A licensed professional who treats the member decides it.',
   input: z.object({
     note_id: z.string().describe('The note.'), reason: z.enum(reasons).describe('The ground for holding it.'),
-    detail: z.string().trim().min(10, 'Write what you based this on.').max(1000).describe('The facts the decision rests on.'),
+    detail: z.string().trim().min(10, 'Basis for decision is required.').max(1000).describe('The facts the decision rests on.'),
     review_on: z.iso.date().describe('When the hold is looked at again, within a year.'),
     treats: z.literal(true, 'Confirm that you treat this member.').describe('The person treats this member and decides this in their own professional judgment.'),
   }),
@@ -135,7 +136,7 @@ async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels
        left join o_document d on d.id = rc.document_id and d.deleted_at is null
       where n.agency_id = $1 and n.member_id = $2 and n.deleted_at is null and n.status in ('signed', 'amended')
       order by n.service_date desc limit 100`, [view.agency.id, view.member.id]);
-  const labels = new Map((await picklistOptions(view.agency.id, 'note_type')).map((o) => [o.value, o.label]));
+  const labels = new Map((await picklistOptions(view.agency.id, 'note_type')).map((o) => [o.value, o.label])); const said = new Map((await optionsIn(view.agency.id, 'note_type', screenLanguage(view.lang))).map((o) => [o.value, o.label]));
   const rules = await episodeRules(view);
   const offTypes = new Set(view.settings.notes_off_types ?? []); const offPrograms = new Set(view.settings.notes_off_programs ?? []);
   const mine = found.filter((n) => !offTypes.has(n.type ?? '') && !offPrograms.has(n.program_id ?? '') && released(view.settings, n)
@@ -143,7 +144,7 @@ async function notesFor(view: View): Promise<{ shown: Row[]; held: Row[]; labels
     && allowed(view, { scope: 'health', sensitive: n.sensitive === true, minorConsent: n.restriction === 'minor_consent' }).allow && rules.see('health', n.episode_id));
   const isHeld = (n: Row) => n.reason !== null && !(view.self && HOLD_REASONS[n.reason].helpersOnly);
   // Only the member is told that a note is held, so that they can ask about it. A helper sees nothing of it.
-  return { shown: mine.filter((n) => !isHeld(n)), held: view.self ? mine.filter(isHeld) : [], labels };
+  return { shown: mine.filter((n) => !isHeld(n)), held: view.self ? mine.filter(isHeld) : [], labels: said };
 }
 
 export async function memberNotes(view: View) {

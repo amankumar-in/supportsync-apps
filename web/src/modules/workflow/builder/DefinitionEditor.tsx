@@ -37,7 +37,7 @@ function Settings({ detail, onClose }: { detail: Detail; onClose: () => void }) 
       <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
       <Form.Item name="programId" label="Program"><LookupInput object="program" initialLabel={d.program_name ?? undefined} placeholder="All programs" /></Form.Item>
       <Form.Item name="payerId" label="Health plan"><LookupInput object="payer" initialLabel={d.payer_name ?? undefined} placeholder="All health plans" /></Form.Item>
-      <Form.Item name="autoStart" valuePropName="checked"><Checkbox>Start by itself for each new {type}</Checkbox></Form.Item>
+      <Form.Item name="autoStart" valuePropName="checked"><Checkbox>Start automatically for each new {type}</Checkbox></Form.Item>
     </Ask>
   );
 }
@@ -162,7 +162,7 @@ export function DefinitionEditor() {
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   const discard = () => modal.confirm({
-    title: 'Discard this draft?', okText: 'Discard draft', okButtonProps: { danger: true }, content: detail.published ? `Everything changed since version ${detail.published.version} is lost. That version stays in use.` : 'The workflow was never published, so all its steps are lost.',
+    title: 'Discard this draft?', okText: 'Discard draft', okButtonProps: { danger: true }, content: detail.published ? `All changes since version ${detail.published.version} will be lost. That version stays in use.` : 'The workflow was never published, so all its steps are lost.',
     onOk: async () => { try { await api(`/api/workflow/definitions/${id}/draft`, { method: 'DELETE' }); setViewing(null); await refreshAll(); message.success('Draft discarded'); } catch (e) { message.error(errorText(e)); } },
   });
   const number = mode === 'draft' ? detail.draft?.version : mode === 'published' ? detail.published?.version : mode ?? undefined;
@@ -170,7 +170,7 @@ export function DefinitionEditor() {
     try {
       const parsed = await readWorkflowFile(file);
       modal.confirm({
-        title: 'Replace the draft?', okText: 'Replace draft', content: `The file has ${count(parsed.body.steps.length, 'step')} in ${count(parsed.body.phases.length, 'phase')}. What is in the draft now is lost.`,
+        title: 'Replace the draft?', okText: 'Replace draft', content: `The file has ${count(parsed.body.steps.length, 'step')} in ${count(parsed.body.phases.length, 'phase')}. It replaces the current draft.`,
         onOk: async () => {
           try {
             if (!detail.draft) await api(`/api/workflow/definitions/${id}/draft`, { json: {} });

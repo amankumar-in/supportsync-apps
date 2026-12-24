@@ -29,7 +29,7 @@ export interface Report { runs: number[]; mapping_version: number | null; types:
 
 export const MODE = { dry: 'Trial run', real: 'Import', delta: 'Changes only' }; export const RUN_STATUS: Record<string, [string, string | undefined]> = { running: ['Running', 'blue'], paused: ['Paused', 'gold'], done: ['Complete', 'green'], cancelled: ['Canceled', undefined], failed: ['Stopped', 'red'], undoing: ['Rolling back', 'blue'], rolled_back: ['Rolled back', undefined] };
 export const STATE: Record<ResultState, string> = { created: 'Added', updated: 'Updated', unchanged: 'No change', quarantined: 'To review', held: 'Waiting', skipped: 'Left out', failed: 'Failed' };
-export const DECISION: Record<string, string> = { link: 'Link to record', create: 'Add as new', skip: 'Leave out', export: 'Request new export', release: 'Set sensitivity', take: 'Use prior system', keep: 'Keep ours' };
+export const DECISION: Record<string, string> = { link: 'Link to record', create: 'Add as new', skip: 'Leave out', export: 'Request new export', release: 'Set sensitivity', take: 'Use prior system', keep: 'Keep SupportSync value' };
 /** The ID a record had; a file no row names has its path instead. */
 export const sourceId = (x: string | null | undefined) => (x ?? '').replace(/^file:/, '');
 /** Results that happened at all, so that a table has no empty columns. */

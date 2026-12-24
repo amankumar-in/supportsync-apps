@@ -17,10 +17,12 @@ import { Status } from '../../../ui/Page';
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
   reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; placementReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
-  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; scope: Record<string, string[]>; timeOffNeedsApproval: boolean;
+  screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; supervisionRules: Record<string, { min: number | null; max: number | null }>; supervisionSetting: 'exempt' | 'non_exempt' | null; scope: Record<string, string[]>; timeOffNeedsApproval: boolean; requiredByType: Record<string, string[]>; supervisorSees: string[];
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
-interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean }
+interface Data { settings: Settings; confirmable: Record<string, string>; canEdit: boolean; requirable: string[] }
+
+const SEES = [{ value: 'training', label: 'Training status' }, { value: 'credentials', label: 'Credentials and their status' }, { value: 'time_off', label: 'Approved time off' }, { value: 'personal_contact', label: 'Personal contact' }, { value: 'emergency_contacts', label: 'Emergency contacts' }];
 
 const RULES: Array<{ value: Rule; label: string }> = [{ value: 'warn', label: 'Warn' }, { value: 'block_schedule', label: 'Block scheduling' }, { value: 'block_sign', label: 'Block signing' }, { value: 'block_both', label: 'Block scheduling and signing' }];
 
@@ -35,7 +37,7 @@ export function SettingsPage() {
 
 function Body({ data }: { data: Data }) {
   const { message } = App.useApp();
-  const { picklist } = useMeta();
+  const { picklist, object } = useMeta();
   const refresh = useWorkforceRefresh();
   const { settings: s, canEdit, confirmable } = data;
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -67,6 +69,10 @@ function Body({ data }: { data: Data }) {
   return (
     <div className="wf-stack">
       <ClearanceRules />
+      <Card size="small" title="Staff profile">
+        {options('wf_staff_classification').map((t) => <div key={t.value}>{row(`Required for ${t.label.toLowerCase()} staff`, <Select mode="multiple" aria-label={`Required for ${t.label.toLowerCase()} staff`} disabled={!canEdit} value={s.requiredByType[t.value] ?? []} options={data.requirable.map((key) => ({ value: key, label: object('staff_profile')?.fields.find((f) => f.key === key)?.label ?? key }))} showSearch={{ optionFilterProp: 'label' }} onChange={(v) => void patch({ requiredByType: { ...s.requiredByType, [t.value]: v } })} />)}</div>)}
+        {row('Supervisors see', <Select mode="multiple" aria-label="Supervisors see" disabled={!canEdit} value={s.supervisorSees} options={SEES} onChange={(v) => void patch({ supervisorSees: v })} />)}
+      </Card>
       <Card size="small" title="Credentials">
         {row('Reminder days before expiration', <Select mode="tags" aria-label="Reminder days before expiration" disabled={!canEdit} value={s.reminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('reminderDays', v)} />, 'reminderDays')}
         {row('Months between recredentialing reviews', number('Months between recredentialing reviews', 'recredentialMonths', s.recredentialMonths, { min: 1, max: 120, nullable: true }), 'recredentialMonths', s.recredentialMonths != null)}

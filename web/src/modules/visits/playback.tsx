@@ -50,7 +50,7 @@ export function Lines({ lines, p, path, find, tools }: { lines: Passage[]; p?: P
     <ol className="vv-lines">{lines.map((l, i) => (!word || `${l.speaker} ${l.text}`.toLowerCase().includes(word)) && (
       <li key={`${l.at}-${i}`} ref={i === now ? row : undefined} className={i === now ? 'is-now' : undefined} lang={l.language ?? undefined}>
         {p && path ? <button type="button" onClick={() => void p.play(path, l.at)} aria-label={`Play from ${clock(l.at)}`}>{clock(l.at)}</button> : <time>{clock(l.at)}</time>}
-        <div><b>{l.speaker || 'Speaker not known'}{mixed && l.language && <small> {LANG[l.language] ?? l.language}</small>}</b><p>{word ? <Marked text={l.text} word={word} /> : l.text}</p></div>{tools?.(i)}
+        <div><b>{l.speaker || 'Unknown speaker'}{mixed && l.language && <small> {LANG[l.language] ?? l.language}</small>}</b><p>{word ? <Marked text={l.text} word={word} /> : l.text}</p></div>{tools?.(i)}
       </li>
     ))}</ol>
   );

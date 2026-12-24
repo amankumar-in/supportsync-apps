@@ -33,7 +33,7 @@ describe.skipIf(!url)('setup history of each kind', () => {
     // A change of another part between two versions is not read as something that was taken away.
     await row({ settings: { zz_other: 'yes' } }); expect((await at.act(admin, 'compare_setup_versions', { kind: 'agency', item: 'profile', older: last.number, newer: last.number + 1 })).lines).toEqual([expect.objectContaining({ label: 'Zz other', from: null, to: 'yes' })]);
     await expect(at.act(worker, 'compare_setup_versions', { kind: 'agency', item: 'profile', older: 0, newer: 1 })).rejects.toThrow(/not found/i);
-    const file = await at.act(admin, 'export_setup_history', { kind: 'agency' }); expect(file.csv).toContain('Phone: 8055550111 to 8055550222'); await expect(at.act(worker, 'export_setup_history', {})).rejects.toThrow(/permission/);
+    const file = await at.act(admin, 'export_setup_history', { kind: 'agency' }); expect(file.csv).toContain('Phone: 8055550111 to 8055550222'); await expect(at.act(worker, 'export_setup_history', {})).rejects.toThrow(/does not allow/);
   });
   it('lists the settings of a module without its secrets, and setup records, to who may see them', async () => {
     const { audit } = await import('../../src/platform/audit.js'); const who = { agencyId: at.agency.id, userId: admin.user.id, userName: admin.user.name }; await audit({ ...who, action: 'setup', summary: 'Changed the ZZ settings', changes: { zz: { from: { api_key: 'old-key', days: 3 }, to: { api_key: 'new-key', days: 7 } } } });

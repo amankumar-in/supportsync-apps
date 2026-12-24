@@ -19,9 +19,9 @@ export function Timing({ now, onClose }: { now: TimingValues; onClose: (changed:
     <Modal open title="Referral timing" okText="Save timing" confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose(false)} destroyOnHidden width={440}>
       <p className="ri-note">These are your agency’s own settings, not plan deadlines.</p>
       <Form form={form} layout="vertical" initialValues={{ not_opened_hours: now.notOpenedHours ?? 24, stale_days: now.staleDays, assign_days: now.assignDays }}>
-        {days('not_opened_hours', 'Raise a referral nobody opened after', 240, 'hours')}
+        {days('not_opened_hours', 'Escalate unopened referrals after', 240, 'hours')}
         {days('stale_days', 'Remind when a status has not changed for', 365, 'days')}
-        {days('assign_days', 'Raise a case with no care manager after', 90, 'days')}
+        {days('assign_days', 'Escalate cases without a care manager after', 90, 'days')}
       </Form>
     </Modal>
   );

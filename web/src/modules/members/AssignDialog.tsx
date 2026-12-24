@@ -32,7 +32,7 @@ export function AssignDialog({ episodeId, member, onClose }: { episodeId: string
         <Form.Item name="user_id" label="Person" rules={[{ required: true, message: 'Person is required.' }]}>
           {choices.length > 0 && choices.length <= 8 ? <Radio.Group className="cs-people" options={choices} /> : <Select showSearch={{ optionFilterProp: 'label' }} loading={q.isLoading} options={choices} />}
         </Form.Item>
-        <AiTextItem name="note" label="Handoff note" extra="Required when the lead changes. The new lead gets it with a task, and the open tasks of the case move to them." rows={3} maxLength={2000} />
+        <AiTextItem name="note" label="Handoff note" extra="Required when the care manager changes. The new care manager gets it with a task, and the case’s open tasks move to them." rows={3} maxLength={2000} />
       </Form>
     </Modal>
   );
@@ -49,8 +49,8 @@ export function ChangeRequestDialog({ episodeId, onClose }: { episodeId: string;
   return (
     <Modal open title="Member asked for a change" okText="Send to supervisor" confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose(false)} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ wants: 'care_manager' }}>
-        <Form.Item name="wants" label="They want to change"><Radio.Group options={[{ value: 'care_manager', label: 'Their care manager' }, { value: 'provider', label: 'Their ECM provider' }]} /></Form.Item>
-        <Form.Item name="note" label="What they asked" rules={[{ required: true, whitespace: true, message: 'What they asked is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
+        <Form.Item name="wants" label="Requested change"><Radio.Group options={[{ value: 'care_manager', label: 'Their care manager' }, { value: 'provider', label: 'Their ECM provider' }]} /></Form.Item>
+        <Form.Item name="note" label="Request" rules={[{ required: true, whitespace: true, message: 'Member’s request is required.' }]}><Input.TextArea autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} /></Form.Item>
       </Form>
     </Modal>
   );

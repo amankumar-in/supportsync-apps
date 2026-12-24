@@ -3,10 +3,11 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
+import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Radio, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { belongsTo } from '../../../lib/belongs';
@@ -28,7 +29,7 @@ import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
-import { isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
 import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
@@ -59,9 +60,9 @@ export function ResponsePage() {
 /** Another window writes: who, and the way to take over. It stands in the page's one notice. */
 function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
-  const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Somebody else';
-  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: self ? 'If you closed that window, this one can write within a minute, or at once with Take over.' : 'You can read along. New answers appear as they are saved.',
-    action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
+  const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Someone else';
+  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: self ? 'If you closed that window, this one can write within a minute, or at once with Take over.' : 'You can view it. New answers appear as they’re saved.',
+    action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. Saved answers are kept.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
 }
 
 interface Unit { key: string; title: string; attr: 'page' | 'section'; fields: FormField[] }
@@ -170,7 +171,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   // What stops the form as a whole and stands at no question, such as the wrong tool for the member's age.
   const fieldKeys = useMemo(() => new Set(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => f.key)))), [def]);
   const general = editable && member ? (evaluation?.errors ?? []).filter((e) => !fieldKeys.has(e.field.split('.')[0]!)) : [];
-  const needed = editable ? [...(needsHow ? [{ field: 'answer_source', message: 'Say how the answers were given: in person, by phone or by video.' }] : []), ...(evaluation?.errors ?? []).filter((e) => fieldKeys.has(e.field.split('.')[0]!))] : [];
+  const needed = editable ? [...(needsHow ? [{ field: 'answer_source', message: 'Select how the answers were collected: in person, phone, or video.' }] : []), ...(evaluation?.errors ?? []).filter((e) => fieldKeys.has(e.field.split('.')[0]!))] : [];
   const missing = needed.filter((e) => e.field === 'answer_source' || isEmpty(answers[e.field.split('.')[0]!])).length;
   const last = useRef<string | null>(null);
   const nextMissing = () => {
@@ -180,7 +181,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const [listing, setListing] = useState(false); const open = evaluation && r.category === 'assessment' && r.fill_source !== 'member' ? openQuestions(def, evaluation, lang) : [];
   const complete = async (unanswered?: Unanswered[]) => {
     setShowErrors(true);
-    if (needsHow) { goTo('answer_source'); void message.warning('Say how the answers were given: in person, by phone or by video.'); return; }
+    if (needsHow) { goTo('answer_source'); void message.warning('Select how the answers were collected: in person, phone, or video.'); return; }
     if (!unanswered && r.category === 'assessment' && evaluation && (open.length > 0 || !evaluation.complete)) { setListing(true); return; }
     if (general.length) { void message.warning(general[0]!.message); return; }
     if (evaluation && !evaluation.complete) {
@@ -317,8 +318,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   ];
 
   const saved = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState];
-  const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" /></ConfigProvider>;
-  const locked = correcting ? null : r.status === 'signed' || r.status === 'amended' ? `Locked since it was signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
+  const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><LanguageChoice own={false} langs={def.languages} value={lang} onChange={setLang} /></ConfigProvider>;
+  const locked = correcting ? null : r.status === 'signed' || r.status === 'amended' ? `Locked when signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
   const missingIn = (u: (typeof units)[number]) => needed.filter((e) => u.fields.some((f) => f.key === e.field.split('.')[0])).length;
   const unitWords = (u: (typeof units)[number]) => { const miss = missingIn(u); return miss ? `${miss} missing` : `${u.fields.filter(answered).length} of ${u.fields.length}`; };
   const bar = (
@@ -345,7 +346,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     howShown && ['Answers given', drafting
       ? <Select id="rs-given" className="ss-full" placeholder="Select" aria-label="Answers given" status={needsHow && showErrors ? 'error' : undefined} value={extra.answer_source ?? undefined} options={SOURCES} onChange={giveSource} />
       : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
-    def.languages.length < 2 && ['Language', r.language === 'es' ? 'Spanish' : 'English'],
+    def.languages.length < 2 && ['Language', languageName(r.language ?? 'en')],
     Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
     Boolean((r as { shared_to_member_at?: string | null }).shared_to_member_at) && ['Member website', `Shared ${formatDateTime((r as { shared_to_member_at?: string }).shared_to_member_at!)}`],
     Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
@@ -364,7 +365,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
         return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{unitWords(u)}</em></button></li>;
       })}</ul></Side>}
-      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
+      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} words={formWords(def, lang)} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
       <Trend memberId={r.member_id} formKey={r.form_key} name={title} />
       {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
       {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}
@@ -407,7 +408,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
           {r.form_key === 'dhcs_8765_b' && (
             <section className="rs-files">
               <h2>Supporting documents</h2>
-              {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><span className="rs-quiet">No destination contact filled</span><Button onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
+              {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><span className="rs-quiet">No destination contact entered</span><Button onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
               <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
             </section>
           )}
@@ -460,7 +461,7 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
         ))}</ul>
       </>}
       {others.length > 0 && <>
-        <h3 className="rs-verify-head">{updates.length ? 'Only for reading' : 'Answers'}</h3>
+        <h3 className="rs-verify-head">{updates.length ? 'View only' : 'Answers'}</h3>
         <ul className="rs-verify">{others.map((place) => <li key={place.f.key}><div>{drawn(place)}</div></li>)}</ul>
       </>}
     </Modal>

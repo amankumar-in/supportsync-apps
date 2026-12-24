@@ -76,7 +76,7 @@ function Toolbar({ editor, onComment, state, tools, parts }: { editor: Core; onC
 function SuggestionCard({ info, does, editable, mine, onSettle, onReason }: { info: SuggestionInfo | null; does: string; editable: boolean; mine: boolean; onSettle: (taken: boolean) => void; onReason?: (why: string) => Promise<void> }) {
   const [why, setWhy] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   // Nobody stands behind it: it can only be taken out.
-  if (!info) return <><header><Icon name="warning" /><b>Author not recorded</b></header><p>{does}</p><p>This suggestion can’t be accepted, because nobody is on record for it.</p>{editable && <div className="dc-do"><Button size="small" onClick={() => onSettle(false)}>Remove</Button></div>}</>;
+  if (!info) return <><header><Icon name="warning" /><b>Author not recorded</b></header><p>{does}</p><p>This suggestion can’t be accepted, because its author isn’t recorded.</p>{editable && <div className="dc-do"><Button size="small" onClick={() => onSettle(false)}>Remove</Button></div>}</>;
   const keep = async () => { setBusy(true); try { await onReason!(why!.trim()); setWhy(null); } finally { setBusy(false); } };
   return (
     <>

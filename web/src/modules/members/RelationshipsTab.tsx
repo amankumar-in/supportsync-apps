@@ -137,7 +137,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
           <Form.Item name="first_name" label="First name" rules={[{ required: true, message: 'First name is required.' }]}><Input /></Form.Item>
           <Form.Item name="last_name" label="Last name" initialValue={member.last_name} rules={[{ required: true, message: 'Last name is required.' }]}><Input /></Form.Item>
           <Form.Item name="date_of_birth" label="Date of birth" rules={[{ required: true, message: 'Date of birth is required.' }]}><DateInput /></Form.Item>
-          {relationship(`What ${String(member.first_name ?? 'this member')} is to them`)}
+          {relationship(`${String(member.first_name ?? 'this member')}’s relationship to them`)}
           <Form.Item name="copy" label="Copy from this member" initialValue={['address', 'phone']} extra="Notes, consents, authorizations and health information are never copied.">
             <Checkbox.Group options={[{ value: 'address', label: 'Address' }, { value: 'phone', label: 'Phone' }, { value: 'family', label: 'Family contacts' }, { value: 'subscriber', label: 'Insurance subscriber' }]} />
           </Form.Item>
@@ -159,7 +159,7 @@ export function MayTell({ helper }: { helper: RecordRow }) {
   };
   const unchecked = Boolean((helper.is_guardian || helper.may_sign) && !helper.authority_verified_on && !helper.revoked_on);
   const check = () => modal.confirm({
-    title: 'Check authority', okText: 'I have seen the paper', content: `${String(helper.authority_basis ?? '') || 'No authority basis entered yet.'} Your name and today’s date are recorded. A later change of the basis, its document or its dates cancels the check.`,
+    title: 'Check authority', okText: 'I’ve reviewed the document', content: `${String(helper.authority_basis ?? '') || 'No authority basis entered yet.'} Your name and today’s date are recorded. A later change of the basis, its document or its dates cancels the check.`,
     onOk: async () => { try { await act('check_authority', { contact_id: helper.id }); void message.success('Authority checked.'); await client.invalidateQueries(); } catch (e) { void message.error(e instanceof Error ? e.message : 'The check could not be recorded.'); } },
   });
   return (

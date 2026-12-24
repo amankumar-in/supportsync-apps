@@ -36,7 +36,7 @@ function TagDialog({ object, id, home, has, onClose }: { object: string; id: str
     <Modal open title="Add sensitive tag" okText={how === 'add' ? 'Add tag' : 'Ask privacy officer'} okButtonProps={{ loading: busy, disabled: !q.data?.ready || none }} footer={none ? (_, { CancelBtn }) => <CancelBtn /> : undefined} onOk={() => void save()} onCancel={onClose} width={520} destroyOnHidden>
       {(error || q.isError) && <Alert type="error" showIcon className="ss-gap-bottom" title={error ?? 'The tags could not be loaded. Try again.'} />}
       {q.data && !q.data.ready && <Alert type="warning" showIcon title="Sensitive tags are not set up on this server yet. Mark the record as restricted." />}
-      {q.data?.ready && none && <Alert type="info" showIcon title={has.length ? 'It has every tag that you are approved for.' : 'You are not approved for a sensitive tag. Ask the privacy officer to add one.'} />}
+      {q.data?.ready && none && <Alert type="info" showIcon title={has.length ? 'It has every tag you’re approved to add.' : 'You are not approved for a sensitive tag. Ask the privacy officer to add one.'} />}
       {q.isLoading ? <Skeleton active /> : q.data?.ready && !none && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ how: 'add' }}>
         {mine.length > 0 && !plain && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
         {how === 'add' ? <>

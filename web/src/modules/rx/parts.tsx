@@ -59,7 +59,7 @@ export function RequestDialog({ member, prescribers, onClose }: { member?: strin
         <Form.Item name="prescriber_id" label="Prescriber" rules={need('Prescriber')}><Select options={prescribers.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
         <Form.Item name="received_on" label="Received" rules={need('Received')}><DateInput /></Form.Item>
         <Form.Item name="received_how" label="Received by" rules={need('Received by')}><Select options={[{ value: 'phone', label: 'Phone' }, { value: 'fax', label: 'Fax' }, { value: 'mail', label: 'Mail' }]} /></Form.Item>
-        <Form.Item name="message" label="What the pharmacy asks" validateStatus={failed ? 'error' : undefined} help={failed ?? undefined} rules={need('What the pharmacy asks')}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
+        <Form.Item name="message" label="Pharmacy request" validateStatus={failed ? 'error' : undefined} help={failed ?? undefined} rules={need('Pharmacy request')}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
       </Form>
     </Modal>
   );

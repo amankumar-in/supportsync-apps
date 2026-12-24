@@ -21,7 +21,7 @@ export function PsychotherapyTab({ writing, onClose }: { writing: boolean; onClo
   return (
     <>
       {list.error ? <Nothing title="Could not load notes" action={<Button onClick={() => void list.refetch()}>Try again</Button>} />
-        : !list.isPending && !notes.length ? <Nothing title="No psychotherapy notes">Only you can open the ones you write. They are not part of the chart.</Nothing>
+        : !list.isPending && !notes.length ? <Nothing title="No psychotherapy notes">Only you can open your psychotherapy notes. They aren’t part of the chart.</Nothing>
         : (
           <DataTable<Note> opens={{ run: setOpen }} rowKey="id" size="middle" loading={list.isPending} dataSource={notes} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Session date']}
             columns={[
@@ -55,7 +55,7 @@ function Editor({ note, onClose }: { note: Note | null; onClose: () => void }) {
       page.print();
     } catch (e) { void message.error(errorText(e)); }
   };
-  const remove = () => modal.confirm({ title: 'Delete this psychotherapy note?', content: 'It is removed for good from your list.', okText: 'Delete note', cancelText: 'Keep note', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_psychotherapy_note', { note_id: note!.id }); await refresh(); onClose(); } catch (e) { void message.error(errorText(e)); } } });
+  const remove = () => modal.confirm({ title: 'Delete this psychotherapy note?', content: 'It cannot be restored.', okText: 'Delete note', cancelText: 'Keep note', okButtonProps: { danger: true }, onOk: async () => { try { await act('delete_psychotherapy_note', { note_id: note!.id }); await refresh(); onClose(); } catch (e) { void message.error(errorText(e)); } } });
   return (
     <Drawer open onClose={leave} size={640} rootClassName="ss-form-drawer" title={note ? 'Psychotherapy note' : 'New psychotherapy note'}
       extra={note && <MoreActions items={[{ key: 'auth', label: 'Record authorization', onClick: () => setAuthorize(true) }, ...(note.authorization_signed_on ? [{ key: 'release', label: 'Print for release', onClick: () => void release() }] : []), { type: 'divider' as const }, { key: 'delete', label: 'Delete note', danger: true, onClick: remove }]} />}

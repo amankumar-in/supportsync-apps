@@ -29,5 +29,5 @@ export const guardSetup = (object: string, options: { allowCreate: boolean }) =>
   if (!existing && options.allowCreate) { if (object === 'payer_contract' && next.terms_confirmed) next.terms_confirmed = false; return; }
   const changed = protectedChanges(object, next, existing);
   if (!changed.length && existing) return;
-  throw badRequest('This billing setup change needs a source document and a second person’s approval. Use “Request a change” in Billing setup, or save the form again there: it is sent as a change request.');
+  throw badRequest('This billing setup change needs a source document and a second person’s approval. Use “Request a change” in Billing setup.');
 };

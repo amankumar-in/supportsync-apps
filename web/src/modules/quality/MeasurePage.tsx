@@ -50,7 +50,7 @@ export function MeasurePage() {
   );
 }
 function How({ m }: { m: Facts }) {
-  return <dl className="qm-def"><dt>Who counts</dt><dd>{m.denominator}</dd><dt>{m.higher ? 'Met when' : 'In the rate when'}</dt><dd>{m.numerator}</dd><dt>Left out</dt><dd>{m.exclusions}</dd><dt>Limits</dt><dd>{m.limits}</dd>{m.source && <><dt>Source</dt><dd><a href={m.source} target="_blank" rel="noreferrer">{m.id}{m.version}, eCQI Resource Center</a></dd></>}</dl>;
+  return <dl className="qm-def"><dt>Eligible population</dt><dd>{m.denominator}</dd><dt>{m.higher ? 'Numerator criteria' : 'Counts in the rate when'}</dt><dd>{m.numerator}</dd><dt>Left out</dt><dd>{m.exclusions}</dd><dt>Limitations</dt><dd>{m.limits}</dd>{m.source && <><dt>Source</dt><dd><a href={m.source} target="_blank" rel="noreferrer">{m.id}{m.version}, eCQI Resource Center</a></dd></>}</dl>;
 }
 export function RecordDialog({ measure, line, way, onClose }: { measure: Pick<Facts, 'key' | 'name' | 'unit'>; line: { member_id: string; name?: string; on?: string | null }; way: Close; onClose: () => void }) {
   const [form] = Form.useForm(); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);

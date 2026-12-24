@@ -28,10 +28,10 @@ export async function setUpAccess(ctx: Ctx, input: { user_id: string; proofed_on
   manages(ctx);
   if (input.user_id === ctx.user.id) throw badRequest('Another person must set up your own access.');
   if (!(await mayDo(ctx.agency.id, input.user_id, 'rx.prescribe'))) throw badRequest('Choose a prescriber whose role can approve prescriptions.');
-  if (input.proofed_on > agencyToday(ctx)) throw badRequest('Identity proofed on cannot be in the future.');
+  if (input.proofed_on > agencyToday(ctx)) throw badRequest('Identity proofing date can’t be in the future.');
   if (!input.proofed_by.trim()) throw badRequest('Identity proofed by is required.');
   const open = await accessOf(ctx.agency.id, input.user_id);
-  if (open && open.status !== 'revoked') throw badRequest(open.status === 'active' ? 'This prescriber already has access.' : 'This prescriber is already waiting for a second person to grant access.');
+  if (open && open.status !== 'revoked') throw badRequest(open.status === 'active' ? 'This prescriber already has access.' : 'This prescriber is already waiting for a second person’s approval.');
   const row = await sysCreate(ctx, SETUP, { ...input, proofing_reference: input.proofing_reference ?? null, status: 'pending', requested_by: ctx.user.id, requested_at: now().toISOString() });
   await logRx(ctx, { kind: 'access_set_up', detail: `For ${await nameOf(input.user_id)}`, prescriber_id: input.user_id, controlled: true });
   return row;
@@ -40,7 +40,7 @@ export async function setUpAccess(ctx: Ctx, input: { user_id: string; proofed_on
 export async function grantAccess(ctx: Ctx, id: string): Promise<RecordRow> {
   manages(ctx);
   const r = await getRecord(ctx, SETUP, id);
-  if (r.status !== 'pending') throw badRequest('This request is no longer waiting.');
+  if (r.status !== 'pending') throw badRequest('This request is no longer pending.');
   if (r.requested_by === ctx.user.id) throw badRequest('A second person must grant access. You set it up.');
   if (r.user_id === ctx.user.id) throw badRequest('You cannot grant your own access.');
   if (!(await mayDo(ctx.agency.id, String(r.user_id), 'rx.prescribe'))) throw badRequest('This person’s role can no longer approve prescriptions.');
@@ -66,7 +66,7 @@ export async function revokeAccess(ctx: Ctx, id: string, reason: string): Promis
 export const PRESCRIBER_LICENSES = ['physician', 'np', 'psych_np', 'pa', 'psych_pa'];
 /** Why this person cannot sign any prescription here, or nothing. */
 export async function prescriberProblem(ctx: Ctx, userId: string): Promise<string | null> {
-  const { problem } = await licenseOf(ctx, userId, { types: PRESCRIBER_LICENSES }); return problem ? `A prescription needs a license that may prescribe. ${problem}` : null;
+  const { problem } = await licenseOf(ctx, userId, { types: PRESCRIBER_LICENSES }); return problem ? `Prescribing requires a license with prescriptive authority. ${problem}` : null;
 }
 
 export const credentialRows = (agencyId: string, userId: string) => query<Credential & Record<string, unknown>>(

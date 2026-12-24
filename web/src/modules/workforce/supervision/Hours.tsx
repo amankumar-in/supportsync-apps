@@ -176,7 +176,7 @@ function Approve({ onOpen }: { onOpen: (userId: string) => void }) {
   }, [list.data, meta.user.id]);
   const decide = (w: Week, approve: boolean, note?: string) => act.save(
     () => api('/api/workforce/supervision/hours/decide', { json: { userId: w.userId, week: w.week, approve, note } }),
-    (r: { decided: number; skipped: number }) => (!r.decided ? 'Nothing approved. These hours wait for the supervisor who gave the supervision.' : `${approve ? 'Approved' : 'Returned'} ${r.decided} ${r.decided === 1 ? 'entry' : 'entries'}${r.skipped ? `. ${r.skipped} left for the supervisor who gave that supervision.` : ''}`),
+    (r: { decided: number; skipped: number }) => (!r.decided ? 'Nothing approved. These hours need approval from the supervisor who gave the supervision.' : `${approve ? 'Approved' : 'Returned'} ${r.decided} ${r.decided === 1 ? 'entry' : 'entries'}${r.skipped ? `. ${r.skipped} left for the supervisor who gave that supervision.` : ''}`),
   ).then((ok) => { if (ok) refresh(); return ok; });
   if (list.error) return <Loading query={{ error: list.error }}>{() => null}</Loading>;
   if (!weeks.length) return null;

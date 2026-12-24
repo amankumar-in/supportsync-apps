@@ -43,6 +43,8 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [companyId]);
     // An earlier run of this test may have left a page that points at another operator.
     await db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, JSON.stringify([userId])]).catch(() => db.query(`update o_booking_page set staff_ids = $2 where agency_id = $1 and slug = 'demo'`, [companyId, [userId]]));
+    // This journey is about the sale. The code that an instant page asks for is covered in scheduling/booking.db.test.ts.
+    await db.query(`update o_booking_page set verify_contact = false where agency_id = $1`, [companyId]);
   }, 180_000);
   afterAll(async () => {
     clock?.setClockOffset(0);
@@ -158,7 +160,10 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     expect([...heldPermissions(sales.agency, ['member.view', 'referral.view', 'claim.view', 'note.view', 'lead.view', 'organization.view']).permissions].sort()).toEqual(['lead.view', 'organization.view']);
     const [org] = await db.query<{ organization_id: string }>(`select organization_id from o_opportunity where id = $1`, [opportunityId]);
     const { accountOf } = await import('../../src/modules/platform-console/sales/account.js');
-    expect(JSON.stringify(await accountOf(companyId, org!.organization_id))).not.toMatch(/"members?"/);
+    // As the route does it: the sales team's own work has a named way to the console's tables, and only that way.
+    const { across, inAgency } = await import('../../src/db/scope.js');
+    const account = await inAgency(companyId, () => across('sales', () => accountOf(companyId, org!.organization_id)));
+    expect(JSON.stringify(account)).not.toMatch(/"members?"/);
   });
 
   it('has the standard sales reports, and they run', async () => {

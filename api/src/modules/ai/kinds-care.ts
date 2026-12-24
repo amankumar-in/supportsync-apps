@@ -1,4 +1,6 @@
 // Drafts for care: an update to the care plan from newly signed notes, a summary before a visit, and a reply to a member's message.
+import { isSpanishDraft } from './spanish-review.js';
+import { forbidden } from '../../lib/errors.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -122,4 +124,11 @@ draftKind('reply', {
     const at = new Date(theirs.created_at as string).toLocaleString('en-US', { timeZone: reader.agency.timezone, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); return { title: 'Reply to a message', made_from: `Message received ${at}`, content: { text: r.text, message: theirs.body } };
   },
 });
-defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => { await settle(ctx, await draftFor(ctx, i.id), 'accepted'); return { ok: true }; } });
+defineAction({ name: 'use_ai_draft', title: 'Use an AI draft', effect: 'change', permission: [], description: 'Marks a prepared reply or summary as used. The person sends or files the text themselves.', input: z.object({ id: z.uuid().describe('The draft.') }), run: async (ctx: Ctx, i) => {
+  const d = await draftFor(ctx, i.id);
+  if (d.kind === 'reply' && !ctx.can('messaging.spanish_review')) {
+    const [m] = d.member_id ? await query<{ written_language: string | null }>(`select written_language from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, d.member_id]) : [];
+    if (isSpanishDraft(String(d.content.text ?? ''), m?.written_language)) throw forbidden('A Spanish draft is used by a reviewer your agency names as qualified in Spanish. Ask one to review it, or write the reply yourself.');
+  }
+  await settle(ctx, d, 'accepted'); return { ok: true };
+} });

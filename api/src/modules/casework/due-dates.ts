@@ -113,9 +113,9 @@ export async function fillMissingDates(agencyId?: string): Promise<number> {
       const patch = await dueDatePatch(ctx, episode);
       if (!episode.benefit_start) { const first = await firstEcmService(query, row.agency_id, row.id); if (first) patch.benefit_start = first.service_date; }
       if (!Object.keys(patch).length) return;
-      await updateRecord(ctx, 'episode', row.id, patch, { system: true, reason: 'Dates worked out from the plan’s decision and the first signed service' });
+      await updateRecord(ctx, 'episode', row.id, patch, { system: true, reason: 'Dates calculated from the plan’s decision and the first signed service' });
       filled += 1;
-    } catch (error) { console.error('Case dates could not be filled', row.id, error); }
+    } catch (error) { console.error('Couldn’t fill in case dates', row.id, error); }
   });
   return filled;
 }

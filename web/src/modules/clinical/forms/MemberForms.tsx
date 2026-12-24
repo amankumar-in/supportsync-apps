@@ -32,7 +32,7 @@ export function MemberForms({ memberId, memberName }: { memberId: string; member
       if (kiosk) navigate(`${r.path}?kiosk=1`); else setLink(await withQr(r.path, r.code));
     } catch (e) { void message.error(errorText(e)); }
   };
-  const cancel = (a: Assignment) => modal.confirm({ title: `Cancel ${a.name}?`, content: 'The link stops working and forms not yet sent in are removed.', okText: 'Cancel forms', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => api('/api/actions/cancel_form_assignment', { json: { assignment_id: a.id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(errorText(e))) });
+  const cancel = (a: Assignment) => modal.confirm({ title: `Cancel ${a.name}?`, content: 'The link stops working, and unsubmitted forms are removed.', okText: 'Cancel forms', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => api('/api/actions/cancel_form_assignment', { json: { assignment_id: a.id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(errorText(e))) });
   return (
     <Section title="Assigned forms" extra={can('forms.assign') && <Button onClick={() => setAssigning(true)}>Assign forms</Button>}>
       <DataTable<Assignment> opens={null} rowKey="id" loading={q.isLoading} dataSource={q.data?.assignments ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: q.isError ? 'Could not load assigned forms' : 'No assigned forms' }} cards={['Status', 'Forms']}

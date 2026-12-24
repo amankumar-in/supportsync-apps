@@ -51,7 +51,7 @@ export function PrescriptionPage() {
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
         ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
-        r.status === 'signed' && { tone: 'warn', title: 'Not yet with the pharmacy.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
+        r.status === 'signed' && { tone: 'warn', title: 'Not sent to the pharmacy yet.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },
       ]} />
       <Columns side={<>
@@ -77,7 +77,7 @@ export function PrescriptionPage() {
             Boolean(d.replaces) && ['Replaces', <Link key="r" to={`/prescriptions/${d.replaces?.id}`}>{d.replaces?.number}</Link>], Boolean(d.request) && ['Pharmacy request', d.request?.number],
           ]} />
         </Section>
-        {d.series.length > 1 && <Section title="Written together">
+        {d.series.length > 1 && <Section title="Prescribed together">
           <DataTable rowKey="id" dataSource={d.series} opens={{ to: (x) => (x.id === id ? null : `/prescriptions/${x.id}`) }} pagination={false} columns={[{ title: 'Number', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Earliest fill date', render: (_, x) => formatDate(x.earliest_fill_on) }, { title: 'Status', render: (_, x) => <RxStatus value={x.status} /> }]} />
         </Section>}
         <Section title="History">

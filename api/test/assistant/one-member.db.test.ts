@@ -83,7 +83,7 @@ describe.skipIf(!url)('one member only', () => {
   it('never turns an unanswered area into “no need”, whoever starts the plan', async () => {
     const p = await act('propose_care_plan', { episode_id: a.episode, from: 'assessment' }); expect(p.b.no_need.map((x: any) => x.domain)).not.toContain('oral_health');
     const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const { runAction } = await import('../../src/platform/actions.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const ctx = (await ctxForUser(agencyId, ana))!;
-    await expect(asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => runAction(ctx, 'start_care_plan', { episode_id: a.episode, goals: [], no_need: ['oral_health'] }))).rejects.toThrow(/does not say that there is no need in: Oral health/);
+    await expect(asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => runAction(ctx, 'start_care_plan', { episode_id: a.episode, goals: [], no_need: ['oral_health'] }))).rejects.toThrow(/doesn’t rule out needs in: Oral health/);
   });
 
   it('fills a form from the one member and refuses another member’s case', async () => {

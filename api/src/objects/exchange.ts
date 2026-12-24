@@ -12,8 +12,8 @@ const c = (value: string, label: string, color?: string, closed?: boolean) => ({
 // Locked: the software acts on these values.
 definePicklist('exchange_file_scope', 'Scope', [c('full', 'Full list'), c('additions', 'Additions only')], true);
 definePicklist('exchange_file_kind', 'File kind', [
-  c('MIF', 'Member Information File (plan to you)'), c('ECM_RTF', 'ECM Return Transmission File (you to plan)'), c('OUTREACH', 'Initial Outreach Tracker (you to plan)'),
-  c('CS_AUTH', 'Community Supports Authorization Status File (plan to you)'), c('CS_RTF', 'Community Supports Return Transmission File (you to plan)'), c('CUSTOM', 'Other file (your own column map)'),
+  c('MIF', 'Member Information File (from plan)'), c('ECM_RTF', 'ECM Return Transmission File (to plan)'), c('OUTREACH', 'Initial Outreach Tracker (to plan)'),
+  c('CS_AUTH', 'Community Supports Authorization Status File (from plan)'), c('CS_RTF', 'Community Supports Return Transmission File (to plan)'), c('CUSTOM', 'Other file (your own column map)'),
 ], true);
 definePicklist('exchange_direction', 'Direction', [c('inbound', 'Received'), c('outbound', 'Sent')], true);
 definePicklist('exchange_file_status', 'File status', [
@@ -25,7 +25,7 @@ definePicklist('exchange_file_status', 'File status', [
 definePicklist('exchange_profile_status', 'Plan confirmation', [
   c('reference', 'DHCS statewide layout (reference)', 'blue'), c('fictional', 'Sample plan (fictional)', 'purple'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),
 ], true);
-definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
+definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded by staff'), c('download', 'Downloaded by staff')], true);
 definePicklist('exchange_collect', 'File collection', [c('off', 'Manual'), c('hour', 'Every hour'), c('day', 'Every day')], true);
 definePicklist('exchange_plan_collect', 'Plan file collection', [c('off', 'Manual'), c('expected', 'When a file is expected'), c('day', 'Every day'), c('hour', 'Every hour')], true);
 definePicklist('exchange_file_encryption', 'File encryption', [c('not_confirmed', 'Not confirmed', 'orange'), c('none', 'None'), c('pgp', 'OpenPGP, with the plan’s public key')], true);
@@ -109,7 +109,7 @@ defineObject({
     text('host_fingerprint', 'Host fingerprint (SHA-256)', { help: 'The connection is refused if the server shows a different fingerprint.' }), text('offered_fingerprint', 'New fingerprint shown by the server', { readOnly: true }), datetime('offered_on', 'New fingerprint shown on', { readOnly: true }),
     pick('file_encryption', 'File encryption', 'exchange_file_encryption', { default: 'not_confirmed' }), text('encryption_confirmed_by', 'Encryption confirmed by', { maxLength: 200 }), date('encryption_confirmed_on', 'Encryption confirmed on'), area('pgp_key', 'Public key of the plan', { visibleWhen: { field: 'file_encryption', in: ['pgp'] } }), text('pgp_fingerprint', 'Fingerprint of the public key', { readOnly: true }), date('pgp_expires_on', 'Public key expires on', { readOnly: true }),
     pick('send_plan_files', 'Sending from SupportSync', 'exchange_plan_send', { default: 'off', readOnly: true }), date('plan_approved_on', 'Plan’s written approval', { readOnly: true }), ref('plan_approval_id', 'Approval of the plan', 'document', { readOnly: true }), date('agency_authorized_on', 'Agency’s written authorization', { readOnly: true }), ref('agency_authorization_id', 'Authorization of the agency', 'document', { readOnly: true }), user('sending_on_by', 'Sending switched on by', { readOnly: true }), datetime('sending_on_at', 'Sending switched on', { readOnly: true }),
-    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization answers. Each file still waits for the usual review.' }), pick('collect_plan_files', 'Collect plan files', 'exchange_plan_collect', { default: 'off', help: 'Member files and authorization status files. Each one is checked and waits for a person.' }),
+    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization responses. Each file is still reviewed as usual.' }), pick('collect_plan_files', 'Collect plan files', 'exchange_plan_collect', { default: 'off', help: 'Member files and authorization status files. Each one is checked and waits for a person.' }),
     datetime('last_tested_at', 'Last tested date', { readOnly: true }), bool('last_test_ok', 'Last test passed', { readOnly: true }), text('last_test_message', 'Last test result', { readOnly: true }),
     datetime('last_pull_at', 'Last pull date', { readOnly: true }), datetime('last_plan_pull_at', 'Last plan file collection', { readOnly: true }), bool('last_plan_pull_ok', 'Last collection worked', { readOnly: true }), text('last_plan_pull_message', 'Last collection result', { readOnly: true }), area('notes', 'Notes'),
   ],

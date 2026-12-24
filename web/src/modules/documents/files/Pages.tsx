@@ -156,7 +156,7 @@ export function PageTools({ doc, mode, unfiled, onClose }: { doc: DocumentRow; m
       {mode === 'mark' && (
         <div className="dx-work-tools">
           <Segmented value={tool} onChange={(v) => { setTool(v as Tool); setWords(''); }} options={[{ value: 'highlight', label: 'Highlight' }, { value: 'box', label: 'Box' }, { value: 'ink', label: 'Draw' }, { value: 'text', label: 'Text' }, { value: 'stamp', label: 'Stamp' }]} />
-          {tool === 'text' && <Input value={words} onChange={(e) => setWords(e.target.value)} maxLength={200} placeholder="Text, then select the spot" aria-label="Text" />}
+          {tool === 'text' && <Input value={words} onChange={(e) => setWords(e.target.value)} maxLength={200} placeholder="Enter text, then select where to place it" aria-label="Text" />}
           {tool === 'stamp' && <Segmented value={words || undefined} onChange={(v) => setWords(String(v))} options={STAMPS} />}
         </div>
       )}
@@ -167,12 +167,12 @@ export function PageTools({ doc, mode, unfiled, onClose }: { doc: DocumentRow; m
             {sheets.map((s, i) => (
               <li key={s.page} className={s.keep ? undefined : 'is-out'} draggable onDragStart={() => setDragging(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (dragging !== null) move1(dragging, i); setDragging(null); }}>
                 <span className={`dx-sheet-pic dx-rotate-${s.rotate}`}>{s.thumb ? <img src={s.thumb} alt={`Page ${s.page}`} /> : <Skeleton.Image active />}</span>
-                <span className="dx-sheet-name">Page {s.page}{s.keep ? '' : ' (left out)'}</span>
+                <span className="dx-sheet-name">Page {s.page}{s.keep ? '' : '(removed)'}</span>
                 <span>
                   <Button type="text" icon={<Icon name="left" />} aria-label={`Move page ${s.page} earlier`} disabled={i === 0} onClick={() => move1(i, i - 1)} />
                   <Button type="text" icon={<Icon name="right" />} aria-label={`Move page ${s.page} later`} disabled={i === sheets.length - 1} onClick={() => move1(i, i + 1)} />
-                  <Button type="text" icon={<Icon name="refresh" />} aria-label={`Turn page ${s.page}`} onClick={() => setSheets((all) => all.map((x) => (x === s ? { ...x, rotate: (x.rotate + 90) % 360 } : x)))} />
-                  <Button type="text" icon={<Icon name={s.keep ? 'trash' : 'undo'} />} aria-label={s.keep ? `Leave out page ${s.page}` : `Keep page ${s.page}`} onClick={() => setSheets((all) => all.map((x) => (x === s ? { ...x, keep: !x.keep } : x)))} />
+                  <Button type="text" icon={<Icon name="refresh" />} aria-label={`Rotate page ${s.page}`} onClick={() => setSheets((all) => all.map((x) => (x === s ? { ...x, rotate: (x.rotate + 90) % 360 } : x)))} />
+                  <Button type="text" icon={<Icon name={s.keep ? 'trash' : 'undo'} />} aria-label={s.keep ? `Leave out page ${s.page}` : `Restore page ${s.page}`} onClick={() => setSheets((all) => all.map((x) => (x === s ? { ...x, keep: !x.keep } : x)))} />
                 </span>
               </li>
             ))}

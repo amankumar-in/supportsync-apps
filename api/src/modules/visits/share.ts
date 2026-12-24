@@ -35,7 +35,7 @@ export interface SharedFile { id: string; name: string; mime: string; size: numb
 export async function shareFile(ticket: string, input: { name: string; data: Buffer }): Promise<SharedFile & { from: SeatRow; visitId: string }> {
   const { seat, visit, agency } = await inside(ticket); const settings = visitSettings(agency);
   if (!settings.features.chat || !settings.features.files) throw conflict('Sending files is turned off for this agency.');
-  const name = cleanName(input.name); if (!CHAT_KINDS.includes(name.split('.').pop()!.toLowerCase())) throw badRequest('This kind of file cannot be sent. Send a PDF, a picture, a text, Word or Excel file.');
+  const name = cleanName(input.name); if (!CHAT_KINDS.includes(name.split('.').pop()!.toLowerCase())) throw badRequest('This file type can’t be sent. Send a PDF, image, text, Word, or Excel file.');
   if (!input.data.length) throw badRequest('This file is empty.'); if (input.data.length > 10 * MB) throw badRequest('This file is larger than 10 MB.');
   const [n] = await query<{ n: number }>(`select count(*)::int as n from visit_file where visit_id = $1 and kind = 'chat'`, [visit.id]); if (n!.n >= 30) throw conflict('This visit already has 30 files.');
   const { got, type } = await bytesOf(input.data, name);
@@ -88,7 +88,7 @@ export async function fileVisit(visitId: string): Promise<void> {
 export async function saveSnapshot(ctx: Ctx, id: string, input: { grant: string; image: Buffer; note?: string | null }): Promise<{ document_id: string }> {
   const { visit } = await hostVisit(ctx, id); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to add to the chart.'); if (!visit.member_id) throw badRequest('This visit has no member.');
   if (!visitSettings(ctx.agency).features.snapshots) throw conflict('Pictures are turned off for this agency.');
-  const { takeGrant } = await import('./hub.js'); const agreed = takeGrant(visit.id, input.grant, ctx.user.id); if (!agreed) throw conflict('The person has not agreed to this picture, or their agreement ran out. Ask again.');
+  const { takeGrant } = await import('./hub.js'); const agreed = takeGrant(visit.id, input.grant, ctx.user.id); if (!agreed) throw conflict('The person hasn’t agreed to this picture, or their consent expired. Ask again.');
   if (input.image.length > 8 * MB) throw badRequest('The picture is larger than 8 MB.');
   const day = dayIn(ctx.agency.timezone, now()); const name = `Visit picture ${day}.jpg`; const { got, type } = await bytesOf(input.image, name); const kept = await keepBlob(ctx.agency.id, got, type.mime);
   const doc = await createDocument(ctx, { name, mime: type.mime, sha256: kept.sha256, size: kept.size, memberId: visit.member_id, links: [{ object: 'calendar_event', recordId: visit.event_id }], documentDate: day, sensitive: (await sessionOf(visit)).tags.length > 0,

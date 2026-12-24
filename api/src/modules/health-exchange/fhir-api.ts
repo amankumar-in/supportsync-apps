@@ -20,6 +20,7 @@ import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { keepRefusal, part2Statement } from '../compliance/disclosures.js';
 import { correctionsFor } from './corrections.js';
+import { formsOut } from './forms-out.js';
 import { collect, labeller, personOf, SEND_KINDS, senderOf } from './collect.js';
 import { bundleOf, KINDS_OF, organizationOut, patientOut, provenanceOf, resourcesOf, type OutOptions, type Resource } from './fhir.js';
 import type { Kind, Summary } from './model.js';
@@ -86,7 +87,7 @@ const readLine = (memberId: string, day: string, categories: string[]) => `Recor
 /** Search parameters each type understands. Anything else is refused rather than ignored, so nobody mistakes a full list for a filtered one. */
 export const PARAMS: Record<Served, string[]> = {
   Patient: ['_id', 'identifier', 'name', 'family', 'given', 'birthdate', 'gender'], Condition: ['clinical-status', 'code', 'category', 'onset-date'], MedicationRequest: ['status', 'intent', 'authoredon'], AllergyIntolerance: ['clinical-status'], Immunization: ['status', 'date'], Observation: ['category', 'code', 'date', 'status'],
-  DiagnosticReport: ['category', 'code', 'date', 'status'], Goal: ['lifecycle-status', 'target-date'], CarePlan: ['category', 'status'], CareTeam: ['status'], Procedure: ['date', 'status', 'code'], FamilyMemberHistory: ['status'], Encounter: ['date', 'status', 'class'], Coverage: ['status'], DocumentReference: ['category', 'type', 'date', 'status'], Provenance: [], Organization: ['_id', 'name'],
+  DiagnosticReport: ['category', 'code', 'date', 'status'], Goal: ['lifecycle-status', 'target-date'], CarePlan: ['category', 'status'], CareTeam: ['status'], Procedure: ['date', 'status', 'code'], FamilyMemberHistory: ['status'], Encounter: ['date', 'status', 'class'], Coverage: ['status'], DocumentReference: ['category', 'type', 'date', 'status'], Provenance: [], Organization: ['_id', 'name'], QuestionnaireResponse: ['questionnaire', 'status', 'authored'],
 };
 type Params = Record<string, string[]>;
 export function paramsOf(input: Record<string, unknown>): Params { const out: Params = {}; for (const [k, v] of Object.entries(input)) if (v !== undefined && v !== '') out[k] = (Array.isArray(v) ? v : [v]).map(String); return out; }
@@ -107,6 +108,7 @@ export function matches(r: Resource, key: string, values: string[]): boolean {
 export async function readOne(c: Caller, type: string, id: string): Promise<Resource> {
   assertServed(c, type);
   if (type === 'Organization') { const o = await optionsFor(c, ''); if (id !== c.agency.id) throw none(type); return organizationOut(o); }
+  if (type === 'QuestionnaireResponse') { const [hit] = isUuid(id) ? await completedForms(c, { memberId: c.onlyMember, ids: [id] }) : []; if (!hit) throw none(type); return hit; }
   // Ids of what belongs to one record start with that record's own id, so the member is found from it.
   const memberId = c.onlyMember ?? (await memberOfResource(c, type, id)); if (!memberId) throw none(type); const list = await resourcesFor(c, type as Served, memberId); const hit = list.find((r) => r.id === id); if (!hit) throw none(type); return hit;
 }
@@ -122,12 +124,16 @@ function assertServed(c: Caller, type: string): asserts type is Served {
 
 export async function resourcesFor(c: Caller, type: Served, memberId: string): Promise<Resource[]> {
   if (c.onlyMember && memberId !== c.onlyMember) throw refused(); const o = await optionsFor(c, memberId);
+  if (type === 'QuestionnaireResponse') return completedForms(c, { memberId });
   if (type === 'Coverage') { await summaryFor(c, memberId, []); return coverageOf(c, memberId); }
   const kinds = type === 'DocumentReference' || type === 'Provenance' ? SEND_KINDS : KINDS_OF[type] ?? []; const s = await summaryFor(c, memberId, kinds); const all = resourcesOf(s, o);
   if (type === 'DocumentReference') return [documentOf(o)]; if (type === 'Provenance') return [provenanceOf(all, o, `${memberId}-provenance`)];
   return all.filter((r) => r.resourceType === type);
 }
 const documentOf = (o: OutOptions): Resource => ({ resourceType: 'DocumentReference', id: `${o.memberId}-summary`, meta: { profile: ['http://hl7.org/fhir/us/core/StructureDefinition/us-core-documentreference'] }, status: 'current', type: { coding: [{ system: 'http://loinc.org', code: '34133-9', display: 'Summarization of Episode Note' }], text: 'Health summary' }, category: [{ coding: [{ system: 'http://hl7.org/fhir/us/core/CodeSystem/us-core-documentreference-category', code: 'clinical-note' }] }], subject: { reference: `Patient/${o.memberId}` }, date: o.at.toISOString(), content: [{ attachment: { contentType: 'application/xml', url: `${o.base}/Binary/${o.memberId}-ccda`, title: 'Health summary (C-CDA)' }, format: { system: 'http://ihe.net/fhir/ihe.formatcode.fhir/CodeSystem/formatcode', code: 'urn:hl7-org:sdwg:ccda-structuredBody:2.1' } }] });
+
+/** Forms: for an app of the agency's own staff only (forms-out.ts). */
+async function completedForms(c: Caller, s: Parameters<typeof formsOut>[2]): Promise<Resource[]> { if (c.app.kind !== 'staff') throw refused('Completed forms are read by the agency’s own staff apps only.'); return formsOut(c.ctx, c.base, s); }
 
 async function coverageOf(c: Caller, memberId: string): Promise<Resource[]> {
   if (!c.ctx.can('coverage.view')) return []; const rows = (await listRecords(c.ctx, 'coverage', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 50 })).records; const label = (r: RecordRow, k: string) => (r._labels as Record<string, string> | undefined)?.[k] ?? null;
@@ -140,9 +146,14 @@ export async function search(c: Caller, type: string, input: Record<string, unkn
   let rows: Resource[]; let memberId = c.onlyMember;
   if (type === 'Organization') rows = [organizationOut(await optionsFor(c, ''))].filter((r) => !p._id || p._id.includes(r.id!));
   else if (type === 'Patient') rows = await searchPatients(c, p);
+  else if (type === 'QuestionnaireResponse') {
+    const given = (p.patient ?? p.subject)?.[0]?.replace(/^.*Patient\//, ''); if (given && !isUuid(given)) throw none('Patient'); if (given && c.onlyMember && given !== c.onlyMember) throw refused(); memberId = c.onlyMember ?? given ?? null;
+    if (!memberId && !p.questionnaire && !p._id) throw new FhirError(400, 'required', 'Give the patient or the questionnaire to search for.');
+    rows = await completedForms(c, { memberId, form: p.questionnaire?.[0], status: p.status, authored: p.authored, ids: p._id?.flatMap((v) => v.split(',')).filter(isUuid) });
+  }
   else {
     const given = (p.patient ?? p.subject)?.[0]?.replace(/^.*Patient\//, ''); if (given) { if (!isUuid(given)) throw none('Patient'); if (c.onlyMember && given !== c.onlyMember) throw refused(); memberId = given; }
-    if (!memberId) throw new FhirError(400, 'required', 'Give the patient to search for.'); rows = await resourcesFor(c, type, memberId); if (p._id) rows = rows.filter((r) => p._id!.some((v) => v.split(',').includes(r.id!)));
+    if (!memberId) throw new FhirError(400, 'required', 'Enter a patient to search for.'); rows = await resourcesFor(c, type, memberId); if (p._id) rows = rows.filter((r) => p._id!.some((v) => v.split(',').includes(r.id!)));
     for (const [k, v] of Object.entries(p)) if (PARAMS[type].includes(k) && k !== '_id') rows = rows.filter((r) => matches(r, k, v));
   }
   const total = rows.length; const shown = rows.slice((page - 1) * count, page * count); const o = await optionsFor(c, memberId ?? ''); const link = (n: number) => `${c.base}/${type}?${new URLSearchParams([...Object.entries(p).filter(([k]) => k !== '_page').flatMap(([k, vs]) => vs.map((v) => [k, v] as [string, string])), ['_page', String(n)]])}`;
@@ -157,7 +168,7 @@ async function searchPatients(c: Caller, p: Params): Promise<Resource[]> {
   if (!p._id && !id && !((p.family || p.name) && p.birthdate)) throw new FhirError(400, 'required', 'Search with an identifier, or with a name and birth date.');
   const values: unknown[] = [c.agency.id]; const add = (v: unknown) => `$${values.push(v)}`; const where = ['agency_id = $1', 'deleted_at is null'];
   if (p._id) where.push(`id = any(${add(p._id.flatMap((v) => v.split(',')).filter(isUuid))}::uuid[])`); if (id) where.push(`(upper(number) = upper(${add(id)}) or upper(cin) = upper($${values.length}))`); if (p.birthdate) where.push(`date_of_birth = ${add(p.birthdate[0]!.replace(/^eq/, ''))}::date`);
-  if (p.birthdate && !/^(eq)?\d{4}-\d{2}-\d{2}$/.test(p.birthdate[0]!)) throw new FhirError(400, 'value', 'Give the whole birth date.');
+  if (p.birthdate && !/^(eq)?\d{4}-\d{2}-\d{2}$/.test(p.birthdate[0]!)) throw new FhirError(400, 'value', 'Enter the full birth date.');
   if (p.family) where.push(`starts_with(lower(last_name), ${add(flat(p.family))})`); if (p.given) where.push(`starts_with(lower(first_name), ${add(flat(p.given))})`); if (p.name) where.push(`(starts_with(lower(last_name), ${add(flat(p.name))}) or starts_with(lower(first_name), $${values.length}) or lower(first_name || ' ' || last_name) = $${values.length})`);
   if (p.gender) where.push(`sex_at_birth = ${add(({ female: 'F', male: 'M' } as Record<string, string>)[p.gender[0]!] ?? 'U')}`);
   const out: Resource[] = [];

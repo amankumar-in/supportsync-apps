@@ -30,7 +30,7 @@ export async function crmTimeline(ctx: Ctx, object: string, id: string, most = 5
     `select a.id, a.type, a.subject, a.body, a.meta, a.pinned, a.occurred_at, a.user_id, u.name as user_name, a.created_at, a.updated_at, a.object, a.record_id,
             (select jsonb_agg(jsonb_build_object('object', l.object, 'id', l.record_id)) from activity_link l where l.activity_id = a.id) as also
        from activity a left join "user" u on u.id = a.user_id
-      where a.agency_id = $1 and a.deleted_at is null and ((a.object = any($2) and a.record_id = any($3::uuid[])) or a.id in (select activity_id from activity_link where agency_id = $1 and record_id = any($3::uuid[])))
+      where a.agency_id = $1 and a.deleted_at is null and a.parent_id is null and ((a.object = any($2) and a.record_id = any($3::uuid[])) or a.id in (select activity_id from activity_link where agency_id = $1 and record_id = any($3::uuid[])))
       order by a.pinned desc, a.occurred_at desc limit $4`, [ctx.agency.id, [...new Set(parts.map((p) => p.object))], ids, most]);
   const entries: Entry[] = logged.map(({ record_id, object: from, ...e }) => {
     const at = nameOf.get(record_id); const elsewhere = record_id !== id;

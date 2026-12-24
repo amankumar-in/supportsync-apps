@@ -65,7 +65,7 @@ export function ReceiveDrawer({ programs, onClose, onSaved }: { programs: Person
 }
 
 interface Entry { id: string; type: string; quantity: string; balance: string; at: string; reason: string | null; given_to: string | null; by_name: string | null; witness: string | null; witness_status: string | null }
-const MOVES: Array<{ type: string; label: string; manage?: boolean; danger?: boolean }> = [{ type: 'wasted', label: 'Record waste' }, { type: 'returned', label: 'Return to pharmacy' }, { type: 'released', label: 'Send with the member' }, { type: 'brought_back', label: 'Record brought back' }, { type: 'count', label: 'Correct the balance', manage: true }, { type: 'destroyed', label: 'Destroy', manage: true, danger: true }];
+const MOVES: Array<{ type: string; label: string; manage?: boolean; danger?: boolean }> = [{ type: 'wasted', label: 'Record waste' }, { type: 'returned', label: 'Return to pharmacy' }, { type: 'released', label: 'Send with the member' }, { type: 'brought_back', label: 'Record returned medication' }, { type: 'count', label: 'Correct the balance', manage: true }, { type: 'destroyed', label: 'Destroy', manage: true, danger: true }];
 interface Stored { record: RecordRow; entries: Entry[]; staff: Person[]; can: { give: boolean; manage: boolean } }
 export function StoredPage() {
   const { id = '' } = useParams(); const q = useQuery({ queryKey: ['meds', 'stored', id], queryFn: () => api<Stored>(`/api/meds/stored/${id}`) }); const back = useWayBack({ to: '/medications?tab=stored', label: 'Medications' });

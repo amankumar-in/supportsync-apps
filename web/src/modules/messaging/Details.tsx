@@ -29,8 +29,8 @@ function AboutMember({ memberId, threadId }: { memberId: string; threadId: strin
   const others = (threads.data?.threads ?? []).filter((x) => x.id !== threadId).slice(0, 5);
   return (
     <>
-      {rules && <Section title="Reaching the member"><Facts items={[
-        ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave one'],
+      {rules && <Section title="Contact preferences"><Facts items={[
+        ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave voicemail'],
         ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
       ]} /></Section>}
       {can('task.view') && <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && none(tasks, 'No open tasks')}</ul></Section>}
@@ -70,7 +70,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
       <Section title="People">
         <ul className="msg-people">
           {outside.map((p) => <li key={p.id}><span className="msg-inline">{p.ref_object && p.ref_id ? <Link to={recordPath(p.ref_object, p.ref_id)}>{p.name}</Link> : <strong>{p.name}</strong>}<Status tone={p.kind === 'unknown' ? 'warn' : 'none'}>{KIND[p.kind] ?? p.kind[0]!.toUpperCase() + p.kind.slice(1)}</Status>{p.last_read_at && <span className="msg-quiet">Read {formatDateTime(p.last_read_at)}</span>}</span>{canEdit && outside.length > 1 && away(p.id, p.name)}</li>)}
-          {outside.length === 0 && <li className="msg-quiet">Nobody outside the agency</li>}
+          {outside.length === 0 && <li className="msg-quiet">No one outside the agency</li>}
         </ul>
       </Section>
       {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} />}

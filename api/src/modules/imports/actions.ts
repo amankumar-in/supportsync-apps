@@ -68,7 +68,7 @@ defineAction({
 });
 defineAction({ name: 'fix_import_row', title: 'Correct a row of an import', effect: 'draft', permission: ['data.import'], description: 'Changes cells of one row before the import and checks the row again. The file itself is not changed.', input: z.object({ import_id: id, row: z.number().int().min(1).describe('Row number, counted without the header.'), values: z.record(z.string().max(300), z.string().max(5000)).describe('Column heading to new text.') }), run: (ctx, i) => fixRow(ctx, i.import_id, i.row, i.values) });
 defineAction({
-  name: 'decide_import_rows', title: 'Decide on possible duplicates', effect: 'draft', permission: ['data.import'], description: 'For rows that look like an existing record: skip them, update the existing record, or add a new record anyway. Members are never joined on name and birth date alone; name the record for each.',
+  name: 'decide_import_rows', title: 'Review possible duplicates', effect: 'draft', permission: ['data.import'], description: 'For rows that look like an existing record: skip them, update the existing record, or add a new record anyway. Members are never joined on name and birth date alone; name the record for each.',
   input: z.object({ import_id: id, rows: z.array(z.number().int().min(1)).max(500).nullable().describe('Row numbers. Null: every row with a possible duplicate.'), decision: z.enum(['skip', 'update', 'create', 'none']).describe('none: take a decision back.'), record_id: z.uuid().nullable().optional().describe('For update: the existing record.') }),
   run: (ctx, i) => decideRows(ctx, i.import_id, i),
 });

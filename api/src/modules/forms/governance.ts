@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { hashOf } from '../clinical/rules.js';
-import { allFields, type FormDefinition, type LText } from '../clinical/forms-eval.js';
+import { allFields, textsOf, tr, wordsNeeded, type FormDefinition, type Lang, type LText } from '../clinical/forms-eval.js';
 
 export const ACCENTS = ['blue', 'teal', 'green', 'plum', 'slate'] as const;
 export const BACKGROUNDS = ['plain', 'tint'] as const;
@@ -32,7 +32,9 @@ export async function saveFormSettings(ctx: Ctx, patch: Partial<FormSettings>): 
 export const themeOf = (settings: FormSettings, rules?: { theme?: Partial<FormTheme> | null } | null): FormTheme => ({ ...settings.theme, ...rules?.theme });
 
 /** Every piece of text a person reads in one language, in order. A review holds for exactly these words. */
-export function wordsIn(def: FormDefinition, lang: 'es'): string[] {
+export function wordsIn(def: FormDefinition, lang: Lang): string[] {
+  // The Spanish list keeps its first shape, so that reviews on file still hold. The others cover every text and the words of the buttons.
+  if (lang !== 'es') return [...textsOf(def).map((t) => `${tr(t.value, 'en')}=${typeof t.value === 'string' ? '' : t.value[lang] ?? ''}`), ...wordsNeeded(def).map((key) => `${key}=${def.words?.[lang]?.[key] ?? ''}`)];
   const out: string[] = [];
   const add = (t?: LText) => { if (t && typeof t !== 'string' && t[lang]) out.push(`${t.en}=${t[lang]}`); };
   add(def.title); add(def.description); add(def.instructions);
@@ -41,6 +43,6 @@ export function wordsIn(def: FormDefinition, lang: 'es'): string[] {
   for (const r of def.stops ?? []) add(r.message); for (const r of def.validations ?? []) add(r.message); for (const r of def.closings ?? []) add(r.message);
   return out;
 }
-export const translationHash = (def: FormDefinition, lang: 'es') => hashOf(wordsIn(def, lang));
+export const translationHash = (def: FormDefinition, lang: Lang) => hashOf(wordsIn(def, lang));
 export interface TranslationReview { by: string; byName: string; reviewer: string; at: string; hash: string }
-export const reviewRecord = (ctx: Ctx, def: FormDefinition, lang: 'es', reviewer: string): TranslationReview => ({ by: ctx.user.id, byName: ctx.user.name, reviewer, at: now().toISOString(), hash: translationHash(def, lang) });
+export const reviewRecord = (ctx: Ctx, def: FormDefinition, lang: Lang, reviewer: string): TranslationReview => ({ by: ctx.user.id, byName: ctx.user.name, reviewer, at: now().toISOString(), hash: translationHash(def, lang) });

@@ -14,6 +14,7 @@ import { Inboxes } from './Inboxes';
 import { Numbers } from './Numbers';
 import { SendingRules } from './SendingRules';
 import { Stopped } from './Stopped';
+import { Urgent } from './Urgent';
 import '../../../styles/messaging.css';
 
 export function MessagingSetupPage() {
@@ -36,6 +37,7 @@ export function MessagingSetupPage() {
         { key: 'inboxes', label: 'Team inboxes', children: <Inboxes data={data} adding={adding} onAdded={() => setAdding(false)} /> },
         { key: 'hours', label: 'Office hours', children: <Hours key={JSON.stringify([data.settings.officeHours, data.settings.responseTargetMinutes])} data={data} onSaved={saved} said={said} /> },
         { key: 'assignment', label: 'Assignment', children: <AssignRules adding={adding} onAdded={() => setAdding(false)} said={said} /> },
+        ...(can('setup.agency') ? [{ key: 'urgent', label: 'Urgent notifications', children: <Urgent /> }] : []),
         { key: 'stopped', label: 'Opted out and blocked', children: <Stopped data={data} /> },
       ]} />
     </Page>

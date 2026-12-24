@@ -43,12 +43,12 @@ export function compareResults(previous: ComparableResult | null, current: Compa
 
   if (previous.status === 'active' && current.status !== 'active') {
     changes.push({
-      type: 'lost_coverage', importance: 'important', from: 'Active', to: current.status === 'inactive' ? 'Not active' : 'Not found',
+      type: 'lost_coverage', importance: 'important', from: 'Active', to: current.status === 'inactive' ? 'Inactive' : 'Not found',
       message: current.status === 'inactive' ? `Coverage was active at the last check and is not active now${current.coverageEnd ? ` (ended ${words(current.coverageEnd)})` : ''}.` : 'Coverage was active at the last check, and now the payer cannot find this member.',
     });
     return changes;
   }
-  if (previous.status !== 'active' && current.status === 'active') changes.push({ type: 'regained_coverage', importance: 'important', from: 'Not active', to: 'Active', message: 'Coverage is active again.' });
+  if (previous.status !== 'active' && current.status === 'active') changes.push({ type: 'regained_coverage', importance: 'important', from: 'Inactive', to: 'Active', message: 'Coverage is active again.' });
   if (current.status !== 'active') return changes;
 
   if (norm(previous.planName) && norm(current.planName) && norm(previous.planName) !== norm(current.planName)) {
@@ -87,7 +87,7 @@ export function compareResults(previous: ComparableResult | null, current: Compa
 }
 
 export const statusLabels: Record<string, string> = {
-  pending: 'Checking…', active: 'Active', inactive: 'Not active', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
+  pending: 'Checking…', active: 'Active', inactive: 'Inactive', not_found: 'Member not found', rejected: 'Request rejected', payer_unavailable: 'Payer did not answer',
   error: 'Could not check', unknown: 'Answer unclear', unmatched: 'Answer could not be matched',
 };
 

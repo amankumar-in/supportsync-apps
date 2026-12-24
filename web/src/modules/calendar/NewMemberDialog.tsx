@@ -39,7 +39,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
       {same && (
         <>
           <Typography.Paragraph strong>Possible duplicates</Typography.Paragraph>
-          {hidden > 0 && <Typography.Paragraph>{hidden === 1 ? '1 match' : `${hidden} matches`} you don’t have access to. Ask your supervisor to check before you add this member.</Typography.Paragraph>}
+          {hidden > 0 && <Typography.Paragraph>{hidden === 1 ? '1 match' : `${hidden} matches`} you can’t access. Ask your supervisor to check before adding this member.</Typography.Paragraph>}
           {same.length > 0 && <List dataSource={same} renderItem={(c) => <List.Item actions={[<Button key="u" type="primary" size="small" onClick={() => onReady(c.id, c.name)}>Use this member</Button>]}><List.Item.Meta title={c.name} description={c.reasons.join(' · ')} /></List.Item>} />}
         </>
       )}

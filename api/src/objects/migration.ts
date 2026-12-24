@@ -70,6 +70,6 @@ defineObject({
       if (next.status === 'resolved' && !(next.outcome ?? existing?.outcome)) throw badRequest('Outcome is required to resolve an item.');
       if (next.status !== undefined && next.status !== existing?.status) { const { now } = await import('../lib/clock.js'); next.resolved_at = next.status === 'resolved' ? now().toISOString() : null; }
     },
-    beforeDelete: async (ctx, existing) => { if (existing.status !== 'resolved') throw badRequest('An open item is resolved with an outcome, not deleted.'); await refuseWhileKept(ctx, 'legacy_open_item', existing.id); },
+    beforeDelete: async (ctx, existing) => { if (existing.status !== 'resolved') throw badRequest('You can’t delete an open item. Resolve it with an outcome.'); await refuseWhileKept(ctx, 'legacy_open_item', existing.id); },
   },
 });

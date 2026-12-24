@@ -95,7 +95,7 @@ describe.skipIf(!url)('the inbox', () => {
   });
   it('tells the supervisor when a member waits past the target, until somebody answers', async () => {
     const m = await member({ care_manager_id: care }); const r = await mail(m.email, { subject: 'Ride' }); await at('2026-12-23T19:30:00Z'); await sender.housekeeping(); expect(await list({ view: 'escalated' })).toEqual([r.threadId]);
-    const told = await db.query(`select title from notification where agency_id = $1 and user_id = $2`, [agencyId, boss]); expect(JSON.stringify(told)).toContain('waits past the reply target'); expect(JSON.stringify(told)).not.toContain('Inbox ');
+    const told = await db.query(`select title from notification where agency_id = $1 and user_id = $2`, [agencyId, boss]); expect(JSON.stringify(told)).toContain('is waiting past the reply target'); expect(JSON.stringify(told)).not.toContain('Inbox ');
     const sent = await post(`/api/messaging/threads/${r.threadId}/messages`, { channel: 'email', body: 'We will call today.' }); expect(sent.body.outcome, JSON.stringify(sent.body.reasons)).toBe('queued'); expect(await list({ view: 'escalated' })).toEqual([]);
   });
 });

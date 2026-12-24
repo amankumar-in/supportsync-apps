@@ -37,7 +37,7 @@ export function MigrationPage() {
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <Stages label="Stage" at={p.stage === 'closed' ? v.stages.length : Math.max(0, place)} items={v.stages.map((s) => ({ key: s.key, label: s.label, onPick: lead && s.key !== p.stage && v.stage_choices.includes(s.key) ? () => void step('set_migration_stage', { stage: s.key }) : undefined }))} />
       <Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} />
-      {!v.inside && <Nothing title="You are not on this migration">The privacy approver lets people into the staging area.</Nothing>}
+      {!v.inside && <Nothing title="You’re not assigned to this migration">The privacy approver grants access to the staging area.</Nothing>}
     </Page>
   );
 }

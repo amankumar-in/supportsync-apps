@@ -27,7 +27,8 @@ export async function icd10Status(_ctx: Ctx) {
 }
 export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
   if (q.trim().length < 2) return { results: [] };
-  return { results: await searchCodes(q, todayOf(ctx), Math.min(limit, 100)) };
+  const { hiddenCodes, DIAGNOSES } = await import('../billing/code-dates.js'); const hidden = await hiddenCodes(ctx.agency.id, DIAGNOSES);
+  return { results: (await searchCodes(q, todayOf(ctx), Math.min(limit, 100) + hidden.size)).filter((c) => !hidden.has(c.code)).slice(0, Math.min(limit, 100)) };
 }
 /** Looks a code up as of today: whether it exists, may be billed, and if not, why. */
 export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean; billable: boolean; description: string | null; problem: string | null }> {
@@ -92,7 +93,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   const memberId = String(rec.member_id);
   for (const item of input.items) {
     if (item.action === 'new') {
-      if (!item.name?.trim()) throw badRequest('Name the new medication.');
+      if (!item.name?.trim()) throw badRequest('Enter the new medication’s name.');
       const created = await createRecord(ctx, 'medication', { member_id: memberId, name: item.name.trim(), dose: item.new_dose ?? item.dose ?? null, route: item.route ?? null, frequency: item.new_frequency ?? item.frequency ?? null, prescriber: item.prescriber ?? null, start_date: today, source: rec.transition_event_id ? 'discharge_summary' : 'member', last_verified_on: today, notes: item.note ?? null });
       item.medication_id = created.id;
     } else if (item.medication_id) {

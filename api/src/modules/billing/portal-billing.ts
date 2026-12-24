@@ -89,7 +89,7 @@ async function whole(view: View): Promise<Ctx> {
 export async function portalReceiptPdf(view: View, id: string): Promise<Paper> {
   const ctx = await whole(view); const [r] = await rows(ctx, 'member_receipt', `t.id = $2 and t.member_id = $3 and t.status <> 'voided'`, [id, view.member.id]); if (!r) throw notFound('That receipt'); return receiptPdf(ctx, r, view.lang);
 }
-export async function portalStatementPdf(view: View, id: string): Promise<Paper> { const s = await portalStatement(view, id); return websiteStatementPdf(await reader(view), s, `${view.member.first_name} ${view.member.last_name}`); }
+export async function portalStatementPdf(view: View, id: string): Promise<Paper> { const s = await portalStatement(view, id); return websiteStatementPdf(await reader(view), s, `${view.member.first_name} ${view.member.last_name}`, String(view.member.id)); }
 /** Itemized, with codes and diagnoses, for the member's own insurer: the self-pay services of the dates they choose, at most two years at once. */
 export async function portalSuperbill(view: View, dates: { from: string; to: string }): Promise<Paper> {
   const ctx = await whole(view); if (dates.to > today(ctx) || dates.from > dates.to || Date.parse(dates.to) - Date.parse(dates.from) > 731 * 86_400_000) throw badRequest(view.lang === 'es' ? 'Elija fechas de hasta dos años, sin fechas futuras.' : 'Choose dates up to two years apart, none in the future.');

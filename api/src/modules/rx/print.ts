@@ -11,12 +11,14 @@ import { fold, pens } from '../meds/record.js';
 import { amountText } from '../meds/rules.js';
 
 const us = (d: unknown) => { const x = d ? (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10) : ''; return x ? `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)}` : ''; };
+/** A paper that leaves the desk carries the address that stands for a confidential one. */
+export const PRINTED_ADDRESS = ['street', 'unit', 'city', 'state', 'zip'].map((k) => `case when confidential_address is true then mailing_${k} else ${k} end as ${k}`).join(', ');
 const line = (parts: unknown[]) => parts.filter(Boolean).join(', ');
 
 export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   if (!r.approved_at || r.status === 'cancelled') throw badRequest('Only an approved prescription can be printed.');
   const A = ctx.agency.id;
-  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, date_of_birth::text as date_of_birth, street, unit, city, state, zip from o_member where agency_id = $1 and id = $2`, [A, r.member_id]);
+  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, date_of_birth::text as date_of_birth, ${PRINTED_ADDRESS} from o_member where agency_id = $1 and id = $2`, [A, r.member_id]);
   const [site] = r.site_id ? await query<Record<string, string | null>>(`select name, street, unit, city, state, zip, phone, fax from o_site where agency_id = $1 and id = $2`, [A, r.site_id]) : [];
   const [pharmacy] = r.pharmacy_id ? await query<Record<string, string | null>>(`select name, phone, fax, street, city, state, zip from o_rx_pharmacy where agency_id = $1 and id = $2`, [A, r.pharmacy_id]) : [];
   const unit = (await picklistOptions(A, 'med_unit')).find((o) => o.value === r.quantity_unit)?.label ?? '';
@@ -47,6 +49,6 @@ export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   if (r.pharmacy_note) write(`Note to the pharmacist: ${String(r.pharmacy_note)}`);
   if (pharmacy) { gap(); write(`Pharmacy: ${line([pharmacy.name, pharmacy.street, pharmacy.city, pharmacy.state, pharmacy.zip, pharmacy.phone, pharmacy.fax ? `Fax ${pharmacy.fax}` : null])}`); }
   gap(56); page.drawLine({ start: { x: 48, y: y + 14 }, end: { x: 360, y: y + 14 }, thickness: 0.8, color: rgb(0.1, 0.1, 0.12) });
-  write('Signature of the prescriber, by hand'); write(`${String(r.number)}`, 9);
+  write('Prescriber’s handwritten signature'); write(`${String(r.number)}`, 9);
   return Buffer.from(await doc.save());
 }

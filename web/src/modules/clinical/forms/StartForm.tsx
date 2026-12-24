@@ -1,5 +1,6 @@
 // Starting a form for a member: pick the form (screening tool, assessment, consent, intake), the
 // episode it belongs to, the language and whether staff fill it or the member gets a link.
+import { languageName } from '../forms-eval';
 import { App, Form, Modal, Radio, Select, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -48,7 +49,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
         <Form.Item name="episodeId" label="Episode">
           <Select allowClear disabled={!chosenMember} loading={Boolean(chosenMember) && episodes.isLoading} placeholder={!chosenMember ? 'Choose a member first' : episodes.data && !episodes.data.length ? 'No episodes' : 'No episode'} notFoundContent="No episodes" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
         </Form.Item>
-        {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" required label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
+        {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" required label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: languageName(l) }))} optionType="button" /></Form.Item>}
         <Form.Item name="fillSource" required label="Completed by">
           <Radio.Group className="cl-stack-radio">
             <Radio value="staff">Staff</Radio>
