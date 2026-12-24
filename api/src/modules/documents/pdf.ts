@@ -250,28 +250,28 @@ export interface MapRow {
 
 /** Checks the shape of a mapping (not yet against a particular form). Returns the cleaned rows. */
 export function checkMapping(value: unknown): MapRow[] {
-  if (!Array.isArray(value)) throw badRequest('A form mapping is a list of rows, one per control on the form.');
+  if (!Array.isArray(value)) throw badRequest('The field mapping is invalid. Reload the template and try again.');
   if (value.length > 2000) throw badRequest('This mapping has too many rows.');
   const seen = new Set<string>();
   return value.map((raw, index) => {
     const row = (raw ?? {}) as Record<string, unknown>;
     const control = String(row.control ?? '').trim();
     const where = `Row ${index + 1}${control ? ` (${control})` : ''}`;
-    if (!control) throw badRequest(`${where}: choose the control on the form.`);
-    if (seen.has(control)) throw badRequest(`${where}: this control is listed twice.`);
+    if (!control) throw badRequest(`${where}: Select a form field.`);
+    if (seen.has(control)) throw badRequest(`${where}: This form field is mapped twice.`);
     seen.add(control);
     const rule = String(row.rule ?? 'mapped') as MapRule;
-    if (!['mapped', 'staff_entry', 'attested', 'never_fill'].includes(rule)) throw badRequest(`${where}: choose how this control is filled.`);
+    if (!['mapped', 'staff_entry', 'attested', 'never_fill'].includes(rule)) throw badRequest(`${where}: Select a fill method.`);
     const transform = row.transform ? (String(row.transform) as Transform) : undefined;
     if (transform && !TRANSFORMS.includes(transform)) throw badRequest(`${where}: “${transform}” is not a known format.`);
     const source = typeof row.source === 'string' ? row.source.trim() : '';
     const blankWhen = typeof row.blank_when === 'string' ? row.blank_when.trim() : '';
     const label = typeof row.label === 'string' ? row.label.trim().slice(0, 300) : undefined;
     if (rule === 'mapped') {
-      if (!source) throw badRequest(`${where}: say where the value comes from, for example member.first_name.`);
+      if (!source) throw badRequest(`${where}: Source field is required (for example, member.first_name).`);
       if (looksLikeSignature({ control, label }, 'text')) throw badRequest(`${where}: this looks like a signature or initials. The software never fills those in. Set it to “A person completes it by hand”.`);
       try { evaluateSource(source, {}, '2000-01-01'); } catch (error) { throw badRequest(`${where}: ${(error as Error).message}`); }
-      if (blankWhen) { try { evaluateCondition(blankWhen, { data: {}, parent: null }); } catch (error) { throw badRequest(`${where}: the “leave blank when” rule is not understood. ${(error as Error).message}`); } }
+      if (blankWhen) { try { evaluateCondition(blankWhen, { data: {}, parent: null }); } catch (error) { throw badRequest(`${where}: The “Leave blank when” rule is invalid. ${(error as Error).message}`); } }
     }
     return { control, label, rule, ...(source && rule === 'mapped' ? { source } : {}), ...(transform ? { transform } : {}), ...(row.on_state ? { on_state: String(row.on_state) } : {}), ...(blankWhen && rule === 'mapped' ? { blank_when: blankWhen } : {}) };
   });
@@ -345,8 +345,8 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
 
   for (const row of input.mapping) {
     const field = byName.get(row.control);
-    if (!field) throw badRequest(`The mapping names a control “${row.control}” that this form does not have. Nothing was filled in. Open the mapping and correct it.`);
-    if (seen.has(row.control) && !(field instanceof PDFRadioGroup)) throw badRequest(`The mapping lists the control “${row.control}” twice.`);
+    if (!field) throw badRequest(`Field “${row.control}” isn’t on this form. Nothing was filled in. Correct the field mapping.`);
+    if (seen.has(row.control) && !(field instanceof PDFRadioGroup)) throw badRequest(`Field “${row.control}” is mapped twice.`);
     seen.add(row.control);
     const type = controlType(field);
     const label = row.label || row.control;
@@ -364,17 +364,17 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
       fields.push({ ...base, status: cleared && status === 'blank' ? 'preset_cleared' : status, value: null, reason: cleared ? `${reason} The form came with a value already chosen here; it was cleared so a person chooses.` : reason });
     };
 
-    if (row.rule === 'never_fill' || looksLikeSignature(row, type)) { blank('A person must complete this by hand. The software never signs.', 'left_for_person'); continue; }
-    if (type === 'button' || type === 'other' || field.isReadOnly()) { blank('This control cannot be written.', 'left_for_person'); continue; }
+    if (row.rule === 'never_fill' || looksLikeSignature(row, type)) { blank('Complete this by hand. SupportSync never signs for anyone.', 'left_for_person'); continue; }
+    if (type === 'button' || type === 'other' || field.isReadOnly()) { blank('This field can’t be filled in.', 'left_for_person'); continue; }
 
     let value: string | boolean | null = null;
     if (row.rule === 'attested' || (row.rule === 'mapped' && looksLikeAttestation(row, type))) {
-      if (!(field instanceof PDFCheckBox)) { blank('Only tick boxes can be attested.', 'needs_attestation'); continue; }
-      if (!input.attestations?.[row.control]) { blank('A named reviewer must tick this box. It is never ticked from other information.', 'needs_attestation'); continue; }
+      if (!(field instanceof PDFCheckBox)) { blank('Only checkboxes can be attested.', 'needs_attestation'); continue; }
+      if (!input.attestations?.[row.control]) { blank('A reviewer must check this box. It is never filled automatically.', 'needs_attestation'); continue; }
       value = true;
     } else if (row.rule === 'staff_entry') {
       const entry = input.staffEntries?.[row.control];
-      if (!entry || entry.value === '' || entry.value === null) { blank('A person needs to enter this during review.', 'needs_entry'); continue; }
+      if (!entry || entry.value === '' || entry.value === null) { blank('Enter this during review.', 'needs_entry'); continue; }
       value = entry.value;
     } else {
       if (row.blank_when) {
@@ -383,7 +383,7 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
         if (leaveBlank) { blank(`Left blank on purpose: the rule “${row.blank_when}” applies.`); continue; }
       }
       const raw = evaluateSource(row.source ?? '', input.data, input.today);
-      if (raw === '') { blank('Missing fact: nothing is recorded for this.'); continue; }
+      if (raw === '') { blank('Missing: not recorded.'); continue; }
       const result = applyTransform(raw, row.transform ?? 'text');
       if ('problem' in result) { blank(`Invalid value: “${raw}” ${result.problem}.`); continue; }
       value = result.value;
@@ -399,7 +399,7 @@ export async function fillForm(input: FillInput): Promise<{ bytes: Uint8Array; f
     } else if (field instanceof PDFCheckBox) {
       const on = typeof value === 'boolean' ? value : row.on_state ? String(value).toLowerCase() === row.on_state.toLowerCase() : truthyText(String(value));
       if (on) { field.check(); intended.set(row.control, true); fields.push({ ...base, status: 'filled', value: true }); }
-      else { const cleared = clearPreset(); fields.push({ ...base, status: cleared ? 'preset_cleared' : 'blank', value: false, reason: 'Not ticked: the recorded value does not select this box.' }); }
+      else { const cleared = clearPreset(); fields.push({ ...base, status: cleared ? 'preset_cleared' : 'blank', value: false, reason: 'Not checked: the recorded value doesn’t match.' }); }
     } else if (field instanceof PDFRadioGroup || field instanceof PDFDropdown || field instanceof PDFOptionList) {
       const wanted = String(value);
       const option = field.getOptions().find((o) => o.toLowerCase() === wanted.toLowerCase());
@@ -463,7 +463,7 @@ export async function buildSampleForm(): Promise<Uint8Array> {
   label('Member needs an interpreter', 74, 375);
   const attest = form.createCheckBox('Check14');
   attest.addToPage(page, { x: 54, y: 342, width: 12, height: 12 });
-  label('I attest that the member is not enrolled in a duplicate program (reviewer ticks this)', 74, 345);
+  label('I attest that the member is not enrolled in a duplicate program (checked by the reviewer)', 74, 345);
   textBox('Text15', 'Reason for request (staff writes this)', 54, 270, 502).enableMultiline();
   textBox('Text16', 'Signature of staff member / credentials (sign by hand)', 54, 200, 326);
   textBox('Text17', 'Date signed', 396, 200, 160);
@@ -582,8 +582,8 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line(`Signature request: ${certificate.requestNumber}`);
   if (certificate.documentNumber) line(`Document ID: ${certificate.documentNumber}`);
   if (certificate.template) line(`Template: ${certificate.template}`);
-  if (certificate.templateHash) line(`Fingerprint of the template text (SHA-256): ${certificate.templateHash}`);
-  line(`Fingerprint of the document that was signed (SHA-256): ${certificate.documentHash}`);
+  if (certificate.templateHash) line(`Template hash (SHA-256): ${certificate.templateHash}`);
+  line(`Signed document hash (SHA-256): ${certificate.documentHash}`);
   line(`Sent by: ${certificate.createdBy} on ${certificate.createdAt}`);
   line(`Completed: ${certificate.completedAt} (${certificate.timezone})`, { gap: 12 });
   line('People who signed', { font: bold, size: 12, gap: 6 });
@@ -592,7 +592,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     if (signer.basis) line(`Consent basis: ${signer.basis}`, { indent: 12 });
     line(`Result: ${signer.status}${signer.signedAt ? ` on ${signer.signedAt}` : ''}`, { indent: 12 });
     line(`How: ${signer.method}`, { indent: 12 });
-    line(`How we checked who they are: ${signer.identity}`, { indent: 12 });
+    line(`Identity verification: ${signer.identity}`, { indent: 12 });
     if (signer.email) line(`Sent to: ${signer.email}`, { indent: 12 });
     if (signer.ip) line(`Internet address: ${signer.ip}`, { indent: 12 });
     if (signer.meaning) line(`Meaning of the signature: ${signer.meaning}`, { indent: 12 });
@@ -601,11 +601,11 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     y -= 4;
   }
   y -= 6;
-  line('What happened, in order', { font: bold, size: 12, gap: 6 });
+  line('Audit trail', { font: bold, size: 12, gap: 6 });
   for (const event of certificate.events) line(`${event.at}  ·  ${event.kind}  ·  ${event.who}${event.detail ? `  ·  ${event.detail}` : ''}  ·  ${event.hash.slice(0, 12)}`, { size: 8.5 });
   y -= 8;
-  line('Each event above carries the fingerprint of the event before it, so a change to any of them can be detected. This page was added by SupportSync as a system. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
-  if (certificate.sealed) line(`${certificate.sealed}. The seal is this system’s, over the whole file.`, { size: 8.5, color: grey });
+  line('Each event includes the hash of the previous event, so any change can be detected. SupportSync added this page. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
+  if (certificate.sealed) line(`${certificate.sealed}. SupportSync’s seal covers the whole file.`, { size: 8.5, color: grey });
   doc.setProducer('SupportSync');
   return doc.save();
 }

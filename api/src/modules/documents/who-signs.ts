@@ -13,7 +13,7 @@ const PARENT = /parent|guardian|conservator|court|foster/i;
 const REPRESENTATIVE = /guardian|conservator|court|attorney|\bpoa\b|health ?care agent|representative|surrogate/i;
 /** The one place the fact is read. Until a record holds it the answer is no: nobody is assumed to be safe. */
 const outsideHold = (helper: HelperFacts) => helper.outside_safety_hold === true;
-export const HOLD_WHY = 'There is a safety hold. Only a person named by a court or the county, recorded as outside the hold, may sign.';
+export const HOLD_WHY = 'Safety hold: only a person appointed by a court or the county, and recorded as not covered by the hold, may sign.';
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 
 export function authorityFor(member: MemberFacts, today: string): Authority {

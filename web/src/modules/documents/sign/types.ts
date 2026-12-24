@@ -2,7 +2,7 @@
 export type SignerKind = 'member' | 'helper' | 'staff' | 'outside';
 export type FieldType = 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note';
 export type Role = 'signer' | 'in_person' | 'approver' | 'copy' | 'viewer' | 'witness';
-export const ROLE_LABEL: Record<Role, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Needs to view', witness: 'Witness' };
+export const ROLE_LABEL: Record<Role, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Must view', witness: 'Witness' };
 export const signs = (role: Role) => role === 'signer' || role === 'in_person' || role === 'witness';
 export interface FieldProps { readOnly?: boolean; value?: string; prefill?: string; writeback?: boolean; validation?: string | null; pattern?: string; maxLength?: number; tooltip?: string; showWhen?: { field: string; value: string } | null; options?: string[]; formula?: string }
 
@@ -43,5 +43,5 @@ export interface SigningSettings { signing_expiry_days: number; reminder_days: n
 
 export const KIND_LABEL: Record<SignerKind, string> = { member: 'Member', helper: 'Helper', staff: 'Staff', outside: 'Outside party' };
 export const SIGNER_STATUS: Record<string, { label: string; color: string }> = {
-  waiting: { label: 'Not their turn yet', color: 'default' }, sent: { label: 'Asked to sign', color: 'blue' }, viewed: { label: 'Opened it', color: 'cyan' }, signed: { label: 'Signed', color: 'green' }, declined: { label: 'Declined', color: 'red' },
+  waiting: { label: 'Not their turn yet', color: 'default' }, sent: { label: 'Asked to sign', color: 'blue' }, viewed: { label: 'Opened', color: 'cyan' }, signed: { label: 'Signed', color: 'green' }, declined: { label: 'Declined', color: 'red' },
 };

@@ -19,7 +19,7 @@ const EMPTY_START: FieldType[] = ['signature', 'initials', 'name', 'date', 'atta
 /** Why a field's properties cannot be right, or null. */
 export function fieldProblem(f: { type: FieldType; label?: string | null; props?: FieldProps | null; required?: boolean }): string | null {
   const p = f.props ?? {}; const what = f.label?.trim() || `The ${f.type} box`;
-  if (EMPTY_START.includes(f.type) && (p.value || p.prefill)) return `${what}: this kind of box starts empty.`;
+  if (EMPTY_START.includes(f.type) && (p.value || p.prefill)) return `${what}: This field type can’t have a default value.`;
   if ((f.type === 'radio' || f.type === 'dropdown') && (p.options ?? []).filter((o) => o.trim()).length < 2) return `${what}: Options needs at least two choices.`;
   if (f.type === 'formula') { if (!p.formula?.trim()) return `${what}: Formula is required.`; try { parseFormula(p.formula); } catch { return `${what}: Formula is not valid.`; } }
   if (f.type === 'note' && !p.value?.trim()) return `${what}: Note text is required.`;
@@ -55,12 +55,12 @@ export function fillFields(mine: FieldShape[], others: FieldShape[], given: Reco
   for (const f of mine) {
     if (!isShown(f, answers())) { result.set(f.id, ''); continue; }
     const value = values.get(f.id) ?? '';
-    if (f.required && !value && !f.choice && f.type !== 'formula' && f.type !== 'note') throw badRequest(f.type === 'checkbox' ? `Tick the box${f.label ? ` “${f.label}”` : ''} to continue.` : f.type === 'initials' ? 'Type your initials where they are asked for.' : f.type === 'attachment' ? `Attach ${f.label ? `“${f.label}”` : 'the file that is asked for'}.` : `Fill in ${f.label ? `“${f.label}”` : 'every required box'}.`);
+    if (f.required && !value && !f.choice && f.type !== 'formula' && f.type !== 'note') throw badRequest(f.type === 'checkbox' ? `Tick the box${f.label ? ` “${f.label}”` : ''} to continue.` : f.type === 'initials' ? 'Enter your initials where required.' : f.type === 'attachment' ? `Attach ${f.label ? `“${f.label}”` : 'the requested file'}.` : `Fill in ${f.label ? `“${f.label}”` : 'every required box'}.`);
     if (value && !f.props?.readOnly && f.type !== 'signature' && f.type !== 'date') {
       if ((f.type === 'radio' || f.type === 'dropdown') && !(f.props?.options ?? []).includes(value)) throw badRequest(`Choose one of the answers for ${f.label || 'the question'}.`);
       if (f.type === 'approval' && value !== 'Approved' && value !== 'Not approved') throw badRequest('Choose Approve or Do not approve.');
       const kind = f.type === 'number' ? 'number' : f.type === 'email' ? 'email' : f.props?.validation;
-      const rule: readonly [RegExp, string] | undefined = kind === 'pattern' ? [new RegExp(`^(?:${f.props!.pattern})$`), 'That is not in the expected form'] : kind ? VALID[kind] : undefined;
+      const rule: readonly [RegExp, string] | undefined = kind === 'pattern' ? [new RegExp(`^(?:${f.props!.pattern})$`), 'Enter a value in the required format'] : kind ? VALID[kind] : undefined;
       if (rule && !rule[0].test(value)) throw badRequest(`${f.label ? `${f.label}: ` : ''}${rule[1]}.`);
     }
     result.set(f.id, value);

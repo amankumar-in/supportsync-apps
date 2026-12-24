@@ -74,5 +74,5 @@ export async function watermarked(data: Buffer, mime: string, words: string): Pr
     const stamp = Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><text x="50%" y="50%" text-anchor="middle" font-size="${Math.max(14, Math.round(w / 28))}" fill="#777" fill-opacity="0.55" transform="rotate(-30 ${w / 2} ${h / 2})">${clean}</text></svg>`); // hex is picture ink, not a screen color
     return sharp(data).composite([{ input: stamp }]).toBuffer();
   }
-  throw badRequest('A watermark works on PDFs and pictures.');
+  throw badRequest('Watermarks are available only for PDFs and images.');
 }

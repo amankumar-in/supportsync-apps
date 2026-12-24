@@ -381,7 +381,7 @@ export const listVersions = (ctx: Ctx, id: string) => query<{ id: string; versio
 export async function assertChangeable(ctx: Ctx, doc: DocumentRow, tried: string): Promise<void> {
   if (doc.locked) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'security_event', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: `Refused to ${tried} a finished copy`, ip: ctx.ip, userAgent: ctx.userAgent });
-    throw badRequest(doc.lock_reason || 'This document is kept exactly as it was and cannot be changed.');
+    throw badRequest(doc.lock_reason || 'This document is locked and can’t be changed.');
   }
   const [held] = await query<{ name: string | null; kind: string }>(`select u.name, k.kind from doc_lock k left join "user" u on u.id = k.user_id where k.document_id = $1 and k.user_id <> $2 and (k.until is null or k.until > $3)`, [doc.id, ctx.user.id, now()]);
   if (held) throw badRequest(`${held.name ?? 'Another user'} has this document ${held.kind === 'checkout' ? 'checked out' : 'locked'}.`);
@@ -408,7 +408,7 @@ export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; s
     await q(`update o_document set sha256 = $2, size = $3, mime = $4, extension = $5, version = $6, current_version_id = $7, updated_at = $8, updated_by = $9 where id = $1 and agency_id = $10`,
       [id, file.sha256, file.size, file.mime, extensionOf(file.name) || doc.extension, next, row!.id, at, ctx.user.id, ctx.agency.id]);
   });
-  await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Brought back version ${restoredFrom}${note ? `: ${note}` : ''}`);
+  await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Restored version ${restoredFrom}${note ? `: ${note}` : ''}`);
   await indexDocument(ctx.agency.id, id, typeof file.text === 'string' ? { text: file.text, with: 'known' } : await extractText(() => readStored(ctx.agency.id, file.sha256), file.mime));
   if (doc.sensitive_tags) await sealBlobs(ctx.agency.id, [file.sha256]);
   return getDocument(ctx, id);
@@ -452,7 +452,7 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   const { custom, ...known } = patch;
   if (doc.locked) {
     const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
-    if (Object.keys(known).some((key) => !allowed.has(key)) || custom) throw badRequest('This document is a signed or finished copy and is kept exactly as it was. You can move it, tag it or describe it, but not rename or reclassify it.');
+    if (Object.keys(known).some((key) => !allowed.has(key)) || custom) throw badRequest('This signed or finished copy can’t be changed. You can move, tag, or describe it, but not rename or recategorize it.');
   }
   // Only fields the agency added itself are accepted from the "custom" part; built-in facts about the file are never set from outside.
   const customKeys = new Set((await resolveObject(ctx.agency.id, 'document')).fields.filter((f) => f.custom).map((f) => f.key));
@@ -525,7 +525,7 @@ export async function restoreDocument(ctx: Ctx, id: string): Promise<DocumentRow
   // If its folder is gone, the file comes back at the top level rather than vanishing.
   const folder = doc.folder_id ? await query(`select 1 from o_document_folder where id = $1 and agency_id = $2 and deleted_at is null`, [doc.folder_id, ctx.agency.id]) : [1];
   await query(`update o_document set deleted_at = null, folder_id = $3, updated_at = $4, updated_by = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, folder.length ? doc.folder_id : null, now(), ctx.user.id]);
-  await logAccess(ctx, doc, 'restore', 'Brought back from the trash');
+  await logAccess(ctx, doc, 'restore', 'Restored from Trash');
   return getDocument(ctx, id);
 }
 

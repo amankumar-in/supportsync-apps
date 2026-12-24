@@ -98,7 +98,7 @@ export const SIGNER_ROLES = ['signer', 'in_person', 'approver', 'copy', 'viewer'
 export type SignerRole = (typeof SIGNER_ROLES)[number];
 /** The roles that put a signature on the pages. */
 export const signs = (role: SignerRole) => role === 'signer' || role === 'in_person' || role === 'witness';
-export const ROLE_LABEL: Record<SignerRole, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Needs to view', witness: 'Witness' };
+export const ROLE_LABEL: Record<SignerRole, string> = { signer: 'Signer', in_person: 'Signs in person', approver: 'Approver', copy: 'Receives a copy', viewer: 'Must view', witness: 'Witness' };
 export const MEANINGS = ['author', 'reviewer', 'approver'] as const;
 export interface Wanted { key: string; label: string; required: boolean }
 export interface Attached { key: string; name: string; sha256: string; document_id: string }
@@ -172,7 +172,7 @@ export const signingUrl = (token: string) => `${env.WEB_ORIGINS[0] ?? ''}/sign/$
 
 // ---------- Paper only ----------
 
-export const PAPER_ONLY = 'This member takes documents on paper: they took back their agreement to electronic documents. Print it and record the paper signature.';
+export const PAPER_ONLY = 'This member chose paper documents (they withdrew their electronic-documents agreement). Print it and record the paper signature.';
 export const paperError = () => new HttpError(409, 'paper_only', PAPER_ONLY);
 /** Whether this signer is a member who took the agreement back. It holds until the member agrees again, and every door asks here. */
 export async function paperOnly(agency: Pick<AgencyRow, 'id' | 'timezone'>, signer: { kind: string; member_id: string | null }): Promise<boolean> {
@@ -446,9 +446,9 @@ export function checkFields(pages: number, fields: FieldInput[], roleOf: (signer
     if ([f.x, f.y, f.w, f.h].some((n) => typeof n !== 'number' || Number.isNaN(n) || n < 0 || n > 1) || f.x + f.w > 1.001 || f.y + f.h > 1.001 || f.w < 0.005 || f.h < 0.005) throw badRequest('A field is outside the page. Move it back onto the page.');
     checkField(f);
     const name = f.name?.trim();
-    if (name) { if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) throw badRequest(`Field name “${name}” may hold letters, numbers and underscores, and starts with a letter.`); if (names.has(name)) throw badRequest(`Two fields are named “${name}”.`); names.add(name); }
+    if (name) { if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)) throw badRequest(`Field name “${name}” can use letters, numbers, and underscores, and must start with a letter.`); if (names.has(name)) throw badRequest(`Two fields are named “${name}”.`); names.add(name); }
   }
-  for (const f of fields) if (f.props?.showWhen?.field && !names.has(f.props.showWhen.field)) throw badRequest(`A field is shown by “${f.props.showWhen.field}”, and no field has that name.`);
+  for (const f of fields) if (f.props?.showWhen?.field && !names.has(f.props.showWhen.field)) throw badRequest(`A field’s display depends on “${f.props.showWhen.field}”, but no field has that name.`);
 }
 
 async function replaceFields(ctx: Ctx, request: RequestRow, fields: FieldInput[], idByKey: Map<string, string>): Promise<void> {
@@ -560,7 +560,7 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
     ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
-    : `${ctx.agency.name} asks you to sign a document. Open: ${url}\nThe link is only for you. It ends ${until}.`;
+    : `${ctx.agency.name} asks you to sign a document. Open: ${url} The link is only for you. It expires ${until}.`;
   const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
@@ -646,7 +646,7 @@ export async function presetFields(ctx: Ctx, request: RequestRow, fields: FieldR
 export async function issueLink(ctx: Ctx, id: string, signerId: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
-  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
+  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox.');
   const result = await notifySigner(ctx, request, signer);
   if (result.refused) throw badRequest(result.refused);
   await record(ctx.agency.id, id, signerId, 'link_issued', { by: ctx.user.id, by_name: ctx.user.name, sent: result.delivered });
@@ -674,10 +674,10 @@ export async function startInPerson(ctx: Ctx, id: string, signerId: string, visi
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
-  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
+  if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox.');
   if (await paperOnly(ctx.agency, signer)) throw paperError();
   if (visitId) {
-    if (signer.kind !== 'member' && signer.kind !== 'helper') throw badRequest('Only the member, or who signs for them, can sign during their video visit.');
+    if (signer.kind !== 'member' && signer.kind !== 'helper') throw badRequest('Only the member or their authorized signer can sign during the video visit.');
     const [visit] = await query<{ member_id: string | null; started_at: Date | null; ended_at: Date | null }>(`select member_id, started_at, ended_at from video_visit where id = $1 and agency_id = $2`, [visitId, ctx.agency.id]);
     if (!visit || !request.member_id || visit.member_id !== request.member_id) throw badRequest('This video visit is not with this member.');
     if (!visit.started_at || visit.ended_at) throw badRequest('The video visit is not under way. Start it, or send a link instead.');
@@ -705,7 +705,7 @@ export async function myLink(ctx: Ctx, id: string) {
 
 export async function staffExplained(ctx: Ctx, id: string, signerId: string, note: string, way: 'in_person' | 'phone' = 'in_person') {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  if (!note.trim()) throw badRequest('Say how you explained the document.');
+  if (!note.trim()) throw badRequest('Enter how you explained the document.');
   const { request, signer } = await staffSigner(ctx, id, signerId);
   { const stopped = await stoppedWhy(ctx.agency, request, signer); if (stopped) throw badRequest(stopped); }
   if (signer.status === 'signed') throw badRequest(`${signer.name} already signed.`);
@@ -747,7 +747,7 @@ export async function remind(ctx: Ctx, id: string) {
   const waiting = await loadSigners(ctx.agency.id, id);
   for (const signer of waiting) if (activeSigners(turns(waiting), request.order_mode).includes(signer.id) && await paperOnly(ctx.agency, signer)) throw paperError();
   const count = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
-  if (!count) throw badRequest('Nobody could be reminded: the people whose turn it is have no address on file, have not agreed to messages, or are under a safety hold. They can sign on the member website, in person or on paper.');
+  if (!count) throw badRequest('No one could be reminded: the current signers have no address on file, haven’t agreed to messages, or have a safety hold. They can sign on the member website, in person, or on paper.');
   return { reminded: count };
 }
 
@@ -810,12 +810,12 @@ export async function verifyRequest(ctx: Ctx, id: string) {
   const chain = await verifyAgencyChain(query, ctx.agency.id);
   const events = await requestEvents(query, ctx.agency.id, id);
   const checks: Array<{ label: string; ok: boolean; detail: string }> = [
-    { label: 'The trail of events is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
+    { label: 'The audit trail is unbroken', ok: chain.ok, detail: chain.ok ? `${count(chain.checked, 'event')} checked across the agency’s whole trail.` : chain.reason ?? 'The trail does not verify.' },
   ];
   const anchors = await query<{ hash: string; found: boolean }>(`select a.hash, exists (select 1 from sig_event e where e.agency_id = a.agency_id and e.hash = a.hash) as found from sig_anchor a where a.agency_id = $1`, [ctx.agency.id]);
   if (anchors.length) { const ok = anchors.every((a) => a.found); checks.push({ label: 'The trail matches the daily anchors', ok, detail: ok ? `${count(anchors.length, 'daily copy')} of the newest hash still found in the trail.` : 'A hash copied into the audit log is no longer in the trail.' }); }
   const source = await readBlob(ctx.agency.id, String(request.source_sha256)).then(() => true, () => false);
-  checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file does not match its fingerprint.' });
+  checks.push({ label: 'The document that was sent is unchanged', ok: source, detail: source ? `Fingerprint ${String(request.source_sha256).slice(0, 12)} matches the stored file.` : 'The stored file has changed since it was saved.' });
   if (request.signed_sha256) {
     const sealed = await readBlob(ctx.agency.id, request.signed_sha256).then(() => true, () => false);
     const recorded = events.some((e) => e.kind === 'completed' && e.body.signed_sha256 === request.signed_sha256);
@@ -1328,7 +1328,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const signedDoc = await createDocument(system, {
     ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? 'consent', kind: 'signed', source: 'esign',
-    locked: true, lockReason: 'This is a signed copy. It is kept exactly as it was signed and cannot be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
+    locked: true, lockReason: 'This signed copy is locked. It can’t be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
     links: links.map((l) => ({ object: l.object, recordId: l.record_id })), signatureStatus: 'completed', ownerId: request.owner_id, documentDate: todayIn(tz, completedAt),
     description: `Signed copy of ${request.number}, with its certificate of completion.`,
   });
@@ -1368,7 +1368,7 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
     // The links are kept, so that a signer who opens one is told it has expired (and not that it never worked). Nothing can be done with it.
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
-    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'Nobody finished signing in time. Send a new request if it is still needed.', link: `/documents/signing/${row.id}` });
+    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'The signing deadline passed before everyone signed. Send a new request if it’s still needed.', link: `/documents/signing/${row.id}` });
   });
   const soon = await query<{ id: string; agency_id: string; owner_id: string | null; number: string }>(`update o_signature_request set expiry_warned_at = $1 where deleted_at is null and status in ('sent','viewed','partly_signed') and expiry_warned_at is null and coalesce(expiry_warning_days, 0) > 0 and expires_at - make_interval(days => expiry_warning_days::int) <= $1::timestamptz returning id, agency_id, owner_id, number`, [at]);
   for (const row of soon) await inAgency(row.agency_id, async () => { await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` }); });

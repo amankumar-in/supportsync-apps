@@ -72,7 +72,7 @@ export function DocumentsPage() {
       <Page className="dx-page">
         <Head title="Documents" />
         <div className="dx-layout">
-          <nav className="dx-rail" aria-label="Places">
+          <nav className="dx-rail" aria-label="Locations">
             {narrow ? (
               <Select className="ss-full" aria-label="Place" value={key} onChange={(v) => go(v)} options={places.map((v) => ({ value: v.key, label: v.key === 'unfiled' && overview.data?.unfiled ? `${v.label} (${overview.data.unfiled})` : v.label }))} />
             ) : (

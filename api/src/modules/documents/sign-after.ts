@@ -124,7 +124,7 @@ export async function publicQuestion(token: string, question: string, ip: string
   const words = question.trim().slice(0, 1000);
   if (words.length < 3) throw badRequest(es ? 'Escriba su pregunta.' : 'Write your question.');
   const [count] = await query<{ n: number }>(`select count(*)::int as n from sig_question where signer_id = $1`, [signer.id]);
-  if (count!.n >= 10) throw badRequest(es ? 'Llame a la agencia para hacer más preguntas.' : 'Call the agency to ask anything more.');
+  if (count!.n >= 10) throw badRequest(es ? 'Si tiene más preguntas, llame a la agencia.' : 'For more questions, call the agency.');
   const [row] = await query<{ id: string }>(`insert into sig_question (agency_id, request_id, signer_id, question, asked_at) values ($1,$2,$3,$4,$5) returning id`, [agency.id, request.id, signer.id, words, now()]);
   await record(agency.id, request.id, signer.id, 'question_asked', { ip });
   const assignee = (request.owner_id as string | null) ?? request.created_by;
@@ -250,11 +250,11 @@ export async function createSelfLink(ctx: Ctx, templateId: string) {
   if (!ctx.can('document_template.edit')) throw forbidden('Your role does not allow you to publish a signing link.');
   const template = await getTemplate(ctx, templateId);
   if (template.status !== 'active') throw badRequest('Put the template in use first.');
-  if (template.consent_type || fieldsUsed(template.body ?? '').some((f) => /^(member|episode|record|staff)\./.test(f))) throw badRequest('This template uses member information, so it cannot have an open link.');
+  if (template.consent_type || fieldsUsed(template.body ?? '').some((f) => /^(member|episode|record|staff)\./.test(f))) throw badRequest('Templates with member information can’t have a public link.');
   const token = randomBytes(24).toString('base64url');
   await query(`update sig_self_link set active = false where agency_id = $1 and template_id = $2`, [ctx.agency.id, templateId]);
   await query(`insert into sig_self_link (agency_id, template_id, token_hash, created_by, created_at) values ($1,$2,$3,$4,$5)`, [ctx.agency.id, templateId, linkHash(token), ctx.user.id, now()]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'document_template', recordId: templateId, summary: 'Made an open signing link', ip: ctx.ip });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'document_template', recordId: templateId, summary: 'Created a public signing link', ip: ctx.ip });
   return { path: `/sign/link-${token}` };
 }
 export async function selfLinkState(ctx: Ctx, templateId: string) {

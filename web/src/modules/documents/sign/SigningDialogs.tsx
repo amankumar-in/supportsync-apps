@@ -37,8 +37,8 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Staff state the meaning of their signature</Checkbox></Form.Item>
-          <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until this is filled in, the shipped wording is a template for your lawyer.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
+          <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Require staff to state the meaning of their signature</Checkbox></Form.Item>
+          <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until a lawyer approves it, this default wording is only a template.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
         </Form>
       )}
     </Drawer>

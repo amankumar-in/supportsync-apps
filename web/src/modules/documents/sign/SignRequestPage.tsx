@@ -26,7 +26,7 @@ import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
 const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
   : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
-    : s.status === 'viewed' ? ['info', 'Opened'] : s.active ? ['info', 'Waiting'] : ['none', 'Not their turn']);
+    : s.status === 'viewed' ? ['info', 'Opened'] : s.active ? ['info', 'Waiting'] : ['none', 'Waiting for earlier signers']);
 
 /** Why each way of sending was refused, one line each. */
 const Reasons = ({ text }: { text: string }) => <ul>{text.replace(/^Not sent\. /, '').replace(/ They can sign on the member website.*$/, '').split(/(?=Text: |Email: )/).map((line) => <li key={line}>{line}</li>)}</ul>;
@@ -118,7 +118,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const menu: NonNullable<MenuProps['items']> = [
     ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : []),
     { key: 'verify', label: 'Check for changes', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
-    ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Hand to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
+    ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Transfer to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
     ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),
   ];
   const signer = asking && 'signer' in asking ? asking.signer : null;
@@ -140,7 +140,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         request.status === 'voided' && { tone: 'warn', title: 'Request voided', why: request.void_reason },
         declined && { tone: 'bad', title: `${declined.name} declined to sign`, why: declined.decline_reason },
         request.status === 'expired' && { tone: 'warn', title: 'Request expired', why: 'Send a new request if it is still needed.' },
-        ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} takes documents on paper`, why: 'They took back their agreement to electronic documents. Print it and record the signed copy.', action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
+        ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} requires paper documents`, why: 'They withdrew consent to electronic documents. Print this and record the signed copy.', action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
         ...(detail.stopped ?? []).map((x) => ({ tone: 'warn' as const, title: `${signers.find((s) => s.id === x.signer_id)?.name ?? 'A recipient'} can’t open their link`, why: x.why })),
         ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: `Nothing was sent to ${s.name}`, why: 'They can sign on the member website, in person, or on paper.', details: <Reasons text={s.not_sent!} /> })) : []),
         ...(open ? waiting.filter((s) => s.wants_paper_at && !detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
@@ -221,7 +221,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         <p>Signing links stop working.</p>
         <Form layout="vertical" component={false}><Form.Item label="Reason" required {...red(!text.trim(), 'Reason is required.')}><Input.TextArea value={text} maxLength={500} autoSize={{ minRows: 2 }} aria-label="Reason" onChange={(e) => setText(e.target.value)} /></Form.Item></Form>
       </Modal>
-      <Modal open={asking?.kind === 'transfer'} title="Hand to another sender" okText="Hand over" confirmLoading={busy === 'transfer'} onCancel={() => setAsking(null)} destroyOnHidden
+      <Modal open={asking?.kind === 'transfer'} title="Transfer to another sender" okText="Hand over" confirmLoading={busy === 'transfer'} onCancel={() => setAsking(null)} destroyOnHidden
         onOk={() => (!to ? setTried(true) : void run('transfer', async () => { await post('/transfer', { user_id: to }); done('Handed over'); }))}>
         <Form layout="vertical" component={false}><Form.Item label="Staff member" required {...red(!to, 'Staff member is required.')}><UserInput value={to ?? undefined} onChange={(v) => setTo((v as string) ?? null)} /></Form.Item></Form>
       </Modal>
@@ -232,7 +232,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
       <Modal open={asking?.kind === 'verbal'} title="Record verbal consent" width={640} okText="Record verbal consent" okButtonProps={{ disabled: detail.verbal?.ok === false }} confirmLoading={busy === 'verbal'} onCancel={() => setAsking(null)} destroyOnHidden
         onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, witness_id, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string>; witness_id?: string }; await post(`/signers/${signer!.id}/verbal`, { ...rest, witness: witness_id ? personName(witness_id) : null, ticked: Object.values(marks ?? {}) }); done('Verbal consent recorded'); })).catch(() => undefined)}>
         {detail.verbal && !detail.verbal.ok && <Notice of={[{ tone: 'warn', title: detail.verbal.why ?? 'A recorded verbal consent can’t be used here.' }]} />}
-        <p>It is recorded as verbal consent, never as a signature. Recording a call needs everyone’s agreement.</p>
+        <p>It is recorded as verbal consent, never as a signature. Everyone on the call must agree to being recorded.</p>
         <div className="ss-sig-script ss-gap-bottom">{request.explanation.verbal_script || 'No script. Read the full document aloud.'}</div>
         <Form form={verbalForm} layout="vertical" requiredMark="optional">
           {signer && <ChoiceAnswers fields={detail.fields} signerId={signer.id} />}
@@ -248,7 +248,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         {checks && <Notice of={[checks.ok
           ? { tone: 'info', title: `Nothing has changed since it was ${request.status === 'completed' ? 'signed' : 'sent'}` }
           : { tone: 'bad', title: 'Something has changed. Do not rely on this document, and tell your administrator.' }]} />}
-        {checks && <Fold title="Technical details" summary={checks.ok ? 'Trail and fingerprints match' : 'See what does not match'}>
+        {checks && <Fold title="Technical details" summary={checks.ok ? 'Audit trail and file integrity verified' : 'View integrity errors'}>
           <ul className="sg-results">{checks.checks.map((c) => <li key={c.label}><span><b><Icon name={c.ok ? 'ok' : 'failed'} label={c.ok ? 'Passed' : 'Failed'} /> {c.label}</b><small>{c.detail}</small></span></li>)}</ul>
         </Fold>}
       </Modal>
