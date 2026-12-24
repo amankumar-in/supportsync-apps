@@ -68,6 +68,8 @@ const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coord
 /** Who exports lists and opens both leads and members exports leads about a person too, unless an admin takes it away. */
 export const exportsHealth = (p: string[]): boolean => ['data.export', 'lead.view', 'member.view'].every((k) => p.includes(k));
 
+export const TASK_ACTIONS = ['task.assign', 'task.complete', 'task.cancel'];
+
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);
   for (const object of allObjects()) {
@@ -79,6 +81,8 @@ export function permissionsFor(template: RoleTemplate): string[] {
     if (template.special.includes('data.import') && actionsFor[level].includes('create')) out.add(`${object.key}.import`);
   }
   if (exportsHealth([...out])) out.add('lead.export_health');
+  // Who works on tasks assigns, completes and cancels them, until an agency takes one of these away (TASK-241).
+  if (out.has('task.edit')) for (const permission of TASK_ACTIONS) out.add(permission);
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];
 }
@@ -98,4 +102,5 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 6, role: 'privacy_officer', permissions: ['disclosure.create', 'disclosure.edit'], why: 'The privacy officer releases records and keeps the disclosure log.' },
   ...['clinician', 'agency_admin'].map((role) => ({ version: 7, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
   { version: 8, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
+  ...roleTemplates.filter((t) => permissionsFor(t).includes('task.edit')).map((t) => ({ version: 9, role: t.key, permissions: TASK_ACTIONS, why: 'Assigning, completing and canceling a task became their own permissions; who could before still can.' })),
 ];

@@ -1079,7 +1079,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
       if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. Only someone who opened the restricted records can change it.`); delete next[field.key];
     }
-    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
     if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
@@ -1232,7 +1232,7 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   if (object.base.phi) await refuseHeld(ctx, key, record);
   if (object.base.hooks?.beforeDelete && !options.skipHooks) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
-    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query }, raw!);
+    await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query, can: (permission) => ctx.can(permission) }, raw!);
   }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });

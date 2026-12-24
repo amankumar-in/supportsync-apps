@@ -272,4 +272,17 @@ describe.skipIf(!url)('task access and links', () => {
     const found = async (value: boolean) => (await engine.listRecords(admin, 'task', { filters: [{ field: 'has_files', op: 'eq', value }, { field: 'subject', op: 'contains', value: 'carries' }] })).records.map((r) => r.id);
     expect(await found(true)).toEqual([withFile.id]); expect(await found(false)).toEqual([without.id]);
   });
+
+  it('lets an agency take assigning, completing and canceling away from a role (TASK-241)', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest whose job', assignee_id: ana.user.id });
+    const held: Ctx = { ...ana, can: (p: string) => !['task.assign', 'task.complete', 'task.cancel'].includes(p) && ana.can(p) };
+    await expect(engine.updateRecord(held, 'task', task.id, { assignee_id: ben.user.id })).rejects.toThrow('does not assign');
+    await expect(engine.createRecord(held, 'task', { subject: 'Zztest for another', assignee_id: ben.user.id })).rejects.toThrow('does not assign');
+    await expect(engine.updateRecord(held, 'task', task.id, { status: 'done' })).rejects.toThrow('does not complete');
+    await expect(engine.updateRecord(held, 'task', task.id, { status: 'cancelled', cancel_reason: 'ZZTEST not needed' })).rejects.toThrow('does not cancel');
+    // The rest of the work stays, and what the product does by itself is not asked.
+    expect((await engine.updateRecord(held, 'task', task.id, { priority: 'high' })).priority).toBe('high');
+    expect((await engine.updateRecord(held, 'task', task.id, { status: 'done' }, { system: true })).status).toBe('done');
+    expect(ana.can('task.assign') && ana.can('task.complete') && ana.can('task.cancel')).toBe(true);
+  });
 });

@@ -54,7 +54,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'taskRolesKept', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
     if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
   });

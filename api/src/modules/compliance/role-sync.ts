@@ -42,6 +42,12 @@ export async function keepPlanFormRoles(): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{planFormRolesKept}', 'true'::jsonb) where not coalesce((settings->>'planFormRolesKept')::boolean, false)`);
 }
 
+/** Editing a task once meant assigning, completing and canceling it too. A role an agency made keeps that; from then on the agency decides. */
+export async function keepTaskRoles(): Promise<void> {
+  await query(`update role r set permissions = (select array_agg(distinct p) from unnest(r.permissions || array['task.assign', 'task.complete', 'task.cancel']) p) from agency a where a.id = r.agency_id and not r.system and 'task.edit' = any(r.permissions) and not coalesce((a.settings->>'taskRolesKept')::boolean, false)`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{taskRolesKept}', 'true'::jsonb) where not coalesce((settings->>'taskRolesKept')::boolean, false)`);
+}
+
 /** Community Relations works with partners, not with the people they refer: a referral names a member and their needs. Taken off the standard role once per agency. */
 export async function removeReferralsFromPartnerRole(): Promise<void> {
   await query(`update role r set permissions = coalesce((select array_agg(p) from unnest(r.permissions) p where p not like 'referral.%'), '{}') from agency a where a.id = r.agency_id and r.system and r.key = 'outreach_marketing' and not coalesce((a.settings->>'partnerRoleCleaned')::boolean, false)`);

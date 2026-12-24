@@ -994,6 +994,13 @@ defineObject({
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
       if (!existing && next.source_key) { plainWords('A task', next.subject as string, next.description as string); for (const k of ['subject', 'description'] as const) if (typeof next[k] === 'string') next[k] = await inOwnWords(ctx.agencyId, next[k]); }
+      // Which roles assign, complete and cancel is the agency's choice (TASK-241). What the product does by itself is not asked, and taking a task for yourself is not assigning it.
+      if (!ctx.system && ctx.userId !== 'system-automation') {
+        const given = typeof next.assignee_id === 'string' && next.assignee_id && next.assignee_id !== ctx.userId && next.assignee_id !== existing?.assignee_id && !next.source_key;
+        if (given && !ctx.can('task.assign')) throw forbidden('Your role does not assign tasks to other people.');
+        if (next.status === 'done' && existing?.status !== 'done' && !ctx.can('task.complete')) throw forbidden('Your role does not complete tasks.');
+        if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !ctx.can('task.cancel')) throw forbidden('Your role does not cancel tasks.');
+      }
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
       // A task on an authorization or a claim is about that record's member, with the same privacy.

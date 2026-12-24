@@ -128,6 +128,8 @@ export interface HookContext {
   userName: string;
   /** True when a system process (an import, a migration, the case engine) saves, not a person's screen. */
   system?: boolean;
+  /** Whether the person saving has a named permission. */
+  can: (permission: string) => boolean;
   /** Run SQL inside the same transaction as the save. */
   query: <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 }
