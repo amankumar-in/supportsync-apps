@@ -9,7 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { conflict, fieldError, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { recordSetupChange } from '../../platform/setup-history.js';
+import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { clean } from './links.js';
@@ -18,6 +18,7 @@ registerDdl(
   `create table if not exists send_problem (agency_id uuid not null references agency(id) on delete cascade, source text not null, ref text not null, owner_id text not null, found_at timestamptz not null, settled_at timestamptz, settled_by_name text, note text, primary key (agency_id, source, ref))`,
   `create index if not exists send_problem_open on send_problem (agency_id) where settled_at is null`,
 );
+registerSetupItem({ kind: 'integration', label: 'Integrations', permission: 'setup.integrations' });
 registerNotificationEvent({ key: 'integration.failed', group: 'Administration', label: 'A send that failed is mine to handle', defaults: { email: 'daily' } });
 const DAYS = 30;
 interface Failing { source: string; ref: string; at: Date; what: string; why: string | null; person: string | null; link: string | null }

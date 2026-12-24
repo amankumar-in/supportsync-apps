@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep every change of the SupportSync database
+After=docker.service
+Requires=docker.service
+[Service]
+ExecStart=/opt/supportsync/backup/journal.sh
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target

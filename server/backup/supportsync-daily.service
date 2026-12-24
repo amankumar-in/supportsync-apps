@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily full copy of the SupportSync database and files
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/opt/supportsync/backup/daily.sh
