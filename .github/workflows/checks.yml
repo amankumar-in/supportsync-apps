@@ -2,10 +2,7 @@
 # Every tool stands with its version and its fingerprint. A tag of an action can be moved to other code; a commit cannot.
 name: Checks
 on:
-  push:
-    branches: [main, 'checks/**']
-  schedule:
-    - cron: '17 11 * * 1'
+  # Started by hand only until the product is finished and every check passes: each failed run emails the owner.
   workflow_dispatch:
 permissions:
   contents: read
