@@ -1,4 +1,5 @@
 // How much outreach a plan wants before a case may be called "unable to reach". The numbers are the plan's rules (rule-catalog.ts); meeting them only lets a person propose it (PROG-055, PROG-148, PROG-242).
+import { addDays } from '../../lib/agency-date.js';
 import type { HookContext } from '../../platform/types.js';
 import { ruleNumber, rulesOn } from './rules.js';
 
@@ -23,6 +24,12 @@ export async function outreachRule(q: Q, agencyId: string, episode: Record<strin
 export const attemptCountsSql = (o: string): string => `${o}.deleted_at is null and coalesce(${o}.method, '') <> 'mass' and coalesce(${o}.not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt cx where cx.corrects_id = ${o}.id and cx.deleted_at is null)`;
 export interface Made { n: number; in_person: number; methods: number }
 export const outreachMet = (rule: Outreach | null, made: Made): boolean | null => (rule ? made.n >= rule.attempts && made.in_person >= rule.in_person && (rule.methods === null || made.methods >= rule.methods) : null);
+/** The outreach period the plan gives and the day it ends, from the first attempt or, before one, from the day the referral came in (PROG-055). */
+export async function outreachPeriod(q: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<{ days: number; ends: string; confirmed: boolean } | null> {
+  const from = episode.outreach_started_on ?? episode.referral_date ?? episode.created_at; if (!episode.program_id || !from) return null;
+  const rule = (await rulesOn(q, agencyId, String(episode.program_id), episode.payer_id ? String(episode.payer_id) : null, on)).find((r) => r.key === 'outreach_days'); const days = ruleNumber(rule ?? null); if (!rule || days === null) return null;
+  return { days, ends: addDays((from instanceof Date ? from.toISOString() : String(from)).slice(0, 10), days), confirmed: rule.confirmed };
+}
 /** What was tried on a case. Three calls are one method. */
 export async function outreachMade(q: Q, agencyId: string, episodeId: string): Promise<Made> {
   const [m] = await q<Made>(`select count(*)::int as n, count(*) filter (where method = any($3::text[]))::int as in_person, count(distinct case when method = 'street' then 'in_person' else method end)::int as methods from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')}`, [agencyId, episodeId, IN_PERSON_METHODS]); return m ?? { n: 0, in_person: 0, methods: 0 };

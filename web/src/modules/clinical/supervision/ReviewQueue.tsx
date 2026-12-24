@@ -1,17 +1,21 @@
-// The review queue: co-signatures, care plan approvals and assessments to review, with keyboard-friendly approve and return.
+// The review queue: co-signatures, care plan approvals and assessments to review, with keyboard-friendly approve and return. A review opens with what
+// changed since the last one and the agency's checklist. Precedent: a pull request on GitHub, where the reviewer sees the changes since their last look.
 import { quoted } from '../../../lib/quote';
-import { CheckOutlined, ExportOutlined, RollbackOutlined, SwapOutlined } from '@ant-design/icons';
-import { App, Button, Card, Empty, Grid, Modal, Segmented, Select, Tag, Timeline, Typography } from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Checkbox, Grid, Modal, Segmented, Select, Skeleton, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { UserInput } from '../../../platform/FieldInput';
+import { Facts, Fold, MoreActions, Nothing, Notice, Section, Status } from '../../../ui/Page';
+import { act } from '../../cards/data';
+import '../../../styles/supervision.css';
 import { cPost, errorText, useClinical, useRefreshClinical, type ResponseView } from '../api';
 import { FormRenderer, ScoreDisplay } from '../FormRenderer';
 import type { FormDefinition } from '../forms-eval';
-import { Blank, Facts, Loadable, LoadError, MemberLink, PickTag, useAsk, usePickLabel } from '../shared';
+import { Blank, Facts as PaperFacts, Loadable, LoadError, MemberLink, PickTag, useAsk, usePickLabel } from '../shared';
 
 export interface ReviewItem {
   id: string; number: string; type: string; object: string; record_id: string; summary: string | null; status: string; round: number | null; requested_at: string; requested_by: string;
@@ -24,7 +28,7 @@ type Scope = 'mine' | 'all' | 'sent';
 
 const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case#authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
-const waitingTone = (days: number | null) => (days === null ? undefined : days >= 7 ? 'red' : days >= 3 ? 'gold' : undefined);
+const waitingTone = (days: number) => (days >= 7 ? 'bad' as const : days >= 3 ? 'warn' as const : 'none' as const);
 const HISTORY_WORDS: Record<string, string> = { sent: 'Submitted', requested: 'Submitted', submitted: 'Submitted', resubmitted: 'Resubmitted', approved: 'Approved', returned: 'Returned', reassigned: 'Reassigned', cancelled: 'Canceled' };
 
 // ----- What is being reviewed -----
@@ -36,7 +40,7 @@ function NotePreview({ id }: { id: string }) {
     <Loadable query={query}>
       {({ note, template, warnings }) => (
         <div className="cl-stack">
-          <Facts columns={3} items={[
+          <PaperFacts columns={3} items={[
             { label: 'Note', value: `${String(note.number ?? '')} ${label('note_type', note.type)}` },
             { label: 'Date of service', value: formatDate(note.service_date) },
             { label: 'Time', value: note.start_time ? `${formatTime(String(note.start_time).slice(0, 5))}${note.end_time ? ` to ${formatTime(String(note.end_time).slice(0, 5))}` : ''}${note.duration_minutes ? ` (${String(note.duration_minutes)} min)` : ''}` : null },
@@ -49,16 +53,16 @@ function NotePreview({ id }: { id: string }) {
             note.participants ? { label: 'Participants', value: String(note.participants) } : null,
             note.billable !== null ? { label: 'Billing', value: note.billable ? `Billable${note.service_code ? ` · ${String(note.service_code)}` : ''}${note.units ? ` · ${String(note.units)} units` : ''}` : 'Not billable' } : null,
           ]} />
-          {note.late_entry === true && <Tag color="gold" variant="outlined" className="cls-inline-tag">Late entry · {formatDateTime(note.entered_at)}{note.late_entry_reason ? ` · ${String(note.late_entry_reason)}` : ''}</Tag>}
-          {note.sensitive === true && <Tag color="purple" variant="outlined" className="cls-inline-tag">Restricted note</Tag>}
+          {note.late_entry === true && <p className="sv-said">Late entry, written {formatDateTime(note.entered_at)}{note.late_entry_reason ? `: ${String(note.late_entry_reason)}` : ''}</p>}
+          {note.sensitive === true && <p className="sv-said">Restricted note</p>}
           {note.cosign_reason ? <Typography.Text type="secondary">Co-signature reason: {String(note.cosign_reason)}</Typography.Text> : null}
           {warnings.length > 0 && <ul className="cls-warnings">{warnings.map((w, i) => <li key={i}>{typeof w === 'string' ? w : w.message}</li>)}</ul>}
-          {note.shared_section ? <section><Typography.Title level={5} className="cls-sub">Shared group section</Typography.Title><p className="cl-pre">{String(note.shared_section)}</p></section> : null}
+          {note.shared_section ? <section><h3>Shared group section</h3><p className="sv-pre">{String(note.shared_section)}</p></section> : null}
           {template && note.content
             ? <FormRenderer def={template.definition} answers={(note.content ?? {}) as Record<string, unknown>} readOnly idPrefix={`rq-${id}`} />
-            : <section><Typography.Title level={5} className="cls-sub">Narrative</Typography.Title><p className="cl-pre">{String(note.narrative ?? '') || 'No text'}</p></section>}
-          {!template && note.member_response ? <section><Typography.Title level={5} className="cls-sub">Member response</Typography.Title><p className="cl-pre">{String(note.member_response)}</p></section> : null}
-          {!template && note.plan ? <section><Typography.Title level={5} className="cls-sub">Plan</Typography.Title><p className="cl-pre">{String(note.plan)}</p></section> : null}
+            : <section><h3>Narrative</h3><p className="sv-pre">{String(note.narrative ?? '') || 'No text'}</p></section>}
+          {!template && note.member_response ? <section><h3>Member response</h3><p className="sv-pre">{String(note.member_response)}</p></section> : null}
+          {!template && note.plan ? <section><h3>Plan</h3><p className="sv-pre">{String(note.plan)}</p></section> : null}
         </div>
       )}
     </Loadable>
@@ -73,7 +77,7 @@ function PlanPreview({ id }: { id: string }) {
     <Loadable query={query}>
       {({ plan, goals, team, problems, domainCoverage }) => (
         <div className="cl-stack">
-          <Facts columns={3} items={[
+          <PaperFacts columns={3} items={[
             { label: 'Care plan', value: `${String(plan.number ?? '')} v${String(plan.version ?? 1)}` },
             { label: 'Plan start', value: formatDate(plan.start_date) },
             { label: 'Author', value: plan._labels?.author_id },
@@ -87,12 +91,12 @@ function PlanPreview({ id }: { id: string }) {
           {problems.length > 0 && <ul className="cls-warnings">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
           {domainCoverage.some((d) => d.state === 'missing') && <Typography.Text type="secondary">Domains without a goal or “no need”: {domainCoverage.filter((d) => d.state === 'missing').map((d) => d.label).join(', ')}</Typography.Text>}
           <section>
-            <Typography.Title level={5} className="cls-sub">Goals</Typography.Title>
+            <h3>Goals</h3>
             {goals.length === 0 ? <Blank>No goals</Blank> : (
-              <ol className="cls-goals">
+              <ol className="sv-goals">
                 {goals.map((g) => (
                   <li key={g.id}>
-                    <div><Typography.Text strong>{String(g.goal ?? '')}</Typography.Text> <Tag variant="outlined">{label('care_domain', g.domain)}</Tag>{g.target_date ? <Typography.Text type="secondary"> by {formatDate(g.target_date)}</Typography.Text> : null}</div>
+                    <div><b>{String(g.goal ?? '')}</b> <span>({label('care_domain', g.domain)})</span>{g.target_date ? <Typography.Text type="secondary"> by {formatDate(g.target_date)}</Typography.Text> : null}</div>
                     {g.member_words ? <div className="cl-muted">Member’s words: {quoted(g.member_words)}</div> : null}
                     {(g.interventions ?? []).length > 0 && <ul>{g.interventions.map((i) => <li key={i.id}>{String(i.description ?? '')}{i.frequency ? ` · ${String(i.frequency)}` : ''}{i.due_date ? ` · due ${formatDate(i.due_date)}` : ''}</li>)}</ul>}
                   </li>
@@ -114,8 +118,8 @@ function ResponsePreview({ id }: { id: string }) {
         const scoreKey = Object.keys(evaluation?.scores ?? {})[0];
         return (
           <div className="cl-stack">
-            {watermark && <Tag color="red" variant="outlined" className="cls-inline-tag">{watermark}</Tag>}
-            <Facts columns={3} items={[
+            {watermark && <Status tone="bad">{watermark}</Status>}
+            <PaperFacts columns={3} items={[
               { label: 'Form', value: `${response.number} ${response.form_name}` },
               { label: 'Date administered', value: formatDate(response.administered_on) },
               { label: 'Status', value: <PickTag list="form_response_status" value={response.status} /> },
@@ -134,55 +138,52 @@ function ResponsePreview({ id }: { id: string }) {
   );
 }
 
+interface ChangeLine { field: string; label: string; from: string | null; to: string | null; inside?: string[] }
+interface CheckItem { label: string; done: boolean; ask?: boolean; by?: string | null; at?: string | null }
+interface Review { checklist: CheckItem[]; changes: { at: string; by: string | null; decision: string; comment: string | null; lines: ChangeLine[] } | null; facts: ChangeLine[] }
+
+const Changed = ({ lines }: { lines: ChangeLine[] }) => (
+  <dl className="sv-changes">{lines.map((l, i) => <div key={`${l.field}-${i}`}><dt>{l.label}</dt><dd>{l.inside ? l.inside.join('\n') : <>{l.from && <del>{l.from}</del>}{l.from && l.to && ' '}{l.to ? <ins>{l.to}</ins> : 'Removed'}</>}</dd></div>)}</dl>
+);
+
 function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { item: ReviewItem; canDecide: boolean; onApprove: () => void; onReturn: () => void; onReassign: () => void; busy: boolean }) {
-  const { meta } = useMeta();
-  const own = item.requested_by === meta.user.id;
-  const pending = item.status === 'pending';
+  const { meta } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const label = usePickLabel();
+  const own = item.requested_by === meta.user.id; const pending = item.status === 'pending'; const key = ['clinical', 'review', item.id, item.round];
+  const review = useQuery({ queryKey: key, queryFn: () => act<Review>('show_review', { id: item.id }) });
+  const checks = review.data?.checklist ?? []; const left = checks.filter((c) => c.ask && !c.done).length; const changes = review.data?.changes;
+  const tick = async (line: number, done: boolean) => { try { const r = await act<{ checklist: CheckItem[] }>('tick_review_item', { id: item.id, line, done }); client.setQueryData(key, (was: Review | undefined) => was && { ...was, checklist: r.checklist }); } catch (e) { void message.error(errorText(e)); } };
+  const open = recordPath(item.object, item.record_id, item);
   return (
-    <Card
-      className="cl-card cls-detail" size="small"
-      title={<span className="cls-detail-title"><PickTag list="review_item_type" value={item.type} /> <span>{item.summary || item.number}</span></span>}
-      extra={<Link to={recordPath(item.object, item.record_id, item)}><Button size="small" icon={<ExportOutlined />}>Open</Button></Link>}
-    >
-      <div className="cl-stack">
-        <Facts columns={4} items={[
-          { label: 'Member', value: item.member_id ? <MemberLink id={item.member_id} name={memberName(item)} /> : null },
-          { label: 'Submitted by', value: item.requested_by_name },
-          { label: 'Submitted', value: formatDateTime(item.requested_at) },
-          { label: 'Reviewer', value: item.reviewer_name ?? 'Unassigned' },
-          item.round && item.round > 1 ? { label: 'Round', value: `${item.round}` } : null,
-          item.due_date ? { label: 'Due', value: formatDate(item.due_date) } : null,
-          !pending ? { label: 'Decision', value: <PickTag list="review_item_status" value={item.status} /> } : null,
-          !pending && item.comment ? { label: 'Reviewer comment', value: item.comment } : null,
-        ]} />
-        {pending && canDecide && (
-          <div className="cls-decide">
-            {own
-              ? <Typography.Text type="secondary">You submitted this item. Another reviewer must decide.</Typography.Text>
-              : <>
-                <Button type="primary" icon={<CheckOutlined />} loading={busy} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button>
-                <Button icon={<RollbackOutlined />} disabled={busy} onClick={onReturn}>Return</Button>
-              </>}
-            <Button type="text" icon={<SwapOutlined />} disabled={busy} onClick={onReassign}>Reassign</Button>
-          </div>
-        )}
-        <div className="cls-preview">
-          {item.object === 'note' ? <NotePreview id={item.record_id} />
-            : item.object === 'care_plan' ? <PlanPreview id={item.record_id} />
-              : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
-                : item.object === 'plan_form' ? <Typography.Text type="secondary">Plan form. Select Open to review it.</Typography.Text>
-                  : item.object === 'case_closing' ? <Typography.Text type="secondary">Case closure. Select Open to review it.</Typography.Text>
-                    : item.object === 'authorization' ? <Typography.Text type="secondary">Authorization renewal packet. Select Open to review it.</Typography.Text>
-                      : <Typography.Text type="secondary">Select Open to review this item.</Typography.Text>}
+    <article className="sv-item">
+      <header className="sv-head">
+        <div><h2>{item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
+          <p>{label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={memberName(item)} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
+        <div className="sv-do">
+          <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
+          {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
         </div>
-        {(item.history ?? []).length > 0 && (
-          <section>
-            <Typography.Title level={5} className="cls-sub">Review history</Typography.Title>
-            <Timeline className="cls-history" items={(item.history ?? []).map((h) => ({ content: <span>{HISTORY_WORDS[h.action ?? h.decision ?? ''] ?? h.action ?? 'Updated'}{h.by_name ? ` · ${h.by_name}` : ''}{h.at ? ` · ${formatDateTime(h.at)}` : ''}{h.comment ? <span className="cls-history-comment">“{h.comment}”</span> : null}</span> }))} />
-          </section>
-        )}
-      </div>
-    </Card>
+      </header>
+      <Notice of={[
+        review.error && { tone: 'bad', title: 'The checklist and the changes could not be loaded', action: <Button size="small" onClick={() => void review.refetch()}>Try again</Button> },
+        pending && canDecide && own && { tone: 'info', title: 'You sent this. Somebody else decides.' },
+        pending && canDecide && !own && left > 0 && { tone: 'info', title: `Tick the checklist before you ${item.type === 'cosign' ? 'co-sign' : 'approve'}` },
+        !pending && item.comment && { tone: 'info', title: `Comment of the reviewer: ${item.comment}` },
+      ]} />
+      {changes && <Section title={changes.decision === 'returned' ? 'Changed since it was returned' : 'Changed since the approved version'} count={changes.lines.length}>
+        {changes.at && <p className="sv-said">{changes.decision === 'returned' ? 'Returned' : 'Approved'}{changes.by ? ` by ${changes.by}` : ''} on {formatDateTime(changes.at)}{changes.comment ? <>: {quoted(changes.comment)}</> : '.'}</p>}
+        {changes.lines.length ? <Changed lines={changes.lines} /> : <p className="sv-said">Nothing changed.</p>}
+      </Section>}
+      {checks.length > 0 && <Section title="Checklist">
+        <ul className="sv-checks">{checks.map((c, i) => <li key={i}>{c.ask ? <Checkbox checked={c.done} disabled={!pending || !canDecide || own} onChange={(e) => void tick(i, e.target.checked)}>{c.label}</Checkbox> : c.label}{c.ask && c.done && c.by && <small>{c.by}, {formatDateTime(c.at)}</small>}</li>)}</ul>
+      </Section>}
+      <Section title={item.object === 'note' ? 'Note' : item.object === 'care_plan' ? 'Care plan' : item.object === 'form_response' ? 'Form' : 'Record'}>
+        {item.object === 'note' ? <NotePreview id={item.record_id} /> : item.object === 'care_plan' ? <PlanPreview id={item.record_id} /> : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
+          : review.isLoading ? <Skeleton active /> : <><Facts items={(review.data?.facts ?? []).map((f) => [f.label, <span key="v" className="sv-pre">{f.to}</span>])} /><Link to={open}>Open record</Link></>}
+      </Section>
+      {(item.history ?? []).length > 0 && <Fold title="History" summary={`${(item.history ?? []).length} entries`}>
+        <ul className="sv-past">{(item.history ?? []).map((h, i) => <li key={i}><b>{HISTORY_WORDS[h.action ?? h.decision ?? ''] ?? 'Updated'}</b>{h.by_name ? ` by ${h.by_name}` : ''}{h.at ? `, ${formatDateTime(h.at)}` : ''}{h.comment && <span>{quoted(h.comment)}</span>}</li>)}</ul>
+      </Fold>}
+    </article>
   );
 }
 
@@ -191,7 +192,7 @@ export function ReviewQueue() {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const screens = Grid.useBreakpoint();
-  const ask = useAsk();
+  const ask = useAsk(); const pickLabel = usePickLabel();
   const refresh = useRefreshClinical();
   const supervisor = can('notes.cosign');
   const [scope, setScope] = useState<Scope>(supervisor ? 'mine' : 'sent');
@@ -263,48 +264,42 @@ export function ReviewQueue() {
 
   const counts = query.data?.counts ?? {};
   const list = (
-    <div className="cls-queue-list" role="listbox" aria-label="Review items" tabIndex={0}>
+    <div className="sv-list" role="listbox" aria-label="Review items" tabIndex={0}>
       {items.map((item) => (
-        <button
-          key={item.id} id={`cls-item-${item.id}`} type="button" role="option" aria-selected={selected?.id === item.id}
-          className={`cls-item${selected?.id === item.id ? ' cls-item-selected' : ''}`} onClick={() => setSelectedId(item.id)}
-        >
-          <span className="cls-item-top"><PickTag list="review_item_type" value={item.type} />{item.round && item.round > 1 ? <Tag variant="outlined">Round {item.round}</Tag> : null}
-            {item.days_waiting !== null && <Tag color={waitingTone(item.days_waiting)} variant="outlined" className="cls-item-age">{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'} pending`}</Tag>}
-            {item.status !== 'pending' && <PickTag list="review_item_status" value={item.status} />}
-          </span>
-          <span className="cls-item-summary">{item.summary || item.number}</span>
-          <span className="cls-item-meta">{memberName(item) || 'No member'} · {item.requested_by_name ?? 'Unknown'} · {formatDate(item.requested_at)}{scope !== 'mine' && item.reviewer_name ? ` · Reviewer: ${item.reviewer_name}` : ''}</span>
+        <button key={item.id} id={`cls-item-${item.id}`} type="button" role="option" aria-selected={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>
+          <span><b>{item.summary || item.number}</b>{item.days_waiting !== null ? <Status tone={waitingTone(item.days_waiting)}>{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'}`}</Status> : <PickTag list="review_item_status" value={item.status} />}</span>
+          <small>{[pickLabel('review_item_type', item.type), memberName(item)].filter(Boolean).join(', ')}</small>
+          <small>{item.requested_by_name ?? 'Unknown'}, {formatDate(item.requested_at)}{(item.round ?? 1) > 1 ? ', sent again' : ''}{scope !== 'mine' && item.reviewer_name ? `. Reviewer: ${item.reviewer_name}` : ''}</small>
         </button>
       ))}
     </div>
   );
 
   return (
-    <div className="cls-queue">
-      <div className="cl-toolbar">
+    <div>
+      <div className="sv-bar">
         <Segmented<Scope>
           value={scope} onChange={(v) => { setScope(v); setSelectedId(null); }} aria-label="Scope"
           options={[...(supervisor ? [{ value: 'mine' as const, label: 'Assigned to me' }, { value: 'all' as const, label: 'All' }] : []), { value: 'sent' as const, label: 'Submitted by me' }]}
         />
-        <Select aria-label="Review type" className="cls-filter-wide" allowClear placeholder={status === 'pending' && query.data ? `Review type (${query.data.total})` : 'Review type'} value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
-        <Select aria-label="Status" className="cls-filter" value={status} onChange={(v) => { setStatus(v); setSelectedId(null); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned' }]} />
+        <Select aria-label="Review type" allowClear placeholder={status === 'pending' && query.data ? `Review type (${query.data.total})` : 'Review type'} value={type} onChange={(v) => { setType(v); setSelectedId(null); }} options={typeOptions.map((o) => ({ ...o, label: status === 'pending' && counts[o.value] ? `${o.label} (${counts[o.value]})` : o.label }))} />
+        <Select aria-label="Status" value={status} onChange={(v) => { setStatus(v); setSelectedId(null); }} options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'returned', label: 'Returned' }]} />
         {supervisor && wide && status === 'pending' && (
-          <span className="cls-legend" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return <kbd className="ss-kbd">Enter</kbd> open</span>
+          <span className="sv-keys" aria-label="Keyboard shortcuts"><kbd className="ss-kbd">J</kbd><kbd className="ss-kbd">K</kbd> move <kbd className="ss-kbd">A</kbd> approve <kbd className="ss-kbd">R</kbd> return <kbd className="ss-kbd">Enter</kbd> open</span>
         )}
       </div>
       {query.error && !query.data ? <LoadError error={query.error} onRetry={() => void query.refetch()} />
-        : query.isLoading ? <Card loading className="cl-card" />
-          : items.length === 0 ? <Card className="cl-card"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No review items" /></Card>
+        : query.isLoading ? <Skeleton active />
+          : items.length === 0 ? <Nothing title={status === 'pending' ? 'Nothing waits for review' : 'No review items'} />
             : wide ? (
-              <div className="cls-split">
+              <div className="sv-split">
                 {list}
-                <div className="cls-split-detail">{selected && <Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} />}</div>
+                <div>{selected && <Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} />}</div>
               </div>
             ) : (
               <div className="cl-stack">
                 {selected
-                  ? <><Button className="cls-back" onClick={() => setSelectedId(null)}>Back to list ({items.length})</Button><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></>
+                  ? <><Button onClick={() => setSelectedId(null)}>Back to list ({items.length})</Button><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></>
                   : list}
               </div>
             )}
@@ -314,7 +309,7 @@ export function ReviewQueue() {
         <div className="cl-ask">
           <Typography.Text type="secondary">{reassign?.item.summary}</Typography.Text>
           <label className="cl-ask-label" htmlFor="cls-reassign">New reviewer</label>
-          <UserInput id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />
+          <UserInput reviewers id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />
         </div>
       </Modal>
     </div>

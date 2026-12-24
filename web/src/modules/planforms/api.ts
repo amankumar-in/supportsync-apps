@@ -37,6 +37,7 @@ export interface FormOption {
 }
 export interface Options {
   plan: string | null; accepted: boolean; acceptanceNote: string | null; retrieved: string | null; payer: { id: string; name: string } | null; member: { id: string; name: string } | null;
+  /** Kinds of which none, or more than one, of the plan's forms fits. */ choices: Array<{ kind: string; state: 'none' | 'several'; title: string; why: string | null; forms: string[] }>;
   referralId: string | null; episodeId: string | null; identity: { ok: boolean; why: string; fix?: Fix }; age: number | null; canEdit: boolean; forms: FormOption[];
   hand: { blanks: Array<{ id: string; title: string; kind: string; kind_label: string; edition: string }>; forms: Array<VersionRow & { kind: string; answer: string | null; answerBy: string | null }> } | null;
 }
@@ -45,7 +46,7 @@ export interface Subject { memberId?: string | null; referralId?: string | null;
 const qs = (values: Record<string, string | null | undefined>) => Object.entries(values).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
 
 export const getOptions = (subject: Subject, kind?: string) => api<Options>(`/api/plan-forms/options?${qs({ ...subject, kind })}`);
-export const startForm = (subject: Subject, formId: string) => api<{ id: string; created: boolean }>('/api/plan-forms', { json: { ...subject, formId } });
+export const startForm = (subject: Subject, formId: string, reason?: string) => api<{ id: string; created: boolean }>('/api/plan-forms', { json: { ...subject, formId, reason } });
 export const getForm = (id: string) => api<PlanFormView>(`/api/plan-forms/${id}`);
 export const saveEntries = (id: string, body: { text?: Record<string, string>; checks?: Record<string, string> }) => api<PlanFormView>(`/api/plan-forms/${id}/entries`, { method: 'PUT', json: body });
 export const getStatement = () => api<{ statement: string }>('/api/plan-forms/statement');

@@ -184,7 +184,7 @@ export async function dropPlanned(ctx: Ctx, id: string): Promise<void> {
   await logEvent(ctx, null, 'profile_planned', `Removed the planned change: ${gone[0]!.reason}`, { profileId: id });
 }
 
-export interface Confirmation { confirmationRef: string; confirmedOn?: string | null; /** The plan's letter, email or template, filed with the setup. */ documentId?: string | null; /** Or the document it stands in, with its date or page. */ cites?: string | null; /** The plan's word on each proposed column. */ columns?: Partial<Record<FileKind, Record<string, 'agreed' | 'left_out'>>>; /** The plan also confirmed the dates. */ timing?: boolean }
+export interface Confirmation { confirmationRef: string; /** How the plan delivers and takes files: part of what it confirms (PROG-044). */ deliveryRoute?: string | null; confirmedOn?: string | null; /** The plan's letter, email or template, filed with the setup. */ documentId?: string | null; /** Or the document it stands in, with its date or page. */ cites?: string | null; /** The plan's word on each proposed column. */ columns?: Partial<Record<FileKind, Record<string, 'agreed' | 'left_out'>>>; /** The plan also confirmed the dates. */ timing?: boolean }
 export async function confirmProfile(ctx: Ctx, id: string, input: Confirmation): Promise<RecordRow> {
   await applyDue(ctx); const record = await getRecord(ctx, 'exchange_profile', id, { system: true });
   if (record.is_reference) throw badRequest('The DHCS statewide layout is a reference and is not confirmed by a plan.'); if (record.status === 'fictional') throw badRequest('The sample plan is made up, so no plan can confirm it.');
@@ -198,7 +198,7 @@ export async function confirmProfile(ctx: Ctx, id: string, input: Confirmation):
     if (input.timing) for (const c of spec.cadences ?? []) c.confirmed = true;
   }
   const problems = checkProfile({ status: 'confirmed', confirmationRef: ref, files, editions: Object.fromEntries(FILE_KINDS.map((k) => [k, editionToday(ctx, k)])) }); if (problems.length) throw badRequest(problems[0]!);
-  const saved = await saveVersion(ctx, record, { files, status: 'confirmed', confirmation_ref: ref, confirmation_cites: cites, confirmation_document_id: input.documentId ?? null, confirmed_on: input.confirmedOn ?? today, confirmed_by: ctx.user.id }, { reason: `Confirmed by the plan: ${ref}` });
+  const saved = await saveVersion(ctx, record, { files, status: 'confirmed', ...(input.deliveryRoute ? { delivery_route: input.deliveryRoute } : {}), confirmation_ref: ref, confirmation_cites: cites, confirmation_document_id: input.documentId ?? null, confirmed_on: input.confirmedOn ?? today, confirmed_by: ctx.user.id }, { reason: `Confirmed by the plan: ${ref}` });
   await logEvent(ctx, null, 'profile_confirmed', `Recorded that the plan confirmed the file setup "${String(saved.name)}": ${ref}${cites ? ` (${cites})` : ''}`, { profileId: id, version: saved.version });
   return saved;
 }

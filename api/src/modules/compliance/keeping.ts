@@ -21,7 +21,7 @@ interface Line { record_class: RecordClass; record_kind: string; includes: strin
 /** What an agency starts from. Nothing counts as confirmed until the agency approves the line. */
 export const STARTER_RETENTION: Line[] = [
   // W&I 14124.1: 10 years from the final date of the contract period, the completion of any audit or the date of service, whichever is latest. 42 CFR 438.3(u): grievance and appeal records, at least 10 years.
-  { record_class: 'member_service', record_kind: 'Member service records', includes: 'Chart, signed copies, authorizations, grievances and appeals', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', minor_age: 19, minor_rule: 'Health and Safety Code 123145(a): one year past age 18', requirement_source: 'Welfare and Institutions Code 14124.1; 42 CFR 438.3(h) and (u)' },
+  { record_class: 'member_service', record_kind: 'Member service records', includes: 'Chart, messages with the member, signed copies, authorizations, grievances and appeals', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', minor_age: 19, minor_rule: 'Health and Safety Code 123145(a): one year past age 18', requirement_source: 'Welfare and Institutions Code 14124.1; 42 CFR 438.3(h) and (u)' },
   // The same ten years, on a line of its own, because contracts often set another period or start for billing. Its history in the audit trail counts with it.
   { record_class: 'billing', record_kind: 'Billing records', includes: 'Charges, claims and their files, payments, ledger, month-end packets, contracts and setup changes, with their history', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', requirement_source: 'Welfare and Institutions Code 14124.1 and 42 CFR 438.3(u)' },
   { record_class: 'audit_disclosure', record_kind: 'Audit trail and disclosure log', includes: 'Audit events, disclosures, refused tries', keep_for: 6, keep_unit: 'years', counted_from: 'Date of the entry', requirement_source: '45 CFR 164.316(b)(2)(i) and 164.528(a)' },
@@ -43,7 +43,7 @@ export async function ensureRetention(agencyId?: string): Promise<void> {
   }
 }
 
-const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', legacy_claim: 'billing', legacy_open_item: 'billing', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
+const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', disclosure_refusal: 'audit_disclosure', grievance: 'member_service', legacy_claim: 'billing', legacy_open_item: 'billing', ...Object.fromEntries(['policy', 'incident_report', 'privacy_incident', 'records_request', 'access_review', 'corrective_action', 'corrective_plan', 'chart_audit', 'chart_checklist', 'compliance_duty', 'legal_hold', 'retention_rule', 'plan_requirement'].map((k) => [k, 'compliance'])) } as Record<string, RecordClass>;
 /** The line of the schedule a type of record falls under. The agency's own files and setup fall under none. */
 export function classOf(object: string): RecordClass | null {
   const def = getObject(object); if (!def) return null;

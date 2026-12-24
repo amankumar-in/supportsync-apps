@@ -50,7 +50,7 @@ async function removeUnreportedAwareness(agencyId?: string): Promise<void> {
         and not exists (select 1 from audit_log l where l.agency_id = r.agency_id and l.object = 'referral' and l.record_id = r.id::text and l.action = 'update' and l.changes ? 'member_aware')`, agencyId ? [agencyId] : []);
 }
 
-const milestones = async (agencyId?: string) => { const { askAtAge21, reviewPostHospitalStays } = await import('../programs/milestones.js'); await askAtAge21(agencyId); await reviewPostHospitalStays(agencyId); await (await import('../programs/transfers.js')).runDueTransfers(); };
+const milestones = async (agencyId?: string) => { const { askAfterOutreach, askAtAge21, reviewPostHospitalStays } = await import('../programs/milestones.js'); await askAtAge21(agencyId); await askAfterOutreach(agencyId); await reviewPostHospitalStays(agencyId); await (await import('../programs/overlap-review.js')).askForOverlapReview(agencyId); await (await import('../programs/transfers.js')).runDueTransfers(); };
 
 export async function keepRecordsInStep(agencyId?: string): Promise<void> {
   for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, milestones, followUpUnusedInvites, remindEndingGrants })) {

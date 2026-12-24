@@ -12,6 +12,7 @@ import { Icon } from '../../ui/Icon';
 import { Facts, Lead, Section } from '../../ui/Page';
 import { act } from '../cards/data';
 import { CallNumber } from './CallNumber';
+import { LineCall, LineCalls } from './LineCall';
 import { Ask, needed, neededText } from './Ask';
 import { clock, isConsentStop, type Here, type Person, type Recs, type VisitView } from './api';
 import { canRecord, openMicrophone, sayAloud, useSound } from './sound';
@@ -41,7 +42,7 @@ export function StartSession({ v, set, onClose, onConsent }: Pick<Tools, 'v' | '
   return (
     <Ask title={v.place === 'phone' ? 'Start phone visit' : 'Start session'} ok={v.place === 'phone' ? 'Start phone visit' : 'Start session'} wide start={{ people: expected(v) }} onClose={onClose}
       onOk={async (x: { people?: Person[] }) => { try { set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people })); } catch (e) { if (isConsentStop(e)) { window.setTimeout(() => onConsent(async () => set(await act<VisitView>('start_session', { visit_id: v.id, people: x.people, ask_consent: true }))), 0); return; } throw e; } }}>
-      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>Use your own phone. Agency phone line: Not connected.</p></>}
+      {v.place === 'phone' && <><p>Call <CallNumber v={v} /></p><p>{v.line && v.line.mode !== 'off' ? 'Use Call member to call from the agency line, or your own phone.' : 'Use your own phone. Agency phone line: Not connected.'}</p></>}
       <Form.Item label="Participants" required><PeopleFields /></Form.Item>
     </Ask>
   );
@@ -90,7 +91,8 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
   const end = async () => { const next = await run(() => act<VisitView>('end_session', { visit_id: v.id })); if (next) { set(next); onEnded(); } };
   return (
     <>
-      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={`${v.place === 'phone' ? 'Phone visit' : 'Session'} running for ${clock(minutes)}`} actions={v.can.host && <>{v.place === 'phone' && <LineCall v={v} set={set} />}<Button type="primary" loading={busy} onClick={() => void end()}>{v.place === 'phone' ? 'End phone visit' : 'End session'}</Button></>}>Started {formatClock(v.startedAt)}{people.length ? ` with ${people.map((p) => p.name).join(', ')}` : ''}{v.place === 'phone' && <><br /><CallNumber v={v} /></>}</Lead>
+      {v.place === 'phone' && <LineCalls v={v} />}
       {checks}
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (

@@ -128,6 +128,8 @@ export interface HookContext {
   userName: string;
   /** True when a system process (an import, a migration, the case engine) saves, not a person's screen. */
   system?: boolean;
+  /** Whether the person saving has a named permission. */
+  can: (permission: string) => boolean;
   /** Run SQL inside the same transaction as the save. */
   query: <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 }
@@ -218,8 +220,12 @@ export interface PicklistOption {
   label: string;
   color?: string;
   active?: boolean;
+  /** A program added in the console after the agency made the list its own: it joins the end of that list. */
+  added?: boolean;
   /** A value the agency added to a billing list: the built-in value that rules and reports treat it as. */
   counts_as?: string;
+  /** A small picture shown with the value (task types). */
+  icon?: string;
   /** For stage lists: this value ends the process (won/lost/closed). */
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */

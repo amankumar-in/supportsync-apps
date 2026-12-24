@@ -593,7 +593,8 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
     if (result.action === 'unchanged') result.action = 'updated';
     return result;
   }
-  const windowDays = Number(a.payer.ack_window_days ?? 0);
+  // A due date needs the plan's own document. Without it the referral arrives with none, and the plan's setup page says what is missing (PROG-011).
+  const windowDays = isFictionalOnly(a.ctx.agency) || String(a.payer.ack_window_ref ?? '').trim() ? Number(a.payer.ack_window_days ?? 0) : 0;
   const acknowledgeBy = windowDays > 0 ? new Date(new Date(`${a.today}T00:00:00Z`).getTime() + windowDays * 86_400_000).toISOString().slice(0, 10) : null;
   const address = [v(M('Member Residential Address')), v(M('Member Residential City')), v(M('Member Residential Zip Code'))].filter(Boolean).join(', ');
   const referrerPhone = v(M('Referring Individual Phone Number'));
@@ -724,6 +725,8 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   if (file.status === 'replaced') throw badRequest('The plan sent a corrected file, which was applied. This one stays on record and is not applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
   await assertPlanFilesOpen(ctx); if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
+  // The way the plan delivers its files is part of what it confirms (PROG-044). Until it is on record, assigned members are keyed by hand.
+  if (!isFictionalOnly(ctx.agency) && file.profile_id && !(await getRecord(ctx, 'exchange_profile', String(file.profile_id), { system: true })).delivery_route) throw conflict('It is not recorded how this plan delivers its files, so its files can’t be applied. Record the delivery route under File setup. Until then, enter the members by hand.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Confirm that this is a practice file before you apply it.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);

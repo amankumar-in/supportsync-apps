@@ -42,13 +42,14 @@ defineObject({
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('payer_id', 'Plan', 'payer'),
     pick('status', 'Plan confirmation', 'exchange_profile_status', { required: true, default: 'not_confirmed', readOnly: true }),
+    pick('delivery_route', 'Delivery route', 'exchange_route', { readOnly: true }),
     text('confirmation_ref', 'Confirmation reference', { readOnly: true }), text('confirmation_cites', 'Document', { readOnly: true }), ref('confirmation_document_id', 'File from the plan', 'document', { readOnly: true }), date('confirmed_on', 'Confirmation date', { readOnly: true }), user('confirmed_by', 'Recorded by', { readOnly: true }),
     num('version', 'Version', { readOnly: true }), json('holidays', 'Holidays of the plan', { readOnly: true }),
     // Changed only through the setup page, which checks the layout and keeps every version.
     text('schema_version', 'Layout version', { readOnly: true }), json('files', 'File packaging', { readOnly: true }), ref('copied_from_id', 'Cloned from', 'exchange_profile', { readOnly: true }),
     bool('is_reference', 'DHCS statewide layout', { readOnly: true }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Plan file setup', columns: 2, fields: ['name', 'payer_id', 'status', 'confirmation_ref', 'confirmed_on', 'confirmed_by', 'schema_version', 'copied_from_id', 'notes'] }],
+  sections: [{ key: 'main', label: 'Plan file setup', columns: 2, fields: ['name', 'payer_id', 'status', 'delivery_route', 'confirmation_ref', 'confirmed_on', 'confirmed_by', 'schema_version', 'copied_from_id', 'notes'] }],
   listColumns: ['name', 'payer_id', 'status', 'confirmed_on', 'schema_version'],
   defaultSort: { field: 'name', dir: 'asc' },
 });

@@ -4,7 +4,7 @@ import {
   CalendarOutlined, CheckCircleOutlined, CheckOutlined, CloseCircleOutlined, EditOutlined, EyeOutlined, FileTextOutlined, LoginOutlined, MoreOutlined,
   PlayCircleOutlined, RollbackOutlined, StopOutlined, UserDeleteOutlined,
 } from '@ant-design/icons';
-import { Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography } from 'antd';
+import { Button, Checkbox, Dropdown, Form, Grid, Modal, Select, Typography, Segmented } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useRowOpens, type RowOpens } from '../../../platform/DataTable';
@@ -124,6 +124,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       primary = list.find((a) => !['confirm', 'no_show', 'reschedule', 'cancel', 'reopen'].includes(a.key)) ?? null;
       more.push(...list.filter((a) => a !== primary));
     }
+    if (details && event.member_id && event.kind === 'appointment' && boot?.permissions.calendar_event.create) more.push({ key: 'book', label: 'Book another appointment', icon: <CalendarOutlined />, onClick: () => host.newEntry({ kind: 'appointment', member_id: event.member_id }) });
     if (details) more.push({ key: 'details', label: 'Open details', icon: <EyeOutlined />, onClick: () => host.showEvent(event) });
     if (mayEdit) more.push({ key: 'edit', label: 'Edit', icon: <EditOutlined />, onClick: () => host.editEvent(event.instance_id) });
     if (mayEdit && event.kind !== 'appointment' && boot?.permissions.calendar_event.delete) more.push({ key: 'delete', label: 'Delete', icon: <StopOutlined />, danger: true, onClick: () => void actions.deleteEvent(event) });
@@ -160,6 +161,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   const [staff, setStaff] = useState<string | null>(event.staff_id ?? null);
   const [reason, setReason] = useState<string>();
   const [notify, setNotify] = useState(false);
+  const [askedBy, setAskedBy] = useState<string | undefined>(event.member_id ? undefined : 'staff');
   const [busy, setBusy] = useState(false);
   const reasons = (picklist('appointment_reschedule_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const start = instantAt(day, minute, tz);
@@ -170,7 +172,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
     const end = new Date(start.getTime() + length * 60_000);
     const result = await actions.run({
       request: (extra) => calendarApi.reschedule(event.instance_id, {
-        start_at: start.toISOString(), end_at: end.toISOString(), ...(staff && staff !== event.staff_id ? { staff_id: staff } : {}), reason: reason ?? null, rescheduled_by: 'staff', notify,
+        start_at: start.toISOString(), end_at: end.toISOString(), ...(staff && staff !== event.staff_id ? { staff_id: staff } : {}), reason: reason ?? null, rescheduled_by: askedBy, notify,
         override_reason: extra.override_reason ?? null, version: event.version,
       }),
       done: proposing ? 'New time proposed' : 'Rescheduled',
@@ -181,7 +183,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   return (
     <Modal
       open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Propose time' : 'Reschedule'}
-      okButtonProps={{ disabled: same, loading: busy }} cancelText="Cancel" onOk={() => void submit()} onCancel={onClose}
+      okButtonProps={{ disabled: same || !askedBy, loading: busy }} cancelText="Cancel" onOk={() => void submit()} onCancel={onClose}
     >
       <Typography.Paragraph type="secondary" className="ss-tight">
         {event._labels?.member_id ?? event.title} · Current: {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
@@ -195,6 +197,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
           {same ? 'No change' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
         </Typography.Paragraph>
         {boot?.me.can_manage_others !== false && <Form.Item required label="Staff" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
+        {event.member_id && <Form.Item required label="Asked by"><Segmented aria-label="Asked by" value={askedBy ?? ''} onChange={(v) => setAskedBy(String(v))} options={(picklist('appointment_rescheduled_by')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
         {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}

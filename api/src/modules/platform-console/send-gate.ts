@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { catalogEntry } from './entitlements.js';
 import { holding } from './holdings.js';
 import { cellsForPlan } from './readiness/cells.js';
-import { PLANS, programByKey, PROGRAMS } from './registry.js';
+import { planNamed, PLANS, programByKey, PROGRAMS } from './registry.js';
 import { switchedOff, type SwitchKey } from './switches.js';
 import { isFictionalOnly, platformInfo } from './tenant-info.js';
 
@@ -13,12 +13,11 @@ export type Sending = 'claims' | 'eligibility' | 'plan_files' | 'authorizations'
 const RULES: Record<Sending, { off: SwitchKey; module: string; payer: boolean }> = { claims: { off: 'claims', module: 'billing', payer: true }, eligibility: { off: 'eligibility', module: 'eligibility', payer: true }, plan_files: { off: 'plan_files', module: 'exchange', payer: true }, authorizations: { off: 'plan_files', module: 'eligibility', payer: true }, immunizations: { off: 'immunizations', module: 'clinical', payer: false } };
 export interface GateAnswer { go: 'real' | 'simulate' | 'stop'; code: string | null; message: string | null }
 interface AgencyLike { id: string; settings: Record<string, unknown>; timezone?: string | null }
-const flat = (s: unknown) => String(s ?? '').toLowerCase().replace(/health plan|of california|[^a-z0-9]/g, '');
 
 /** The health plan a payer record stands for: chosen in the console, else the same name. "other" is a payer outside the registry that was allowed by name. */
 export async function planOfPayer(agency: AgencyLike, payerId: string): Promise<string | null> {
   const [p] = await query<{ name: string; short_name: string | null; type: string | null }>(`select name, short_name, type from o_payer where agency_id = $1 and id::text = $2 and deleted_at is null`, [agency.id, payerId]); if (!p) return null; const chosen = platformInfo(agency).payerPlans[payerId]; if (chosen !== undefined) return chosen || null; if (p.type && !p.type.startsWith('medi_cal')) return null;
-  const names = [flat(p.name), flat(p.short_name)].filter(Boolean); return PLANS.find((x) => names.includes(flat(x.name)) || names.includes(flat(x.shortName)))?.id ?? null;
+  return planNamed(p.name, p.short_name);
 }
 
 /** Real only when every condition is on record. Whatever cannot be decided, an error included, is a stop. */

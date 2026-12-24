@@ -61,7 +61,7 @@ export interface FilePackaging {
 export type Files = Partial<Record<FileKind, FilePackaging>>;
 export interface ProfileVersion { id: string; version: number | null; effective_on: string; reason: string; status: string; changed_by_name: string; changed_at: string; applied_at: string | null; snapshot: { name?: string; files: Files; holidays?: string[]; confirmationRef?: string | null } }
 export interface ProfileDetail {
-  profile: { id: string; name: string; payer_id: string | null; status: ProfileStatus; is_reference: boolean | null; confirmation_ref: string | null; confirmed_on: string | null; notes: string | null; schema_version: string | null; files: Files; holidays: string[] | null; confirmation_document_id?: string | null };
+  profile: { id: string; delivery_route?: string | null; name: string; payer_id: string | null; status: ProfileStatus; is_reference: boolean | null; confirmation_ref: string | null; confirmed_on: string | null; notes: string | null; schema_version: string | null; files: Files; holidays: string[] | null; confirmation_document_id?: string | null };
   payerName: string | null; problems: string[]; warning: string | null; askFor: Array<{ kind: FileKind; why: string }>; versions: ProfileVersion[]; proposed: Array<{ kind: FileKind; header: string }>;
   headers: Record<FileKind, Array<{ header: string; columnId: string | null; extra: boolean }>>; cadenceText: Record<FileKind, string[]>; exampleNames: Record<FileKind, string>; cadenceNames: Record<FileKind, Array<string | null>>;
 }

@@ -87,6 +87,21 @@ describe.skipIf(!url)('AI in the screens and required reports', () => {
     expect((await act('admin', 'get_required_report', { id })).b.report?.status ?? 'sent').toBe('sent');
   });
 
+  it('says what comes first and hands work over, in the order of the rule and only from tasks the reader may see', async () => {
+    const m = await member('Handover'); const task = (subject: string, due: string, more: Record<string, unknown> = {}) => make('task', { subject, due_date: due, member_id: m.id, assignee_id: people.ana!.id, status: 'open', ...more });
+    const { agencyToday, addDays } = await import('../../src/lib/agency-date.js'); const today = agencyToday(sys);
+    await db.query(`update o_task set status = 'completed' where agency_id = $1 and assignee_id = $2`, [agencyId, people.ana!.id]);
+    const late = await task('Zztest call the plan', addDays(today, -3)); const now2 = await task('Zztest send the form', today, { priority: 'high' }); await task('Zztest next month', addDays(today, 40));
+    answers = ['{"summary": "Start with the plan call.", "lines": [{"task": "T2", "why": "Due today."}, {"task": "T1", "why": "It is late."}]}']; const first = await act('ana', 'summarize_tasks', { purpose: 'first' });
+    expect(first.b.tasks.map((t: any) => [t.id, t.why])).toEqual([[late.id, 'It is late.'], [now2.id, 'Due today.']]);
+    answers = ['{"summary": "Two things are open.", "lines": []}']; const over = await act('sam', 'summarize_tasks', { purpose: 'handover', user_id: people.ana!.id });
+    expect(over.b.tasks.map((t: any) => t.subject)).toEqual(expect.arrayContaining(['Zztest call the plan', 'Zztest send the form'])); expect(said()).not.toContain('Zztest next month');
+    // Somebody who sees none of it gets nothing, and the AI is sent nothing.
+    sent = []; expect((await act('rel', 'summarize_tasks', { purpose: 'handover', user_id: people.ana!.id })).s).toBeGreaterThanOrEqual(400); expect(sent).toHaveLength(0);
+    answers = ['{"text": "Call the landlord and ask about the deposit."}'];
+    expect((await act('ana', 'write_with_ai', { place: 'task', record_id: late.id, field: 'description', label: 'Description', words: 'call landlord deposit', around: {}, how: 'write' })).b.text).toContain('deposit');
+  });
+
   it('counts periods and due dates by the rule on file', async () => {
     const r = await import('../../src/modules/reports/required.js'); expect(r.periodOf('quarter', '2026-05-10', '2026-01-01')).toEqual({ start: '2026-04-01', end: '2026-06-30' }); expect(r.dueOf({ kind: 'days_after', days: 30 }, '2026-06-30')).toBe('2026-07-30'); expect(r.dueOf({ kind: 'last_business_day_next_month' }, '2026-04-30')).toBe('2026-05-29');
   });

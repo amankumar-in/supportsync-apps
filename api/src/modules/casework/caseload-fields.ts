@@ -7,7 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { date, num, pick, text, user } from '../../objects/helpers.js';
 import { listRecords } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
-import { lastContactSql } from './standing.js';
+import { lastContactSql, authInEffectSql, unitsLeftSql } from './standing.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 
 /** The agency's day, as SQL: the product's clock, in the agency's own time zone. */
@@ -15,7 +15,7 @@ const todaySql = (e: string) => `agency_day(${e}.agency_id, '${now().toISOString
 const OPEN_CASE = (e: string) => `${e}.deleted_at is null and coalesce(${e}.stage, 'referral') <> 'closed'`;
 /** Days past the next contact date of an open case; empty when nothing is overdue. */
 export const overdueDaysSql = (e: string): string => `(case when ${OPEN_CASE(e)} and ${e}.next_contact_due < ${todaySql(e)} then ${todaySql(e)} - ${e}.next_contact_due end)`;
-const openTask = (e: string, column: string) => `(select ${column} from o_task t where t.agency_id = ${e}.agency_id and t.episode_id = ${e}.id and t.deleted_at is null and t.status in ('open', 'in_progress', 'waiting') order by t.due_date nulls last, t.created_at limit 1)`;
+const openTask = (e: string, column: string) => `(select ${column} from o_task nt where nt.agency_id = ${e}.agency_id and nt.episode_id = ${e}.id and nt.deleted_at is null and nt.status in ('open', 'in_progress', 'waiting') order by nt.due_date nulls last, nt.created_at limit 1)`;
 const memberOf = (e: string, column: string) => `(select ${column} from o_member cm where cm.agency_id = ${e}.agency_id and cm.id = ${e}.member_id)`;
 
 const worked = (field: FieldDef, sql: (alias: string) => string): FieldDef => ({ ...field, readOnly: true, sql });
@@ -28,14 +28,23 @@ export const episodeCoverField: FieldDef = worked(user('covered_by', 'Covered by
 export const taskCoverField: FieldDef = worked(user('covered_by', 'Covered by'), (t) => `(case when ${t}.status in ('open', 'in_progress', 'waiting') and ${awaySql(`${t}.agency_id`, `${t}.assignee_id`)}
   then coalesce(${t}.backup_assignee_id, (select ce.backup_care_manager_id from o_episode ce where ce.agency_id = ${t}.agency_id and ce.id = ${t}.episode_id)) end)`);
 
+/** On the Authorizations list: what is left of the units and of the dates (ELIG-174, ELIG-206). */
+export const authorizationListFields: FieldDef[] = [
+  worked(num('units_left', 'Units left'), unitsLeftSql),
+  worked(num('days_left', 'Days left'), (a) => `(case when ${authInEffectSql(a, todaySql(a))} then ${a}.end_date - ${todaySql(a)} end)`),
+];
+/** How often the person was tried in this case, by way of trying (MEMB-195). */
+export const attemptsByMethodSql = (e: string): string => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select case o.method when 'phone' then 'Phone call' when 'text' then 'Text message' when 'street' then 'Street' when 'collateral' then 'Provider or family' when 'in_person' then 'In person' else initcap(o.method) end as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`;
+
 export const caseloadFields: FieldDef[] = [
-  worked(date('last_signed_contact', 'Last contact'), lastContactSql),
+  worked(date('last_contact', 'Last contact'), lastContactSql),
   worked(num('contact_overdue_days', 'Contact overdue (days)'), overdueDaysSql),
-  worked(text('next_task', 'Next task'), (e) => openTask(e, 't.subject')),
-  worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 't.due_date')),
+  worked(text('next_task', 'Next task'), (e) => openTask(e, 'nt.subject')),
+  worked(date('next_task_due', 'Next task due'), (e) => openTask(e, 'nt.due_date')),
   worked(date('authorization_ends', 'Approval ends'), (e) => `(select max(a.end_date) from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and a.status in ('approved', 'partial'))`),
+  worked(num('authorization_days_left', 'Approval days left'), (e) => `(select max(a.end_date) - ${todaySql(e)} from o_authorization a where a.agency_id = ${e}.agency_id and a.member_id = ${e}.member_id and (a.episode_id is null or a.episode_id = ${e}.id) and a.deleted_at is null and ${authInEffectSql('a', todaySql(e))})`),
   worked(pick('member_language', 'Language', 'language'), (e) => memberOf(e, 'cm.spoken_language')),
-  worked(text('attempts_by_method', 'Attempts by method'), (e) => `(select string_agg(x.method || ' ' || x.n, ', ' order by x.method) from (select case o.method when 'phone' then 'Phone call' when 'text' then 'Text message' when 'street' then 'Street' when 'collateral' then 'Provider or family' when 'in_person' then 'In person' else initcap(o.method) end as method, count(*) as n from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')} group by 1) x)`),
+  worked(text('attempts_by_method', 'Attempts by method'), attemptsByMethodSql),
   worked(num('waitlist_place', 'Place in line'), (e) => `(case when ${e}.waitlisted_on is not null then 1 + (select count(*) from o_episode w where w.agency_id = ${e}.agency_id and w.program_id = ${e}.program_id and w.deleted_at is null and w.waitlisted_on is not null and (coalesce(w.waitlist_priority, 0) > coalesce(${e}.waitlist_priority, 0) or (coalesce(w.waitlist_priority, 0) = coalesce(${e}.waitlist_priority, 0) and (w.waitlisted_on, w.id) < (${e}.waitlisted_on, ${e}.id)))) end)`),
   worked(text('member_flags', 'Flags'), (e) => `nullif(concat_ws(', ',
     case when ${memberOf(e, 'cm.safety_hold')} then 'Safety hold' end,
@@ -54,6 +63,7 @@ export const memberListFields: FieldDef[] = [
   // The extra fields of an advanced search (MEMB-003): a plan's member number, and the people around the member.
   worked(text('policy_numbers', 'Policy or plan number'), (m) => `(select string_agg(distinct pn.member_number_text, ', ') from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null)`),
   worked(text('family_names', 'Family or helper'), (m) => `(select string_agg(fc.first_name || ' ' || fc.last_name, ', ' order by fc.last_name) from o_member_contact fc where fc.agency_id = ${m}.agency_id and fc.member_id = ${m}.id and fc.deleted_at is null)`),
+  worked(text('attempts_by_method', 'Outreach attempts'), (m) => openCases(m, `nullif(string_agg(${attemptsByMethodSql('me')}, '; '), '')`)),
   worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),
 ];
 

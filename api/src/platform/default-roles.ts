@@ -28,7 +28,7 @@ export const roleTemplates: RoleTemplate[] = [
     special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p) && !OFF_BY_DEFAULT.includes(p)) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
     groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
-    special: ['plan_files.send', 'plan_files.manage', 'portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.build', 'forms.publish', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.merge_members', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.approve', 'reports.build', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage', 'rx.manage', 'resources.manage', 'partners.manage'] },
+    special: ['plan_files.send', 'plan_files.manage', 'reports.approve', 'portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.build', 'forms.publish', 'forms.assign', 'scheduling.reschedule', 'scheduling.cancel', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.merge_members', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.approve_funds', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage', 'rx.manage', 'resources.manage', 'partners.manage'] },
   { key: 'care_manager', name: 'Care Manager', description: 'Owns cases: outreach, assessment, care plan, notes, tasks, referrals out and closure requests.', recordAccess: 'team',
     groups: clinicalGroups, objects: { payer: 'view', coverage: 'edit', eligibility_check: 'edit' }, special: ['portal.content', 'plan_form.attest', 'plan_form.finalize', 'forms.assign', 'phi.break_glass', 'scheduling.reschedule', 'scheduling.cancel', 'notes.sign', 'notes.amend_signed', 'eligibility.run', 'reports.view'] },
   { key: 'intake_coordinator', name: 'Intake Coordinator', description: 'Receives referrals, checks for duplicates and eligibility, opens cases and collects first consents.', recordAccess: 'all',
@@ -48,7 +48,7 @@ export const roleTemplates: RoleTemplate[] = [
   { key: 'trainee', name: 'Trainee', description: 'Supervised. Works only assigned members; every note waits for a supervisor’s co-signature. No export or billing.', recordAccess: 'own',
     groups: { crm: 'view', care: 'edit', work: 'edit', clinical: 'edit', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'view', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'none' }, objects: { grievance: 'edit', incident_report: 'edit' }, special: ['portal.content', 'scheduling.reschedule', 'scheduling.cancel'] },
   { key: 'auditor', name: 'Auditor (read-only)', description: 'Time-limited read-only access for outside reviewers.', recordAccess: 'all',
-    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view'] },
+    groups: { crm: 'view', care: 'view', work: 'view', clinical: 'view', scheduling: 'view', documents: 'view', billing: 'view', compliance: 'view', workforce: 'view', setup: 'view', exchange: 'view', messaging: 'none', reports: 'view', foster: 'view' }, special: ['audit.view', 'reports.view', 'credentialing.read'] },
   { key: 'outreach_marketing', name: 'Community Relations', description: 'Builds referral partnerships: organizations, contacts, leads, opportunities and campaigns. No member records.', recordAccess: 'all',
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build', 'resources.manage', 'partners.manage'] },
@@ -68,6 +68,8 @@ const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coord
 /** Who exports lists and opens both leads and members exports leads about a person too, unless an admin takes it away. */
 export const exportsHealth = (p: string[]): boolean => ['data.export', 'lead.view', 'member.view'].every((k) => p.includes(k));
 
+export const TASK_ACTIONS = ['task.assign', 'task.complete', 'task.cancel'];
+
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);
   for (const object of allObjects()) {
@@ -79,6 +81,8 @@ export function permissionsFor(template: RoleTemplate): string[] {
     if (template.special.includes('data.import') && actionsFor[level].includes('create')) out.add(`${object.key}.import`);
   }
   if (exportsHealth([...out])) out.add('lead.export_health');
+  // Who works on tasks assigns, completes and cancels them, until an agency takes one of these away (TASK-241).
+  if (out.has('task.edit')) for (const permission of TASK_ACTIONS) out.add(permission);
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];
 }
@@ -98,4 +102,6 @@ export const roleGrants: Array<{ version: number; role: string; permissions: str
   { version: 6, role: 'privacy_officer', permissions: ['disclosure.create', 'disclosure.edit'], why: 'The privacy officer releases records and keeps the disclosure log.' },
   ...['clinician', 'agency_admin'].map((role) => ({ version: 7, role, permissions: ['notes.psychotherapy'], why: 'Therapists keep their own psychotherapy notes, apart from the chart.' })),
   { version: 8, role: 'privacy_officer', permissions: ['report_release.view', 'report_release.create', 'report_release.edit'], why: 'The privacy officer decides on totals that leave the agency, as the second person.' },
+  { version: 9, role: 'auditor', permissions: ['credentialing.read'], why: 'An auditor reads the credentialing register and changes nothing.' },
+  ...roleTemplates.filter((t) => permissionsFor(t).includes('task.edit')).map((t) => ({ version: 10, role: t.key, permissions: TASK_ACTIONS, why: 'Assigning, completing and canceling a task became their own permissions; who could before still can.' })),
 ];

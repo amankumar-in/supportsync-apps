@@ -127,7 +127,7 @@ defineObject({
   description: 'Appointment types',
   nameField: 'name',
   fields: [
-    text('name', 'Name', { required: true, searchable: true }), text('color', 'Color'), area('description', 'Description', { }),
+    text('name', 'Name', { required: true, searchable: true }), text('name_es', 'Name in Spanish', { help: 'Members who read Spanish see this on the member website and when booking.' }), text('color', 'Color'), area('description', 'Description', { }),
     area('member_prep', 'What to prepare, in English', { maxLength: 600, help: 'Members read this with their visit on the member website. Say nothing about a diagnosis.' }), area('member_prep_es', 'What to prepare, in Spanish', { maxLength: 600, help: 'Written by a qualified person.' }),
     num('default_duration', 'Default duration (minutes)', { required: true, default: 60, min: 5, max: 1440 }), multi('modalities', 'Modalities', 'appointment_modality'),
     pick('default_location_type', 'Default location type', 'event_location_type'), pick('place_of_service', 'Place of service', 'place_of_service'),
@@ -143,7 +143,7 @@ defineObject({
     bool('follow_up_on_no_show', 'Follow-up task on no-show', { default: true }), pick('member_messages', 'Booking, change and cancellation messages', 'appointment_type_messages', { default: 'agency' }), pick('status', 'Status', 'active_status', { default: 'active' }), num('position', 'Order'),
   ],
   sections: [
-    { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description', 'member_prep', 'member_prep_es'] },
+    { key: 'main', label: 'Appointment type', columns: 2, fields: ['name', 'name_es', 'color', 'default_duration', 'modalities', 'default_location_type', 'status', 'description', 'member_prep', 'member_prep_es'] },
     { key: 'rules', label: 'Booking rules', columns: 2, fields: ['buffer_before', 'buffer_after', 'min_notice_minutes', 'max_advance_days', 'slot_increment', 'online_bookable', 'telehealth_allowed', 'group_allowed', 'capacity', 'requires_authorization', 'interpreter_task', 'ride_task'] },
     { key: 'who', label: 'Staff and location', columns: 2, fields: ['allowed_staff', 'allowed_programs', 'allowed_sites', 'allowed_rooms', 'required_credentials'] },
     { key: 'docs', label: 'Documentation and billing', columns: 2, fields: ['service_code', 'place_of_service', 'note_type', 'note_template_id', 'required_consents', 'required_forms', 'default_reminders', 'member_messages', 'follow_up_on_no_show'] },
@@ -198,6 +198,8 @@ defineObject({
         if (!next.slug || String(next.slug).length < 3) throw badRequest('The link name needs at least 3 letters or numbers.');
       }
       if (next.time_zone && !isValidTimeZone(next.time_zone)) throw badRequest('Choose a valid time zone.');
+      // A booking that is confirmed right away needs a proven email or phone.
+      if ((next.mode ?? existing?.mode) === 'instant') next.verify_contact = true;
       // An empty week is not a schedule: store null so the page falls back to each person's working hours instead of offering nothing.
       if (next.custom_hours !== undefined && next.custom_hours !== null && typeof next.custom_hours === 'object' && !Array.isArray(next.custom_hours) && Object.keys(next.custom_hours as object).length === 0) next.custom_hours = null;
       if (next.custom_hours !== undefined && next.custom_hours !== null) { try { next.custom_hours = validateHours(next.custom_hours); } catch (error) { throw badRequest((error as Error).message); } }
@@ -247,7 +249,7 @@ defineObject({
     ref('member_id', 'Member', 'member'), json('member_ids', 'Additional members', { }),
     ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'), ref('authorization_id', 'Authorization', 'authorization'),
     ref('payer_id', 'Payer', 'payer', { }),
-    text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'),
+    text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('place_of_service', 'Place of service', 'place_of_service'), text('eligibility_service_type', 'Eligibility service type code', { maxLength: 2 }),
     bool('billable', 'Billable', { default: true }), bool('self_pay', 'Self-pay', { default: false }), money('copay', 'Expected copay', { min: 0 }),
     ref('payer_2_id', 'Second payer', 'payer'), ref('payer_3_id', 'Third payer', 'payer'), ref('referring_provider_id', 'Referring provider', 'contact'),
     user('staff_id', 'Staff'), user('organizer_id', 'Organizer', { default: '$me' }), json('attendees', 'Guests'), json('guest_permissions', 'Guest permissions'),
@@ -290,7 +292,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Entry', columns: 3, fields: ['title', 'kind', 'calendar_id', 'appointment_type_id', 'status', 'start_at', 'end_at', 'time_zone', 'all_day', 'start_date', 'end_date', 'rrule', 'staff_id', 'organizer_id'] },
     { key: 'who', label: 'Member and program', columns: 3, fields: ['member_id', 'member_ids', 'episode_id', 'program_id', 'authorization_id', 'interpreter_needed', 'language', 'transportation_needed'] },
-    { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
+    { key: 'billing', label: 'Billing', columns: 3, fields: ['payer_id', 'payer_2_id', 'payer_3_id', 'service_code', 'place_of_service', 'eligibility_service_type', 'billable', 'self_pay', 'copay', 'referring_provider_id'] },
     { key: 'where', label: 'Location', columns: 3, fields: ['location_type', 'site_id', 'room_id', 'resource_ids', 'address', 'location_notes', 'telehealth_url', 'travel_minutes_before', 'travel_minutes_after'] },
     { key: 'detail', label: 'Details', columns: 2, fields: ['description', 'attendees', 'guest_permissions', 'visibility', 'show_as', 'color', 'reminders', 'use_default_reminders', 'attachments', 'tags'] },
     { key: 'group', label: 'Group session', columns: 3, collapsed: true, fields: ['is_group', 'group_service', 'capacity', 'open_registration', 'roster', 'makeup_for_id', 'roll_call_at', 'roll_call_by'] },

@@ -9,7 +9,7 @@ const [out, ...paths] = process.argv.slice(2); const base = process.env.BASE ?? 
 const VIEW = { web: [1440, 900], tablet: [1194, 834], upright: [834, 1194], phone: [390, 844] }; const LIMIT = Number(process.env.LIMIT ?? 120); const DEPTH = Number(process.env.DEPTH ?? 3);
 fs.mkdirSync(out, { recursive: true }); const b = await chromium.launch(); const state = process.env.STATE ?? `${out}/state.json`;
 if (!process.env.STATE) {
-  const c = await b.newContext(); const p = await c.newPage(); await p.goto(`${base}/sign-in`); await p.getByLabel('Work email').fill(process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password', { exact: true }).fill(process.env.SEED_ADMIN_PASSWORD);
+  const c = await b.newContext(); const p = await c.newPage(); await p.goto(`${base}/sign-in`); await p.getByLabel('Email', { exact: true }).fill(process.env.SEED_ADMIN_EMAIL); await p.getByLabel('Password', { exact: true }).fill(process.env.SEED_ADMIN_PASSWORD);
   await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 20000 }); await p.waitForTimeout(1200); await c.storageState({ path: state }); await c.close();
 }
 /** Questions that are asked with POST. Everything else that is not a GET is stopped. */

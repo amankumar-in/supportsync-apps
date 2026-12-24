@@ -1,6 +1,7 @@
 // Emergency access: a staff member opens the record of one member outside their caseload for 24 hours, with a reason.
 // Their supervisor and the privacy officer are told at once, and a supervisor reviews each use within one business day.
 // Precedent: Epic Break-the-Glass. Rule: 45 CFR 164.312(a)(2)(ii). It never opens restricted records the role may not see.
+import { reachOf } from '../../platform/staff-roles.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -25,8 +26,8 @@ interface Row { id: string; member_id: string; user_id: string; reason: string; 
 /** Audit entries on the member's record. */
 const OPENED = `a.object = 'member' and a.record_id = e.member_id::text and a.action <> 'emergency_access'`;
 /** People who see every member review the uses. */
-const reviews = (ctx: Ctx) => ctx.can('phi.break_glass') && ctx.role.record_access === 'all';
-const mayStart = (ctx: Ctx) => { if (ctx.role.record_access === 'all') throw conflict('Your role already opens every member.'); };
+const reviews = (ctx: Ctx) => ctx.can('phi.break_glass') && reachOf(ctx, 'member') === 'all';
+const mayStart = (ctx: Ctx) => { if (reachOf(ctx, 'member') === 'all') throw conflict('Your role already opens every member.'); };
 const log = (ctx: Ctx, memberId: string, action: string, summary: string, reason?: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object: 'member', recordId: memberId, summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
 
 defineAction({
@@ -116,7 +117,7 @@ defineAction({
     if (i.outcome === 'add_to_team') {
       if (!(await picklistOptions(ctx.agency.id, 'care_team_role')).some((o) => o.value === i.team_role)) throw fieldError('team_role', 'Care team role is required.');
       const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [row.user_id]);
-      await createRecord(ctx, 'care_team_member', { member_id: row.member_id, user_id: row.user_id, name: person?.name ?? 'Staff', kind: 'internal', role: i.team_role, sharing_basis: 'treatment', active: true, start_date: agencyToday(ctx) });
+      await createRecord(ctx, 'care_team_member', { member_id: row.member_id, user_id: row.user_id, name: person?.name ?? 'Staff', kind: 'internal', role: i.team_role, sharing_basis: 'treatment', active: true, start_date: agencyToday(ctx) }, { system: true });
     }
     const [saved] = await query<Row>(`update emergency_access set reviewed_by = $2, reviewed_at = $3, outcome = $4, review_note = $5, ended_at = case when $4 = 'not_appropriate' and ended_at is null and expires_at > $3 then $3 else ended_at end where id = $1 returning *`, [row.id, ctx.user.id, now(), i.outcome, i.note ?? null]);
     await closeTask(ctx, `emergency_access:${row.id}:review`);

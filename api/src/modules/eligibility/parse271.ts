@@ -294,7 +294,7 @@ export interface EligibilitySummary {
   managedCarePlan: string;
   primaryCareProvider: string; primaryCareProviderPhone: string;
   otherPayers: OtherPayer[];
-  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; partAEnd?: string | null; partBEnd?: string | null; advantageContract?: string; partDPlan?: string; primaryToMedicare?: boolean; deductibleRemaining?: number | null } | null;
+  medicare: { partA: boolean; partB: boolean; partAStart: string | null; partBStart: string | null; advantagePlan: string; advantageStart?: string | null; advantageEnd?: string | null; partAEnd?: string | null; partBEnd?: string | null; advantageContract?: string; partDPlan?: string; primaryToMedicare?: boolean; deductibleRemaining?: number | null } | null;
   /** The dates the payer shows for the Qualified Medicare Beneficiary program. */
   qmb?: { from: string | null; to: string | null } | null;
   costShares: CostShare[];
@@ -428,6 +428,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     partAStart: partA ? firstDate(partA.dates, ['291', '307', '346', '356'], 'from') : null, partBStart: partB ? firstDate(partB.dates, ['291', '307', '346', '356'], 'from') : null,
     partAEnd: lastDate(partA), partBEnd: lastDate(partB),
     advantagePlan: advantage ? nameWords(advantage.entities.find((e) => e.entityCode === 'PR' || e.entityCode === 'PRP')?.name ?? advantage.planDescription) : '',
+    advantageStart: advantage ? firstDate(advantage.dates, ['291', '307', '346', '356'], 'from') : null, advantageEnd: advantage?.dates.find((d) => ['291', '307', '347', '357'].includes(d.qualifier) && d.to && d.to !== d.from)?.to ?? null,
     advantageContract: advantage?.references.find((r) => r.qualifier === '18')?.value ?? '',
     // Part D comes back as "other" insurance for pharmacy (service type 88).
     partDPlan: (() => { const d = benefits.find((b) => b.code === 'R' && b.insuranceType === 'OT' && b.serviceTypeCodes.includes('88')); return d ? nameWords(d.entities[0]?.name ?? d.planDescription) : ''; })(),

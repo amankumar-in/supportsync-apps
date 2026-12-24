@@ -60,7 +60,7 @@ export function ResponsePage() {
 function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
   const { modal } = App.useApp(); if (pen.state !== 'other') return null;
   const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Somebody else';
-  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: 'You can read along. New answers appear as they are saved.',
+  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: self ? 'If you closed that window, this one can write within a minute, or at once with Take over.' : 'You can read along. New answers appear as they are saved.',
     action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
 }
 
@@ -280,14 +280,21 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
           : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
             : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
   const sensitive = useSensitiveTags('form_response', { id: r.id, memberId: r.member_id, tags: (r as { sensitive_tags?: string[] | null }).sensitive_tags }, r.status !== 'draft');
+  // A finished safety or crisis plan can stand on the member website once the member said yes.
+  const plan = ['safety_plan', 'crisis_plan'].includes(r.form_key) && r.status !== 'draft' && !practice; const sharedOn = (r as { shared_to_member_at?: string | null }).shared_to_member_at ?? null;
+  const share = async (on: boolean) => { await modal.confirm({
+    title: on ? 'Share this plan on the member website?' : 'Take this plan off the member website?', content: on ? 'The member said yes to seeing it there. Helpers see it only when they were given access.' : 'The member no longer sees it there.', okText: on ? 'The member agreed, share' : 'Take off',
+    onOk: async () => { try { await runAction('share_plan_with_member', { response_id: r.id, share: on, member_agreed: on }); patched({ shared_to_member_at: on ? new Date().toISOString() : null }); } catch (e) { void message.error(errorText(e)); } },
+  }); };
   const menu = [
+    ...(plan && can('form_response.edit') ? [{ key: 'share', label: sharedOn ? 'Take off member website' : 'Share with member', onClick: () => void share(!sharedOn) }] : []),
     ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
     ...(drafting && can('forms.assign') ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
     ...(correctable && !correcting ? [{ key: 'correct', label: 'Correct answers', onClick: () => setCorrecting(true) }] : []),
     ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
     ...(screening && !r.override && can('notes.sign') ? [{ key: 'override', label: 'Override result', onClick: () => setOverriding(true) }] : []),
-    { key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
-    { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) },
+    ...(can('feature.print') ? [{ key: 'pdf', label: 'Download PDF', onClick: () => void download(`/api/forms/responses/${r.id}/pdf`).catch((e: unknown) => void message.error(errorText(e))) },
+    { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) }] : []),
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
     ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
@@ -340,6 +347,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       : SOURCES.find((x) => x.value === extra.answer_source)?.label ?? 'Not recorded'],
     def.languages.length < 2 && ['Language', r.language === 'es' ? 'Spanish' : 'English'],
     Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
+    Boolean((r as { shared_to_member_at?: string | null }).shared_to_member_at) && ['Member website', `Shared ${formatDateTime((r as { shared_to_member_at?: string }).shared_to_member_at!)}`],
     Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
   ];
   const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;

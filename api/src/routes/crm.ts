@@ -351,17 +351,17 @@ export async function crmRoutes(app: FastifyInstance) {
     return tryForm(ctx, body.config, body.answers);
   });
 
-  app.get<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token));
+  app.get<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request) => showForm(request.params.token, request.query.lang === 'es' ? 'es' : 'en'));
 
   const recent = new Map<string, number[]>();
-  app.post<{ Params: { token: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
+  app.post<{ Params: { token: string }; Querystring: { lang?: string } }>('/api/public/lead-forms/:token', async (request, reply) => {
     // Simple protection against floods: at most 5 submissions a minute from one network address.
     const key = `${request.params.token}:${request.ip}`;
     const stamps = (recent.get(key) ?? []).filter((t) => t > Date.now() - 60_000);
     if (stamps.length >= 5) return reply.code(429).send({ code: 'too_many', message: 'Too many tries. Please wait a minute.' });
     if (recent.size > 5000) recent.clear();
     recent.set(key, [...stamps, Date.now()]);
-    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) });
+    return submitForm(request.params.token, z.record(z.string(), z.unknown()).parse(request.body), { ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300) }, request.query.lang === 'es' ? 'es' : 'en');
   });
 }
 

@@ -11,7 +11,7 @@ import {
 } from './esign.js';
 import { lockHandedOver, unlockRoute } from './handover.js';
 import {
-  acceptOffers, answerQuestion, BULK_MOST, correctFields, correctSigner, createSelfLink, mySignature, publicAttach, publicLinkStart, publicLinkState, publicPassOn, publicQuestion, removeSelfLink, saveMySignature, saveSigningSettings,
+  acceptOffers, answerQuestion, BULK_MOST, correctFields, correctSigner, replaceDocument, createSelfLink, mySignature, publicAttach, publicLinkStart, publicLinkState, publicPassOn, publicQuestion, removeSelfLink, saveMySignature, saveSigningSettings,
   selfLinkState, sendMany, signingReport, signingReportCsv, transferRequest, writeBackOffers,
 } from './sign-after.js';
 import { FIELD_TYPES, VALIDATIONS } from './sign-fields.js';
@@ -115,12 +115,17 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/verbal', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ witness: z.string().max(160).nullable().optional(), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
+    const body = z.object({ witness: z.string().max(160).nullable().optional(), recording_reference: z.string().max(200).nullable().optional(), recording_agreed: z.boolean().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
     await recordVerbal(ctx, request.params.id, request.params.signer, body);
     return requestDetail(ctx, request.params.id);
   });
 
   app.get<{ Params: { id: string }; Querystring: { anchor?: string } }>('/api/esign/requests/:id/help', async (request) => placeHelp(await requireMember(request), request.params.id, request.query.anchor?.slice(0, 80) || null));
+  app.post<{ Params: { id: string } }>('/api/esign/requests/:id/document', async (request) => {
+    const ctx = await requireMember(request);
+    const out = await replaceDocument(ctx, request.params.id, z.object({ document_id: z.string().uuid() }).parse(request.body).document_id);
+    return { ...(await requestDetail(ctx, request.params.id)), moved: out.moved };
+  });
   app.put<{ Params: { id: string } }>('/api/esign/requests/:id/fields', async (request) => {
     const ctx = await requireMember(request);
     await correctFields(ctx, request.params.id, z.object({ fields: z.array(field).max(200) }).parse(request.body).fields);

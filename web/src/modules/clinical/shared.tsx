@@ -10,7 +10,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { errorText } from './api';
 import '../../styles/clinical.css';
-import { Back, Head } from '../../ui/Page';
+import { Back, Head, Nothing, Page } from '../../ui/Page';
 
 /** A dropdown value shown as a colored tag with the agency's own label. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
@@ -98,8 +98,10 @@ export function Letterhead() {
 }
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
+const NO_PAPER = 'Trainees can’t print or export. Ask your supervisor.';
 export function PrintPage({ title, sub, back, watermark, noHealth, children }: { /** Nothing about anybody's health or care is on it, such as a partner's details. */ noHealth?: boolean; title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
-  const { meta } = useMeta();
+  const { meta, can } = useMeta();
+  if (!can('feature.print')) return <Page>{back && <Back to={back} label="Back" />}<Nothing title={NO_PAPER} /></Page>;
   return (
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">

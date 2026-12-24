@@ -12,7 +12,7 @@ import { now } from '../../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
-import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, titleOutside } from '../access.js';
+import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar, titleOutside, schedulingSettings } from '../access.js';
 import { isDvService } from '../../programs/services-list.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../crypto.js';
 import { findOccurrence, TABLE, type EventRow } from '../events.js';
@@ -385,6 +385,9 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
           await updateRecord(ctx, 'calendar_event', existing.id, taken, { system: true, reason: changedOutside });
           await link((await localRow(existing.id))!, e.id, e.etag, source.id, true);
         } else {
+          // A meeting this person was invited to here arrives in their outside calendar by the invitation: it stays one entry.
+          if (e.uid && (await query(`select 1 from ${TABLE} where agency_id = $1 and deleted_at is null and (ics_uid = $2 or id::text || '@supportsync' = $2) and (staff_id = $3 or attendees @> $4::jsonb) limit 1`,
+            [agency.id, e.uid, user.id, JSON.stringify([{ user_id: user.id }])])).length) { result.skipped++; continue; }
           const extra: Record<string, unknown> = {};
           if (e.recurringEventId) {
             const series = byExternal.get(e.recurringEventId);
@@ -515,6 +518,9 @@ export async function syncAll(use: Record<string, CalendarAdapter> = adapters): 
   let done = 0;
   for (const connection of connections) {
     const adapter = use[connection.provider];
+    // The job runs every two minutes; an agency may ask for a longer time between two exchanges.
+    const wait = schedulingSettings({ settings: connection.settings }).sync_minutes * 60_000;
+    if (connection.last_synced_at && now().getTime() - new Date(connection.last_synced_at).getTime() < wait - 60_000) continue;
     if (!adapter?.configured() || !providerAllowed({ settings: connection.settings }, connection.role_key ?? '', connection.provider as OutsideProvider)) continue;
     await inAgency(connection.agency_id, async () => { try { await syncConnection(connection, adapter); done++; } catch (error) { await recordFailure(connection, error); } });
   }

@@ -208,6 +208,29 @@ defineAction({
   },
 });
 
+// ----- Favourite diagnosis codes (CLIN-028) -----
+const ICD = 'icd10';
+export async function favoriteDiagnoses(ctx: Ctx) {
+  const rows = await query<{ user_id: string; value: string }>(`select user_id, value from clinical_favorite where agency_id = $1 and list = $2 and user_id in ('', $3) order by user_id desc, position`, [ctx.agency.id, ICD, ctx.user.id]);
+  const codes = [...new Set(rows.map((r) => r.value))]; const { checkIcd10 } = await import('./health.js');
+  const known = await Promise.all(codes.map((code) => checkIcd10(ctx, code)));
+  return known.map((k) => ({ code: k.code, description: k.description, billable: k.billable, problem: k.problem, mine: rows.some((r) => r.value === k.code && r.user_id === ctx.user.id), agency: rows.some((r) => r.value === k.code && !r.user_id) }));
+}
+defineAction({
+  name: 'list_favorite_diagnoses', title: 'List favorite diagnosis codes', effect: 'read', permission: ['note.view'], description: 'The diagnosis codes this person and the agency marked as favorites, with their descriptions and whether each may be billed today.',
+  input: z.object({}), run: async (ctx) => ({ codes: await favoriteDiagnoses(ctx) }),
+});
+defineAction({
+  name: 'set_favorite_diagnosis', title: 'Mark a favorite diagnosis code', effect: 'change', permission: ['note.view'], description: 'Adds a diagnosis code to the favorites shown first in notes, for yourself or for the agency, or takes it off.',
+  input: z.object({ code: z.string().trim().min(3).max(10).describe('The ICD-10 code.'), favorite: z.boolean().describe('True to add, false to take off.'), scope: z.enum(['me', 'agency']).default('me').describe('Whose favorites.') }),
+  run: async (ctx, i) => {
+    if (i.scope === 'agency') assertCan(ctx, 'setup.customize'); const { checkIcd10 } = await import('./health.js'); const found = await checkIcd10(ctx, i.code); if (!found.known) throw fieldError('code', 'This diagnosis code is not on the list.');
+    const who = i.scope === 'me' ? ctx.user.id : ''; await query(`delete from clinical_favorite where agency_id = $1 and user_id = $2 and list = $3 and value = $4`, [ctx.agency.id, who, ICD, found.code]);
+    if (i.favorite) await query(`insert into clinical_favorite (agency_id, user_id, list, value, position) select $1, $2, $3, $4, coalesce(max(position), 0) + 1 from clinical_favorite where agency_id = $1 and user_id = $2 and list = $3`, [ctx.agency.id, who, ICD, found.code]);
+    return { codes: await favoriteDiagnoses(ctx) };
+  },
+});
+
 // ----- Safety and crisis plans on the member website (CLIN-159) -----
 export const SHAREABLE_PLANS = ['safety_plan', 'crisis_plan'];
 defineAction({

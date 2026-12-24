@@ -6,8 +6,10 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { AuthLayout } from './AuthLayout';
+import { useSignInWords } from './auth-words';
 
 export function ResetPasswordPage() {
+  const { w } = useSignInWords();
   const [params] = useSearchParams();
   const token = params.get('token');
   const bad = params.get('error') === 'INVALID_TOKEN' || !token;
@@ -18,36 +20,36 @@ export function ResetPasswordPage() {
   const submit = async (values: { password: string; code?: string }) => {
     setBusy(true); setError(null);
     try { await api('/api/auth/reset-password', { json: { newPassword: values.password, token, code: values.code } }); setDone(true); }
-    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? 'Reset link expired or already used.' : e instanceof Error ? e.message : 'Could not change password.'); }
+    catch (e) { setError(e instanceof ApiError && /token/i.test(e.message) ? w.linkDead : e instanceof ApiError && ['PASSWORD_REFUSED', 'RECOVERY_CODE'].includes(e.code) ? e.message : w.changeFailed); }
     finally { setBusy(false); }
   };
   return (
-    <AuthLayout>
-          <h1 className="ss-auth-title">New password</h1>
+    <AuthLayout title={w.choosePassword}>
+          <h1 className="ss-auth-title">{w.choosePassword}</h1>
           {bad ? (
             <>
-              <Alert type="warning" showIcon title="Reset link expired or already used" description="Reset links work once and expire in 30 minutes." />
-              <p className="ss-auth-note"><Link to="/forgot-password">Send a new link</Link></p>
+              <Alert type="warning" showIcon title={w.linkDead} description={w.linkDeadWhy} />
+              <p className="ss-auth-note"><Link to="/forgot-password">{w.newLink}</Link></p>
             </>
           ) : done ? (
             <>
-              <Alert type="success" showIcon title="Password changed" description="Other sessions are signed out." />
-              <p className="ss-auth-note"><Link to="/sign-in">Sign in</Link></p>
+              <Alert type="success" showIcon title={w.changed} description={w.changedWhy} />
+              <p className="ss-auth-note"><Link to="/sign-in">{w.signIn}</Link></p>
             </>
           ) : (
             <>
               {error && <Alert type="error" showIcon title={error} className="ss-gap-bottom" />}
-              <Form layout="vertical" onFinish={submit} requiredMark={false} className="ss-auth-form">
-                <Form.Item label="New password" name="password" rules={[{ required: true, message: 'New password is required.' }, { min: 12, message: 'Password must be at least 12 characters.' }, { max: 128, message: 'Password must be 128 characters or fewer.' }]}>
-                  <Input.Password autoComplete="new-password" size="large" autoFocus />
+              <Form layout="vertical" size="large" onFinish={submit} requiredMark={false} className="ss-auth-form">
+                <Form.Item label={w.newPassword} name="password" extra={w.passwordRule} rules={[{ required: true, message: w.passwordRule }, { min: 12, message: w.passwordRule }, { max: 128, message: w.passwordLong }]}>
+                  <Input.Password autoComplete="new-password" autoFocus />
                 </Form.Item>
-                <Form.Item label="Confirm password" name="confirm" dependencies={['password']} rules={[{ required: true, message: 'Confirm password is required.' }, ({ getFieldValue }) => ({ validator: (_, v) => (!v || v === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error('Passwords do not match.'))) })]}>
-                  <Input.Password autoComplete="new-password" size="large" />
+                <Form.Item label={w.confirm} name="confirm" dependencies={['password']} rules={[{ required: true, message: w.confirmNeeded }, ({ getFieldValue }) => ({ validator: (_, v) => (!v || v === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error(w.different))) })]}>
+                  <Input.Password autoComplete="new-password" />
                 </Form.Item>
-                {proof.data?.code_needed && <Form.Item label="Code" name="code" extra={proof.data.app ? 'From your authenticator app, or from your administrator.' : 'Your administrator gives you this code.'} rules={[{ required: true, message: 'Code is required.' }]}>
-                  <Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} size="large" />
+                {proof.data?.code_needed && <Form.Item label={w.code} name="code" extra={proof.data.app ? w.codeApp : w.codeAdmin} rules={[{ required: true, message: w.codeNeeded }]}>
+                  <Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} />
                 </Form.Item>}
-                <Button type="primary" htmlType="submit" block size="large" loading={busy}>Change password</Button>
+                <Button type="primary" htmlType="submit" block loading={busy}>{w.changePassword}</Button>
               </Form>
             </>
           )}

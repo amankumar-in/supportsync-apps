@@ -1,0 +1,5 @@
+# How the host builds the image. The builder's own list of packages is older than its repairs: Node 24.10 has a critical fault that is being used (CVE-2026-111497).
+# The checks on GitHub build the same image and stop at a critical fault that has a repair; then take a newer commit of nixos-26.11 here.
+[phases.setup]
+nixpkgsArchive = "1fbe61b5b2777efca71359c92e61e1a638760997"
+cmds = ["...", "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade && rm -rf /var/lib/apt/lists/*"]

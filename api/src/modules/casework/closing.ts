@@ -201,7 +201,7 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const own = reasonsOf((await rulesFor(query, ctx.agency.id, episode.program_id)).type);
   const against = active ? await contradictions(ctx, episode, active.dhcs_reason) : [];
   return {
-    episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
+    episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, disposition: episode.disposition ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
     closing: row ? { ...row, ...(hiddenFrom(ctx, row) ? { dhcs_detail: 'Restricted' } : {}) } : null, history,
     reasons: { dhcs: own.list, dhcsSource: own.source, loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
       suggestedLoop: row?.dhcs_reason ? reasonByCode(row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
@@ -217,7 +217,8 @@ export async function closingView(ctx: Ctx, episodeId: string) {
 
 /** What goes with a member who changes to another provider: the care plan copy and what allows sharing it, the referrals still open, and the last contact (PROG-122). */
 async function handover(ctx: Ctx, episode: RecordRow, row: ClosingRow | null) {
-  if (reasonByCode(row?.dhcs_reason)?.means !== 'provider_changed') return null; const today = todayOf(ctx);
+  // The state's ECM list has no code for a change of provider: it is reported as “Other”, so the hand-over stands there.
+  const means = reasonByCode(row?.dhcs_reason)?.means; if (means !== 'provider_changed' && !(means === 'other' && row?.dhcs_reason === '15')) return null; const today = todayOf(ctx);
   const [plan] = await query<{ id: string; number: string }>(`select id, number from o_care_plan where agency_id = $1 and episode_id = $2 and status = 'active' and deleted_at is null limit 1`, [ctx.agency.id, episode.id]); const [consent] = await query<{ id: string; type: string; signed: string | null }>(`select id, type, to_char(signed_on, 'YYYY-MM-DD') as signed from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active', 'expiring') and (type like 'ascmi%' or type = 'release_of_information') order by signed_on desc nulls last limit 1`, [ctx.agency.id, episode.member_id]);
   const [open] = await query<{ n: number }>(`select count(*)::int as n from o_referral_out where agency_id = $1 and member_id = $2 and deleted_at is null and closed_on is null`, [ctx.agency.id, episode.member_id]); const rule = await ruleFor(query, ctx.agency.id, episode, 'provider_change_days', today);
   return { care_plan: plan ? { number: plan.number, path: `/care-plans/${plan.id}` } : null, consent: consent ? { signed_on: consent.signed, path: `/o/member/${String(episode.member_id)}?tab=chart-consents` } : null, open_referrals: open?.n ?? 0, last_contact_on: episode.last_contact_on ?? null, expected_days: ruleNumber(rule), source: rule?.source ?? null, confirmed: rule?.confirmed ?? false };
@@ -301,7 +302,7 @@ export async function saveDiscussion(ctx: Ctx, id: string, input: { discussed: b
   return set(ctx, id, { discussed: false, discussed_on: null, discussion_note: null, no_discussion_reason: input.whyNot!.trim(), ...again(row) });
 }
 
-export async function saveHandoff(ctx: Ctx, id: string, input: { receivingService?: string | null; levelOfCare?: string | null; note?: string | null; endDate?: string | null; shortNoticeReason?: string | null }): Promise<ClosingRow> {
+export async function saveHandoff(ctx: Ctx, id: string, input: { disposition?: string | null; receivingService?: string | null; levelOfCare?: string | null; note?: string | null; endDate?: string | null; shortNoticeReason?: string | null }): Promise<ClosingRow> {
   need(ctx, 'edit');
   const row = await load(ctx, id); editable(row);
   const patch: Record<string, unknown> = {};
@@ -309,6 +310,7 @@ export async function saveHandoff(ctx: Ctx, id: string, input: { receivingServic
   if (input.levelOfCare !== undefined) patch.level_of_care = input.levelOfCare?.trim() || null;
   if (input.note !== undefined) patch.handoff_note = input.note?.trim() || null;
   if (input.shortNoticeReason !== undefined) patch.short_notice_reason = input.shortNoticeReason?.trim() || null;
+  if (input.disposition !== undefined) await mirror(ctx, row, { disposition: input.disposition || null }, 'Disposition recorded');
   if (input.endDate !== undefined) {
     const episode = await episodeOf(ctx, row.episode_id);
     const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null;

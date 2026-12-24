@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { templateBytes } from './library/store.js';
 import { type FormDef, type FormSet } from './maps.js';
@@ -66,7 +66,7 @@ export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
       [set.key, form.id, found, 'The plan’s current file is not the edition this form was mapped from.']);
     throw conflict(`${set.plan} has posted a different edition of “${form.title}” than ${form.number || 'the one on record'}. The form is on hold until its field map is updated to the new edition; use the plan’s portal or the plan’s current PDF meanwhile.`);
   }
-  await query(
+  await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
      on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`,
     [set.key, form.id, found, bytes, source]);
@@ -87,7 +87,7 @@ export async function storeBlank(set: FormSet, form: FormDef, bytes: Buffer, by:
   if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw badRequest('That file is not a PDF.');
   const found = sha(bytes);
   if (found !== form.sha256) throw badRequest(`That file is not the edition this form was mapped from (${form.number || form.title}). Download the current blank from the publisher’s page without filling anything in. If the publisher has posted a new edition, the form stays on hold until its field map is updated.`);
-  await query(
+  await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
      on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`, [set.key, form.id, found, bytes, `added by ${by}`]);
   await query(

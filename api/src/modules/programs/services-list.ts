@@ -16,4 +16,5 @@ export const isDvService = (key: unknown): boolean => DV.includes(String(key ?? 
 export const planService = (key: unknown): PlanService | undefined => PLAN_SERVICES.find((s) => s.key === key);
 export const servicesOf = (programType: string | null | undefined): PlanService[] => PLAN_SERVICES.filter((s) => s.program === programType);
 /** Program types whose services an agency may give only under a contract for that service. */
-export const CONTRACTED = ['cs', 'chw', 'doula', 'asthma', 'street'];
+export const CONTRACTED = ['cs', 'chw', 'doula', 'asthma', 'street', 'bh'];
+// Behavioral health has three routes, each with a contract, forms and codes of its own. A member may be on more than one: each is a case (PROG-230).

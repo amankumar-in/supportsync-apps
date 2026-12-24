@@ -10,7 +10,7 @@ export interface TaskRow extends RecordRow {
   member_id: string | null; episode_id: string | null; source: string | null; source_key: string | null; description: string | null; checklist: unknown; labels: string[] | null;
   description_rich?: string | null; due_date_basis?: string | null; parent_task_id: string | null; completed_at: string | null; completed_by: string | null; created_by: string | null; remind_at: string | null; recurrence: string | null;
   backup_assignee_id: string | null; team_queue: string | null; start_date: string | null; estimate_minutes: number | null; blocked_by_id: string | null; watcher_ids: string[] | null;
-  referral_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
+  referral_id: string | null; authorization_id: string | null; claim_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
 }
 
 export function addDaysIso(day: string, n: number): string {
@@ -54,13 +54,14 @@ export function sourceLabel(source: string | null | undefined): string | null {
 }
 
 /** Where a compliance or foster care task is worked. The task names the item by its number. */
-const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', disclosure: '/o/disclosure', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
+const ITEM_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', disclosure: '/o/disclosure', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
   foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_plan: '/o/foster_plan', foster_absence: '/o/foster_absence', foster_requirement: '/foster-care/requirement',
   med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', county: '/county-referrals' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
   if (kind === 'plan_form' && step === 'blank') return `/plan-forms/${id}?page=${day}`;
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
+  if (kind === 'clinical_settings') return '/setup/review?tab=settings';
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'resource') return id === 'verify' ? '/directory?tab=review' : `/directory/${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';

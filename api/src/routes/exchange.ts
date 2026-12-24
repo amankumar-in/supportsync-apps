@@ -334,7 +334,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/confirm', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'exchange_profile.edit');
-    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullish(), documentId: uuid('a file').nullish(), cites: z.string().trim().max(250).nullish(), columns: z.record(z.string(), z.record(z.string(), z.enum(['agreed', 'left_out']))).optional(), timing: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ confirmationRef: z.string().trim().min(5, 'Say where the plan confirmed it: who, how and when.').max(250), confirmedOn: isoDate.nullish(), deliveryRoute: z.enum(['sftp', 'portal', 'secure_email'], { error: 'Delivery route is required.' }), documentId: uuid('a file').nullish(), cites: z.string().trim().max(250).nullish(), columns: z.record(z.string(), z.record(z.string(), z.enum(['agreed', 'left_out']))).optional(), timing: z.boolean().optional() }).parse(request.body);
     return { profile: await confirmProfile(ctx, request.params.id, body) };
   });
   app.post<{ Params: { id: string } }>('/api/exchange/profiles/:id/unconfirm', async (request) => {

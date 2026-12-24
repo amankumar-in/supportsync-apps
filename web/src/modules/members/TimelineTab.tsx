@@ -57,7 +57,7 @@ export function TimelineTab({ member }: { member: RecordRow }) {
         <Button type="text" aria-expanded={more} onClick={() => { if (more) set({ episode: '', staff: '', from: '', to: '' }); setMore(!more); }}>{phone ? `${more ? 'Hide filters' : 'Filter'}${kinds.length ? ` (${kinds.length})` : ''}` : more ? 'Fewer filters' : 'More filters'}</Button>
         {more && <>
         {phone && kindPick}
-        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: String(r.number) }))} />}
+        {(episodes.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Any case" aria-label="Program and case" value={only.episode} onChange={(episode) => set({ episode })} className="mb-timeline-pick" options={episodes.data!.records.map((r) => ({ value: r.id, label: [r._labels?.program_id, String(r.number)].filter(Boolean).join(', ') }))} />}
         <Select allowClear showSearch placeholder="Anybody" aria-label="Staff member" value={only.staff} onChange={(staff) => set({ staff })} className="mb-timeline-pick" options={seen.map((n) => ({ value: n, label: n }))} />
         <DateInput aria-label="From" placeholder="From" className="mb-timeline-pick" allowClear value={only.from} onChange={(from) => set({ from: from ?? '' })} />
         <DateInput aria-label="To" placeholder="To" className="mb-timeline-pick" allowClear value={only.to} onChange={(to) => set({ to: to ?? '' })} />
