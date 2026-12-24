@@ -203,7 +203,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
                     : entry.body && <Words entry={entry} />}
                   {Array.isArray(m.files) && m.files.length > 0 && <ul className="at-files">{(m.files as Array<{ id: string; name: string }>).map((f) => <li key={f.id}><Icon name="file" size={16} /><Link to={`/o/document/${f.id}`}>{f.name}</Link></li>)}</ul>}
                   {held && <div className="at-held"><Status tone="warn">With the privacy officer</Status>{Boolean(m.may_clear) && <><Button size="small" onClick={() => void decide(entry, 'keep')}>Keep note</Button><Button size="small" danger onClick={() => void decide(entry, 'remove')}>Remove note</Button></>}</div>}
-                  <div className="at-by"><span>{!related || entry.user_name ? `${entry.user_name ?? 'System'} ` : ''}{verb}, <Tooltip title={formatDateTime(entry.occurred_at)}><time dateTime={entry.occurred_at}>{fromNow(entry.occurred_at)}</time></Tooltip></span>{Boolean(m.elsewhere && m.from) && <> on <Link to={String(m.from_link)}>{String(m.from)}</Link></>}</div>
+                  <div className="at-by"><span>{!related || entry.user_name ? `${entry.user_name ?? 'System'} ` : ''}{verb}, <Tooltip title={formatDateTime(entry.occurred_at)}><time dateTime={entry.occurred_at}>{fromNow(entry.occurred_at)}</time></Tooltip></span>{Boolean(m.elsewhere && m.from) && <> · <Link to={String(m.from_link)}>{String(m.from)}</Link></>}</div>
                 </div>
                 {free && canAdd && (
                   <span className="ss-activity-actions">
