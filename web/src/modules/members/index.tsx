@@ -7,6 +7,7 @@ import { CaseOverview } from './CaseOverview';
 import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
+import { ConfidentialAddressActions } from './ConfidentialAddress';
 import { MemberNotice } from './MemberNotice';
 import { Openings } from './Openings';
 import { Waitlist } from './Waitlist';
@@ -44,7 +45,7 @@ registerRecordExtras('member_contact', (record) => ({ banner: <MayTell helper={r
 registerRecordExtras('coverage', (record, _def, can) => ({ tabs: can('authorization.view') && record.member_id && record.payer_id ? [{ key: 'authorizations', label: 'Authorizations', children: <CoverageAuthorizations coverage={record} /> }] : [] }));
 registerRecordExtras('authorization', (record) => ({ head: { status: <AuthorizationState authorization={record} />, about: <AuthorizationAbout authorization={record} />, folded: <AuthorizationMenu authorization={record} />, shown: SAID(record), filledOnly: true, without: ['stages', 'clone', ...(record.status === 'draft' ? [] : ['delete' as const])] }, banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
+registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.

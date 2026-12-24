@@ -20,6 +20,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
   const { option, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
+    if (field.apart) return <span className="ss-masked"><LockOutlined /> Confidential</span>;
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
   }
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;

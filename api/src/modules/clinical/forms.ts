@@ -806,7 +806,7 @@ export async function ownFacts(row: FillRow, def: FormDefinition): Promise<Answe
     return field && OWN_FACTS.includes(fact) && TYPED.includes(field.type) && !field.sensitive && !field.hidden && !field.readOnly ? [{ key: field.key, fact }] : [];
   });
   if (!wanted.length) return {};
-  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, concat_ws(' ', first_name, last_name) as full_name, preferred_name, date_of_birth::text as date_of_birth, phone, email, street, city, state, zip from o_member where id = $1 and agency_id = $2`, [row.member_id, row.agency_id]);
+  const [m] = await query<Record<string, string | null>>(`select first_name, last_name, concat_ws(' ', first_name, last_name) as full_name, preferred_name, date_of_birth::text as date_of_birth, phone, email, case when confidential_address is true then mailing_street else street end as street, case when confidential_address is true then mailing_city else city end as city, case when confidential_address is true then mailing_state else state end as state, case when confidential_address is true then mailing_zip else zip end as zip from o_member where id = $1 and agency_id = $2`, [row.member_id, row.agency_id]);
   // Written as a person writes it: a stored "+18055550123" means nothing to them.
   const written = (fact: string, value: string) => (fact === 'date_of_birth' ? value.slice(0, 10) : fact === 'phone' ? value.replace(/^\+1(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3') : value);
   return Object.fromEntries(wanted.flatMap(({ key, fact }) => (m?.[fact] ? [[key, written(fact, m[fact]!)]] : [])));

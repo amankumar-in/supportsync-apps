@@ -8,6 +8,7 @@ import { refusePaper, traineesOn } from '../modules/clinical/trainees.js';
 import { forgetConfirmed } from '../modules/clinical/setting-confirm.js';
 import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
+import '../modules/members/address-reveal.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/chart-view.js';
 import '../modules/members/addresses.js';

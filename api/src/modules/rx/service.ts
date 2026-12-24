@@ -189,7 +189,7 @@ export async function controlledProblem(ctx: Ctx, r: Record<string, unknown>): P
   const access = await accessOf(ctx.agency.id, String(r.prescriber_id));
   if (access?.status !== 'active') return 'Controlled substance access has not been granted to this prescriber. Two people set it up in Admin under Prescribing.';
   if (!(await twoStepOn(String(r.prescriber_id)))) return 'Two-step verification is off. A controlled substance is signed with a code from your authenticator app: turn it on in Settings under Password and security.';
-  const [m] = await query<{ street: string | null; city: string | null }>(`select street, city from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]);
+  const [m] = await query<{ street: string | null; city: string | null }>(`select case when confidential_address is true then mailing_street else street end as street, case when confidential_address is true then mailing_city else city end as city from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]);
   if (!m?.street?.trim() || !m.city?.trim()) return 'The member’s street address and city are required on a controlled substance prescription (21 CFR 1306.05).';
   const found = await controlledCredentials(ctx, String(r.prescriber_id), (r.site_id as string | null) ?? null);
   return 'problem' in found ? found.problem : null;

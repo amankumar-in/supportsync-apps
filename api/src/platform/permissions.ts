@@ -62,6 +62,7 @@ export const specialPermissions = [
   { key: 'privacy.grant_sensitive', group: 'Privacy', label: 'Approve who may see restricted records' },
   { key: 'privacy.access_review', group: 'Privacy', label: 'Run and sign the regular review of who has access' },
   { key: 'safety.lift_hold', group: 'Privacy', label: 'Lift a safety hold on a member' },
+  { key: 'address.reveal', group: 'Privacy', label: 'See and change a confidential address, after giving a reason' },
   { key: 'dv.roster', group: 'Privacy', label: 'See and work domestic violence groups and their participants' },
   { key: 'workforce.manage', group: 'Staff', label: 'Manage staff profiles, onboarding, offboarding and time off' },
   { key: 'workforce.hr', group: 'Staff', label: 'See HR-only information (emergency contacts, check-in notes)' },

@@ -45,6 +45,8 @@ export interface FieldDef {
   wholeFile?: boolean;
   /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
   privateOf?: string;
+  /** Part of an address that nobody reads on the record while it is confidential: the yes/no field that says so, or 'household' for somebody who lives with the member (platform/confidential-address.ts). */
+  apart?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */

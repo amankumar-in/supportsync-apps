@@ -63,6 +63,7 @@ const PROTECTED: Record<string, string> = {
   'privacy.grant_sensitive': 'Only the privacy officer and the agency administrator approve who sees restricted records.',
   'privacy.access_review': 'Only the privacy officer and the agency administrator review who has access.',
   'compliance.legal_hold': 'Only the privacy officer and the agency administrator place and release legal holds.',
+  'address.reveal': 'Only the safety administrator, the privacy officer and the agency administrator see confidential addresses.',
   'safety.lift_hold': 'Only a supervisor, the privacy officer and the agency administrator lift a safety hold.',
 };
 const TRAINEE_NEVER = new Set<string>([...NEVER_TRAINEE, 'data.export', 'episode.export_rows', 'lead.export_health', 'plan_form.attest', 'plan_form.finalize', 'notes.cosign', 'notes.approve_funds']);

@@ -8,6 +8,8 @@ export interface FieldDef {
   /** Also asked on the short form of a new record. */
   quickAdd?: boolean;
   offFilters?: boolean;
+  /** Part of an address that is confidential for some records. */
+  apart?: string;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */

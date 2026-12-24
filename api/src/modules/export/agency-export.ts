@@ -14,6 +14,7 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { approvedTags, mayOpenTags, openFrom, TAG_KEYS, type Place, type SensitiveTag } from '../../platform/sensitive.js';
 import { agencyObjects, agencyPicklists, listRecords, type ListOptions } from '../../platform/engine.js';
+import { apartRows, REVEAL, withoutAddresses } from '../../platform/confidential-address.js';
 import { createTask, closeTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
 import { dropBuffer, keepBuffer, readBlob, sealBlobs } from '../documents/storage.js';
@@ -29,7 +30,7 @@ registerDdl(
   `create index if not exists data_export_state on data_export (state, requested_at)`,
 );
 export const PARTS = { records: 'Records (CSV)', documents: 'Documents', health: 'Health records (FHIR)', audit: 'Audit log (CSV)' } as const; export type Part = keyof typeof PARTS;
-export interface ExportFile { name: string; type: string; count: number; sha256: string; size: number; mime: string; /** Sensitive tags of what it holds. Only a person approved for all of them sees and gets it. */ tags?: string[] }
+export interface ExportFile { name: string; type: string; count: number; sha256: string; size: number; mime: string; /** Sensitive tags of what it holds. Only a person approved for all of them sees and gets it. */ tags?: string[]; /** Only who holds this permission sees and gets it. */ needs?: string }
 export interface ExportRow { id: string; agency_id: string; kind: 'agency' | 'bulk'; state: 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired'; parts: Part[]; group_id: string | null; reason: string | null; app_id: string | null; options: Record<string, unknown>; requested_by: string | null; requested_name: string | null; requested_at: Date; decided_by: string | null; progress: string | null; files: ExportFile[]; problem: string | null; started_at: Date | null; finished_at: Date | null; expires_at: Date | null }
 export const KEEP_DAYS = 7; const PART_BYTES = 200 * 1024 * 1024; const PAGE = 1000;
 
@@ -37,7 +38,7 @@ const SECRET = /(hash|secret|token)/; // Never leaves the server, even in a full
 export const csvCell = (v: unknown): string => { if (v === null || v === undefined) return ''; const raw = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v); const s = /^[=+\-@\t\r]/.test(raw) && !/^[-+]?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => Buffer.from(`\uFEFF${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`, 'utf8');
 /** What the agency has here and this export does not hold. It stands in the file, so that nobody takes it for everything. */
-export const NOT_IN_EXPORT: Array<[string, string]> = [['Automatic reminders and notices', 'Texts and emails the product sent that belong to no conversation'], ['Conversations with the assistant', 'They belong to the person who had them'], ['Staff passwords, sign-in codes and connection secrets', 'Never exported'], ['Sign-in history', 'The audit log has every sign-in'], ['Records with a sensitive tag', 'They come in a file of their own, for people approved to open them']];
+export const NOT_IN_EXPORT: Array<[string, string]> = [['Automatic reminders and notices', 'Texts and emails the product sent that belong to no conversation'], ['Conversations with the assistant', 'They belong to the person who had them'], ['Staff passwords, sign-in codes and connection secrets', 'Never exported'], ['Sign-in history', 'The audit log has every sign-in'], ['Records with a sensitive tag', 'They come in a file of their own, for people approved to open them'], ['Confidential addresses', 'They come in confidential-addresses.zip, for people who may see them. The records say “Confidential”']];
 const audience = (row: ExportRow): ListOptions['filters'] => (row.group_id ? [{ field: 'member_group', op: 'in', value: [row.group_id] }] : []);
 
 type Step = (words: string) => Promise<void>;
@@ -48,7 +49,9 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
     const fields = o.fields.filter((f) => !SECRET.test(f.key)); const rows: unknown[][] = []; await step(o.plural);
     for (let page = 1; ; page++) {
       const { records } = await listRecords(ctx, o.key, { system: true, filters: audience(row), sort: [{ field: 'created_at', dir: 'asc' }], page, pageSize: PAGE });
+      const apart = await apartRows(ctx.agency.id, o, records);
       for (const r of records) rows.push(['id', ...fields.map((f) => f.key), 'created_at', 'created_by', 'updated_at'].flatMap((k) => { const f = o.fieldMap.get(k); const v = (r as Record<string, unknown>)[k]; const label = (r._labels as Record<string, string> | undefined)?.[k];
+        if (f?.apart && apart.has(r)) return [v === null || v === undefined || v === '' ? '' : 'Confidential'];
         if (f?.type === 'lookup' || f?.type === 'user' || k === 'created_by') return [v, label ?? '']; if (f?.type === 'picklist') return [v === null || v === undefined ? '' : lists.get(f.picklist!)?.get(String(v)) ?? v]; if (f?.type === 'multipicklist') return [((v as string[] | null) ?? []).map((x) => lists.get(f.picklist!)?.get(x) ?? x).join('; ')]; return [v]; }));
       if (records.length < PAGE) break;
     }
@@ -76,6 +79,20 @@ async function restrictedZip(ctx: Ctx, row: ExportRow, step: Step): Promise<Expo
   for (const f of files) entries.push({ name: `documents/${`${f.number} ${f.name}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data: await readBlob(ctx.agency.id, f.sha256) });
   if (!entries.length) return null; const names = uniqueNames(entries.map((e) => e.name)); return { ...(await keep(ctx, 'restricted-records.zip', 'Records with a sensitive tag', total, buildZip(entries.map((e, i) => ({ ...e, name: names[i]! })), now()), 'application/zip')), tags: [...tags] };
 }
+/** The addresses that the records only name as confidential, in a file for the few who may see them (COMP-209). */
+async function addressZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportFile | null> {
+  if (!row.parts.includes('records')) return null; await step('Confidential addresses'); const entries: Array<{ name: string; data: Buffer }> = []; let total = 0;
+  for (const o of await agencyObjects(ctx.agency.id)) {
+    const fields = o.fields.filter((f) => f.apart); if (!fields.length) continue; const rows: unknown[][] = [];
+    for (let page = 1; ; page++) {
+      const { records } = await listRecords(ctx, o.key, { system: true, filters: audience(row), sort: [{ field: 'created_at', dir: 'asc' }], page, pageSize: PAGE });
+      for (const r of await apartRows(ctx.agency.id, o, records)) rows.push([r.id, r.number ?? r._name, ...fields.map((f) => r[f.key])]);
+      if (records.length < PAGE) break;
+    }
+    if (rows.length) { entries.push({ name: `${o.key}.csv`, data: csv(['Record ID', 'Record', ...fields.map((f) => f.label)], rows) }); total += rows.length; }
+  }
+  return entries.length ? { ...(await keep(ctx, 'confidential-addresses.zip', 'Confidential addresses', total, buildZip(entries, now()), 'application/zip')), needs: REVEAL } : null;
+}
 const keep = async (ctx: Ctx, name: string, type: string, count: number, data: Buffer, mime: string): Promise<ExportFile> => ({ name, type, count, mime, ...(await keepBuffer(ctx.agency.id, data, mime)) });
 async function memberIds(ctx: Ctx, row: ExportRow): Promise<string[]> { const out: string[] = []; for (let page = 1; ; page++) { const { records } = await listRecords(ctx, 'member', { system: true, filters: audience(row), sort: [{ field: 'created_at', dir: 'asc' }], page, pageSize: PAGE }); out.push(...records.map((r) => r.id)); if (records.length < PAGE) return out; } }
 
@@ -100,7 +117,8 @@ export async function healthFiles(ctx: Ctx, members: string[], step: Step, only:
   const out: ExportFile[] = []; for (const [type, list] of lines) out.push(await keep(ctx, `${type}.ndjson`, type, list.length, Buffer.from(`${list.join('\n')}\n`, 'utf8'), 'application/fhir+ndjson')); return out;
 }
 async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
-  await step('Audit log'); const rows = await query<Record<string, unknown>>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]);
+  await step('Audit log'); const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
+  const rows = await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
   // The changes in words, and beside them exactly what was stored: an auditor needs the record's own ID and values.
   const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
   return keep(ctx, 'audit-log.zip', 'Audit log', rows.length, buildZip([{ name: 'audit-log.csv', data: csv(['Date', 'User', 'Action', 'Record type', 'Record ID', 'Record', 'Summary', 'Reason', 'Changes', 'Stored values', 'IP address'], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) }], now()), 'application/zip');
@@ -118,7 +136,7 @@ export async function runExport(id: string): Promise<void> {
     if (row.kind === 'bulk') { const b = await bulkReader!(ctx, row); files.push(...await healthFiles(ctx, b.members, step, b.only, b.read)); }
     else { if (row.parts.includes('records')) files.push(await recordsZip(ctx, row, step)); if (row.parts.includes('documents')) files.push(...await documentZips(ctx, row, step)); if (row.parts.includes('health')) { const made = await healthFiles(ctx, await memberIds(ctx, row), step, null); if (made.length) { const zip = buildZip(await Promise.all(made.map(async (f) => ({ name: f.name, data: await readBlob(ctx.agency.id, f.sha256) }))), now()); files.push(await keep(ctx, 'health-records-fhir.zip', 'Health records', made.reduce((n, f) => n + f.count, 0), zip, 'application/zip')); for (const f of made) await dropBuffer(ctx.agency.id, f.sha256); } } if (row.parts.includes('audit')) files.push(await auditCsv(ctx, step)); }
     });
-    const apart = row.kind === 'agency' ? await openTags('export', () => restrictedZip(ctx, row, step)) : null; if (apart) { files.push(apart); await sealBlobs(ctx.agency.id, [apart.sha256]); }
+    const apart = row.kind === 'agency' ? await openTags('export', () => restrictedZip(ctx, row, step)) : null; const homes = row.kind === 'agency' ? await closedTags(() => addressZip(ctx, row, step)) : null; if (homes) { files.push(homes); await sealBlobs(ctx.agency.id, [homes.sha256]); } if (apart) { files.push(apart); await sealBlobs(ctx.agency.id, [apart.sha256]); }
     const done = await query(`update data_export set state = 'ready', files = $2, progress = null, finished_at = $3, expires_at = $4 where id = $1 and state = 'running' returning 1`, [id, JSON.stringify(files), now(), new Date(now().getTime() + KEEP_DAYS * 86_400_000)]); if (!done.length) throw new Error('cancelled');
     if (row.requested_by) await notify(ctx, row.requested_by, 'Your data export is ready', `Download it within ${KEEP_DAYS} days.`, '/admin/data-export');
   } catch (e) { for (const f of files) await dropBuffer(row.agency_id, f.sha256); if ((e as Error).message !== 'cancelled') { await query(`update data_export set state = 'failed', problem = $2, finished_at = $3 where id = $1`, [id, 'The export stopped before it was finished. Start it again.', now()]); console.error('Data export failed', id, (e as Error).message); if (row.requested_by) await notify(ctx, row.requested_by, 'Your data export stopped', 'Start it again.', '/admin/data-export'); } }
@@ -139,7 +157,7 @@ export async function exportOf(ctx: Ctx, id: string): Promise<ExportRow> { const
 const note = (ctx: Ctx, id: string, summary: string, reason?: string, rows?: 'all') => audit({ rows, agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'data_export', recordId: id, summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
 defineAction({
   name: 'list_data_exports', title: 'List data exports', effect: 'read', permission: [], description: 'Exports of the agency’s whole record, newest first, with who asked, who approved and the files.', input: z.object({}),
-  run: async (ctx) => { if (!reviewer(ctx)) throw forbidden(); const mine = await approvedTags(ctx); const rows = await query<Record<string, unknown>>(`select e.id, e.kind, e.state, e.parts, e.reason, e.requested_by, e.requested_name, e.requested_at, e.decided_name, e.decided_at, e.decline_reason, e.progress, e.problem, e.finished_at, e.expires_at, g.name as group_name, a.name as app_name, (select jsonb_agg(jsonb_build_object('name', f ->> 'name', 'count', f -> 'count', 'size', f -> 'size', 'type', f ->> 'type', 'tags', f -> 'tags')) from jsonb_array_elements(e.files) f) as files from data_export e left join o_member_group g on g.id = e.group_id left join fhir_app a on a.id = e.app_id where e.agency_id = $1 order by e.requested_at desc limit 100`, [ctx.agency.id]); return { can_ask: may.every((p) => ctx.can(p)), parts: Object.entries(PARTS).map(([value, label]) => ({ value, label })), exports: rows.map(({ requested_by: by, files, ...r }) => ({ ...r, files: ((files as Array<Pick<ExportFile, 'name' | 'count' | 'size' | 'type' | 'tags'>> | null) ?? []).filter((f) => !f.tags || f.tags.every((t) => mine.includes(t as SensitiveTag))).map(({ tags: _, ...f }) => f), mine: by === ctx.user.id, can_decide: r.state === 'waiting' && by !== ctx.user.id })) }; },
+  run: async (ctx) => { if (!reviewer(ctx)) throw forbidden(); const mine = await approvedTags(ctx); const rows = await query<Record<string, unknown>>(`select e.id, e.kind, e.state, e.parts, e.reason, e.requested_by, e.requested_name, e.requested_at, e.decided_name, e.decided_at, e.decline_reason, e.progress, e.problem, e.finished_at, e.expires_at, g.name as group_name, a.name as app_name, (select jsonb_agg(jsonb_build_object('name', f ->> 'name', 'count', f -> 'count', 'size', f -> 'size', 'type', f ->> 'type', 'tags', f -> 'tags', 'needs', f -> 'needs')) from jsonb_array_elements(e.files) f) as files from data_export e left join o_member_group g on g.id = e.group_id left join fhir_app a on a.id = e.app_id where e.agency_id = $1 order by e.requested_at desc limit 100`, [ctx.agency.id]); return { can_ask: may.every((p) => ctx.can(p)), parts: Object.entries(PARTS).map(([value, label]) => ({ value, label })), exports: rows.map(({ requested_by: by, files, ...r }) => ({ ...r, files: ((files as Array<Pick<ExportFile, 'name' | 'count' | 'size' | 'type' | 'tags' | 'needs'>> | null) ?? []).filter((f) => (!f.needs || ctx.can(f.needs)) && (!f.tags || f.tags.every((t) => mine.includes(t as SensitiveTag)))).map(({ tags: _, needs: _n, ...f }) => f), mine: by === ctx.user.id, can_decide: r.state === 'waiting' && by !== ctx.user.id })) }; },
 });
 defineAction({
   name: 'request_data_export', title: 'Ask for a data export', effect: 'change', permission: may, description: 'Asks for the agency’s whole record, or one member group’s, as files. Another person must approve it before anything is made.',
@@ -164,5 +182,5 @@ defineAction({
 });
 /** A file of a finished export: for the person who asked, or the one who approved. */
 export async function exportFile(ctx: Ctx, id: string, name: string, place: Place = 'unknown'): Promise<{ file: ExportFile; data: Buffer }> {
-  if (!reviewer(ctx)) throw forbidden(); const r = await exportOf(ctx, id); if (![r.requested_by, r.decided_by].includes(ctx.user.id)) throw forbidden('Only the person who asked for this export, or approved it, can download it.'); const file = r.state === 'ready' ? r.files.find((f) => f.name === name) : null; if (!file || (file.tags && !(await mayOpenTags(ctx, file.tags)))) throw notFound('File'); if (file.tags && openFrom(TAG_KEYS.filter((t) => file.tags!.includes(t)), place).length < file.tags.length) { await note(ctx, id, `Refused ${name} of a data export: not in California`); throw forbidden('This file can be downloaded only in California.'); } await note(ctx, id, `Downloaded ${name} of a data export`, undefined, 'all'); return { file, data: await readBlob(ctx.agency.id, file.sha256) };
+  if (!reviewer(ctx)) throw forbidden(); const r = await exportOf(ctx, id); if (![r.requested_by, r.decided_by].includes(ctx.user.id)) throw forbidden('Only the person who asked for this export, or approved it, can download it.'); const file = r.state === 'ready' ? r.files.find((f) => f.name === name) : null; if (!file || (file.needs && !ctx.can(file.needs)) || (file.tags && !(await mayOpenTags(ctx, file.tags)))) throw notFound('File'); if (file.tags && openFrom(TAG_KEYS.filter((t) => file.tags!.includes(t)), place).length < file.tags.length) { await note(ctx, id, `Refused ${name} of a data export: not in California`); throw forbidden('This file can be downloaded only in California.'); } await note(ctx, id, `Downloaded ${name} of a data export`, undefined, 'all'); return { file, data: await readBlob(ctx.agency.id, file.sha256) };
 }
