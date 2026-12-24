@@ -24,7 +24,7 @@ export function CarePlanThreadPage() {
   const p = plan.data.plan; const levels = plan.data.levels; const sees = q.data.sees_charges;
   return (
     <Page>
-      <Head title="From need to charge" back={{ to: `/care-plans/${id}`, label: 'Care plan' }} about={<span className="pg-who"><MemberLink id={p.member_id} name={p._labels?.member_id} /><MemberFacts id={p.member_id} /><span>{p.number}, version {p.version}</span></span>} />
+      <Head title="Needs, notes and charges" back={{ to: `/care-plans/${id}`, label: 'Care plan' }} about={<span className="pg-who"><MemberLink id={p.member_id} name={p._labels?.member_id} /><MemberFacts id={p.member_id} /><span>{p.number}, version {p.version}</span></span>} />
       <DataTable<Row> className="pl-threads"
         opens={null} rowKey="id" pagination={false} dataSource={q.data.rows} locale={{ emptyText: 'No goals' }} scroll={{ x: 900 }}
         columns={[

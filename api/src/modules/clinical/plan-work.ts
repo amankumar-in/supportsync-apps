@@ -138,7 +138,7 @@ defineAction({
 // ---------- From the need to the charge ----------
 
 defineAction({
-  name: 'care_plan_thread', title: 'From need to charge', effect: 'read', permission: ['care_plan.view'], description: 'Shows, for one care plan, each need with where it was found, the goal written for it, the notes that worked on the goal and the charges made from those notes.',
+  name: 'care_plan_thread', title: 'Needs, notes and charges', effect: 'read', permission: ['care_plan.view'], description: 'Shows, for one care plan, each need with where it was found, the goal written for it, the notes that worked on the goal and the charges made from those notes.',
   input: z.object({ care_plan_id: z.uuid().describe('The care plan.') }),
   run: async (ctx, i) => {
     const plan = await getRecord(ctx, 'care_plan', i.care_plan_id); const goals = await query<Row>(`select id, coalesce(lineage_id::text, id::text) as lineage, domain, problem, need_status, goal, status, found_in from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [ctx.agency.id, plan.id]);
