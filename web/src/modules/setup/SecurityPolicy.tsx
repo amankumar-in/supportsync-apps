@@ -14,7 +14,7 @@ export interface Policy {
   minPasswordLength: number; idleMinutes: number; idleMinutesPhone: number | null; warnSeconds: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
   passwordHistory: number; passwordExpiryDays: number | null; lockoutAttempts: number; lockoutMinutes: number; signingCheck: 'each' | 'minutes' | 'off'; signingMinutes: number; accessHours: AccessHours | null; passwordSignIn: boolean; adminDeviceKeys: boolean; usOnly: boolean;
 }
-export interface Person { id: string; two_factor_enabled: boolean | null; passkeys: number; sessions: number; last_sign_in: string | null; locked_until: string | null }
+export interface Person { id: string; two_factor_enabled: boolean | null; sso?: boolean; passkeys: number; sessions: number; last_sign_in: string | null; locked_until: string | null }
 interface Answer { policy: Policy; people: Person[]; always: boolean; canEdit: boolean; roles: Array<{ id: string; name: string; admin: boolean }> }
 export const useSecurity = () => useQuery({ queryKey: ['admin', 'security'], queryFn: () => api<Answer>('/api/admin/security') });
 

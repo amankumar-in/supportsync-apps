@@ -188,6 +188,18 @@ export async function readInvitation(token: string) {
   return { email: row.email, name: row.name, agency: row.agency, role: row.role, hasAccount: await hasPassword(row.email) };
 }
 
+/** Somebody the agency added joins by signing in through the agency's own identity provider: it vouches for the person in place of the code and the password. False without an open invitation. */
+export async function joinWithSso(agencyId: string, userId: string, email: string): Promise<boolean> {
+  const [inv] = await query<OpenInvitation>(`update invitation set accepted_at = $3 where agency_id = $1 and lower(email) = lower($2) and accepted_at is null and revoked_at is null and expires_at >= $3 returning *`, [agencyId, email, now()]); if (!inv) return false;
+  await joined(inv, { id: userId, name: inv.name }, 'Accepted the invitation by signing in through the agency’s identity provider'); return true;
+}
+/** What follows from an invitation that was accepted. The role is the one on the person's account, which may have changed since the invitation was made. */
+async function joined(inv: OpenInvitation, user: { id: string; name: string }, summary: string): Promise<void> {
+  const at = now(); await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
+  await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
+  await ensureProfiles(inv.agency_id); await audit({ agencyId: inv.agency_id, userId: user.id, userName: user.name, action: 'setup', object: 'user', recordId: user.id, summary });
+}
+
 export async function acceptInvitation(token: string, input: { name?: string; password?: string; code?: string }) {
   const [found] = await query<OpenInvitation>(`select * from invitation where token = $1`, [token]);
   if (!found || found.revoked_at || found.accepted_at || new Date(found.expires_at) < now()) throw notFound('Invitation');
@@ -214,11 +226,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
     await query(`update invitation set accepted_at = null where id = $1`, [inv.id]);
     throw error;
   }
-  await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
-  // The role is the one on the person's account, which may have changed since the invitation was made.
-  await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
-  await ensureProfiles(inv.agency_id);
-  await audit({ agencyId: inv.agency_id, userId: user.id, userName: input.name ?? user.name, action: 'setup', object: 'user', recordId: user.id, summary: 'Accepted invitation' });
+  await joined(inv, { id: user.id, name: input.name ?? user.name }, 'Accepted invitation');
   return { ok: true, email: inv.email };
 }
 

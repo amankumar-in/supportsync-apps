@@ -2,6 +2,7 @@
 // verified, it holds that one form: it says exactly what is waiting and what will clear it, and makes a task for a
 // named person. A hold never stops notes, tasks, outreach or any other form. Only a person clears a hold, saying how
 // the cause was resolved; no rule, schedule or automatic step can.
+import { holdersOf } from '../../platform/by-role.js';
 import { audit } from '../../platform/audit.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -56,7 +57,7 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
     }).catch(logFailure('Task for a form hold'));
     if (r.code === 'unverified_plan') {
       // Billing decides about the billing line in billing; nothing is released from the hold's own task (TASK-200).
-      const [biller] = await query<{ user_id: string }>(`select s.user_id from membership s join role o on o.id = s.role_id where s.agency_id = $1 and s.status = 'active' and o.key = 'billing_specialist' order by s.user_id limit 1`, [ctx.agency.id]);
+      const [biller] = await holdersOf(ctx.agency.id, 'billing_specialist');
       if (biller) await createTask(ctx, {
         subject: `Check billing: coverage not verified for ${form.title}`.slice(0, 200), description: r.reason, assignee_id: biller.user_id, member_id: subject.member ? String(subject.member.id) : null,
         episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Form hold', source_key: `form_hold_billing:${String(record.id)}`,

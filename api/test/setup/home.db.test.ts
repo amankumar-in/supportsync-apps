@@ -46,7 +46,7 @@ describe.skipIf(!url)('setting up an agency', () => {
     expect((await act('list_agency_defaults')).defaults.find((d: any) => d.key === 'class_capacity').value).toBe(30);
   });
   it('installs a starter package item by item, switched off and unapproved, and takes it back without what was changed', async () => {
-    const { packages } = await act('list_starter_packages'); expect(packages.map((p: any) => p.id)).toEqual(expect.arrayContaining(['starter_ecm', 'starter_community_supports', 'starter_crm'])); await expect(act('list_starter_packages', {}, worker)).rejects.toThrow(/permission/);
+    const { packages } = await act('list_starter_packages'); expect(packages.map((p: any) => p.id)).toEqual(expect.arrayContaining(['starter_ecm', 'starter_community_supports', 'starter_crm'])); await expect(act('list_starter_packages', {}, worker)).rejects.toThrow(/role does not allow/);
     const p = await act('show_starter_package', { package: 'starter_ecm' }); const all = p.sections.flatMap((s: any) => s.items); expect(all.length).toBeGreaterThan(5); const items = all.filter((i: any) => i.suggested !== 'blocked').map((i: any) => i.id);
     await expect(act('install_starter_package', { package: 'starter_ecm', version: p.version, token: 'old', items })).rejects.toThrow(/changed since/); const done = await act('install_starter_package', { package: 'starter_ecm', version: p.version, token: p.token, items }); expect(done.installed, JSON.stringify(done)).toBeGreaterThan(0);
     const on = await at.db.query<any>(`select name, enabled, created_by from auto_rule where agency_id = $1 and deleted_at is null and enabled and seed_key is null`, [at.agency.id]); expect(on).toEqual([]);

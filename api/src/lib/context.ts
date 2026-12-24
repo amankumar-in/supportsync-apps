@@ -35,7 +35,7 @@ export interface Ctx {
   user: SessionUser;
   agency: AgencyRow;
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
-  role: { id: string; key: string; /** The standard role an agency's own role is a copy of: its limits hold for the copy too. */ based_on?: string | null; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string }> };
+  role: { id: string; key: string; /** The standard role an agency's own role is a copy of: its limits hold for the copy too. */ based_on?: string | null; name: string; record_access: 'own' | 'team' | 'all'; /** With more than one role: how far the person sees in one record type (`reachOf`). */ reach?: (object: string) => 'own' | 'team' | 'all'; /** Every role held today. */ held?: Array<{ id: string; key: string; name: string; based_on?: string | null }> };
   permissions: Set<string>;
   /** Why member records are closed to this person: they are not cleared to work with members. */ notCleared?: string | null;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
@@ -125,11 +125,13 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
   const admin = ['setup.customize', 'setup.users', 'setup.roles', 'setup.agency'].some((p) => permissions.has(p));
-  if (!settingUp && request.staff && policy.requireTwoStep !== 'off') {
-    const lacks = await signInLacks(policy, admin, user.id, await factOf(request.staff.sessionId), (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true);
-    if (lacks) throw new HttpError(403, lacks.code, lacks.message);
+  let viaSso = false;
+  if (request.staff) {
+    const fact = await factOf(request.staff.sessionId); const lacks = await signInLacks(policy, admin, user.id, fact, (user as SessionUser & { twoFactorEnabled?: boolean | null }).twoFactorEnabled === true, agency.id); viaSso = fact.method === 'sso';
+    // The wrong way in opens nothing at all; a missing second step leaves the screens that set it up.
+    if (lacks && (!settingUp || lacks.code === 'sso_needed' || lacks.code === 'sso_elsewhere')) throw new HttpError(403, lacks.code, lacks.message);
   }
-  if (policy.passwordExpiryDays !== null && !settingUp) {
+  if (policy.passwordExpiryDays !== null && !settingUp && !viaSso) {
     const due = await passwordExpires(user.id);
     if (due && due <= now()) throw new HttpError(403, 'password_expired', 'Your password has expired. Change it in Settings › Password and security to continue.');
   }
@@ -160,7 +162,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
 /** All roles of a person put together, from a row with the columns of `role` and `MORE_ROLES`. */
 export const rolesOfRow = (row: Record<string, unknown>, timezone: string) => together({ id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, based_on: (row.based_on as string | null) ?? null, permissions: row.permissions as string[], record_access: row.record_access as Reach }, row.more_roles as RolePart[], timezone);
 /** The main role names the person's work; the others only add to what they may do. */
-export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: all.record_access, held: all.roles.map(({ id, key, name }) => ({ id, key, name })), ...(all.roles.length > 1 ? { reach: all.reach } : {}) });
+export const roleOfRow = (row: Record<string, unknown>, all: ReturnType<typeof rolesOfRow>): Ctx['role'] => ({ id: row.role_id as string, key: row.r_key as string, based_on: (row.based_on as string | null) ?? null, name: row.r_name as string, record_access: all.record_access, held: all.roles.map(({ id, key, name, based_on }) => ({ id, key, name, based_on })), ...(all.roles.length > 1 ? { reach: all.reach } : {}) });
 
 /** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
 export function refusal(ctx: Ctx, permission: string, message?: string): HttpError {

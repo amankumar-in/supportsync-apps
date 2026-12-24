@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { badRequest } from '../../../lib/errors.js';
 import { now } from '../../../lib/clock.js';
 import { buildIcs, parseIcs, type IcsEvent, type ParsedIcsEvent } from '../ics.js';
-import { assertPublicAddress } from '../interop.js';
+import { assertPublicAddress } from '../../../lib/public-address.js';
 import { fromLocal, isValidTimeZone, localKey, parseLocalKey, toLocal } from '../tz.js';
 import { ProviderError, type CalendarAdapter, type ChangePage, type ExternalEvent, type ExternalEventInput, type Tokens } from './adapter.js';
 

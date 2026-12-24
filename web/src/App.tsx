@@ -36,6 +36,8 @@ const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPu
 const VisitJoinPage = lazy(() => import('./modules/visits/JoinPage').then((m) => ({ default: m.VisitJoinPage })));
 const AppointmentPublicPage = lazy(() => import('./modules/calendar/public/AppointmentPublicPage').then((m) => ({ default: m.AppointmentPublicPage })));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage })));
+const SignInSsoPage = lazy(() => import('./pages/SignInSsoPage').then((m) => ({ default: m.SignInSsoPage })));
+const SignInConfirmPage = lazy(() => import('./pages/SignInConfirmPage').then((m) => ({ default: m.SignInConfirmPage })));
 const SignInVerifyPage = lazy(() => import('./pages/SignInVerifyPage').then((m) => ({ default: m.SignInVerifyPage })));
 const ChoosePage = lazy(() => import('./pages/ChoosePage').then((m) => ({ default: m.ChoosePage })));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage })));
@@ -71,9 +73,6 @@ const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="sea
 const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
 /** What may stay empty says so; no stars. One way in every form. */
-/** Ant Design puts these alone into a button, so the button is read by the name of its icon. */
-const TABS: ConfigProviderProps['tabs'] = { more: { icon: <Icon name="more" label="More tabs" /> } };
-const SEARCH: ConfigProviderProps['inputSearch'] = { searchIcon: <Icon name="search" label="Search" /> };
 const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
@@ -187,6 +186,8 @@ export function App() {
             <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/sign-in/sso" element={<SignInSsoPage />} />
+            <Route path="/sign-in/confirm" element={<SignInConfirmPage />} />
             <Route path="/sign-in/verify" element={<SignInVerifyPage />} />
             <Route path="/choose" element={<ChoosePage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />

@@ -19,6 +19,7 @@ import './lib/zod-messages.js';
 import './objects/index.js';
 import { checkSession } from './auth/sessions.js';
 import { auth } from './auth/auth.js';
+import { ssoRoutes } from './auth/sso.js';
 import { query } from './db/client.js';
 import { across, requestScope, runScope, type Scope, type Way } from './db/scope.js';
 import { env } from './env.js';
@@ -38,7 +39,7 @@ const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/f
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
-const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|ok$|error)/;
+const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -134,6 +135,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return { status: 'ok' };
   });
 
+  ssoRoutes(app);
   app.route({
     method: ['GET', 'POST'],
     url: '/api/auth/*',

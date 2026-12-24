@@ -1,9 +1,10 @@
 // Asks for the password or signing PIN when something is signed. Precedent: the signature dialog of Epic and TherapyNotes.
-import { Button, Form, Input, Modal, Typography } from 'antd';
+import { Alert, Button, Form, Input, Modal, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { answerIdentityWith } from '../../lib/identity';
 import { askPasskey, passkeysWork, type PasskeyRequest } from '../../lib/passkey';
+import { askSso } from '../../lib/sso';
 import { useMeta } from '../../lib/meta';
 
 export function SigningCheck() {
@@ -11,14 +12,17 @@ export function SigningCheck() {
   useEffect(() => { answerIdentityWith(() => new Promise((resolve) => { done.current = resolve; setOpen(true); })); return () => answerIdentityWith(null); }, []);
   const finish = (ok: boolean) => { setOpen(false); done.current?.(ok); done.current = null; };
   const check = async ({ secret }: { secret: string }) => { setBusy(true); try { await api('/api/security/signing/check', { json: { secret } }); finish(true); } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Could not check it.'] }]); } finally { setBusy(false); } };
-  const [key, setKey] = useState<PasskeyRequest | null>(null);
-  useEffect(() => { if (open && passkeysWork()) void api<{ passkey: PasskeyRequest | null }>('/api/security/signing/passkey').then((r) => setKey(r.passkey)).catch(() => setKey(null)); }, [open]);
-  const touch = async () => { setBusy(true); try { const answer = await askPasskey(key!); if (answer) { await api('/api/security/signing/check', { json: { passkey: answer } }); finish(true); } } catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : 'Could not check it.'] }]); } finally { setBusy(false); } };
+  const [key, setKey] = useState<PasskeyRequest | null>(null); const [work, setWork] = useState<{ id: string; name: string } | null>(null); const [secret, setSecret] = useState(true); const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { if (!open) return; setProblem(null); void api<{ passkey: PasskeyRequest | null; sso: { id: string; name: string } | null; secret: boolean }>('/api/security/signing/passkey').then((r) => { setKey(passkeysWork() ? r.passkey : null); setWork(r.sso); setSecret(r.secret); }).catch(() => { setKey(null); setWork(null); setSecret(true); }); }, [open]);
+  const viaWork = async () => { setBusy(true); setProblem(null); try { const a = await askSso(work!, 'again'); if (a?.ok) finish(true); else if (a) setProblem(a.message); } catch (e) { setProblem((e as Error).message); } finally { setBusy(false); } };
+  const touch = async () => { setBusy(true); try { const answer = await askPasskey(key!); if (answer) { await api('/api/security/signing/check', { json: { passkey: answer } }); finish(true); } } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not check it.'); } finally { setBusy(false); } };
   return (
-    <Modal open={open} title="Confirm it is you" okText="Continue" width={400} zIndex={1200} confirmLoading={busy} onCancel={() => finish(false)} onOk={() => form.submit()} destroyOnHidden afterOpenChange={(o) => { if (o) form.getFieldInstance('secret')?.focus(); }}>
+    <Modal open={open} title="Confirm it is you" okText="Continue" footer={(_, { OkBtn, CancelBtn }) => <><CancelBtn />{secret && <OkBtn />}</>} width={400} zIndex={1200} confirmLoading={busy} onCancel={() => finish(false)} onOk={() => form.submit()} destroyOnHidden afterOpenChange={(o) => { if (o) form.getFieldInstance('secret')?.focus(); }}>
       <Typography.Paragraph>Signed in as <strong>{meta.user.name}</strong></Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark={false} preserve={false} onFinish={(v) => void check(v)}><Form.Item name="secret" label="Password or signing PIN" rules={[{ required: true, message: 'Password or signing PIN is required.' }]}><Input.Password autoComplete="current-password" maxLength={200} /></Form.Item></Form>
-      {key && <Button onClick={() => void touch()} disabled={busy}>Use your passkey</Button>}
+      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+      {!secret && !key && !work && <Alert type="info" showIcon title="Add a passkey in Settings, Password and security, to confirm that it is you." />}
+      {secret && <Form form={form} layout="vertical" requiredMark={false} preserve={false} onFinish={(v) => void check(v)}><Form.Item name="secret" label="Password or signing PIN" rules={[{ required: true, message: 'Password or signing PIN is required.' }]}><Input.Password autoComplete="current-password" maxLength={200} /></Form.Item></Form>}
+      {(key || work) && <Space wrap>{key && <Button onClick={() => void touch()} disabled={busy}>Use your passkey</Button>}{work && <Button onClick={() => void viaWork()} disabled={busy}>{`Use ${work.name}`}</Button>}</Space>}
     </Modal>
   );
 }

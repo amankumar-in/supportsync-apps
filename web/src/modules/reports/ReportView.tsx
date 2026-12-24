@@ -97,7 +97,7 @@ function ReportPage({ id }: { id: string }) {
   );
   const table = records && <DetailTable result={result!} highlights={definition.highlights} loading={run.isFetching} view={view} onWidths={(widths) => setView({ widths })} onPage={(page, pageSize) => setPaging({ page, pageSize })} />;
   // A list of members' records can go to somebody outside, once the privacy officer agrees.
-  const about = meta.objects.find((o) => o.key === definition.object); const mayExport = mayExport && (isPack || can(`${definition.object}.export`)); const named = mayExport && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
+  const about = meta.objects.find((o) => o.key === definition.object); const mayExport = can('data.export') && (isPack || can(`${definition.object}.export`)); const named = mayExport && !isPack && !outside && !report.totalsOnly && report.audience === 'internal' && !definition.blocks?.length && Boolean(about && (about.key === 'member' || about.fields.some((f) => f.key === 'member_id' && f.ref === 'member')));
   const schedule = can('reports.build') && mayExport && !outside;
   const status = report.archived_at ? <Status tone="none">Archived</Status> : report.official_at ? <Status tone="good">Official</Status> : outside ? <Status tone="warn">For outside readers</Status> : report.visibility === 'private' ? <Status tone="none">Private</Status> : undefined;
 

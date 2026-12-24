@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { factOf, onlyFor } from '../../auth/devices.js';
 import { optionsIn, screenLanguage } from '../setup/translations.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { emancipatedOf } from '../documents/who-signs.js';
@@ -257,6 +258,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
 }
 async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
+  if (onlyFor(await factOf(request.staff!.sessionId))) throw new HttpError(403, 'sso_elsewhere', 'Sign in with your own password or passkey to open the member website.');
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
