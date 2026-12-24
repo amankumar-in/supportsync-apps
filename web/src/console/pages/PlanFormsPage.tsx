@@ -10,6 +10,7 @@ import { Icon } from '../../ui/Icon';
 import { Page, Status, type Tone } from '../../ui/Page';
 import { capi, errorText, useConsole, useOperator } from '../api';
 import { PageHead, QueryState } from '../bits';
+import { PlanFormRules } from './PlanFormRules';
 
 export interface FormRow {
   id: string; set_key: string; form_key: string; for_referrer: 'contracted' | 'other' | null; for_counties: string[] | null; for_service: string | null; for_product: string | null; plan_id: string | null; plan: string | null; program: string; program_name: string; kind: string; title: string; number: string | null; edition: string | null; language: string; url: string | null; landing_page: string | null; channel: string | null; needs_auth: boolean; age_min: number | null; age_max: number | null; signed: boolean; requirement: string | null; requirement_source: string | null; flatten: boolean; provenance: string | null;
@@ -27,13 +28,14 @@ const TABS = [['active', 'In use'], ['work', 'In work'], ['check', 'Check due'],
 export function PlanFormsPage() {
   const query = useConsole<FormList>(['plan-forms'], '/api/console/plan-forms'); const may = useOperator().data?.keys.includes('forms.map') ?? false; const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'active'; const plan = params.get('plan'); const [adding, setAdding] = useState(false);
   const put = (k: string, v: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(k, v); else n.delete(k); return n; }, { replace: true });
+  if (tab === 'rules') return <PlanFormRules onTab={(k) => put('tab', k)} />;
   return (
     <Page>
       <PageHead title="Plan forms" actions={may ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add form</Button> : undefined} />
       <QueryState query={query}>{(d) => {
         const all = d.forms.filter((f) => !plan || (plan === 'state' ? !f.plan_id : f.plan_id === plan)); const lists: Record<string, FormRow[]> = { active: all.filter((f) => f.status === 'active'), work: all.filter((f) => f.status === 'staged' || (f.status === 'active' && f.map && f.map.status !== 'active')), check: all.filter((f) => f.visit_late || (f.status === 'active' && f.last_check?.kind === 'person_needed')), retired: all.filter((f) => f.status === 'retired') };
         return <>
-          <Tabs activeKey={tab} onChange={(k) => put('tab', k)} items={TABS.map(([key, label]) => ({ key, label: `${label} (${lists[key]!.length})` }))} tabBarExtraContent={<Select aria-label="Health plan" allowClear placeholder="All plans" className="pc-filter" value={plan ?? undefined} onChange={(v) => put('plan', v ?? null)} showSearch={searchBox(d.plans.length)} options={[{ value: 'state', label: 'State of California' }, ...d.plans]} />} />
+          <Tabs activeKey={tab} onChange={(k) => put('tab', k)} items={[...TABS.map(([key, label]) => ({ key: key as string, label: `${label} (${lists[key]!.length})` })), { key: 'rules', label: 'Selection rules' }]} tabBarExtraContent={<Select aria-label="Health plan" allowClear placeholder="All plans" className="pc-filter" value={plan ?? undefined} onChange={(v) => put('plan', v ?? null)} showSearch={searchBox(d.plans.length)} options={[{ value: 'state', label: 'State of California' }, ...d.plans]} />} />
           <DataTable<FormRow> rowKey="id" size="middle" dataSource={lists[tab] ?? []} opens={{ to: (f) => `/console/plan-forms/${f.id}` }} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Plan', 'Status']} columns={[
             { title: 'Form', render: (_, f) => <><strong>{f.title}</strong><div><small>{[d.kinds[f.kind] ?? f.kind, f.language.replace('; ', ' and '), f.number].filter(Boolean).join(' · ')}</small></div></> }, { title: 'Plan', render: (_, f) => f.plan ?? 'State' }, { title: 'Program', dataIndex: 'program_name' }, { title: 'Status', render: (_, f) => { const s = stateOf(f); return <Status tone={s.tone}>{s.label}</Status>; } },
             { title: tab === 'retired' ? 'Retired' : 'Last checked', render: (_, f) => (tab === 'retired' ? <>{formatDate(f.retired_at)}<div><small>{f.retired_reason}</small></div></> : <>{formatDate(f.visited_on ?? f.retrieved_on)}{f.last_check?.kind === 'person_needed' && <div><small>{f.last_check.summary}</small></div>}</>) }, ...(tab === 'retired' ? [] : [{ title: 'Next check', render: (_: unknown, f: FormRow) => (f.visit_due ? (f.visit_late ? <Status tone="bad">Due {formatDate(f.visit_due)}</Status> : formatDate(f.visit_due)) : null) }]),

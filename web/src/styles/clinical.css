@@ -182,3 +182,26 @@
 .cl-letterhead { display: flex; align-items: center; gap: 12px; }
 .cl-letterhead img { max-height: 48px; max-width: 180px; object-fit: contain; }
 .cl-letterhead-line { font-size: 12px; color: var(--ant-color-text-secondary); }
+
+/* Formatted answers, videos and languages of forms */
+.cl-rich { border: 1px solid var(--ant-color-border); border-radius: var(--ss-radius); background: var(--ant-color-bg-container); }
+.cl-rich:focus-within { border-color: var(--ant-color-primary); }
+.cl-rich-bar { display: flex; gap: var(--ss-4); padding: var(--ss-4); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.cl-rich-tool { min-width: 32px; height: 32px; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text); font: inherit; cursor: pointer; }
+.cl-rich-tool:hover { background: var(--ss-surface-sunken); }
+.cl-rich-tool[aria-pressed='true'] { background: var(--ss-selected); color: var(--ss-ink); }
+.cl-form-touch .cl-rich-tool { min-width: 44px; height: 44px; }
+.cl-rich-words { min-height: 96px; padding: var(--ss-8) var(--ss-12); outline: none; }
+.cl-rich-words p, .cl-rich-read p { margin: 0 0 var(--ss-8); }
+.cl-rich-words ul, .cl-rich-words ol, .cl-rich-read ul, .cl-rich-read ol { margin: 0 0 var(--ss-8); padding-inline-start: var(--ss-24); }
+.cl-ff-video { margin: 0; }
+.cl-ff-video video { display: block; width: 100%; max-height: 60vh; margin-top: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.cl-lang { min-width: 140px; }
+.clb-lang { min-width: 200px; }
+.clb-lang-add { min-width: 160px; }
+.clb-tr-bar, .clb-tr-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); }
+.clb-tr-head, .clb-tr-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.clb-tr-head { color: var(--ant-color-text-secondary); }
+.clb-tr-row small { color: var(--ant-color-text-secondary); }
+.clb-tr-row p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .clb-tr-head { display: none; } .clb-tr-row { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); } }

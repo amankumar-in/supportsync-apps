@@ -1,14 +1,15 @@
 // Live preview of the working copy at phone, tablet and desktop widths, and test mode: fill it in and watch
 // what shows, the scores, the alerts and the tasks that would be created.
+import { LanguageChoice } from '../LanguageChoice';
 import { Nothing, Notice, Section, Status } from '../../../ui/Page';
 import { App, Button, InputNumber, Progress, Segmented, Select, Switch, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { LookupInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useToday } from '../api';
 import { FormRenderer, ScoreDisplay, focusFormField, useFormEvaluation } from '../FormRenderer';
-import { tr, type Answers, type FormDefinition, type FormEvaluation, type Lang } from '../forms-eval';
+import { formWords, tr, type Answers, type FormDefinition, type FormEvaluation, type Lang } from '../forms-eval';
 import { SeverityTag } from '../shared';
-import { hasSpanish, text } from './defs';
+import { text } from './defs';
 
 type Width = 'phone' | 'tablet' | 'desktop';
 
@@ -47,7 +48,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
       <div className="clb-preview-main">
         <div className="cl-toolbar">
           <Segmented aria-label="Screen size" value={width} onChange={(v) => setWidth(v as Width)} options={[{ value: 'phone', label: 'Phone' }, { value: 'tablet', label: 'Tablet' }, { value: 'desktop', label: 'Desktop' }]} />
-          {hasSpanish(def) && <Segmented aria-label="Language" value={lang} onChange={(v) => { setLang(v as Lang); setServer(null); }} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} />}
+          <LanguageChoice own={false} langs={def.languages} value={lang} onChange={(v) => { setLang(v); setServer(null); }} />
           <label className="clb-switch"><Switch size="small" checked={paged} onChange={setPaged} /> One page at a time</label>
           <Button onClick={reset}>Start over</Button>
         </div>
@@ -80,7 +81,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
             {Object.keys(evaluation?.scores ?? {}).length > 0 && (
               <div className="cl-stack-sm">
                 <Typography.Text strong>Scores</Typography.Text>
-                {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="cl-small">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} lang={lang} /></div>)}
+                {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="cl-small">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} words={formWords(def, lang)} /></div>)}
               </div>
             )}
             {evaluation?.stop && <p>Stopped early ({evaluation.stop.outcome}). {evaluation.stop.task ? `Task: ${text(evaluation.stop.task.subject)}` : 'No score'}</p>}

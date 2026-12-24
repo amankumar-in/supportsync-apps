@@ -10,7 +10,8 @@ import { BirthDate } from '../../../platform/BirthDate';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Status } from '../../../ui/Page';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
-import type { FileValue } from '../FormRenderer';
+import { LanguageChoice } from '../LanguageChoice';
+import type { FileValue, FoundAddress } from '../FormRenderer';
 import type { Answers, Lang } from '../forms-eval';
 import { Filling, themeClass, type FillView, type FormTheme, type Sent } from './Filling';
 import '../../../styles/calendar-public.css';
@@ -22,6 +23,9 @@ const WORDS = {
   en: { handBack: 'Please hand this device back.', stillThere: 'Are you still there?', stillWhy: 'This closes soon so that nobody else sees your answers. What you wrote is saved.', keepGoing: 'Keep going', birth: 'Date of birth', needBirth: 'Enter your date of birth.', needCode: 'Enter the code.', code: 'Code', open: 'Open', back: 'All forms', done: 'Done', started: 'Started', todo: 'To do', signature: 'Waiting for signature', consent: 'Sent to you separately', optional: 'Optional', gone: 'This link is not working', failed: 'This didn’t open', thanks: 'Thank you', retry: 'Try again', ret: 'Return to staff', secret: 'Password or PIN', cancel: 'Cancel', confirm: 'Return', allDone: 'All done. Thank you.' },
   es: { handBack: 'Por favor, devuelva este aparato.', stillThere: '¿Sigue ahí?', stillWhy: 'Esto se cerrará pronto para que nadie más vea sus respuestas. Lo que escribió está guardado.', keepGoing: 'Continuar', birth: 'Fecha de nacimiento', needBirth: 'Escriba su fecha de nacimiento.', needCode: 'Escriba el código.', code: 'Código', open: 'Abrir', back: 'Todos los formularios', done: 'Listo', started: 'Empezado', todo: 'Pendiente', signature: 'Falta la firma', consent: 'Se le envió por separado', optional: 'Opcional', gone: 'Este enlace no funciona', failed: 'No se pudo abrir', thanks: 'Gracias', retry: 'Reintentar', ret: 'Devolver al personal', secret: 'Contraseña o PIN', cancel: 'Cancelar', confirm: 'Devolver', allDone: 'Todo listo. Gracias.' },
 };
+
+/** The page around the form speaks English and Spanish; the form itself speaks every language it was written in. */
+const wordsOf = (lang: Lang) => WORDS[lang === 'es' ? 'es' : 'en'];
 
 export function PublicFormPage() {
   const { token = '' } = useParams();
@@ -45,7 +49,7 @@ export function PublicFormPage() {
   const [idle, stay] = useIdle(kiosk && !over, end);
   const data = q.data;
   const lang: Lang = chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks);
-  const t = WORDS[lang];
+  const t = wordsOf(lang);
   const needs = q.error instanceof ApiError && (q.error.code === 'needs_birth_date' || q.error.code === 'needs_code') ? q.error.code : null;
   const list = data && 'list' in data ? data.list : null;
   const form = data && !('list' in data) ? data : null;
@@ -63,13 +67,14 @@ export function PublicFormPage() {
     const body = new FormData(); body.append('file', file, file.name);
     return api<FileValue>(`/api/public/forms/${address}/files/${field}`, { method: 'POST', body, headers });
   };
-  const assets = { pdf: (field: string) => `${API_URL}/api/public/forms/${address}/pdf/${field}${proof ? `?proof=${proof}` : ''}` };
+  const file = (field: string, part?: string) => { const q = new URLSearchParams({ ...(proof ? { proof } : {}), ...(part ? { part } : {}) }).toString(); return `${API_URL}/api/public/forms/${address}/pdf/${field}${q ? `?${q}` : ''}`; };
+  const assets = { pdf: (field: string) => file(field), captions: (field: string) => file(field, 'captions') };
   const prove = async (v: { date_of_birth?: string; code?: string }, fail: (message: string) => void) => {
     try { const r = await api<{ proof: string }>(`/api/public/forms/${token}/identity`, { json: v, headers }); sessionStorage.setItem(`ss-form-proof:${token}`, r.proof); setProof(r.proof); }
     catch (e) { if (e instanceof ApiError && e.code === 'link_locked') void q.refetch(); fail(e instanceof Error ? e.message : t.gone); }
   };
   return (
-    <PublicFrame agency={{ name: list?.agency ?? form?.agency ?? '', branding: theme?.logo ? { logoUrl: theme.logo } : null }} lang={lang} tools={<>{languages.length > 1 && <LanguageSwitch lang={lang} setLang={(next) => { setChosen(next); if (!data) window.setTimeout(() => void q.refetch(), 0); }} />}{kiosk && <ReturnToStaff lang={lang} />}</>}>
+    <PublicFrame agency={{ name: list?.agency ?? form?.agency ?? '', branding: theme?.logo ? { logoUrl: theme.logo } : null }} lang={lang === 'es' ? 'es' : 'en'} tools={<>{languages.some((l) => l !== 'en' && l !== 'es') ? <LanguageChoice langs={languages} value={lang} onChange={setChosen} label={lang === 'es' ? 'Idioma' : 'Language'} /> : languages.length > 1 && <LanguageSwitch lang={lang === 'es' ? 'es' : 'en'} setLang={(next) => { setChosen(next); if (!data) window.setTimeout(() => void q.refetch(), 0); }} />}{kiosk && <ReturnToStaff lang={lang} />}</>}>
       <div className={`cl-public ${themeClass(theme)}`}>
         {over ? <Nothing title={t.handBack} />
           : q.isPending ? <Skeleton active />
@@ -93,7 +98,7 @@ export function PublicFormPage() {
                 <>
                   {item !== null && !only && <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => { setItem(null); void client.invalidateQueries({ queryKey: ['public-clinical-form', token] }); }}>{t.back}</Button>}
                   <h1 className="cl-fill-title">{form.title}</h1>
-                  <Filling key={address} view={form} shared={kiosk} storageKey={kiosk ? '' : address.slice(-24)} lang={lang} save={save} upload={upload} assets={assets} onSent={kiosk ? (sent) => { if (!sent.sign) window.setTimeout(item === null ? end : () => setItem(null), THANKS_MS); } : undefined} onSign={(url) => window.location.assign(url)} />
+                  <Filling key={address} view={form} shared={kiosk} storageKey={kiosk ? '' : address.slice(-24)} lang={lang} save={save} upload={upload} findAddress={(q) => api<{ found: FoundAddress[] }>(`/api/public/forms/${address}/addresses?q=${encodeURIComponent(q)}`, { headers }).then((r) => r.found)} assets={assets} onSent={kiosk ? (sent) => { if (!sent.sign) window.setTimeout(item === null ? end : () => setItem(null), THANKS_MS); } : undefined} onSign={(url) => window.location.assign(url)} />
                 </>
               )}
       </div>
@@ -124,7 +129,7 @@ function useIdle(on: boolean, end: () => void): [boolean, () => void] {
 
 /** Why nothing opened: already sent in, a link that no longer works, or a server that didn't answer and can be asked again. */
 function Gone({ error, lang, retry }: { error: unknown; lang: Lang; retry: () => void }) {
-  const t = WORDS[lang];
+  const t = wordsOf(lang);
   const said = error instanceof ApiError && error.status > 0 && error.status < 500 ? error : null;
   return <Nothing title={said?.code === 'already_submitted' ? t.thanks : said ? t.gone : t.failed} action={said ? undefined : <Button onClick={retry}>{t.retry}</Button>}>{error instanceof ApiError ? error.message : ''}</Nothing>;
 }
@@ -132,13 +137,13 @@ function Gone({ error, lang, retry }: { error: unknown; lang: Lang; retry: () =>
 function Check({ kind, lang, onDone }: { kind: 'needs_birth_date' | 'needs_code'; lang: Lang; onDone: (v: { date_of_birth?: string; code?: string }, fail: (m: string) => void) => Promise<void> }) {
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const t = WORDS[lang];
+  const t = wordsOf(lang);
   const field = kind === 'needs_code' ? 'code' : 'date_of_birth';
   return (
     <Form form={form} layout="vertical" size="large" requiredMark={false} className="cl-check" onFinishFailed={() => document.querySelector<HTMLInputElement>('.cl-check input')?.focus()} onFinish={async (v) => { setBusy(true); await onDone(v, (m) => form.setFields([{ name: field, errors: [m] }])); setBusy(false); }}>
       {kind === 'needs_code'
         ? <Form.Item name="code" label={t.code} rules={[{ required: true, message: <span role="alert">{t.needCode}</span> }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Form.Item>
-        : <Form.Item name="date_of_birth" label={t.birth} rules={[{ required: true, message: <span role="alert">{t.needBirth}</span> }]}><BirthDate lang={lang} /></Form.Item>}
+        : <Form.Item name="date_of_birth" label={t.birth} rules={[{ required: true, message: <span role="alert">{t.needBirth}</span> }]}><BirthDate lang={lang === 'es' ? 'es' : 'en'} /></Form.Item>}
       <Button type="primary" htmlType="submit" loading={busy}>{t.open}</Button>
     </Form>
   );
@@ -149,7 +154,7 @@ function ReturnToStaff({ lang }: { lang: Lang }) {
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const t = WORDS[lang];
+  const t = wordsOf(lang);
   const check = async (v: { secret: string }) => {
     setBusy(true);
     try { await api('/api/esign/unlock', { json: v }); window.location.assign('/forms?tab=assigned'); }

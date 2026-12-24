@@ -15,6 +15,7 @@ import { useSize } from '../../../ui/size';
 import { languagesOf, useClinical, type FormRow } from '../api';
 import { LoadError, Loadable, MemberLink, NoDueDate } from '../shared';
 import { AssignDrawer } from './Assign';
+import { Received, useReceived } from './Received';
 import { StartFormModal } from './StartForm';
 import '../../../styles/clinical.css';
 import '../../../styles/assessment.css';
@@ -48,6 +49,7 @@ export function FormsPage() {
     ...(owed.data?.items ?? []).filter((r) => (r.kind !== 'rule' || r.what === 'form') && (!mine || r.owner_id === meta.user.id)).map((r): DueRow => ({ key: `${r.kind}-${r.id}`, memberId: r.member_id, member: r.member, what: r.kind === 'rule' ? r.title : r.kind === 'plan_review' ? `Plan review: ${r.title}` : `Reassessment: ${r.title}`, due: r.due, overdue: r.overdue, owner: r.owner_id ?? null, source: r.source, ...(r.kind === 'rule' && !r.waiting_id ? { start: { formId: r.form_id ?? undefined, memberId: r.member_id, memberName: r.member, episodeId: r.episode_id! } } : { to: r.kind === 'plan_review' ? `/care-plans/${r.id}` : `/forms/responses/${r.waiting_id ?? r.id}` }) })),
   ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   const asked = useQuery({ queryKey: ['clinical', 'assignments', 'all'], queryFn: () => api<{ assignments: Asked[] }>('/api/forms/assignments'), enabled: can('form_assignment.view') });
+  const received = useReceived('new', can('intake.mailbox') && can('form_response.view'));
   const forms = useClinical<{ forms: Scheduled[] }>(['forms', 'startable'], '/forms?status=published');
   const library = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && (!q || f.name.toLowerCase().includes(q.toLowerCase())));
   const scheduled = library.filter((f) => f.rules?.schedule?.points?.length);
@@ -64,6 +66,7 @@ export function FormsPage() {
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'due' ? {} : { tab: key }, { replace: true })} items={[
         { key: 'due', label: `Due (${owedRows.length})` },
         ...(can('form_assignment.view') ? [{ key: 'assigned', label: `Assigned (${asked.data?.assignments.length ?? 0})` }] : []),
+        ...(received.data?.used || tab === 'received' ? [{ key: 'received', label: `From website (${received.data?.waiting ?? 0})` }] : []),
         ...(scheduled.length ? [{ key: 'points', label: 'Time points' }] : []),
         { key: 'forms', label: 'Forms' },
       ]} />
@@ -97,6 +100,7 @@ export function FormsPage() {
           )}
         </Loadable>
       )}
+      {tab === 'received' && <Received />}
       {tab === 'points' && scheduled.map((f) => <Grid key={f.id} form={f} />)}
       {tab === 'forms' && (
         <>

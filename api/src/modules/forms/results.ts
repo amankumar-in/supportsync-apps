@@ -17,7 +17,8 @@ import { writeXlsx } from '../exchange/table.js';
 import { toCsv } from '../workforce/service.js';
 import { checkLookups, hideLookups } from './lookup.js';
 import { PDFDocument, StandardFonts } from '@cantoo/pdf-lib';
-import { plain, wrap } from './pdf.js';
+import { wrap } from './pdf.js';
+import { drawLine } from '../../lib/any-script.js';
 import { rulesOf } from './rules.js';
 
 export interface ResultsQuery { from?: string; to?: string; programId?: string; status?: string }
@@ -132,12 +133,12 @@ async function tablePdf(title: string, table: string[][]): Promise<Buffer> {
   for (const columns of groups.length ? groups : [head.map((_, i) => i)]) {
     const width = (WIDE - EDGE * 2) / columns.length;
     let page = doc.addPage([WIDE, HIGH]); let y = HIGH - EDGE;
-    page.drawText(plain(title), { x: EDGE, y, size: 11, font: bold }); y -= 20;
+    drawLine(page, title, { x: EDGE, y, size: 11, font: bold }); y -= 20;
     const line = (cells: string[], face: typeof font) => {
-      const wrapped = columns.map((c) => wrap(plain(cells[c] ?? ''), face, SIZE, width - 6).slice(0, 12));
+      const wrapped = columns.map((c) => wrap(cells[c] ?? '', face, SIZE, width - 6).slice(0, 12));
       const tall = Math.max(1, ...wrapped.map((w) => w.length)) * (SIZE + 2) + 4;
       if (y - tall < EDGE) { page = doc.addPage([WIDE, HIGH]); y = HIGH - EDGE; if (face !== bold) line(head, bold); }
-      wrapped.forEach((words, i) => words.forEach((w, n) => page.drawText(w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face })));
+      wrapped.forEach((words, i) => words.forEach((w, n) => drawLine(page, w, { x: EDGE + i * width, y: y - n * (SIZE + 2), size: SIZE, font: face, width: width - 6 })));
       y -= tall;
     };
     line(head, bold); for (const row of body) line(row, font);

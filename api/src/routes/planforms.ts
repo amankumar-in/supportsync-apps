@@ -60,7 +60,7 @@ export async function planFormRoutes(app: FastifyInstance) {
   app.get('/api/plan-forms/statement', async (request) => { await requireMember(request); return { statement: forms.finalStatement() }; });
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id', async (request) => forms.view(await requireMember(request), id.parse(request.params).id));
   app.put<{ Params: { id: string } }>('/api/plan-forms/:id/entries', async (request) => forms.save(await requireMember(request), id.parse(request.params).id,
-    z.object({ text: z.record(z.string().max(200), z.string().max(20_000)).optional(), checks: z.record(z.string().max(200), z.string().max(200)).optional() }).parse(request.body)));
+    z.object({ text: z.record(z.string().max(200), z.string().max(20_000)).optional(), checks: z.record(z.string().max(200), z.string().max(200)).optional(), answers: z.record(z.string().max(200), z.enum(['no', 'unsure', ''])).optional() }).parse(request.body)));
   app.get<{ Params: { id: string } }>('/api/plan-forms/:id/blank', async (request, reply) => {
     const bytes = await forms.blankFor(await requireMember(request), id.parse(request.params).id);
     return reply.header('content-type', 'application/pdf').header('cache-control', 'private, max-age=3600').send(Buffer.from(bytes));
