@@ -5,6 +5,7 @@
   python3 server/release.py back [commit]      the version that ran before the last release (or that commit)
   python3 server/release.py show               what runs, what ran before, and what a way back would do
   A release needs the checks of that commit to have succeeded. In an emergency: --without-checks="reason", which is written down.
+  When the owner says that a release needs no backup: --without-backup="reason", which is written down. --keep-images leaves the older images on the server.
   Add --dry to release or back: every check runs and every step is named, nothing is changed.
 
 Needs .env, or ~/.config/secrets.env, with COOLIFY_URL, COOLIFY_API_TOKEN, COOLIFY_API_APP_UUID, COOLIFY_WEB_APP_UUID, COOLIFY_SSH and the addresses API_ADDRESS and WEB_ADDRESS.
@@ -122,6 +123,8 @@ def look():
 
 def backup():
     """A full copy, restored once beside the original and counted. Without equal counts there is no release."""
+    reason = next((a.split('=', 1)[1].strip() for a in sys.argv[1:] if a.startswith('--without-backup=')), '')
+    if reason: print(f'no backup: {reason}', flush=True); report(True, f'without a backup ({reason})'); return
     code, out, err = host(open(os.path.join(ROOT, 'server/backup/before-release.sh')).read().replace('@DB@', need('COOLIFY_DB_UUID')).replace('@APP@', need('COOLIFY_API_APP_UUID')).replace('@KEPT@', KEPT))
     last = out.splitlines()[-1] if out else ''
     if code or not last.startswith('BACKUP OK'): stop('the backup did not succeed, nothing was released. ' + (last or err.splitlines()[-1] if err else last)[:200])
@@ -183,7 +186,7 @@ def main():
         if DRY: print(f'would: back up, send the settings (health checks, 40 seconds to finish, web server), start server and pages of {to[:9]}, look from outside'); return
         backup()
         settings(to)
-        deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'released {to} before it {server}'); look(); tidy(); return
+        deploy('COOLIFY_API_APP_UUID', to); deploy('COOLIFY_WEB_APP_UUID', to); report(True, f'released {to} before it {server}'); look(); '--keep-images' in sys.argv or tidy(); return
     to = commit_of(args[1]) if len(args) > 1 else before
     if not to: stop('the version before is not written down. Name it: back <commit>')
     keys = undoes_keys(server, to)
