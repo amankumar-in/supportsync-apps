@@ -61,6 +61,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
   if (kind === 'plan_form' && step === 'blank') return `/plan-forms/${id}?page=${day}`;
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
+  if (kind === 'virus_file' || kind === 'virus_check') return '/admin/documents?tab=stopped';
   if (kind === 'clinical_settings') return '/setup/review?tab=settings';
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'eligibility_unmatched') return '/eligibility?tab=unmatched';

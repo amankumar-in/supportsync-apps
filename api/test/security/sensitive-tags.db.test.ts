@@ -89,6 +89,14 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     expect(await db.query(`select 1 from audit_log where agency_id = $1 and action = 'view' and record_id = $2 and restricted`, [agencyId, tagged])).toHaveLength(1);
   });
 
+  it('writes what was read of a restricted case before the answer leaves, and shows nothing when it cannot', async () => {
+    const h = { 'x-restricted-open': visit }; const list = (object: string) => call('ana', 'POST', `/api/o/${object}/query`, {}, h); expect((await list('note')).s).toBe(200);
+    expect((await db.query<any>(`select summary from audit_log where agency_id = $1 and user_id = $2 and action = 'view' and restricted and summary = 'Search notes'`, [agencyId, people.ana!.id]))).toHaveLength(1);
+    const { asOwner } = await import('../../src/db/scope.js'); await asOwner(() => db.query(`alter table audit_log add constraint zz_stop check (summary is distinct from 'Search calendar') not valid`));
+    try { const r = await list('calendar_event'); expect(r.s, r.text.slice(0, 200)).toBe(503); expect(r.b).toEqual({ code: 'not_recorded', message: 'This could not be opened, because the audit log is not available. Try again in a minute.' }); expect((await list('calendar_event')).s).toBe(503); } finally { await asOwner(() => db.query(`alter table audit_log drop constraint zz_stop`)); }
+    expect((await list('calendar_event')).s).toBe(200);
+  });
+
   it('closes sensitive services outside California, and everything when the approval or the opening ends', async () => {
     const h = { 'x-restricted-open': visit }; const sees = async (more = {}) => (await call('ana', 'GET', `/api/o/note/${tagged}`, undefined, { ...h, ...more })).s; expect(await sees({ 'cf-ipcountry': 'US', 'cf-region-code': 'NV' })).toBe(200);
     const s = await import('../../src/platform/sensitive.js'); expect(s.openFrom(['abortion', 'part2'], 'elsewhere')).toEqual(['part2']); expect(s.openFrom(['abortion', 'part2'], 'unknown')).toEqual(['part2']); expect(s.placeOf({ headers: { 'cf-ipcountry': 'US', 'cf-region-code': 'NV' } })).toBe('elsewhere'); expect(s.placeOf({ headers: { 'cf-ipcountry': 'MX' } })).toBe('elsewhere');

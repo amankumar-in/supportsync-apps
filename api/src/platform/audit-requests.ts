@@ -3,7 +3,8 @@
 // Shield and the access log of Epic, which both keep refusals beside what was done.
 import { an } from '../lib/words.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { across, inAgency } from '../db/scope.js';
+import { query } from '../db/client.js';
+import { across, inAgency, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { HttpError, logFailure } from '../lib/errors.js';
 import { isUuid } from '../lib/context.js';
@@ -59,13 +60,22 @@ export async function noteRefusal(request: FastifyRequest, error: HttpError): Pr
     const about = aboutOf(request); if ((error.statusCode === 404 && !about.recordId) || again(`refused ${out.id} ${error.code} ${request.method} ${request.url}`, 60_000)) return;
     return inAgency(out.agencyId, () => audit({ agencyId: out.agencyId, userId: request.staff ? out.id : null, userName: out.name, ip: request.ip, userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300), action: 'refused', ...about, summary: `Refused on the ${out.kind}${error.statusCode === 404 ? ' (not found, or not open to this person)' : ''}` }));
   }
-  if (!who || ![403, 404].includes(error.statusCode) || NO_REFUSAL.includes(error.code)) return;
+  if (!who || ![403, 404].includes(error.statusCode) || NO_REFUSAL.includes(error.code) || scopeNow()?.trace?.refused) return;
   const about = aboutOf(request); if (error.statusCode === 404 && !about.recordId) return;
   if (again(`refused ${who.userId} ${error.code} ${request.method} ${request.url}`, 60_000)) return;
   const step = await stepOf(request); const summary = `Refused: ${step?.title ?? 'a request'}${error.statusCode === 404 ? ' (not found, or not open to this person)' : ''}`;
   if (who.agencyId) return inAgency(who.agencyId, () => audit({ agencyId: who.agencyId, ...by(request), action: 'refused', ...about, summary }));
   // Somebody named an agency they do not work for. The entry belongs to no agency: that one's staff do not know the person.
   return across('audit-log', () => audit({ agencyId: null, ...by(request), action: 'refused', object: 'agency', recordId: isUuid(request.headers['x-agency-id']) ? String(request.headers['x-agency-id']) : null, summary: 'Refused: an agency this person does not work for' }));
+}
+
+/** What was read of a restricted case beyond the record itself: a list, a tab, a search. One entry for the same thing within ten minutes, and only an entry that was written counts. */
+async function noteOpened(request: FastifyRequest, opened: string, title: string): Promise<void> {
+  const about = aboutOf(request); const key = `opened ${request.staff!.userId} ${request.method} ${request.routeOptions.url} ${JSON.stringify(request.params ?? {})} ${opened}`; if (again(key, 600_000)) return;
+  try {
+    const [member] = await query<{ id: string }>(`select id from o_member where agency_id = $1 and id = $2`, [request.staff!.agencyId, opened]);
+    await audit({ agencyId: request.staff!.agencyId, ...by(request), action: 'view', ...(about.object && about.recordId ? about : { object: member ? 'member' : null, recordId: opened }), summary: title, restricted: true });
+  } catch (e) { recent.delete(key); throw e; }
 }
 
 async function noteStep(request: FastifyRequest): Promise<void> {
@@ -88,7 +98,18 @@ async function noteStep(request: FastifyRequest): Promise<void> {
   if (step.effect === 'final' || !again(`step ${same}`, 600_000)) await audit({ agencyId: who.agencyId, ...by(request), action: 'step', ...about, summary: step.title });
 }
 
-export function registerAuditOfRequests(app: FastifyInstance, scopeOf: (request: FastifyRequest) => { trace?: { audited: boolean } } | undefined): void {
+export function registerAuditOfRequests(app: FastifyInstance, scopeOf: (request: FastifyRequest) => { trace?: { audited: boolean }; tags?: string } | undefined): void {
+  // A read that opened restricted records, and every read of SupportSync's staff or an outside auditor, is written before its answer leaves. What cannot be written is not shown.
+  app.addHook('onSend', async (request, reply, payload) => {
+    const scope = scopeOf(request); const who = request.staff; const opened = scope?.tags && scope.tags !== '*' ? scope.tags.split(';')[0]!.split(':')[0]! : null;
+    if (reply.statusCode >= 400 || !who?.agencyId || scope?.trace?.audited || (OWN.test(request.url.split('?')[0]!) && !who.support) || /^\/api\/(meta|session|notifications|client-errors)/.test(request.url) || (!opened && !who.support && !who.auditor)) return payload;
+    const step = await stepOf(request); if (step && step.effect !== 'read') return payload;
+    try { await inAgency(who.agencyId, () => (who.support || who.auditor || !opened ? noteStep(request) : noteOpened(request, opened, step?.title ?? 'Opened a page'))); if (scope?.trace) scope.trace.audited = true; return payload; } catch (e) {
+      logFailure('A restricted record was not shown, because the audit trail could not be written')(e);
+      reply.code(503).header('content-type', 'application/json; charset=utf-8').removeHeader('content-disposition'); reply.removeHeader('content-length');
+      return JSON.stringify({ code: 'not_recorded', message: 'This could not be opened, because the audit log is not available. Try again in a minute.' });
+    }
+  });
   app.addHook('onResponse', async (request, reply) => {
     if (reply.statusCode >= 400 || !request.staff?.agencyId || (OWN.test(request.url.split('?')[0]!) && !(request.staff.support && !/^\/api\/(meta|session|notifications|client-errors)/.test(request.url))) || scopeOf(request)?.trace?.audited) return;
     await inAgency(request.staff.agencyId, () => noteStep(request)).catch(logFailure('A step could not be written to the audit trail'));

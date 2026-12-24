@@ -18,7 +18,7 @@ import { cardWords } from './cards.js';
 import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, TOOLS, withoutOwn, wrap, type Caller } from './tools.js';
+import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, toolsFor, withoutOwn, wrap, type Caller } from './tools.js';
 import { aiText } from '../ai/texts.js';
 import { endRun, startRun, type Outcome, type Source } from '../ai/log.js';
 
@@ -184,19 +184,20 @@ export async function reportCard(base: Base, stepId: string, ok: boolean, told: 
 /** The line above a card, when the model wrote none. */
 const leadOf = (card?: CardSpec): string => (card?.does === 'file' ? aiText('card_download') : card?.asks?.some((a) => a.kind === 'file') ? aiText('card_choose_file') : card?.asks?.some((a) => a.kind === 'secret') ? 'Type it here. I can’t see it.' : card?.does === 'sign' ? 'Read it first, then sign here.' : 'Check this before you confirm.');
 const ENDED: Record<string, Outcome> = { done: 'answered', asked: 'asked', waiting: 'waiting', stopped: 'stopped' };
+const SUPPORT_LINE = '\n\nThis person is from SupportSync and is reading the agency’s records under a support access. Answer only what the rules library says: use search_guidance, and run_action only for read_guidance_pages. You cannot see any record, screen or setting of the agency here. Asked about one, say that during support access you answer questions about rules only.';
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let outcome: Outcome | null = null; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const runId = await startRun({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key, conversationId }); const sources = new Map<string, Source>();
   const c: Caller = { ...base, runId, members: new Set() }; const all = doables(ctx); let rules = false; let sentBack = false; let judgedBack = false; let reworded = 0; let searches = 0; let chart: Extract<Shown, { kind: 'report' }> | null = null;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
-    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };
+    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}${ctx.support ? SUPPORT_LINE : ''}` };
     for (let turn = 0; ; turn++) {
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
       const past = trim(await history(conversationId)); c.told ||= past.some((m) => m.role === 'tool' && toldIn(m.content));
       const asked = turn === 0 && past.at(-1)?.role === 'user' ? translationRefusal(String(past.at(-1)!.content).split('\n\n<context>')[0]!) : null;
       if (asked) { outcome = 'refused'; await addMessage(conversationId, { role: 'assistant', content: asked }, [{ kind: 'text', text: asked }]); emit({ type: 'shown', item: { kind: 'text', text: asked } }); break; }
-      const reply = await complete({ agencyId: ctx.agency.id, feature: 'assistant', messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
+      const reply = await complete({ agencyId: ctx.agency.id, feature: 'assistant', messages: [system, ...past], tools: toolsFor(ctx), userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });
       used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const said: ChatMessage = reply.message.tool_calls ? { ...reply.message, tool_calls: reply.message.tool_calls.map((t) => ({ ...t, function: { ...t.function, arguments: keptArguments(t.function.arguments, all) } })) } : reply.message; const words = noDash(reply.message.content?.trim() ?? ''); const calls = reply.message.tool_calls ?? []; if (!words && !calls.length) throw new ProviderError('The AI service gave an empty answer.', true);
       // An answer about rules is checked against what was read before anyone sees it.

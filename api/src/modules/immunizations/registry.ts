@@ -8,7 +8,7 @@ import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -98,6 +98,8 @@ async function messageFor(agency: Ctx['agency'], memberId: string, org: string, 
   const s = registrySettings(agency); return buildVxu(await patientOf(await memberRow(agency.id, memberId)), reports.map((r) => r.dose!), { facility: s.facility ?? '', org, controlId, sentAt: stamp(now()), system: 'SupportSync' });
 }
 /** Sends every ready dose, one message for each member and site. Safe to run twice: a dose is claimed before it is sent. */
+/** The registry did not take the message, so nothing was disclosed. */
+class NotTaken extends Error {}
 export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via: Post = post): Promise<{ sent: number; rejected: number; failed: number }> {
   const s = registrySettings(ctx.agency); const who = signIn(s); if (!connected(s) || !who) throw badRequest('The registry is not connected. Add the web address and the sign-in name in Settings.'); const out = { sent: 0, rejected: 0, failed: 0 };
   // Nothing leaves: every waiting dose keeps its place and says why.
@@ -107,8 +109,18 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
   for (const [key, reports] of groups) {
     const [memberId, org] = key.split('|') as [string, string]; const ids = reports.map((r) => r.immunization_id); const controlId = `SS${randomBytes(8).toString('hex').toUpperCase()}`.slice(0, 20); const body = await messageFor(ctx.agency, memberId, org, reports, controlId);
     let answer: string | null = null; let problem: string | null = null;
-    try { await beforeLeaving(ctx.agency.id, 'registry'); const r = await via(s.endpoint!, soapOf(body, who, s.facility!)); const a = soapAnswer(r.text); answer = a.message; problem = a.fault; } catch (e) { problem = `The registry could not be reached (${(e as Error).message}).`; }
-    const ack = answer ? readAck(answer) : null; if (ack && ack.controlId && ack.controlId !== controlId) problem = 'The registry’s response is for a different message.';
+    // Providers must report vaccines to the registry (Health and Safety Code 120440(c)). A report required by law is on the accounting a member asks for.
+    // The entry is written first and stands only when the registry took the message: a report that cannot be logged is not sent.
+    let ack = null as ReturnType<typeof readAck> | null; let logged = false;
+    try {
+      await beforeLeaving(ctx.agency.id, 'registry');
+      await atOnce(async () => {
+        await writeDisclosure(ctx, { memberId, recipientName: 'California Immunization Registry (CAIR2)', recipientState: 'CA', purpose: 'legal', purposeDetail: 'Immunization registry report', categories: ['general_medical'], description: `${count(ids.length, 'vaccine')} given: name, dates, lot, and who administered ${ids.length === 1 ? 'it' : 'them'}`, route: 'other', documentRef: controlId, legalBasis: 'required_by_law', basisDetail: 'Required by law: Health and Safety Code 120440(c)', by: ctx.user.id.startsWith('system') ? null : ctx.user.id }); logged = true;
+        const r = await via(s.endpoint!, soapOf(body, who, s.facility!)); const a = soapAnswer(r.text); answer = a.message; problem = a.fault; ack = answer ? readAck(answer) : null;
+        if (ack && ack.controlId && ack.controlId !== controlId) problem = 'The registry’s response is for a different message.';
+        if (problem || !ack) throw new NotTaken();
+      });
+    } catch (e) { if (!(e instanceof NotTaken)) problem = logged ? `The registry could not be reached (${(e as Error).message}).` : 'Nothing was sent, because the disclosure log could not be written.'; }
     const [saved] = await query<{ id: string }>(`insert into immunization_message (agency_id, member_id, control_id, body, answer, code, problem, sent_by, sent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, memberId, controlId, body, answer, ack?.code ?? null, problem, ctx.user.id.startsWith('system') ? null : ctx.user.id, now()]);
     if (problem || !ack) { await query(`update immunization_report set state = 'ready', messages = $2, message_id = $3 where immunization_id = any($1::uuid[]) and state = 'sending'`, [ids, JSON.stringify([{ level: 'warning', about: 'settings', message: problem }]), saved!.id]); out.failed += ids.length; continue; }
     for (const [i, r] of reports.entries()) {
@@ -116,8 +128,6 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
       if (o.outcome !== 'rejected' && r.action === 'D') { await query(`delete from immunization_report where immunization_id = $1`, [r.immunization_id]); continue; }
       await query(`update immunization_report set state = case when state = 'sending' then $2 else state end, known = known or $3, messages = $4, sent_at = $5, message_id = $6 where immunization_id = $1`, [r.immunization_id, o.outcome, o.outcome !== 'rejected', JSON.stringify(list), now(), saved!.id]);
     }
-    // Providers must report vaccines to the registry (Health and Safety Code 120440(c)). A report required by law is on the accounting a member asks for.
-    if (ids.length > 0) await writeDisclosure(ctx, { memberId, recipientName: 'California Immunization Registry (CAIR2)', recipientState: 'CA', purpose: 'legal', purposeDetail: 'Immunization registry report', categories: ['general_medical'], description: `${count(ids.length, 'vaccine')} given: name, dates, lot, and who administered ${ids.length === 1 ? 'it' : 'them'}`, route: 'other', documentRef: controlId, legalBasis: 'required_by_law', basisDetail: 'Required by law: Health and Safety Code 120440(c)', by: ctx.user.id.startsWith('system') ? null : ctx.user.id });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id.startsWith('system') ? null : ctx.user.id, userName: ctx.user.name, action: 'disclosure', object: 'member', recordId: memberId, summary: `Reported ${ids.length} ${ids.length === 1 ? 'vaccine' : 'vaccines'} to the immunization registry`, ip: ctx.ip });
   }
   return out;

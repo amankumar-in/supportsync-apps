@@ -5,7 +5,7 @@ import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { HttpError } from '../lib/errors.js';
 import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
-import { across, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
+import { across, operatorOf, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
 import { openAnswers, sealingKey } from './tags.js';
 import { CONNECTIONS, inTurn, takeTurn } from './turns.js';
 
@@ -18,7 +18,7 @@ openAnswers();
 /** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
 // A connection that cannot be had is an error after a while, never a wait without end, and one that was left with work open is taken back by the database.
 export const pool = new pg.Pool({ connectionString: appUrl(), max: CONNECTIONS, connectionTimeoutMillis: 30_000, idle_in_transaction_session_timeout: 10 * 60_000 });
-pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.user', $5, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
+pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text, text, text, text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true), set_config('app.tags', $3, true), set_config('app.tag_key', $4, true), set_config('app.operator', $5, true), set_config('app.user', $6, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
 
 /** A connection of the pool. When none comes free in time the person is told to try again; work that had begun is taken back with its transaction. */
 async function connection(): Promise<pg.PoolClient> {
@@ -38,7 +38,7 @@ const Base = pg.Query as unknown as new (config: { text: string; values: unknown
  *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
 class ScopedQuery extends Base {
   private named = false;
-  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, user: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
+  constructor(config: { text: string; values: unknown[]; rowMode?: 'array'; types?: unknown }, private readonly scope: [role: string, agency: string, tags: string, key: string, operator: string, user: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ ...config, queryMode: 'extended' }, done); }
   override prepare(c: Wire) { c.bind({ portal: '', statement: 'ss_scope', values: this.scope }); c.execute({ portal: '', rows: 0 }); super.prepare(c); }
   // The first answer is the one to the naming.
   override handleDataRow(m: unknown) { if (this.named) super.handleDataRow(m); }
@@ -55,7 +55,7 @@ function scoped(): Scope {
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown } = {}): Promise<pg.QueryResult> {
   const from = new Error(); const tags = tagsOf(scope);
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', scope.user ?? ''], (error, result) => {
+    client.query(new ScopedQuery({ text, values: params, ...more }, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? ''], (error, result) => {
       if (!error) return resolve(result);
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);

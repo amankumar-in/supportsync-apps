@@ -1,5 +1,6 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { marked, markLine } from '../../platform/print-marks.js';
 import { settingWords } from '../../lib/words.js';
 import { placeOf } from '../../platform/sensitive.js';
 import { assertProvenLately } from '../security/signing.js';
@@ -22,7 +23,7 @@ import { faxAdapter } from './fax.js';
 import {
   addVersion, allFolders, assertRecordAccess, assertTakesAway, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
   memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery, CURRENT_COPY, searchableText } from './files.js';
-import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
+import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, tooLarge, virusScanner, type Received } from './storage.js';
 import { canReadPdfText } from './text.js';
 import { assertLevel, atLeast, folderAccess, hiddenFolderIds } from './access.js';
 import { markUnfiled, mayFile } from './intake.js';
@@ -67,7 +68,7 @@ async function readUpload(request: FastifyRequest): Promise<Upload> {
   } catch (error) {
     for (const file of upload.files) await discard(file.received);
     const code = (error as { code?: string }).code;
-    if (code === 'FST_REQ_FILE_TOO_LARGE') throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.');
+    if (code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(MAX_FILE_BYTES / 1024 / 1024);
     if (code === 'FST_FILES_LIMIT') throw badRequest('Upload up to 10 files at a time.');
     throw error;
   }
@@ -100,7 +101,7 @@ export async function fileRoutes(app: FastifyInstance) {
     return {
       folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
       usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
-      limits: { maxBytes: MAX_FILE_BYTES, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
+      limits: { maxBytes: librarySettings(ctx.agency).max_file_mb * 1024 * 1024, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
     };
   });
@@ -213,6 +214,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     let data = await readBlob(ctx.agency.id, file.sha256);
     // What a previewer sees carries their name, so that a picture of the screen says whose it was.
     if (looksOnly && (file.mime === 'application/pdf' || file.mime.startsWith('image/'))) data = await watermarked(data, file.mime, `${ctx.user.name} · ${agencyToday(ctx)}`);
+    if (q.print && !looksOnly && file.mime === 'application/pdf') data = await marked(data, markLine(ctx, 'Printed'), Boolean(doc.kind === 'signed'));
     await logAccess(ctx, doc, q.print ? 'print' : q.download ? 'download' : 'view', `${q.print ? 'Printed' : q.download ? 'Downloaded' : 'Opened'} version ${file.version}`, q.reason?.trim());
     // "Neutral" names carry no member's name, for files that will be uploaded to a plan's portal.
     const name = q.neutral ? `${doc.number}${doc.extension ? `.${doc.extension}` : ''}` : file.name;

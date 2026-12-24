@@ -12,7 +12,7 @@ import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form a
 import { waitsForSave } from './required-rule';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
-import { isValidElement, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 // 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
 
 import { SAVED } from '../lib/refresh';
@@ -121,14 +121,15 @@ type GroupProps = Parameters<typeof Ticks.Group>[0];
 const OneGroup = ({ 'aria-required': _, ...rest }: GroupProps & { 'aria-required'?: unknown }): ReactElement => <Ticks.Group {...(rest as GroupProps)} />;
 export const Checkbox = Object.assign((props: Parameters<typeof Ticks>[0]) => <Ticks {...props} />, { Group: OneGroup }) as unknown as typeof Ticks;
 
-/** 11. The library calls the whole bar a list of tabs, with the button for more tabs in it, which a list of tabs cannot hold (ARIA 1.2). The list itself is one. */
+// 11. Beside the tabs stands the button for those that do not fit, and a list of tabs may hold nothing but tabs (ARIA 1.2): the row of tabs itself is the list.
 function OneTabs(props: TabsProps): ReactElement {
-  const bar = useRef<{ nativeElement: HTMLDivElement } | null>(null);
-  useLayoutEffect(() => {
-    const nav = bar.current?.nativeElement?.querySelector(':scope > .ant-tabs-nav[role=tablist]'); const list = nav?.querySelector('.ant-tabs-nav-list'); if (!nav || !list) return;
-    for (const key of ['role', 'aria-orientation', 'aria-label', 'aria-labelledby']) { const v = nav.getAttribute(key); if (v !== null) { list.setAttribute(key, v); nav.removeAttribute(key); } }
+  const strip = useRef<{ nativeElement: unknown }>(null); const way = props.tabPlacement === 'start' || props.tabPlacement === 'end' ? 'vertical' : 'horizontal';
+  useEffect(() => {
+    const at = strip.current?.nativeElement; const nav = at instanceof HTMLElement ? at.querySelector<HTMLElement>(':scope > .ant-tabs-nav') : null; const row = nav?.querySelector<HTMLElement>('.ant-tabs-nav-list'); if (!nav || !row) return;
+    for (const name of ['aria-label', 'aria-labelledby']) { const said = nav.getAttribute(name); if (said) { row.setAttribute(name, said); nav.removeAttribute(name); } }
+    nav.removeAttribute('role'); nav.removeAttribute('aria-orientation'); row.setAttribute('role', 'tablist'); row.setAttribute('aria-orientation', way);
   });
-  return <Strip {...props} {...{ ref: bar }} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
+  return <Strip {...props} ref={strip as never} {...(props.activeKey !== undefined && props.items?.length && !props.items.some((i) => i.key === props.activeKey) ? { activeKey: props.items[0]!.key } : {})} />;
 }
 export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof Strip;
 

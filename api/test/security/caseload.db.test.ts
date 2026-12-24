@@ -160,8 +160,9 @@ describe.skipIf(!url)('members outside the caseload', () => {
   });
   other('does not give away a masked value through a filter, a sort order or a total', async () => {
     const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
-    for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
-    expect((await call('admin', 'POST', '/api/o/member/query', ssn)).b.total).toBe(1);
+    for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect([400, 403], `${who} ${path}`).toContain(r.s); expect(r.text).not.toContain('123456789'); }
+    // The number is stored encrypted, so nobody filters by a part of it, not even somebody who may read it.
+    const all = await call('admin', 'POST', '/api/o/member/query', ssn); expect(all.s, all.text).toBeGreaterThanOrEqual(400); expect(all.text).not.toContain('123456789');
   });
   /** What the addresses asked with a body are asked here. The catalog of the assistant says of each whether it reads or writes; one that reads must be here, or below with the reason why it names no member. */
   const ASKED: Record<string, () => unknown[]> = {

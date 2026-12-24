@@ -3,7 +3,7 @@
 // Precedents: Salesforce company information (licenses used and left), Stripe meters and Atlassian billing (use against the plan).
 import { holdersOf } from '../../platform/by-role.js';
 import { query, queryAs } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, operatorWork } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -73,7 +73,8 @@ export const SEAT_OUT = `exists (select 1 from pc_seat s where s.agency_id = m.a
 export const periodOf = (zone: string | null | undefined, at = now()) => dayIn(zone, at).slice(0, 7);
 
 /** Counts one meter from the records of a month. */
-async function count(agencyId: string, meter: Meter, period: string): Promise<Array<{ dim: string; n: number }>> {
+async function count(...input: Parameters<typeof runCount>) { return operatorWork('figures', () => runCount(...input)); }
+async function runCount(agencyId: string, meter: Meter, period: string): Promise<Array<{ dim: string; n: number }>> {
   const from = `${period}-01`; const inMonth = (c: string) => `${c} >= ($2::date::timestamp at time zone (select timezone from agency where id = $1)) and ${c} < (($2::date + interval '1 month')::timestamp at time zone (select timezone from agency where id = $1))`; const v = [agencyId, from]; const rows = async (sql: string, values: unknown[] = v) => (await query<{ dim: string | null; n: string }>(sql, values)).map((r) => ({ dim: r.dim ?? '', n: Number(r.n) }));
   switch (meter) {
     case 'seats': return rows(`select type as dim, count(*) as n from pc_seat where agency_id = $1 and released_at is null group by 1`, [agencyId]);

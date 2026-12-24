@@ -17,7 +17,7 @@ import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
-import { inAgency } from '../../../db/scope.js';
+import { inAgency, operatorWork } from '../../../db/scope.js';
 import { agencyKey } from '../../migration/agency-key.js';
 import { queueOutbox } from '../../scheduling/tables.js';
 import { systemCtx } from '../../workflow/store.js';
@@ -165,7 +165,8 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
   if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
 }
 
-export async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
+export async function seedDemo(...input: Parameters<typeof runSeedDemo>) { return operatorWork('set-up', () => runSeedDemo(...input)); }
+async function runSeedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
   // Before enforcement on a new agency, and needed again after a reset: the fictional staff have their requirements on file.
@@ -176,7 +177,8 @@ export async function seedDemo(agencyId: string, roles: Record<string, string>):
 }
 
 /** Puts a demo, trial or practice agency back to the fictional records it started with. People, roles and settings stay. */
-export async function resetDemo(agencyId: string, confirmName: string, operator: Operator): Promise<void> {
+export async function resetDemo(...input: Parameters<typeof runResetDemo>) { return operatorWork('set-up', () => runResetDemo(...input)); }
+async function runResetDemo(agencyId: string, confirmName: string, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   if (!(agency.settings.platform as { kind?: string } | undefined)?.kind || !['demo', 'trial', 'practice'].includes(info.kind) || info.company) throw badRequest('Only a demo, trial or practice agency can be reset.');
@@ -198,8 +200,8 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
   if (info.company && (patch.kind || patch.status || patch.baaReference !== undefined)) throw badRequest('This is SupportSync’s own workspace.');
   if (patch.kind && patch.kind !== info.kind) {
     if (!reason) throw badRequest('Reason is required.');
-    const [members] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]);
-    const [fictional] = await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]);
+    const [members] = await operatorWork('figures', () => query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) not like '%ZZTEST%'`, [agencyId]));
+    const [fictional] = await operatorWork('figures', () => query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and concat_ws(' ', first_name, last_name) like '%ZZTEST%'`, [agencyId]));
     if (patch.kind === 'production' && ['demo', 'trial', 'practice'].includes(info.kind)) throw badRequest(`A ${info.kind} agency can’t become a production agency. Create a production agency and copy this setup into it.`);
     if (patch.kind === 'production' && fictional!.n) throw badRequest('This agency has fictional members. Create a production agency instead, so fictional and real records never mix.');
     if (patch.kind !== 'production' && members!.n) throw badRequest('This agency has member records, so it stays a production agency.');
@@ -291,7 +293,8 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
   return { warned, paused };
 }
 
-export async function listTenants() {
+export async function listTenants(...input: Parameters<typeof runListTenants>) { return operatorWork('figures', () => runListTenants(...input)); }
+async function runListTenants() {
   const rows = await query<{ id: string; name: string; slug: string; status: string; settings: Record<string, unknown>; created_at: Date; staff: number; members: number; last_seen: Date | null; cells: number; live: number; seats: number; seat_limit: number | null; bytes: string; alerts: number }>(
     `select a.id, a.name, a.slug, a.status, a.settings, a.created_at,
        (select count(*)::int from pc_seat s where s.agency_id = a.id and s.released_at is null) as seats, (select max::int from pc_limit l where l.agency_id = a.id and l.meter = 'seats' and l.dim = '') as seat_limit,
@@ -303,7 +306,8 @@ export async function listTenants() {
   return rows.map(({ settings, bytes, ...a }) => { const info = platformInfo({ settings }); return { ...a, bytes: Number(bytes), kind: info.kind, copy_of: info.copyOf ? rows.find((x) => x.id === info.copyOf)?.name ?? null : null, company: info.company, baa: Boolean(info.baaReference), ends_on: info.trialEndsOn, package: (settings.entitlements as { packageKey?: string } | undefined)?.packageKey ?? null }; });
 }
 
-export async function tenantDetail(agencyId: string) {
+export async function tenantDetail(...input: Parameters<typeof runTenantDetail>) { return operatorWork('figures', () => runTenantDetail(...input)); }
+async function runTenantDetail(agencyId: string) {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires

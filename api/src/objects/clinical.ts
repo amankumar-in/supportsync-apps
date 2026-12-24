@@ -699,7 +699,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'health_history', label: 'History entry', plural: 'Health history', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
+  key: 'health_history', label: 'History entry', plural: 'Health history', items: 'History entries', group: 'clinical', icon: 'history', phi: true, hidden: true, restrictedField: 'sensitive',
   description: 'Surgeries and procedures, family history and social history', nameTemplate: '{name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Type', 'health_history_kind', { required: true }), text('name', 'Name', { required: true, searchable: true, maxLength: 200 }), text('code', 'Code', { maxLength: 20 }), pick('topic', 'Topic', 'social_history_topic'),

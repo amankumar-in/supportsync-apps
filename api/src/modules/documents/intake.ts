@@ -16,7 +16,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { addVersion, createDocument, getDocument, linkDocument, listDocuments, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { addImage, combineDocuments, extractPages, loadPdf } from './library.js';
-import { keepBuffer, keepUpload } from './storage.js';
+import { checkFileType, keepBuffer, keepUpload, sha256Of } from './storage.js';
 import { assertAllowedType } from './uploads.js';
 
 export type Source = 'scan' | 'fax' | 'email' | 'upload' | 'dictation';
@@ -211,15 +211,19 @@ export async function mergeUnfiled(ctx: Ctx, ids: string[], name: string): Promi
 export async function saveScan(ctx: Ctx, input: { name: string; pages: Buffer[]; originals: Buffer[]; fields: Record<string, string> }): Promise<DocumentRow> {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
   if (!input.pages.length) throw badRequest('Add at least one page.');
-  const pdfOf = async (pictures: Buffer[]) => { const pdf = await PDFDocument.create(); for (const p of pictures) await addImage(pdf, p); return pdf.save(); };
+  // The pictures as the camera made them travel inside the first version, byte for byte, and the history names the hash of each.
+  const taken = (input.originals.length ? input.originals : input.pages).map((data, i) => { const { extension, mime } = checkFileType(`photo-${i + 1}.jpg`, data.subarray(0, 2048)); return { data, mime, name: `photo-${i + 1}.${extension}`, hash: sha256Of(data) }; });
+  const pdfOf = async (pictures: Buffer[], keep: typeof taken = []) => { const pdf = await PDFDocument.create(); for (const p of pictures) await addImage(pdf, p); for (const k of keep) await pdf.attach(k.data, k.name, { mimeType: k.mime, description: `SHA-256 ${k.hash}` }); return pdf.save(); };
   const { uploadHome } = await import('./uploads.js');
   const { folderId, link } = await uploadHome(ctx, input.fields);
   const originals = input.originals.length ? input.originals : input.pages;
-  const first = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(originals)), 'application/pdf');
+  const first = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(originals, taken)), 'application/pdf');
   const name = `${input.name.replace(/\.pdf$/i, '').trim() || 'Scan'}.pdf`;
   const document = await createDocument(ctx, { ...first, name, mime: 'application/pdf', folderId, links: link ? [link] : [], category: input.fields.category || null, source: 'scan', pages: originals.length, note: 'Photos as taken' });
+  await logAccess(ctx, document, 'upload', `Original photos kept: ${taken.map((k) => `${k.name} (SHA-256 ${k.hash})`).join(', ')}`);
   const cropped = await keepUpload(ctx.agency.id, Buffer.from(await pdfOf(input.pages)), 'application/pdf');
-  const saved = cropped.sha256 === first.sha256 ? document : await addVersion(ctx, document.id, { ...cropped, mime: 'application/pdf', name }, 'Cropped pages');
+  // The current version never carries the camera's files: they can hold the place where the photo was taken.
+  const saved = await addVersion(ctx, document.id, { ...cropped, mime: 'application/pdf', name }, input.originals.length ? 'Cropped pages' : 'Pages without the photo files');
   if (input.fields.unfiled === 'true') await markUnfiled(ctx, saved.id, 'scan');
   return saved;
 }

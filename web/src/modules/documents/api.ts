@@ -134,7 +134,7 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
       let body: Record<string, unknown> | null = null;
       try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }
       if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
-      else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is larger than 50 MB.' : 'The upload failed. Please try again.'))));
+      else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is too large.' : 'The upload failed. Please try again.'))));
     };
     xhr.send(form);
   });

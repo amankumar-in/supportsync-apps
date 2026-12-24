@@ -40,6 +40,8 @@ export interface FieldDef {
   withCase?: boolean;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
+  /** Stored encrypted, on every record. Such a value answers no filter, sort order or total; the same value on two records is found by its key in `<field>__match` (db/tags.ts, `matchKey`). */
+  sealed?: true;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
   ownScreen?: boolean;
   /** A whole file that names several members (a claim file, a remittance). Only a role that opens every member gets it; for the others the generic routes leave it out and nothing filters or reports by it. */

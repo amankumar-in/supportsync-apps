@@ -14,73 +14,17 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
 import { clamav } from './clamav.js';
+import { checkFileType } from './file-type.js';
+import { librarySettings } from './library-settings.js';
 
+/** The most this server takes. An agency's own limit is `max_file_mb` (library-settings.ts). */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const tooLarge = (mb: number) => badRequest(`This file is larger than ${mb} MB. Split it or reduce its size, then try again.`);
+const rulesOf = async (agencyId: string) => { const [a] = await query<{ settings: Record<string, unknown> | null }>(`select settings from agency where id = $1`, [agencyId]); return { ...librarySettings(a ?? {}), kind: (a?.settings?.platform as { kind?: string } | undefined)?.kind }; };
+/** The type of a file that came in for this agency, by its contents and the agency's rules. */
+export const acceptedType = async (agencyId: string, name: string, head: Buffer) => checkFileType(name, head, (await rulesOf(agencyId)).blocked_types);
 
-/** File types people may upload. The type is decided from the file's ending and checked against its first bytes. */
-export const ALLOWED_TYPES: Record<string, { mime: string; label: string; magic?: 'pdf' | 'png' | 'jpg' | 'gif' | 'zip' | 'ole' | 'text' }> = {
-  pdf: { mime: 'application/pdf', label: 'PDF', magic: 'pdf' },
-  png: { mime: 'image/png', label: 'Picture', magic: 'png' },
-  jpg: { mime: 'image/jpeg', label: 'Picture', magic: 'jpg' },
-  jpeg: { mime: 'image/jpeg', label: 'Picture', magic: 'jpg' },
-  gif: { mime: 'image/gif', label: 'Picture', magic: 'gif' },
-  webp: { mime: 'image/webp', label: 'Picture' },
-  heic: { mime: 'image/heic', label: 'Picture' },
-  tif: { mime: 'image/tiff', label: 'Scan' },
-  tiff: { mime: 'image/tiff', label: 'Scan' },
-  bmp: { mime: 'image/bmp', label: 'Picture' },
-  txt: { mime: 'text/plain', label: 'Text', magic: 'text' },
-  vtt: { mime: 'text/vtt', label: 'Captions', magic: 'text' },
-  csv: { mime: 'text/csv', label: 'Spreadsheet (CSV)', magic: 'text' },
-  rtf: { mime: 'application/rtf', label: 'Document' },
-  doc: { mime: 'application/msword', label: 'Word document', magic: 'ole' },
-  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word document', magic: 'zip' },
-  xls: { mime: 'application/vnd.ms-excel', label: 'Excel workbook', magic: 'ole' },
-  xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel workbook', magic: 'zip' },
-  ppt: { mime: 'application/vnd.ms-powerpoint', label: 'Slides', magic: 'ole' },
-  pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'Slides', magic: 'zip' },
-  odt: { mime: 'application/vnd.oasis.opendocument.text', label: 'Document', magic: 'zip' },
-  ods: { mime: 'application/vnd.oasis.opendocument.spreadsheet', label: 'Spreadsheet', magic: 'zip' },
-  eml: { mime: 'message/rfc822', label: 'Email' },
-  msg: { mime: 'application/vnd.ms-outlook', label: 'Email', magic: 'ole' },
-  mp3: { mime: 'audio/mpeg', label: 'Audio' },
-  m4a: { mime: 'audio/mp4', label: 'Audio' },
-  wav: { mime: 'audio/wav', label: 'Audio' },
-  mp4: { mime: 'video/mp4', label: 'Video' },
-  mov: { mime: 'video/quicktime', label: 'Video' },
-};
-
-export const extensionOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name.trim())?.[1] ?? '').toLowerCase();
-
-/** A display name that is safe to show and to put in a download header. It is never used as a path. */
-export function cleanName(name: string): string {
-  // eslint-disable-next-line no-control-regex
-  const cleaned = name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[\\/]/g, '-').replace(/\s+/g, ' ').trim().slice(0, 200);
-  return cleaned || 'Untitled';
-}
-
-const startsWith = (head: Buffer, bytes: number[]) => bytes.every((b, i) => head[i] === b);
-
-/** Refuses file types outside the allow-list and files whose first bytes do not match their ending. Returns the type to store. */
-export function checkFileType(name: string, head: Buffer): { extension: string; mime: string } {
-  const extension = extensionOf(name);
-  const type = ALLOWED_TYPES[extension];
-  if (!type) throw badRequest(`“${cleanName(name)}” is a kind of file that cannot be uploaded. Allowed: PDF, pictures, Word, Excel, PowerPoint, text, CSV, email, audio and video files.`);
-  const mismatch = () => badRequest(`“${cleanName(name)}” does not look like a real ${type.label} file. Check the file and try again.`);
-  // Programs are refused whatever they are named.
-  if (startsWith(head, [0x4d, 0x5a]) || startsWith(head, [0x7f, 0x45, 0x4c, 0x46]) || startsWith(head, [0x23, 0x21])) throw mismatch();
-  switch (type.magic) {
-    case 'pdf': if (!head.subarray(0, 1024).includes('%PDF-')) throw mismatch(); break;
-    case 'png': if (!startsWith(head, [0x89, 0x50, 0x4e, 0x47])) throw mismatch(); break;
-    case 'jpg': if (!startsWith(head, [0xff, 0xd8, 0xff])) throw mismatch(); break;
-    case 'gif': if (!startsWith(head, [0x47, 0x49, 0x46, 0x38])) throw mismatch(); break;
-    case 'zip': if (!startsWith(head, [0x50, 0x4b])) throw mismatch(); break;
-    case 'ole': if (!startsWith(head, [0xd0, 0xcf, 0x11, 0xe0])) throw mismatch(); break;
-    case 'text': if (head.subarray(0, 512).includes(0)) throw mismatch(); break;
-    default: break;
-  }
-  return { extension, mime: type.mime };
-}
+export { ALLOWED_TYPES, checkFileType, cleanName, extensionOf } from './file-type.js';
 
 // ---------- Virus scanning ----------
 
@@ -164,12 +108,12 @@ async function quarantine(agencyId: string, file: { sha256: string; size: number
     await rename(file.tmpPath, quarantinePath(row!.id));
     await chmod(quarantinePath(row!.id), 0o000);
   }
-  const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and 'setup.customize' = any(r.permissions)`, [agencyId]);
-  for (const a of admins) await query(`insert into notification (agency_id, user_id, kind, title, link, created_at) values ($1,$2,'action','A file with a virus was stopped','/admin/documents?tab=stopped',$3)`, [agencyId, a.user_id, now()]);
+  await (await import('./virus-check.js')).tellOfVirus(agencyId, row!.id);
 }
 /** Deletes the bytes; the entry stays as the record of what was stopped. */
 export async function removeQuarantined(agencyId: string, id: string, by: string | null): Promise<void> {
   const [row] = await query<{ id: string }>(`update doc_quarantine set removed_at = $3, removed_by = $4 where id = $1 and agency_id = $2 and removed_at is null returning id`, [id, agencyId, now(), by]);
+  if (row) await (await import('./virus-check.js')).virusHandled(agencyId, row.id);
   if (row) await unlink(quarantinePath(row.id)).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
 }
 
@@ -198,15 +142,22 @@ export async function sweepQuarantine(): Promise<void> {
   for (const q of await query<{ id: string; agency_id: string }>(`select id, agency_id from doc_quarantine where removed_at is null and at < $1`, [new Date(now().getTime() - 30 * 86400_000)])) await inAgency(q.agency_id, () => removeQuarantined(q.agency_id, q.id, null));
 }
 
-/** Scans a received file and moves it into the agency's store under its hash. */
-export async function keepBlob(agencyId: string, received: Received, mime: string, name?: string): Promise<{ sha256: string; size: number; scan: ScanResult }> {
-  if (received.truncated || received.size > MAX_FILE_BYTES) { await discard(received); throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.'); }
+const NOT_CHECKED = 'We could not accept this file, because the virus check is not working at the moment. Your administrator has been told. Try again later.';
+
+/** Scans a received file and moves it into the agency's store under its hash. `whole` is for bytes that a system sent or the server put together: the agency's size limit is for files that people choose. The photos of a scan come together to more than one file. */
+export async function keepBlob(agencyId: string, received: Received, mime: string, name?: string, whole = false): Promise<{ sha256: string; size: number; scan: ScanResult }> {
+  const rules = await rulesOf(agencyId); const most = whole ? 4 * MAX_FILE_BYTES / 1024 / 1024 : rules.max_file_mb;
+  if (received.truncated || received.size > most * 1024 * 1024) { await discard(received); throw tooLarge(most); }
   if (received.size === 0) { await discard(received); throw badRequest('This file is empty.'); }
+  const { checkFailed, checkWorks } = await import('./virus-check.js');
+  // On the production server a real agency keeps no file that nobody checked.
+  if (!scanner.connected && process.env.ENVIRONMENT === 'production' && rules.kind === 'production') { await discard(received); await checkFailed(agencyId, { ...received, name }, scanner.name); throw new HttpError(503, 'scan_failed', NOT_CHECKED); }
   let scan: ScanResult;
-  try { scan = await scanner.scan(received.tmpPath); } catch { await discard(received); throw new HttpError(503, 'scan_failed', 'The file could not be checked for viruses, so it was not saved. Try again in a few minutes.'); }
+  try { scan = await scanner.scan(received.tmpPath); } catch { await discard(received); await checkFailed(agencyId, { ...received, name }, scanner.name); throw new HttpError(503, 'scan_failed', NOT_CHECKED); }
+  if (scanner.connected) await checkWorks(agencyId);
   if (!scan.clean) {
     await quarantine(agencyId, { ...received, name }, scan);
-    throw badRequest('This file did not pass the virus check and was not saved. Do not open it. Your administrator can see what was found.');
+    throw badRequest('We could not accept this file, because it did not pass the virus check. Do not open it. Your administrator can see what was found.');
   }
   const target = blobPath(agencyId, received.sha256);
   await mkdir(path.dirname(target), { recursive: true });
@@ -221,7 +172,7 @@ export async function keepBlob(agencyId: string, received: Received, mime: strin
 
 /** Checks and stores a file that came from outside and is already in memory (a fax, a scanner folder, photos of pages). A file with a virus goes where every stopped upload goes. */
 export async function keepUpload(agencyId: string, data: Buffer, mime: string, name?: string): Promise<{ sha256: string; size: number }> {
-  const { sha256, size } = await keepBlob(agencyId, await receive(Readable.from([data])), mime, name); return { sha256, size };
+  const { sha256, size } = await keepBlob(agencyId, await receive(Readable.from([data])), mime, name, true); return { sha256, size };
 }
 /** Stores content the server made itself (a generated letter, a signed copy). What came from outside goes through `keepUpload`. */
 export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mime: string): Promise<{ sha256: string; size: number }> {

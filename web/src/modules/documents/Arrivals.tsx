@@ -64,7 +64,7 @@ export function Scanners() {
   );
 }
 
-interface Stopped { scanner: { connected: boolean; name: string }; waiting: number; files: Array<{ id: string; name: string | null; size: number; found: string | null; at: string; sent_by: string | null; removed_at: string | null }> }
+interface Stopped { scanner: { connected: boolean; name: string }; waiting: number; files: Array<{ id: string; name: string | null; size: number; found: string | null; unchecked: boolean; at: string; sent_by: string | null; removed_at: string | null }> }
 export function StoppedFiles() {
   const { message, modal } = App.useApp();
   const client = useQueryClient();
@@ -77,13 +77,13 @@ export function StoppedFiles() {
     <>
       <p>{d.scanner.connected ? `Every file is checked by ${d.scanner.name} before it is saved.` : 'No virus scanner is connected. Files are not checked.'}{d.waiting > 0 && ` ${d.waiting.toLocaleString('en-US')} on file ${d.waiting === 1 ? 'is' : 'are'} not checked yet.`}</p>
       {!d.files.length ? <Nothing title="No stopped files" /> : (
-        <DataTable opens={null} rowKey="id" dataSource={d.files} cards={['Found', 'Date and time']} columns={[
+        <DataTable opens={null} rowKey="id" dataSource={d.files} cards={['Result', 'Date and time']} columns={[
           { title: 'File', render: (_, f) => <b>{f.name ?? 'File without a name'}</b> },
-          { title: 'Found', dataIndex: 'found' },
+          { title: 'Result', render: (_, f) => f.found ?? 'Not checked: the virus check did not work' },
           { title: 'Sent by', render: (_, f) => f.sent_by ?? 'Outside the agency' },
           { title: 'Date and time', render: (_, f) => formatDateTime(f.at) },
           { title: 'Size', align: 'right', render: (_, f) => formatBytes(f.size) },
-          { title: '', align: 'right', render: (_, f) => (f.removed_at ? <Status tone="none">Deleted</Status> : <Button size="small" danger onClick={() => remove(f.id)}>Delete</Button>) },
+          { title: '', align: 'right', render: (_, f) => (f.unchecked ? <Status tone="none">Not saved</Status> : f.removed_at ? <Status tone="none">Deleted</Status> : <Button size="small" danger onClick={() => remove(f.id)}>Delete</Button>) },
         ]} />
       )}
     </>

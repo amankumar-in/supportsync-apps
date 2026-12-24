@@ -124,14 +124,33 @@ describe.skipIf(!url)('documents shared and arriving', () => {
     const big = 'x'.repeat(300_000); const kept = await storage.keepBlob(agencyId, await receive(big), 'text/plain'); expect(kept.scan.clean).toBe(true); expect(got.at(-1)!.toString()).toBe(big);
     await expect(storage.keepBlob(agencyId, await receive('ZZVIRUS one'), 'text/plain', 'invoice.txt')).rejects.toThrow(/virus check/);
     // An answer that says neither clean nor infected keeps nothing.
-    await expect(storage.keepBlob(agencyId, await receive('ZZBROKEN'), 'text/plain')).rejects.toThrow(/could not be checked/);
-    const list = await act(admin, 'list_stopped_files', {}); expect(list.files).toMatchObject([{ name: 'invoice.txt', found: 'Eicar-Test-Signature', removed_at: null }]);
-    expect((await db.query(`select title from notification where agency_id = $1 and user_id = $2 and title like 'A file with a virus%'`, [agencyId, admin.user.id]))).toHaveLength(1);
-    await act(admin, 'delete_stopped_file', { id: list.files[0].id }); expect((await act(admin, 'list_stopped_files', {})).files[0].removed_at).not.toBeNull();
+    await expect(storage.keepBlob(agencyId, await receive('ZZBROKEN'), 'text/plain')).rejects.toThrow(/virus check is not working/);
+    // The administrator has one task for the file and one for the check, which the next checked file closes.
+    const tasks = () => db.query(`select source_key, status, assignee_id from o_task where agency_id = $1 and source_key like 'virus%' order by source_key`, [agencyId]);
+    expect(await tasks()).toMatchObject([{ source_key: 'virus_check:failing', status: 'open' }, { source_key: expect.stringMatching(/^virus_file:/), status: 'open' }]);
+    await storage.keepBlob(agencyId, await receive('again'), 'text/plain'); expect((await tasks())[0].status).toBe('done');
+    // Nothing that nobody checked: a real agency on the production server without a scanner takes no file.
+    const was = (await db.query(`select settings from agency where id = $1`, [agencyId]))[0].settings; const env = process.env.ENVIRONMENT;
+    storage.setVirusScanner(storage.noScanner); process.env.ENVIRONMENT = 'production'; await db.query(`update agency set settings = coalesce(settings, '{}') || '{"platform": {"kind": "production"}}' where id = $1`, [agencyId]);
+    await expect(storage.keepBlob(agencyId, await receive('unchecked'), 'text/plain')).rejects.toThrow(/could not accept/);
+    if (env === undefined) delete process.env.ENVIRONMENT; else process.env.ENVIRONMENT = env; await db.query(`update agency set settings = $2 where id = $1`, [agencyId, was]); storage.setVirusScanner(clamav.clamav('127.0.0.1', port));
+    // The agency's own size limit.
+    await save({ max_file_mb: 1 }); await expect(storage.keepBlob(agencyId, await receive('x'.repeat(1_100_000)), 'text/plain')).rejects.toThrow(/larger than 1 MB/); await save({ max_file_mb: 25 });
+    const list = await act(admin, 'list_stopped_files', {}); expect(list.files).toHaveLength(3); const stopped = list.files.find((f: any) => f.name === 'invoice.txt'); expect(stopped).toMatchObject({ found: 'Eicar-Test-Signature', removed_at: null, unchecked: false }); expect(list.files.filter((f: any) => f.unchecked)).toHaveLength(2);
+    await act(admin, 'delete_stopped_file', { id: stopped.id }); expect((await act(admin, 'list_stopped_files', {})).files.find((f: any) => f.id === stopped.id).removed_at).not.toBeNull(); expect((await tasks()).every((t: any) => t.status === 'done' || t.source_key === 'virus_check:failing')).toBe(true);
     // What was on file before is checked too, and a file found infected later opens for nobody.
     while ((await storage.scanWaiting()).checked); expect((await db.query(`select scan_status from doc_blob where agency_id = $1 and sha256 = $2`, [agencyId, before.sha256]))[0].scan_status).toBe('clean');
     await db.query(`update doc_blob set scan_status = 'infected' where agency_id = $1 and sha256 = $2`, [agencyId, before.sha256]); await expect(storage.readBlob(agencyId, before.sha256)).rejects.toThrow(/virus/);
     storage.setVirusScanner(storage.noScanner);
+  });
+
+  it('keeps the photos of a scan as the camera made them, each with its hash, and not in the current version', async () => {
+    const { default: sharp } = await import('sharp'); const { PDFDocument, PDFName, PDFDict } = await import('pdf-lib'); const { saveScan } = await import('../../src/modules/documents/intake.js');
+    const photo = await sharp({ create: { width: 40, height: 60, channels: 3, background: '#abc' } }).jpeg().toBuffer(); const doc = await saveScan(ana, { name: 'Lease', pages: [photo], originals: [], fields: {} });
+    const versions = await db.query(`select version, sha256 from doc_version where document_id = $1 order by version`, [doc.id]); expect(versions).toHaveLength(2);
+    const names = async (sha: string) => { const pdf = await PDFDocument.load(await storage.readBlob(agencyId, sha)); return pdf.catalog.lookupMaybe(PDFName.of('Names'), PDFDict)?.has(PDFName.of('EmbeddedFiles')) ?? false; };
+    expect(await names(versions[0].sha256)).toBe(true); expect(await names(versions[1].sha256)).toBe(false); expect(doc.sha256).toBe(versions[1].sha256);
+    expect((await db.query(`select summary from audit_log where agency_id = $1 and record_id = $2 and summary like 'Original photos%'`, [agencyId, doc.id]))[0].summary).toContain(storage.sha256Of(photo));
   });
 
   it('asks a member for a document, and the file from the link answers the same to-do', async () => {

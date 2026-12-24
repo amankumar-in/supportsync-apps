@@ -23,7 +23,7 @@ describe.skipIf(!url)('support access', () => {
   const mark = (kind: string) => db.query(`update agency set settings = coalesce(settings, '{}') || jsonb_build_object('platform', jsonb_build_object('kind', $2::text)) where id = $1`, [agencyId, kind]);
 
   beforeAll(async () => {
-    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true', DEEPSEEK_API_KEY: 'stand-in-key' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); ({ env } = await import('../../src/env.js')); await (await import('../../src/db/migrate.js')).runMigrations(); const { syncObjectTables } = await import('../../src/platform/ddl.js'); await syncObjectTables();
     app = await (await import('../../src/app.js')).buildApp({ logger: false }); await syncObjectTables(); const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
     const home = await createAgency({ name: 'ZZTEST Company', slug: `zztest-sa-home-${at}`, timezone: 'America/Los_Angeles' }); const agency = await createAgency({ name: 'ZZTEST Helped Agency', slug: `zztest-sa-${at}`, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
@@ -50,6 +50,12 @@ describe.skipIf(!url)('support access', () => {
     expect((await olga.send('POST', `/api/console/support-access/${id}/open`, {})).s).toBe(400); const opened = await olga.open(id, key); expect(opened.s, opened.text).toBe(200);
     const meta = (await olga.send('GET', '/api/meta')).b; expect(meta.support.name).toMatch(/^SA-\d+$/); expect(meta.permissions.filter((p: string) => !/\.view$|^(module|feature|duty)\./.test(p))).toEqual([]);
     expect((await olga.send('GET', `/api/o/member/${members[0]!.id}`)).s).toBe(200); expect((await olga.send('GET', `/api/o/member/${members[1]!.id}`)).s).toBe(404); const rows = await olga.send('POST', '/api/o/member/query', {}); expect(rows.b.records.map((r: any) => r.id)).toEqual([members[0]!.id]);
+    // The assistant answers from the rules library only: no record, whatever the access opens, and the question stands in the audit trail with the number of the access.
+    const provider = await import('../../src/modules/assistant/provider.js'); const asks: any[] = []; const turns: any[] = [{ tool_calls: [{ index: 0, id: 'c1', function: { name: 'get_record', arguments: JSON.stringify({ record_type: 'member', id: members[0]!.id }) } }] }, { tool_calls: [{ index: 0, id: 'c2', function: { name: 'run_action', arguments: JSON.stringify({ name: 'list_support_access', input: {} }) } }, { index: 1, id: 'c3', function: { name: 'search_guidance', arguments: JSON.stringify({ query: 'grievance' }) } }] }, { content: 'During support access I answer questions about rules only.' }];
+    provider.setProviderFetch((async (_u: string, init: { body: string }) => { asks.push(JSON.parse(init.body)); const delta = turns.shift() ?? { content: 'Done.' }; return new Response(`data: ${JSON.stringify({ model: 'stand-in', choices: [{ delta, finish_reason: delta.tool_calls ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`); }) as unknown as typeof fetch);
+    expect((await olga.send('GET', '/api/assistant')).b).toMatchObject({ library_only: true, dictation: false }); const answer = await olga.send('POST', '/api/assistant/say', { text: 'Who is this?', page: { path: `/o/member/${members[0]!.id}`, title: 'Sam' } }); expect(answer.s, answer.text).toBe(200); expect(answer.text).toContain('rules only');
+    expect(asks[0].tools.map((t: any) => t.function.name).sort()).toEqual(['run_action', 'search_guidance']); const told = JSON.stringify(asks); expect(told).not.toContain('ZZTESTONE'); expect(told).not.toContain(`/o/member/${members[0]!.id}`); expect(told.match(/Closed during support access/g)!.length).toBeGreaterThanOrEqual(2); provider.setProviderFetch(null);
+    expect((await db.query<any>(`select user_name, summary from audit_log where agency_id = $1 and user_id = $2 and (summary ilike '%assistant%' or changes::text ilike '%assistant%') limit 1`, [agencyId, ids.olga]))[0]?.user_name).toMatch(/SA-\d+/); expect((await olga.send('DELETE', `/api/assistant/conversations/${answer.h['x-conversation']}`)).s).toBe(403);
     // Another sign-in of the same Operator has nothing.
     const second = new Browser(US); await second.password('olga'); expect((await second.send('GET', `/api/o/member/${members[0]!.id}`)).s).toBe(403);
     for (const [m, p, b] of [['PATCH', `/api/o/member/${members[0]!.id}`, { first_name: 'Other' }], ['DELETE', `/api/o/member/${members[0]!.id}`], ['POST', '/api/o/member', { first_name: 'A', last_name: 'ZZTEST' }], ['POST', '/api/actions/remember_record', { object: 'member', id: members[0]!.id }], ['GET', '/api/setup/users'], ['POST', '/api/assistant/chats', {}]] as const) { const r = await olga.send(m, p, b as object); expect([403, 404], `${m} ${p} ${r.text}`).toContain(r.s); }
@@ -84,7 +90,21 @@ describe.skipIf(!url)('support access', () => {
 
   it('tells an Operator nothing about members in the console, and asks for the written request behind a change', async () => {
     const { getRoutes } = { getRoutes: app.printRoutes({ commonPrefix: false }) }; const paths = [...new Set([...getRoutes.matchAll(/(\/api\/console\/[^\s(]*)/g)].map((m) => m[1]!))].filter((p) => !/:(?!id\b)/.test(p)); expect(paths.length).toBeGreaterThan(20); let ok = 0;
-    for (const p of paths) { const r = await olga.send('GET', p.replace(':id', agencyId)); if (r.s === 200) ok += 1; expect(r.text, p).not.toMatch(/ZZTESTONE|ZZTESTTWO/); } expect(ok).toBeGreaterThan(15);
+    for (const p of paths) { const r = await olga.send('GET', p.replace(':id', agencyId)); if (r.s === 200) ok += 1; expect(r.s, `${p}: ${r.text}`).toBeLessThan(500); expect(r.text, p).not.toMatch(/ZZTESTONE|ZZTESTTWO/); } expect(ok).toBeGreaterThan(15);
     await mark('production'); const path = `/api/console/agencies/${agencyId}/onboarding/notes`; expect((await olga.send('POST', path, {})).b.code).toBe('reference_needed'); expect((await olga.send('POST', path, {}, REF)).b.code).not.toBe('reference_needed'); await mark('demo');
+  });
+
+  it('is refused by the database itself, whatever the code asks', async () => {
+    const { across, enterOperator, enterSupport, inAgency, operatorWork } = await import('../../src/db/scope.js'); const count = (table: string) => db.query<{ n: number }>(`select count(*)::int as n from ${table} where agency_id = $1`, [agencyId]).then((r) => r[0]!.n);
+    await across('console', async () => {
+      enterOperator(); for (const run of [() => count('o_member'), () => inAgency(agencyId, () => count('o_member')), () => across('jobs', () => count('o_member')), () => db.query(`update o_member set first_name = 'Other' where agency_id = $1`, [agencyId])]) await expect(run()).rejects.toMatchObject({ code: 'SS020' });
+      // Rows about no member, such as a task of the office, are the agency's setup and the sales workspace.
+      expect(await db.query(`select 1 from o_task where agency_id = $1 and member_id is null`, [agencyId])).not.toHaveLength(0);
+      expect(await operatorWork('figures', () => count('o_member'))).toBe(2);
+    });
+    // An access that names its members shows nobody else, also to a question that forgets to ask.
+    await across('console', async () => { enterSupport([members[1]!.id]); expect(await db.query(`select id from o_member where agency_id = $1`, [agencyId])).toEqual([{ id: members[1]!.id }]); });
+    await across('console', async () => { enterSupport([]); expect(await count('o_member')).toBe(0); });
+    expect(await count('o_member')).toBe(2);
   });
 });

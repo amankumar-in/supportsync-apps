@@ -13,7 +13,7 @@ import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js'
 import { assertAdds, atLeast, folderAccess } from './access.js';
 import { addVersion, allFolders, assertRecordAccess, createDocument, findSameName, freeName, logAccess, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
-import { checkFileType, cleanName, discard, extensionOf, keepBlob, MAX_FILE_BYTES, type Received } from './storage.js';
+import { checkFileType, cleanName, discard, keepBlob, tooLarge, type Received } from './storage.js';
 
 export interface UploadOutcome { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
 
@@ -36,9 +36,7 @@ export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
 const seesFolder = async (ctx: Ctx, folderId: string | null) => !folderId || atLeast(folderAccess(ctx, await allFolders(ctx.agency.id), folderId).level, 'previewer');
 
 export function assertAllowedType(ctx: Ctx, name: string, head: Buffer) {
-  const type = checkFileType(name, head);
-  if (librarySettings(ctx.agency).blocked_types.includes(extensionOf(name))) throw badRequest(`Your agency does not accept .${extensionOf(name)} files.`);
-  return type;
+  return checkFileType(name, head, librarySettings(ctx.agency).blocked_types);
 }
 
 const dateField = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
@@ -78,7 +76,7 @@ const partPath = (id: string) => path.join(path.resolve(env.UPLOAD_DIR), 'tmp', 
 
 export async function startUpload(ctx: Ctx, name: string, size: number, fields: Record<string, string>) {
   await uploadHome(ctx, fields);
-  if (size > MAX_FILE_BYTES) throw badRequest('This file is larger than 50 MB. Split it or reduce its size, then try again.');
+  const { max_file_mb } = librarySettings(ctx.agency); if (size > max_file_mb * 1024 * 1024) throw tooLarge(max_file_mb);
   if (size < 1) throw badRequest('This file is empty.');
   const [row] = await query<{ id: string }>(`insert into doc_upload (agency_id, user_id, name, size, fields, created_at) values ($1,$2,$3,$4,$5,$6) returning id`, [ctx.agency.id, ctx.user.id, cleanName(name), size, JSON.stringify(fields), now()]);
   await mkdir(path.dirname(partPath(row!.id)), { recursive: true });

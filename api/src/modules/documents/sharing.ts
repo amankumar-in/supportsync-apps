@@ -3,12 +3,12 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
 // for a member's document are also a disclosure.
-import { keepRefusal, PART2_NOTICE, part2Page } from '../compliance/disclosures.js';
+import { keepRefusal, part2Notice, part2Page } from '../compliance/disclosures.js';
 import { amendmentPdf, amendmentsOf } from '../compliance/amendment-text.js';
 import { joinPdfs } from './sign-pages.js';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -16,10 +16,10 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { taggedProblem } from '../platform-console/processors.js';
 import { getObject } from '../../platform/registry.js';
-import { canDiscloseMany, logDisclosure } from '../clinical/consents.js';
+import { canDiscloseMany, logDisclosure, namesItsTags } from '../clinical/consents.js';
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -287,11 +287,11 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
     const { disclosure } = await logDisclosure(ctx, {
-      memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
+      tags: doc.sensitive_tags as string[] | null, memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
       description: `Document ${doc.number}, version ${doc.version}`, route: SHARE_ROUTE[input.route] ?? 'other', documentRef: doc.number, files: [{ document_id: doc.id, name: doc.name, sha256: doc.sha256 }], part2Notice: input.part2Notice, happened: input.happened, place: input.route === 'fax' ? 'Fax' : 'Document', at: input.sentAt,
     });
     disclosureId = disclosure.id; if (disclosure.legal_basis === 'none') withoutBasis = String(disclosure.number);
-    if (disclosure.part2_notice === true) notice = PART2_NOTICE;
+    if (disclosure.part2_notice === true) notice = await part2Notice(ctx.agency.id);
   }
   const send = await createRecord(ctx, 'document_send', internal({
     document_id: doc.id, disclosure_id: disclosureId, ack_reference: reference, proof_document_id: proof?.id ?? null, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, pages: input.pages ?? null, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
@@ -327,7 +327,8 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
-    const check = await canDiscloseMany(ctx, { memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
+    namesItsTags(input.categories, doc.sensitive_tags as string[] | null);
+    const check = await canDiscloseMany(ctx, { tags: doc.sensitive_tags as string[] | null, memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
     if (!check.allowed && !input.requiredByLaw?.trim()) await keepRefusal(ctx, { memberId: about, recipientName: input.recipient, categories: check.decisions.filter((d) => !d.allowed).map((d) => d.category), purpose: input.purpose, reason: check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' '), place: 'Fax' });
     if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
     const consent = check.decisions.find((d) => d.category === 'sud_part2')?.consent_id; if (consent && !input.requiredByLaw?.trim()) { const notice = await part2Page(ctx, about, consent); pages = Buffer.from((await joinPdfs([{ bytes: notice, id: 'notice', name: 'Notice' }, { bytes: pages, id: doc.id, name: doc.name }])).bytes); part2 = true; }
@@ -335,8 +336,14 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   if (about) for (const a of await amendmentsOf(ctx, about, [{ object: 'document', id: doc.id }])) pages = Buffer.from((await joinPdfs([{ bytes: pages, id: doc.id, name: doc.name }, { bytes: await amendmentPdf(ctx, a), id: a.number, name: `Correction ${a.number}` }])).bytes);
   // The notice goes as the first page and a correction of the record as the last, so that nobody has to remember them.
   const sheet = await joinPdfs([{ bytes: await faxCover(ctx, input.recipient, number), id: 'cover', name: 'Cover page' }, { bytes: pages, id: doc.id, name: doc.name }]); pages = Buffer.from(sheet.bytes);
-  const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
-  return sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, pages: (await PDFDocument.load(sheet.bytes, { updateMetadata: false })).getPageCount(), note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
+  const count = (await PDFDocument.load(sheet.bytes, { updateMetadata: false })).getPageCount();
+  // Logged first, in one piece with the call to the service: what cannot be logged is not faxed, and a fax that fails leaves no entry.
+  return atOnce(async () => {
+    const sent = await sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, pages: count });
+    const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
+    const row = await getRecord(ctx, 'document_send', sent.send_id); await updateRecord(ctx, 'document_send', row.id, internal({ note: [row.note, `Fax reference ${reference}`].filter(Boolean).join('\n') }), { system: true });
+    return sent;
+  });
 }
 
 /** Only what routes the pages, and the notice (COMM-231): no member, no diagnosis, no kind of service. */

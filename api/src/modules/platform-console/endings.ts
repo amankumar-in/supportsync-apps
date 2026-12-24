@@ -3,7 +3,7 @@
 // it ends. Work the agency must still finish by law or contract stays possible until it is done. Nothing stops in silence. Research: CONS-134, CONS-202 to CONS-207.
 import { holdersOf } from '../../platform/by-role.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, operatorWork } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -48,7 +48,8 @@ const OUTCOME: Record<string, { stays: string; stops: string; open: Open[] }> = 
 };
 export interface Ending { module: string; name: string; stays: string; stops: string; open: Array<{ label: string; path: string; n: number; duty: boolean }> }
 /** How many of one kind are open. With a last day, only what was there by then. A count that cannot be read is an error, never "none". */
-async function openOf(agencyId: string, x: Open, last: string | null): Promise<number> {
+async function openOf(...input: Parameters<typeof runOpenOf>) { return operatorWork('figures', () => runOpenOf(...input)); }
+async function runOpenOf(agencyId: string, x: Open, last: string | null): Promise<number> {
   if (x.count) return x.count(agencyId, last); const values: unknown[] = [agencyId]; let where = `(${x.where!})`; if (where.includes(':now')) { values.push(now()); where = where.replaceAll(':now', `$${values.length}::timestamptz`); } if (where.includes(':today')) { values.push(now()); where = where.replaceAll(':today', `agency_day($1, $${values.length}::timestamptz)`); }
   if (last) { values.push(last); const day = x.day ?? 'created_at'; where += ` and ${/_at$/.test(day) ? `agency_day($1, ${day})` : day} <= $${values.length}::date`; }
   const [r] = await query<{ n: number }>(`select count(*)::int as n from ${x.table} where agency_id = $1${x.soft === false ? '' : ' and deleted_at is null'} and ${where}`, values); return r!.n;
@@ -67,10 +68,12 @@ export const DUTY_KEYS = Object.entries(OUTCOME).filter(([, o]) => o.open.some((
 /** Modules a change of package takes away. */
 export const lostModules = (before: Entitlements | null | undefined, after: Entitlements): string[] => MODULE_CATALOG.filter((m) => m.scope === 'tenant' && !m.neverGated && (!before || before.modules[m.key]?.on) && !after.modules[m.key]?.on).map((m) => m.key);
 /** Whether the agency has any record of a module, bought or not: then its records stay readable. */
-export async function hasRecords(agencyId: string, module: string): Promise<boolean> { for (const o of allObjects()) if (moduleOfObject(o.key) === module && (await query(`select 1 from ${tableOf(o)} t where agency_id = $1 and deleted_at is null and (coalesce(created_by, '') not in ('system', 'system-automation') or exists (select 1 from mig_record m where m.agency_id = $1 and m.record_id = t.id)) limit 1`, [agencyId])).length) return true; return false; }
+export async function hasRecords(...input: Parameters<typeof runHasRecords>) { return operatorWork('figures', () => runHasRecords(...input)); }
+async function runHasRecords(agencyId: string, module: string): Promise<boolean> { for (const o of allObjects()) if (moduleOfObject(o.key) === module && (await query(`select 1 from ${tableOf(o)} t where agency_id = $1 and deleted_at is null and (coalesce(created_by, '') not in ('system', 'system-automation') or exists (select 1 from mig_record m where m.agency_id = $1 and m.record_id = t.id)) limit 1`, [agencyId])).length) return true; return false; }
 
 /** Once an hour: a module that ended is closed properly, one time, and its open work goes to the administrators. */
-export async function runEndings(agencyId?: string): Promise<number> {
+export async function runEndings(...input: Parameters<typeof runEndingsNow>) { return operatorWork('set-up', () => runEndingsNow(...input)); }
+async function runEndingsNow(agencyId?: string): Promise<number> {
   let n = 0; const rows = await query<{ id: string; name: string; timezone: string; status: string; settings: Record<string, unknown> }>(`select id, name, timezone, status, settings from agency where settings->'entitlements' is not null and status <> 'closed' and ($1::uuid is null or id = $1)`, [agencyId ?? null]);
   for (const a of rows) { const e = a.settings.entitlements as Entitlements; if (e.next && e.next.from <= dayIn(a.timezone)) { const { from: _f, ...rest } = e.next; a.settings.entitlements = rest; await query(`update agency set settings = jsonb_set(settings, '{entitlements}', $2::jsonb) where id = $1`, [a.id, JSON.stringify(rest)]); } }
   for (const a of rows) await inAgency(a.id, async () => { for (const m of MODULE_CATALOG.filter((x) => x.scope === 'tenant' && !x.neverGated)) {

@@ -1,3 +1,4 @@
+import { matchKey } from '../db/tags.js';
 import { fieldError } from '../platform/actions.js';
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
@@ -66,8 +67,9 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
 
   for (const keys of rules.exact) {
     if (keys.some((k) => !values[k])) continue;
-    const conditions = keys.map((k, i) => `upper(t."${k}") = upper($${i + 2})`);
-    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => String(values[k]))]), `Same ${keys.map(label).join(' and ')}`, objectKey === 'payer' ? 35 : 90);
+    const sealed = (k: string) => def.fields.some((f) => f.key === k && f.sealed);
+    const conditions = keys.map((k, i) => (sealed(k) ? `t."${k}__match" = $${i + 2}` : `upper(t."${k}") = upper($${i + 2})`));
+    add(await query(`${base} and ${conditions.join(' and ')} limit 10`, [ctx.agency.id, ...keys.map((k) => (sealed(k) ? matchKey(ctx.agency.id, k, String(values[k])) : String(values[k])))]), `Same ${keys.map(label).join(' and ')}`, objectKey === 'payer' ? 35 : 90);
   }
   const email = (rules.emails ?? []).map((k) => values[k]).find(Boolean);
   if (email) {

@@ -14,6 +14,9 @@ export const TAG_FUNCTIONS = `create extension if not exists pgcrypto;
 create or replace function ss_tags_open(member uuid, tags text[]) returns boolean language sql stable parallel safe as $f$
   select coalesce(cardinality(tags), 0) = 0 or current_setting('app.tags', true) = '*'
     or exists (select 1 from unnest(string_to_array(current_setting('app.tags', true), ';')) o where split_part(o, ':', 1) = member::text and tags <@ string_to_array(split_part(o, ':', 2), ',')) $f$;
+create or replace function ss_no_operator(member uuid) returns boolean language plpgsql stable parallel safe as $f$ begin
+    if current_setting('app.operator', true) = 'on' then raise exception 'An Operator reads no rows about members without support access that the agency approved' using errcode = 'SS020'; end if;
+    return member = any(string_to_array(current_setting('app.operator', true), ',')::uuid[]); end $f$;
 create or replace function ss_seal(kind text, val text, agency uuid) returns text language plpgsql as $f$
   declare k bytea; iv bytea; body bytea; at text := current_setting('app.tag_key', true); begin
     if val is null or val = '' or val ~ '^\\{\\{sealed1:[0-9a-f:-]+\\}\\}$' then return val; end if;
@@ -107,6 +110,16 @@ function keyOf(agencyId: string): Buffer | null {
 }
 /** What the database gets to seal with: for this agency and this transaction only. */
 export const sealingKey = (agencyId: string): string => { const k = keyOf(agencyId); return k ? `${agencyId}:${k.toString('hex')}` : ''; };
+
+// ----- One value of a record that is not tagged (FieldDef.sealed) -----
+/** The value as it is stored, in the form that `openAnswers` opens. The same value looks different on every record. */
+export function sealValue(agencyId: string, value: string): string {
+  const key = keyOf(agencyId); if (!key) throw new Error('The key for protected values is not at hand, so this value is not saved');
+  const iv = randomBytes(16); const c = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv); const body = Buffer.concat([iv, c.update(`t${value}`, 'utf8'), c.final()]);
+  return `{{sealed1:${agencyId.toLowerCase()}:${Buffer.concat([createHmac('sha256', key.subarray(32)).update(body).digest(), body]).toString('hex')}}}`;
+}
+/** What finds the same value on another record of this agency without opening any. */
+export const matchKey = (agencyId: string, field: string, value: string): string => createHmac('sha256', keyOf(agencyId) ?? agencyId).update(`match:${field}:${value.replace(/[^0-9a-z]/gi, '').toUpperCase()}`).digest('hex');
 
 // ----- Files -----
 const FILE = Buffer.from('SSSEALED1\n');

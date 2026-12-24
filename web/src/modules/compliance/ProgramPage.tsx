@@ -34,7 +34,7 @@ export function ProgramPage() {
       : key === 'plans' ? <>{choose(PLANS)}<ObjectListPage key={part(PLANS)} object={part(PLANS) === 'plans' ? 'corrective_plan' : 'corrective_action'} embedded openCreated={part(PLANS) === 'plans'} /></>
         : <>
           <ObjectListPage object={object} embedded openCreated={key === 'holds'} noCreate={['access', 'retention'].includes(key)} />
-          {key === 'retention' && <p className="cp-quiet">SupportSync does not store card numbers, bank account numbers or staff pay rates. A Social Security number is stored only when staff enter it for a member.</p>}
+          {key === 'retention' && <p className="cp-quiet">SupportSync does not store card numbers, bank account numbers or staff pay rates. The Social Security number field on the member is off unless your agency turns it on, and its values are stored encrypted.</p>}
         </>;
   const action = tab === 'access' ? <Button type="primary" loading={busy} onClick={start}>Start access review</Button> : tab === 'audits' && manages && part(AUDITS) === 'audits' ? <Button type="primary" onClick={() => setStarting(true)}>Start chart audit</Button> : tab === 'auditors' ? <Button type="primary" onClick={() => setAdding(true)}>Approve an auditor</Button> : tab === 'calendar' ? <Button onClick={() => setAdding(true)}>Add standard duties</Button> : undefined;
   return (

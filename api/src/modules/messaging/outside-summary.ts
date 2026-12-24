@@ -1,6 +1,7 @@
 // A secure summary to an outside care team member, who has no account (MEMB-168). Precedent: Salesforce Health Cloud's care team sharing, with the
 // product's own may-share check first: what may not be shared sends nothing and says why, and what leaves goes into the disclosure log.
 // It is the Inbox's secure email, not a second way of sending.
+import { atOnce } from '../../db/client.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -31,11 +32,14 @@ export async function sendOutsideSummary(ctx: Ctx, i: SummaryInput) {
   const body = part2 && consentId ? `${i.message}\n\n${await part2Statement(ctx, memberId, consentId)}` : i.message;
 
   await setVerified(ctx, { object: 'care_team_member', id: person.id, channel: 'email', verified: true, how: 'Confirmed by staff when sending a secure summary' });
-  const thread = await createThread(ctx, { shareChecked: true, subject: i.subject, person: { object: 'care_team_member', id: person.id }, memberId, linked: { object: 'care_team_member', id: person.id } });
-  const sent = await sendMessage(ctx, thread.id, { channel: 'email', subject: i.subject, body, secure: { days: i.days, password: i.password } });
-  if (sent.outcome === 'blocked') return { sent: false, threadId: thread.id, reasons: sent.reasons };
-  await logDisclosure(ctx, { ...entry, part2Notice: part2 });
-  return { sent: true, threadId: thread.id, reasons: [] as string[] };
+  // The entry of the disclosure log and the message stand together or not at all: what cannot be logged is not sent.
+  return atOnce(async () => {
+    const thread = await createThread(ctx, { shareChecked: true, subject: i.subject, person: { object: 'care_team_member', id: person.id }, memberId, linked: { object: 'care_team_member', id: person.id } });
+    const sent = await sendMessage(ctx, thread.id, { channel: 'email', subject: i.subject, body, secure: { days: i.days, password: i.password } });
+    if (sent.outcome === 'blocked') return { sent: false, threadId: thread.id, reasons: sent.reasons };
+    await logDisclosure(ctx, { ...entry, part2Notice: part2 });
+    return { sent: true, threadId: thread.id, reasons: [] as string[] };
+  });
 }
 
 defineAction({

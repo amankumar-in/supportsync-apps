@@ -13,10 +13,11 @@ const id = (name: string) => `"${name.replace(/"/g, '""')}"`;
 /** The agency of the transaction, or nothing. Compared with the column directly, so that the index on the agency is used. */
 const AGENCY = `(nullif(current_setting('app.agency', true), ''))::uuid`;
 
-interface Table { name: string; key: 'agency_id' | 'id' | null; /** The columns that say for which member, and for which record, the tags must be open, on a table whose rows can have tags. */ tagged: string | null; record: string | null; secured: boolean; rules: string[]; app: boolean; system: boolean }
+interface Table { name: string; key: 'agency_id' | 'id' | null; /** The columns that say for which member, and for which record, the tags must be open, on a table whose rows can have tags. */ /** The column that says whether a row is about a member; such rows are closed to SupportSync's own staff. */ person: 'id' | 'member_id' | null; tagged: string | null; record: string | null; secured: boolean; rules: string[]; app: boolean; system: boolean }
 const tables = () => q<Table>(
   `select c.relname as name, c.relrowsecurity as secured, has_table_privilege($1, c.oid, 'select') as app, has_table_privilege($2, c.oid, 'select') as system,
           case when c.relname = 'agency' then 'id' when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'agency_id' and not a.attisdropped) then 'agency_id' end as key,
+          case when c.relname = 'o_member' then 'id' when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'member_id' and not a.attisdropped) then 'member_id' end as person,
           (select case when exists (select 1 from pg_attribute b where b.attrelid = c.oid and b.attname = 'member_of_tags' and not b.attisdropped) then 'member_of_tags' else 'member_id' end from pg_attribute a where a.attrelid = c.oid and a.attname = 'sensitive_tags' and not a.attisdropped) as tagged,
           (select a.attname from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = case when exists (select 1 from pg_attribute b where b.attrelid = c.oid and b.attname = 'member_of_tags' and not b.attisdropped) then 'record_of_tags' else 'id' end) as record,
           coalesce((select array_agg(p.polname::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') || ' ' || p.polcmd::text || p.polpermissive::text order by p.polname) from pg_policy p where p.polrelid = c.oid), '{}') as rules
@@ -63,7 +64,7 @@ export async function protectTables(): Promise<void> {
     await lock.query(`select pg_advisory_lock(hashtext($1))`, [`isolation ${APP_ROLE}`]);
     await accounts(); await keyChildren();
     const both = `${id(APP_ROLE)}, ${id(SYSTEM_ROLE)}`;
-    if (!(await q(`select 1 from pg_proc where proname = 'ss_tags_open' and pronamespace = 'public'::regnamespace`)).length) await q(TAG_FUNCTIONS);
+    if (!(await q(`select 1 where to_regprocedure('public.ss_no_operator(uuid)') is not null`)).length) await q(TAG_FUNCTIONS);
     for (const t of await tables()) {
       const table = `public.${id(t.name)}`;
       if (!t.key) { const who = SHARED[t.name]?.[0]; if (who && !(who === 'everyone' ? t.app : t.system)) await q(`grant select, insert, update, delete on ${table} to ${who === 'everyone' ? both : id(SYSTEM_ROLE)}`); continue; }
@@ -75,6 +76,7 @@ export async function protectTables(): Promise<void> {
         create policy named_way on ${table} for all to ${id(SYSTEM_ROLE)} using (true) with check (true);
         drop policy if exists common_rows on ${table}; ${COMMON_ROWS[t.name] ? `create policy common_rows on ${table} for select to ${id(APP_ROLE)} using (agency_id is null);` : ''}
         drop policy if exists tagged_rows on ${table}; ${t.tagged ? `create policy tagged_rows on ${table} as restrictive for all to ${both} using (${tagRule(t)}) with check (${tagRule(t)});` : ''}
+        drop policy if exists no_operator on ${table}; ${t.key && t.person ? `create policy no_operator on ${table} as restrictive for all to ${both} using (${operatorRule(t.person)}) with check (true);` : ''}
         alter table ${table} enable row level security;
         grant select, insert, update, delete on ${table} to ${both};
       end $$`);
@@ -93,7 +95,10 @@ export async function protectTables(): Promise<void> {
 const VIEWS = `select c.relname as name, coalesce('security_invoker=true' = any(c.reloptions), false) as asks, has_table_privilege($1, c.oid, 'select') as app from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'`;
 /** Most rows have no tag, and are done with the first half. */
 const tagRule = (t: Table) => `sensitive_tags is null or ss_tags_open(${t.tagged}, sensitive_tags)${t.record ? ` or ss_tags_open(${t.record}, sensitive_tags)` : ''}`;
-const ruleStands = (t: Table) => agencyRuleStands({ ...t, rules: t.rules.filter((r) => !r.startsWith('tagged_rows ')) }) && tagRuleStands(t);
+const ruleStands = (t: Table) => agencyRuleStands({ ...t, rules: t.rules.filter((r) => !/^(tagged_rows|no_operator) /.test(r)) }) && tagRuleStands(t) && operatorRuleStands(t);
+/** Refused aloud, so that nothing is ever read as "no such record". The setting is asked first because it costs less than the function. */
+const operatorRule = (column: string) => `${column} is null or coalesce(current_setting('app.operator', true), '') = '' or ss_no_operator(${column})`;
+const operatorRuleStands = (t: Table) => { const r = t.rules.filter((x) => x.startsWith('no_operator ')); return t.person ? r.length === 1 && r[0] === `no_operator ((${t.person} IS NULL) OR (COALESCE(current_setting('app.operator'::text, true), ''::text) = ''::text) OR ss_no_operator(${t.person})) true *false` : r.length === 0; };
 const tagRuleStands = (t: Table) => { const r = t.rules.filter((x) => x.startsWith('tagged_rows ')); const rule = `((sensitive_tags IS NULL) OR ss_tags_open(${t.tagged}, sensitive_tags)${t.record ? ` OR ss_tags_open(${t.record}, sensitive_tags)` : ''})`; return t.tagged ? r.length === 1 && r[0] === `tagged_rows ${rule} ${rule} *false` : r.length === 0; };
 const agencyRuleStands = (t: Table) => t.rules.length === (COMMON_ROWS[t.name] ? 3 : 2) && (!COMMON_ROWS[t.name] || /^common_rows \(agency_id IS NULL\) +rtrue$/.test(t.rules[1]!)) && /^agency_only /.test(t.rules[0]!) && (t.rules[0]!.match(/current_setting\('app\.agency'/g) ?? []).length === 2 && /^agency_only .*\*true$/s.test(t.rules[0]!) && t.rules.at(-1) === 'named_way true true *true';
 

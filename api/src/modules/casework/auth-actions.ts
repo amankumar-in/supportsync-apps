@@ -1,5 +1,6 @@
 // What happens to an authorization besides asking and deciding: take it back, copy it to another coverage, confirm an imported one, appeal a denial, and
 // see every step with its date and person. A record is never deleted once the plan or a charge knows it.
+import { withWords } from '../../platform/audit-words.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -77,7 +78,7 @@ defineAction({
 export interface AuthStep { step: string; on: string | null; at: string | null; by: string | null; detail: string | null; expected?: boolean }
 /** Every step from the audit trail and the dates on the record, with what the plan still owes (ELIG-186, ELIG-192). */
 export async function authSteps(ctx: Ctx, authId: string): Promise<{ steps: AuthStep[]; expected: AuthStep[] }> {
-  const a = await getRecord(ctx, 'authorization', authId, { audit: false }); const log = await query<{ at: Date; by: string | null; action: string; changes: Record<string, { to: unknown }> | null; reason: string | null }>(`select at, user_name as by, action, changes, reason from audit_log where agency_id = $1 and object = 'authorization' and record_id = $2 and action in ('create', 'update') order by at`, [ctx.agency.id, authId]);
+  const a = await getRecord(ctx, 'authorization', authId, { audit: false }); const log = await withWords(ctx.agency.id, await query<{ at: Date; by: string | null; action: string; changes: Record<string, { to: unknown }> | null; reason: string | null }>(`select at, user_name as by, action, changes, reason from audit_log where agency_id = $1 and object = 'authorization' and record_id = $2 and action in ('create', 'update') order by at`, [ctx.agency.id, authId]));
   const NAMES: Record<string, (r: RecordRow) => { step: string; on: string | null; detail: string | null }> = {
     draft: () => ({ step: 'Prepared', on: null, detail: null }), proposed: () => ({ step: 'Received in a plan file', on: null, detail: null }), submitted: (r) => ({ step: 'Sent to the plan', on: day(r.requested_on), detail: (r.request_reference as string | null) ?? null }), pended: (r) => ({ step: 'The plan requested more information', on: day(r.info_requested_on), detail: (r.info_requested as string | null) ?? null }),
     approved: (r) => ({ step: 'Approved', on: day(r.decision_on), detail: (r.plan_reference as string | null) ?? null }), partial: (r) => ({ step: 'Partly approved', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), denied: (r) => ({ step: 'Denied', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), withdrawn: (r) => ({ step: 'Withdrawn', on: day(r.withdrawn_on), detail: (r.withdrawn_reason as string | null) ?? null }), replaced: () => ({ step: 'Replaced', on: null, detail: null }), expired: () => ({ step: 'Expired', on: day(a.end_date), detail: null }), cancelled: () => ({ step: 'Canceled', on: null, detail: null }),

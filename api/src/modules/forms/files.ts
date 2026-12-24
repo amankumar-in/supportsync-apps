@@ -8,7 +8,7 @@ import { badRequest } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { allFields, tr, type FormDefinition } from '../clinical/forms-eval.js';
 import { createDocument } from '../documents/files.js';
-import { checkFileType, cleanName, keepBlob, type Received } from '../documents/storage.js';
+import { acceptedType, cleanName, keepBlob, type Received } from '../documents/storage.js';
 import { systemCtx } from '../workflow/store.js';
 
 const engine = async (path: string) => new Uint8Array(await readFile(createRequire(import.meta.url).resolve(path))).buffer;
@@ -26,7 +26,7 @@ export async function storeAnswerFile(row: { id: string; agency_id: string; memb
   if (!field) throw badRequest('This question does not take files.');
   const v = field.validation ?? {};
   const name = cleanName(fileName);
-  const { mime, extension } = checkFileType(name, received.head);
+  const { mime, extension } = await acceptedType(row.agency_id, name, received.head);
   const label = tr(field.label, 'en');
   if (v.fileTypes?.length && !v.fileTypes.some((t) => t.replace('.', '').toLowerCase() === extension || (t.endsWith('/*') && mime.startsWith(t.slice(0, -1))))) throw badRequest(`${label}: upload one of these file types: ${v.fileTypes.join(', ')}.`);
   if (field.capture && !CAPTURE[field.capture]!.test(mime)) throw badRequest(`${label}: upload a ${field.capture}.`);
@@ -34,7 +34,7 @@ export async function storeAnswerFile(row: { id: string; agency_id: string; memb
   const [n] = await query<{ n: number }>(`select count(*)::int as n from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id]);
   // A removed file stays on record, so the cap on what a link can send is wider than what one question keeps.
   if (n!.n >= 40) throw badRequest('Too many files were sent with this form. Ask your care team for help.');
-  const kept = await keepBlob(row.agency_id, received, mime);
+  const kept = await keepBlob(row.agency_id, received, mime, name);
   if (!kept.scan.clean) throw badRequest('This file did not pass the safety check, so it was not saved.');
   const ctx = await systemCtx(row.agency_id);
   const doc = await createDocument(ctx, { name, sha256: kept.sha256, size: kept.size, mime, memberId: row.member_id, source: 'member_app', description: `Sent by the member with a form (${label}). Not verified.`, links: [{ object: 'member', recordId: row.member_id }, { object: 'form_response', recordId: row.id }] });

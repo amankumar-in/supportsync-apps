@@ -16,7 +16,7 @@ import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
 import { held } from '../documents/esign.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
-import { checkFileType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
+import { acceptedType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import { givenAloneSql } from '../documents/minor-rules.js';
 import { startVisitConsent, visitConsentForm, type VisitConsent } from '../consents/portal.js';
@@ -426,8 +426,8 @@ export async function downloadDocument(view: View, id: string): Promise<{ name: 
 /** A file sent for an upload to-do. Checked like every other upload, fingerprinted, and filed as member reported. */
 export async function storeUpload(view: View, fileName: string, received: Received, about: { /** The request it answers, in its own words. */ asked?: string | null; episodeId?: string | null } = {}): Promise<{ name: string; mime: string; size: number; sha256: string; document_id: string | null }> {
   const name = cleanName(fileName);
-  const { mime } = checkFileType(name, received.head);
-  const kept = await keepBlob(view.agency.id, received, mime);
+  const { mime } = await acceptedType(view.agency.id, name, received.head);
+  const kept = await keepBlob(view.agency.id, received, mime, name);
   if (!kept.scan.clean) throw badRequest('This file did not pass the safety check, so it was not saved.');
   let documentId: string | null = null;
   const episodeId = about.episodeId ?? null;
