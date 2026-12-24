@@ -11,7 +11,7 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { reachesOutside, vendorProblem } from '../platform-console/outside.js';
+import { isSalesWorkspace, reachesOutside, vendorProblem } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
@@ -163,7 +163,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (testing) copies = { cc: copies.cc.filter((c) => listed(c.address)), bcc: copies.bcc.filter((c) => listed(c.address)) };
   const adapter = held && !testing ? simulators[channel] : adapterFor(channel);
   // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
-  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
+  const ownSales = channel === 'email' && !row.member_id && await isSalesWorkspace(row.agency_id);
+  if (!held && !ownSales && adapter && adapter !== simulators[channel] && row.meta.staff !== true) {
     const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel) ?? await vendorProblem(row.agency_id, channel === 'sms' ? 'texting' : 'email', adapter.key);
     if (without) return finish(row, 'blocked', { error: without });
   }
