@@ -1,6 +1,7 @@
 // Calendar and scheduling API. The contract for the web app is in docs/api/calendar.md.
 // Signed-in routes are under /api/calendar; routes that work without signing in (booking pages,
 // a member's own appointment link, waitlist offers, the secret calendar feed) are under /api/public.
+import { answerInvitation, guestInvitation } from '../modules/scheduling/guest-rsvp.js';
 import { openTags } from '../db/scope.js';
 import '../modules/scheduling/named-actions.js';
 import { providerAllowed } from '../modules/scheduling/outside-rules.js';
@@ -775,6 +776,12 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/feedback/:token', async (request) => {
     limit(request, 'appt-write', 12, 10 * 60_000);
     return giveFeedback(request.params.token, z.object({ rating: z.number().int().min(1).max(5), comment: z.string().max(1000).nullable(), language: z.enum(['en', 'es']) }).parse(request.body));
+  });
+  // An outside guest's answer, from the link in the invitation.
+  app.get<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => { limit(request, 'appt-read', 60, 60_000); return guestInvitation(request.params.id, request.params.key); });
+  app.post<{ Params: { id: string; key: string } }>('/api/public/rsvp/:id/:key', async (request) => {
+    limit(request, 'appt-write', 12, 10 * 60_000);
+    return answerInvitation(request.params.id, request.params.key, z.object({ response: z.enum(['yes', 'no', 'maybe']), note: z.string().max(500).nullish(), proposed_start: instant.nullish() }).parse(request.body));
   });
   app.get<{ Params: { token: string } }>('/api/public/appointment/:token', async (request) => { limit(request, 'appt-read', 60, 60_000); return publicAppointmentView(request.params.token); });
   app.get<{ Params: { token: string } }>('/api/public/appointment/:token/slots', async (request) => { limit(request, 'appt-read', 60, 60_000); return publicRescheduleSlots(request.params.token, request.query as { from?: string; to?: string }); });

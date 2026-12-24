@@ -434,7 +434,7 @@ async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRo
   return { agency: agency!, row, page: page ?? null, language: await readerLanguage(row.agency_id, (row as { booking_answers?: unknown }).booking_answers, row.member_id) };
 }
 
-function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage) {
+function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | null, language: BookingLanguage, place: string | null = null) {
   const at = now().getTime();
   const open = ['requested', 'scheduled', 'confirmed'].includes(row.status) && row.start_at.getTime() > at;
   const cutoff = page ? Number(page.cancel_cutoff_hours ?? 24) * 3_600_000 : 0;
@@ -442,7 +442,7 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
   // Minimum necessary: when, how, and who to call. No program, staff surname, notes or reason for the visit.
   return {
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
-    location_type: row.location_type, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
+    location_type: row.location_type, place, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
     // A time staff offered for a request: the person accepts or declines it here.
     proposed: open && row.status === 'requested' && Boolean(row.proposed_at),
     can_confirm: open && row.status === 'scheduled', can_cancel: open && (page ? page.allow_cancel !== false && beforeCutoff : true), can_reschedule: open && Boolean(page) && page!.allow_reschedule !== false && beforeCutoff,
@@ -452,7 +452,14 @@ function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow | nul
 
 export async function publicAppointmentView(token: string) {
   const { agency, row, page, language } = await byToken(token);
-  return publicAppointment(agency, row, page, language);
+  return publicAppointment(agency, row, page, language, await officeAddress(agency.id, row));
+}
+
+/** The office to get directions to. A home visit or another address is never put behind a link that needs no sign-in. */
+export async function officeAddress(agencyId: string, row: EventRow): Promise<string | null> {
+  if (row.location_type !== 'site' || !row.site_id || (row.sensitive_tags as string[] | null)?.length) return null;
+  const [site] = await query<{ line: string | null; city: string | null; state: string | null; zip: string | null }>(`select street as line, city, state, zip from o_site where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, row.site_id]);
+  return site?.line ? [site.line, site.city, [site.state, site.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null;
 }
 
 export async function publicAppointmentIcs(token: string): Promise<string> {

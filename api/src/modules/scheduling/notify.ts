@@ -67,6 +67,13 @@ export const videoLink = (row: { location_type: string | null; telehealth_url?: 
 const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
 
 /** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
+/** What an outside guest is told the entry is: "Appointment" for anything about a member, unless the agency's agreement allows more. */
+export function guestTitle(agency: AgencyRow, row: EventRow): string {
+  const hasMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+  const neutral = (hasMember && !outsideDetailAllowed(agency)) || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
+  return neutral ? neutralTitle(row) : row.title;
+}
+
 export async function emailGuests(agency: AgencyRow, actor: { id: string; name: string; email: string }, row: EventRow, what: 'invited' | 'updated' | 'cancelled', note?: string | null): Promise<number> {
   const attendees = row.attendees ?? [];
   const staffIds = attendees.filter((a) => a.user_id && a.user_id !== actor.id).map((a) => a.user_id!);
@@ -97,6 +104,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
     if (!person.outside && !neutral && locationText(row)) lines.push(locationText(row)!);
     if (note && !neutral) lines.push('', note);
     if (!person.outside) lines.push('', `${publicBaseUrl()}${eventLink(row, tz)}`);
+    else if (what !== 'cancelled') lines.push('', `Answer: ${(await import('./guest-rsvp.js')).rsvpLink(row.id, person.email)}`);
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: subjectFor(title), body: lines.join('\n'), eventId: row.id, userId: person.a.user_id ?? null, kind: `event_${what}`,
       attachments: [{ filename: 'invite.ics', content_type: `text/calendar; method=${what === 'cancelled' ? 'CANCEL' : 'REQUEST'}`, content: ics }], at: now() });
     sent++;
