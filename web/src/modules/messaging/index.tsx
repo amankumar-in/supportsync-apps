@@ -1,5 +1,6 @@
 import { Skeleton } from 'antd';
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
 
 const RecordMessages = lazy(() => import('./RecordMessages').then((m) => ({ default: m.RecordMessages })));

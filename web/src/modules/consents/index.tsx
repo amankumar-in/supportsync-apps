@@ -1,5 +1,5 @@
 // Consent forms: the agency's wording in each language (Admin), and giving forms to a member to sign (the member's Consents tab).
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 import '../../styles/consents.css';
 

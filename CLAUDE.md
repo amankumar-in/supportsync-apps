@@ -413,6 +413,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A report can have checks that its figures must pass and a file with the receiver's own columns (`required-file.ts`), both set on its form; the approved version keeps the file layout it was approved with.
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
   name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
+- **Fast screens**: `lazy` for a page comes from `lib/ahead.tsx` (it loads when the pointer rests on its link), and a tab or panel that a module's `index.tsx` registers is `later(() => import('./X'), 'X')`. Never import one there directly: everything `index.tsx` imports loads with the first page. A changed value
+  of a record (`PATCH /api/o/…`) shows at once and goes back when refused, by itself (`lib/at-once.ts`). A question over all records of an agency has an index that begins with `agency_id`; never page through `listRecords` to filter in code: ask for the ids and use `visibleIds`. `SPEED=1 npx vitest run test/speed` fills an agency with 4,000 members and names the slow questions.
+- **Leaving** (`api/src/lib/leaving.ts`): a server that is replaced answers on for some seconds and lets its jobs finish. Background work goes through `lib/jobs.ts`. `server/release.py back` puts an earlier release back.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies. What a `useQuery` asks never counts as a change, also as a POST.
 
 ## Actions and the assistant

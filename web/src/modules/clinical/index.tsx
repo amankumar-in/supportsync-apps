@@ -1,21 +1,23 @@
 // Clinical documentation: the member chart, notes, forms and screening tools, the form builder, care plans,
 // consents and disclosures, referrals out, supervision. Prescribing is in modules/rx.
 import { TraineeHoldAccess } from './supervision/TraineeAccess';
-import { lazy, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { Link, Navigate } from 'react-router';
 import { Button } from 'antd';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/clinical.css';
 import './_styles/forms-chart.css';
-import { SummaryTab } from './chart/SummaryTab';
-import { HealthRecordTab } from './chart/HealthRecordTab';
-import { MemberAssessmentsTab } from './forms/MemberAssessmentsTab';
-import { MemberNotesTab } from './notes/MemberNotesTab';
-import { MemberCarePlanTab } from './careplan/MemberCarePlanTab';
-import { MemberConsentsTab } from './consents/MemberConsentsTab';
-import { MemberReferralsTab } from './referrals/MemberReferralsTab';
 
 const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
+
+const SummaryTab = later(() => import('./chart/SummaryTab'), 'SummaryTab');
+const HealthRecordTab = later(() => import('./chart/HealthRecordTab'), 'HealthRecordTab');
+const MemberAssessmentsTab = later(() => import('./forms/MemberAssessmentsTab'), 'MemberAssessmentsTab');
+const MemberNotesTab = later(() => import('./notes/MemberNotesTab'), 'MemberNotesTab');
+const MemberCarePlanTab = later(() => import('./careplan/MemberCarePlanTab'), 'MemberCarePlanTab');
+const MemberConsentsTab = later(() => import('./consents/MemberConsentsTab'), 'MemberConsentsTab');
+const MemberReferralsTab = later(() => import('./referrals/MemberReferralsTab'), 'MemberReferralsTab');
 
 // The member record becomes a chart: one tab per part of the record. Its head is in modules/members/Head.tsx.
 registerRecordExtras('member', (record) => ({

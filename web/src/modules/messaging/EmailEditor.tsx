@@ -7,7 +7,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-style';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Button, Dropdown, Input, Modal, Popover } from 'antd';
-import { SnippetKeys } from '../../platform/snippets';
+import { SnippetKeys } from '../../platform/snippet-keys';
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Tool } from '../../ui/document/Editor';
 import { messageExtensions } from '../../ui/document/schema';

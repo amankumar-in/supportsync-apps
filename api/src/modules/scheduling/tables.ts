@@ -191,6 +191,7 @@ async function create(): Promise<void> {
   const [exists] = await query(`select to_regclass('o_calendar_event') as t`);
   if (exists?.t) {
     await query(`create index if not exists o_calendar_event_range_idx on o_calendar_event (agency_id, calendar_id, start_at, end_at) where deleted_at is null`);
+    await query(`create index if not exists o_calendar_event_start_idx on o_calendar_event (agency_id, start_at) where deleted_at is null`); // A search over all calendars, by date.
     await query(`create index if not exists o_calendar_event_staff_idx on o_calendar_event (agency_id, staff_id, start_at) where deleted_at is null`);
     await query(`create index if not exists o_calendar_event_member_idx on o_calendar_event (agency_id, member_id, start_at) where deleted_at is null`);
     await query(`create index if not exists o_calendar_event_external_idx on o_calendar_event (agency_id, calendar_id, external_id) where external_id is not null`);

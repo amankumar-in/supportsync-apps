@@ -1,5 +1,5 @@
 // County referrals: the queue and the page of one referral.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 import '../../styles/county.css';
 

@@ -1,7 +1,7 @@
 // Documents: the workspace (files and folders), the signing inbox and each signature request (module 09). The public
 // signing page is routed in App.tsx.
-import { lazy } from 'react';
 import { Navigate } from 'react-router';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({

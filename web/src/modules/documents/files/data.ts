@@ -82,7 +82,7 @@ export type BrowserRow = FolderItem | FileItem;
 
 /** A short label for the kind of file, as Drive shows it in its Type column. */
 export function fileTypeLabel(doc: Pick<DocumentRow, 'mime' | 'extension'>): string {
-  const mime = doc.mime;
+  const mime = doc.mime ?? '';
   if (mime === 'application/pdf') return 'PDF';
   if (mime.startsWith('image/')) return 'Image';
   if (mime.startsWith('audio/')) return 'Audio';

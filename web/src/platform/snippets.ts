@@ -1,6 +1,5 @@
 // A saved snippet typed as #name and a space becomes its text, in any box a person of staff writes in: notes,
 // messages, activity entries (SCRM-149). The snippets are the text phrases of notes. Precedent: HubSpot snippets.
-import { Extension, InputRule } from '@tiptap/core';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act } from '../modules/cards/data';
@@ -14,23 +13,8 @@ export function snippetAt(before: string): { from: number; text: string } | null
   return found ? { from: before.length - m[1]!.length - 2, text: `${found.text} ` } : null;
 }
 
-const wordsOfSnippet = (shortcut: string) => held.find((s) => s.shortcut === shortcut.toLowerCase())?.text;
-
-/** The same in a formatted box (email, activity note, document): each line of the snippet is its own line. */
-export const SnippetKeys = Extension.create({
-  name: 'snippetKeys',
-  addInputRules() {
-    return [new InputRule({
-      find: /(?:^|\s)#([a-z][a-z0-9_-]*) $/i,
-      handler: ({ state, range, match }) => {
-        const words = wordsOfSnippet(match[1]!); if (words === undefined) return null;
-        const { schema } = state; const lines = `${words} `.split('\n');
-        const nodes = schema.nodes.hardBreak ? lines.flatMap((line, i) => [...(i ? [schema.nodes.hardBreak!.create()] : []), ...(line ? [schema.text(line)] : [])]) : [schema.text(lines.join(' '))];
-        state.tr.replaceWith(range.from + match[0].indexOf('#'), range.to, nodes);
-      },
-    })];
-  },
-});
+/** The words behind a snippet's name. */
+export const wordsOfSnippet = (shortcut: string) => held.find((s) => s.shortcut === shortcut.toLowerCase())?.text;
 
 export function useSnippets(on: boolean): void {
   const list = useQuery({ queryKey: ['text-phrases', 'snippets'], queryFn: () => act<{ phrases: Array<{ shortcut: string; body: string; text: string }> }>('list_text_phrases', {}), enabled: on, staleTime: 60_000 });

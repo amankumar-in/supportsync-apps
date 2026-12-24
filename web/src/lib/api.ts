@@ -8,6 +8,7 @@ import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { lost, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
+import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
 import { restrictedHeader } from './restricted';
@@ -56,7 +57,7 @@ export function api<T>(path: string, init: Init = {}): Promise<T> {
 }
 
 async function send<T>(path: string, init: Init, key?: string): Promise<T> {
-  const { json, headers: extra, ...rest } = init; const asks = fillsPanel();
+  const { json, headers: extra, ...rest } = init; const asks = fillsPanel(); const takeBack = showAtOnce(path, (rest.method ?? '').toUpperCase(), json);
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
@@ -66,14 +67,14 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
   } catch (e) {
-    lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+    takeBack(); lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
   reached(); hearSpanish(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    noteClosed(response.status, body);
+    takeBack(); noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
     if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
       window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));

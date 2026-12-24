@@ -1,5 +1,5 @@
 // Quality measures: rates, the members behind them, and what closes a gap.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({ routes: [

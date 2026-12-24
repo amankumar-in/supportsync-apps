@@ -1,10 +1,13 @@
 // Calendar and scheduling screens. The grid, editor and side screens live in this folder; the
 // server contract is docs/api/calendar.md.
-import { lazy, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerModule, registerRecordExtras } from '../registry';
 import '../../styles/calendar.css';
-import { MemberAppointmentsTab, NextAppointmentBanner } from './MemberAppointments';
+import { NextAppointmentBanner } from './MemberAppointments';
 import { HolidayListButton } from './HolidayLists';
+
+const MemberAppointmentsTab = later(() => import('./MemberAppointments'), 'MemberAppointmentsTab');
 
 const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
 const CalendarPage = page(() => import('./CalendarPage'), 'CalendarPage');

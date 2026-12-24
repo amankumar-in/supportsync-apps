@@ -3,7 +3,7 @@ import { FileExcelOutlined, FileImageOutlined, FileOutlined, FilePdfOutlined, Fi
 import type { DocumentRow } from '../api';
 
 export function FileIcon({ doc, size = 'normal' }: { doc: Pick<DocumentRow, 'mime'>; size?: 'normal' | 'large' }) {
-  const mime = doc.mime;
+  const mime = doc.mime ?? '';
   const cls = `dx-icon dx-icon-${size}`;
   if (mime === 'application/pdf') return <FilePdfOutlined className={`${cls} dx-icon-pdf`} aria-hidden />;
   if (mime.startsWith('image/')) return <FileImageOutlined className={`${cls} dx-icon-image`} aria-hidden />;

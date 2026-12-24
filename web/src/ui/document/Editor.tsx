@@ -12,7 +12,7 @@ import { Icon, type IconName } from '../Icon';
 import { bringIn, partAt, partExtensions, partsIn, type PartJSON } from './parts';
 import { documentExtensions } from './schema';
 import { accept, acceptAll, reject, rejectAll, suggestionIds, type SuggestionId } from './suggest';
-import { SnippetKeys } from '../../platform/snippets';
+import { SnippetKeys } from '../../platform/snippet-keys';
 import '../../styles/document.css';
 
 /** Who proposed a change and why. One made by AI needs its reason and its source: without both it never reaches the page. */

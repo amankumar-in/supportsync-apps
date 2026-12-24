@@ -8,9 +8,11 @@ import { choosePassword, enter, offlineState, stopHere, useOffline } from '../..
 import { Icon } from '../../ui/Icon';
 import { MoreActions } from '../../ui/Page';
 import { Ask } from '../programs/Ask';
-import { Decisions } from './Decide';
+import { later } from '../../lib/ahead';
 import { NewPassword } from './KeepVisit';
 import { OfflinePage as Work } from './OfflinePage';
+
+const Decisions = later(() => import('./Decide'), 'Decisions');
 
 /** Opens the store of whoever signed in, and sends what waits. */
 export function useOfflineStore(): void {

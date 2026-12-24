@@ -21,12 +21,15 @@ import { Facts, Notice, Nothing, Status } from '../../../ui/Page';
 import { Comments } from './Comments';
 import { SendDialog } from './Send';
 import { ShareDialog } from './Share';
-import { PageTools, type PageMode } from './Pages';
+import type { PageMode } from './Pages';
+import { later } from '../../../lib/ahead';
 import { count, documentsKey, fileTypeLabel, needsReason, useRefreshDocuments, type Scope } from './data';
 import { FileIcon } from './FileIcon';
 import { folderTree } from './MoveDialog';
 import { useReasonPrompt } from './reason';
 import { DATE_FORMATS } from '../../../lib/dates-input';
+
+const PageTools = later(() => import('./Pages'), 'PageTools');
 
 const ACTIONS: Record<string, string> = {
   document_view: 'Opened', document_download: 'Downloaded', document_print: 'Printed', document_upload: 'Uploaded', document_new_version: 'New version uploaded', document_restore_version: 'Version restored',

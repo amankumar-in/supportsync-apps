@@ -1,5 +1,5 @@
 // Staff time: the clock and time cards, staff time by funding source, mileage and expenses, and their settings.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({

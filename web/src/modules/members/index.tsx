@@ -1,27 +1,28 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
 import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { DeathNotice } from './DeathNotice';
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
-import { CaseOverview } from './CaseOverview';
 import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
 import { memberHead } from './Head';
 import { ConfidentialAddressActions } from './ConfidentialAddress';
 import { MemberNotice } from './MemberNotice';
-import { Openings } from './Openings';
 import { Waitlist } from './Waitlist';
 import { useNextStep } from './next-step';
-import { MayTell, RelationshipsTab } from './RelationshipsTab';
-import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
 import '../../styles/relationships.css';
-import { CoverageAuthorizations } from './CoverageAuthorizations';
 import { EligibilityMarker } from '../eligibility/Marker';
 import { registerSectionAction } from '../registry';
-import { RenewalRules } from './RenewalRules';
 import { CopyFromMember } from './CopyFromMember';
+
+const CaseOverview = later(() => import('./CaseOverview'), 'CaseOverview');
+const TimelineTab = later(() => import('./TimelineTab'), 'TimelineTab');
+const RenewalRules = later(() => import('./RenewalRules'), 'RenewalRules');
+const CoverageAuthorizations = later(() => import('./CoverageAuthorizations'), 'CoverageAuthorizations');
+const Openings = later(() => import('./Openings'), 'Openings');
+const RelationshipsTab = later(() => import('./RelationshipsTab'), 'RelationshipsTab'); const MayTell = later(() => import('./RelationshipsTab'), 'MayTell', true);
 
 // Closing a case is its own page: the graduation review, the reasons, the handoff, the approval, the plan's form and the close.
 registerModule({ routes: [

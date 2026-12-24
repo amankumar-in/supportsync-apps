@@ -3,6 +3,7 @@ import { freshSpanish, spanishHeader } from './modules/languages/review.js';
 import { keepSeen } from './modules/portal/service.js';
 import { withOwnWords } from './lib/nouns.js';
 import { knownWords } from './platform/engine.js';
+import { leaving } from './lib/leaving.js';
 import { newReference, noteServerError, watchTraffic } from './modules/platform-console/health.js';
 import { refuseWhileReadOnly } from './modules/platform-console/read-only.js';
 import { closedNow } from './modules/platform-console/service.js';
@@ -153,7 +154,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   app.addHook('preHandler', async (request) => { if (CARRIES_AMOUNTS.test(request.url) && !(await requireMember(request)).can('rate.view')) throw forbidden('Your role can’t view rates and amounts, so you can’t see billed amounts.'); });
 
   // The host asks here whether this server may take traffic: the database answers and files can be written.
-  app.get('/health', async () => {
+  app.get('/health', async (_request, reply) => {
+    if (leaving()) return reply.code(503).send({ status: 'leaving' });
     await across('start-up', () => query('select 1')); const { access, mkdir, constants } = await import('node:fs/promises'); await mkdir(env.UPLOAD_DIR, { recursive: true }); await access(env.UPLOAD_DIR, constants.W_OK);
     return { status: 'ok' };
   });

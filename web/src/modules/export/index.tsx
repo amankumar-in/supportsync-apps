@@ -1,5 +1,5 @@
 // Data export: the agency's whole record, a chosen part of it or one member, and the public description of the files.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
 import { ExportMember } from './ExportMember';
 

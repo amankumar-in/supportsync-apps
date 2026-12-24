@@ -1,9 +1,10 @@
 // Staff: people records (directory, profiles), credentialing, training, supervision, time off and onboarding.
-import { lazy } from 'react';
+import { later, lazy } from '../../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../../registry';
 import { AssignCareManager } from './AssignDialog';
-import { CourseVersions } from './CourseVersions';
-import { ContactLog } from './Enrollment';
+
+const CourseVersions = later(() => import('./CourseVersions'), 'CourseVersions');
+const ContactLog = later(() => import('./Enrollment'), 'ContactLog');
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
 

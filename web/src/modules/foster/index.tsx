@@ -1,12 +1,14 @@
 // Foster care screens: the area with its lists, one page for each home, request, placement and statement, and what the member
 // record and the generic record page show from them.
-import { lazy } from 'react';
 import { Navigate } from 'react-router';
+import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
 import { PlanActions, RateActions } from './RecordActions';
-import { MemberActions, MemberTab } from './MemberFoster';
+import { MemberActions } from './MemberFoster';
 import '../../styles/compliance.css';
 import '../../styles/foster.css';
+
+const MemberTab = later(() => import('./MemberFoster'), 'MemberTab');
 
 registerModule({ routes: [
   { path: '/foster-care', element: lazy(() => import('./FosterPage').then((m) => ({ default: m.FosterPage }))) },

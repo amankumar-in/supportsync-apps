@@ -28,7 +28,8 @@ import { OwnHome } from './portal/OwnHome';
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
 import { ClosedPage } from './shell/Service';
-const AppShell = lazy(() => import('./shell/AppShell').then((m) => ({ default: m.AppShell })));
+const shell = () => import('./shell/AppShell');
+const AppShell = lazy(() => shell().then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
@@ -114,6 +115,8 @@ function Elsewhere({ message, retry }: { message: string; retry: () => void }) {
 function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void; onBrand: (color: string | undefined) => void }) {
   const location = useLocation();
   const { data, error, isLoading, refetch } = useMetaQuery();
+  // The app's own file is fetched together with the first question, not after its answer.
+  useEffect(() => { void shell().catch(() => undefined); }, []);
   useEffect(() => {
     if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); setPageIcon(data.agency.branding.iconUrl); }
   }, [data, onBrand]);

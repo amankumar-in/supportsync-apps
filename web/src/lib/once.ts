@@ -5,13 +5,16 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** Without an answer nobody knows whether it was saved: no connection, or a server that is being replaced. */
 const lost = (e: unknown) => [0, 502, 503, 504].includes((e as { status?: number } | null)?.status ?? -1);
 
-/** `same` says what is being done, with its content. `again`: asks by itself twice more when the answer was lost. */
+/** Without any answer it is asked twice more. A server that is being replaced is back within seconds, so then it is asked for longer. */
+const patience = (e: unknown) => ((e as { status?: number }).status ? 5 : 2);
+
+/** `same` says what is being done, with its content. `again`: asks by itself again when the answer was lost. */
 export function once<T>(same: string, send: (key: string) => Promise<T>, again = true): Promise<T> {
   const running = under.get(same) as Promise<T> | undefined; if (running) return running;
   const key = unanswered.get(same) ?? crypto.randomUUID(); unanswered.set(same, key);
   const run = async (): Promise<T> => {
     for (let tries = 0; ; tries++) {
-      try { const answer = await send(key); unanswered.delete(same); return answer; } catch (e) { if (!lost(e)) unanswered.delete(same); if (!lost(e) || !again || tries >= 2) throw e; await wait(700 * (tries + 1)); }
+      try { const answer = await send(key); unanswered.delete(same); return answer; } catch (e) { if (!lost(e)) unanswered.delete(same); if (!lost(e) || !again || tries >= patience(e)) throw e; await wait(700 * (tries + 1)); }
     }
   };
   const work = run().finally(() => { under.delete(same); }); under.set(same, work); return work;

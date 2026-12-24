@@ -29,7 +29,7 @@ export function Thumb({ doc }: { doc: DocumentRow }) {
     let cancelled = false; let made = '';
     const show = (blob: Blob) => { if (!cancelled) { made = URL.createObjectURL(blob); setUrl(made); } };
     setUrl(null);
-    if (!doc.sensitive && (doc.mime === 'application/pdf' || doc.mime.startsWith('image/'))) {
+    if (!doc.sensitive && (doc.mime === 'application/pdf' || doc.mime?.startsWith('image/'))) {
       void fetch(`${API_URL}/api/documents/${doc.id}/thumbnail`, { credentials: 'include', headers: headers() }).then(async (r) => {
         if (r.status === 200) show(await r.blob());
         else if (r.headers.get('x-thumbnail-wanted') === '1' && can('document.edit') && Number(doc.size) < 8_000_000 && !cancelled) {

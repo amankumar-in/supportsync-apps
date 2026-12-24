@@ -1,5 +1,5 @@
 // Referrals and intake: the shared referral inbox and the referral page (research CM-S03, CM-S04).
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({

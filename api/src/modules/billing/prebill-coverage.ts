@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { defineAction } from '../../platform/actions.js';
 import type { Ctx } from '../../lib/context.js';
-import { listRecords } from '../../platform/engine.js';
+import { listRecords, visibleIds } from '../../platform/engine.js';
 
 interface Waiting { id: string; member_id: string; service_date: string; member: string; payer: string }
 
@@ -13,14 +13,13 @@ interface Waiting { id: string; member_id: string; service_date: string; member:
 async function waiting(ctx: Ctx): Promise<Waiting[]> {
   const held = await query<{ id: string }>(
     `select id from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and 'coverage_not_verified' = any(hold_reasons) order by service_date desc limit 2000`, [ctx.agency.id]);
-  if (!held.length) return [];
-  const mine = new Set(held.map((h) => h.id)); const rows: Waiting[] = [];
-  for (let page = 1; page <= 100; page++) {
-    const open = await listRecords(ctx, 'service_line', { filters: [{ field: 'status', op: 'eq', value: 'held' }], page, pageSize: 100 });
-    for (const r of open.records) if (mine.has(String(r.id))) rows.push({ id: String(r.id), member_id: String(r.member_id), service_date: String(r.service_date).slice(0, 10), member: String((r._labels as Record<string, unknown> | undefined)?.member_id ?? ''), payer: String((r._labels as Record<string, unknown> | undefined)?.payer_id ?? '') });
-    if (open.records.length < 100) break;
+  const mine = await visibleIds(ctx, 'service_line', held.map((h) => h.id)); const ids = held.map((h) => h.id).filter((id) => mine.has(id)); const rows: Waiting[] = [];
+  // The names come from the list of charges itself, so that they obey what this person may see.
+  for (let at = 0; at < ids.length; at += 100) {
+    const part = await listRecords(ctx, 'service_line', { filters: [{ field: 'id', op: 'in', value: ids.slice(at, at + 100) }], pageSize: 100 });
+    for (const r of part.records) { const names = r._labels as Record<string, unknown> | undefined; rows.push({ id: String(r.id), member_id: String(r.member_id), service_date: String(r.service_date).slice(0, 10), member: String(names?.member_id ?? ''), payer: String(names?.payer_id ?? '') }); }
   }
-  return rows;
+  return rows.sort((a, b) => b.service_date.localeCompare(a.service_date));
 }
 
 /** One entry per month of service: who to ask about, and the date to ask for. */

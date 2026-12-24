@@ -1,9 +1,11 @@
 // Medications and orders: the area pages, one page for each order and container, settings, and the member record's two tabs.
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
-import { MedRecordTab, MemberOrdersTab } from './MemberMeds';
 import '../../styles/compliance.css';
 import '../../styles/meds.css';
+
+const MedRecordTab = later(() => import('./MemberMeds'), 'MedRecordTab');
+const MemberOrdersTab = later(() => import('./MemberMeds'), 'MemberOrdersTab');
 
 registerModule({ routes: [
   { path: '/medications', element: lazy(() => import('./MedicationsPage').then((m) => ({ default: m.MedicationsPage }))) },

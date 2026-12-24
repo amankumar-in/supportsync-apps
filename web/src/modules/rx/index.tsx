@@ -1,5 +1,5 @@
 // Prescribing: the work queue, one prescription, pharmacies, controlled substance access and reports, and the settings.
-import { lazy } from 'react';
+import { lazy } from '../../lib/ahead';
 import { registerModule } from '../registry';
 
 registerModule({ routes: [

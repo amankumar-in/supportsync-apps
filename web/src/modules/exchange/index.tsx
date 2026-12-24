@@ -1,6 +1,8 @@
-import { lazy } from 'react';
+import { later, lazy } from '../../lib/ahead';
 import { registerModule, registerRecordExtras } from '../registry';
-import { CasePopulations, PlanValues } from './recordParts';
+
+const CasePopulations = later(() => import('./recordParts'), 'CasePopulations');
+const PlanValues = later(() => import('./recordParts'), 'PlanValues');
 
 registerRecordExtras('episode', (record, _def, can) => (can('exchange_file.view') || can('episode.edit') ? { side: <CasePopulations episode={record} /> } : {}));
 registerRecordExtras('member', (record, _def, can) => (can('exchange_file.view') ? { side: <PlanValues memberId={record.id} /> } : {}));
