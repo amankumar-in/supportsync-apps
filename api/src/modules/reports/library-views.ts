@@ -35,6 +35,8 @@ export const FAMILIES: Family[] = [
   { of: 'top_denial_reasons', first: 'Denials and rejections', views: [['denials_by_code', 'Denials, by payer code'], ['denials_by_payer', 'Denials, by payer'], ['rejection_analysis', 'Rejections, by cause'], ['rejections_by_attempt', 'Rejections, by attempt']] },
   { of: 'procedure_utilization', first: 'By service code', views: [['procedure_by_modifier', 'By code and modifier'], ['procedure_by_staff', 'By staff member'], ['procedure_by_site', 'By site'], ['procedure_by_payer', 'By payer'], ['drug_code_use', 'By drug code']] },
   { of: 'services_per_staff', first: 'Notes and time', views: [['billable_units_per_staff_week', 'Billable units by week']] },
+  { of: 'first_pass_rate', first: 'Without a rejection, denial or correction', views: [['clean_claim_rate', 'Without a rejection']] },
+  { of: 'daily_payments', first: 'By day', name: 'Money received', description: 'Money posted from payers and members, less recoupments and refunds.', views: [['cash_flow', 'By month']] },
   { of: 'appointments_by_site', first: 'By site and staff member', name: 'Appointments', views: [['appointments_by_type_status', 'By type and status'], ['appointments_kept_missed', 'Kept and missed by staff member']] },
   { of: 'missed_by_type', first: 'Missed, by type', name: 'Missed and canceled appointments', description: 'Which appointments did not take place, and why.', views: [['missed_reasons', 'Missed, by reason'], ['cancellation_reasons', 'Canceled, by reason']] },
   { of: 'notes_signed_on_time', first: 'Signatures', views: [['cosign_turnaround', 'Co-signatures']] },

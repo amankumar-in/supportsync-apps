@@ -133,7 +133,7 @@ const widget = z.object({
   target: z.number().optional(), goal: z.enum(['at_least', 'at_most']).optional(), image: z.string().uuid().optional(), alt: z.string().trim().max(200).optional(),
   x: z.number().int().min(0).max(11), y: z.number().int().min(0).max(2000), w: z.number().int().min(1).max(12), h: z.number().int().min(1).max(40),
 });
-const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional() });
+const dashboardDefinition = z.object({ widgets: z.array(widget).max(40), filters: dashFilters.transform((v) => v ?? {}), refreshSeconds: z.number().int().min(30).max(86_400).nullable().optional(), compare: z.enum(['previous', 'year']).nullable().optional(), people: z.enum(['provider']).optional() });
 const dashboardInput = z.object({ name: z.string().trim().min(1, 'Give the dashboard a name.').max(120), description: z.string().max(1000).nullable().optional(), definition: dashboardDefinition, folderId: z.string().uuid().nullable().optional(), note: z.string().max(300).nullable().optional(), defaultRoles: z.array(z.string().max(60)).max(50).optional(), ...sharing });
 const scheduleInput = z.object({
   name: z.string().trim().min(1).max(120).optional(),

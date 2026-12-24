@@ -28,7 +28,7 @@ const contentHeight = (h: number) => Math.max(60, h * ROW_HEIGHT + (h - 1) * MAR
 type Source = { id?: string; definition?: ReportDefinition };
 const sourceOf = (w: WidgetSpec): Source => (w.reportId ? { id: w.reportId } : { definition: w.definition });
 /** A filter that a widget's records do not have: said under it, so that nobody reads a figure of today as one of last month. */
-const scopeNote = (notApplied: string[]) => [notApplied.includes('date range') ? 'As of today' : null, ...notApplied.filter((x) => x !== 'date range').map((x) => `All ${x}s`)].filter(Boolean).join(', ');
+const scopeNote = (notApplied: string[], people?: 'provider') => [notApplied.includes('date range') ? 'As of today' : null, ...notApplied.filter((x) => x !== 'date range').map((x) => `All ${x === 'care manager' && people ? people : x}s`)].filter(Boolean).join(', ');
 
 // ---------- Widgets ----------
 
@@ -64,7 +64,7 @@ function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading:
   if (error) return <WidgetFailed why={error.message} retry={() => void run.refetch()} />;
   if (!definition || !result) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
   if (result.missing) return <p className="ss-chart-empty">{result.missing.message}</p>;
-  const note = scopeNote(result.notApplied); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
+  const note = scopeNote(result.notApplied, reading.board?.definition.people); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
   return (
     <div className={`ss-widget-body${run.isFetching ? ' ss-widget-loading' : ''}`}>
       <div className={isChart(type) || type === 'gauge' || type === 'metric' ? 'ss-widget-visual' : 'ss-widget-scroll'}>
@@ -177,7 +177,7 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
     <div ref={frame} className={`ss-dash${full ? ' ss-dash-full' : ''}${embedded ? ' ss-dash-embedded' : ''}`}>
       {embedded ? <header className="rp-board-head"><h2>{dashboard.name}{status}</h2><div className="pg-actions">{actions}</div></header> : <Head title={dashboard.name} back={full ? undefined : back} tab="Dashboard" status={status} about={dashboard.description} actions={actions} />}
       {dashboard.run_as && <p className="rp-one">Everybody sees the numbers of {dashboard.run_as_name ?? 'one person'}.</p>}
-      <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>
+      <div className="rp-bar"><DashboardFilterBar value={filters} onChange={setFilters} people={definition.people} />{!dashboard.run_as && filters.date && filters.date !== 'all_time' && <Select className="ss-dash-filter-wide" aria-label="Compare with" value={compare ?? 'none'} options={[{ value: 'none', label: 'No comparison' }, { value: 'previous', label: 'Compare with the period before' }, { value: 'year', label: 'Compare with a year ago' }]} onChange={(v) => setCompare(v === 'none' ? null : (v as 'previous' | 'year'))} />}</div>
       {!widgets.length ? <Nothing title="No widgets yet" action={dashboard.canChange && !editing && <Button onClick={() => { edit(); setAdding({ widget: null }); }}>Add widget</Button>} />
         : phone && !editing ? <div className="ss-dash-stack">
           {widgets.some((w) => w.kind === 'metric') && <ul className="rp-counts">{widgets.filter((w) => w.kind === 'metric').map((w) => <CountRow key={w.id} widget={w} title={<WidgetTitle widget={w} reading={reading} />} reading={reading} onDrill={(target, source) => setDrill({ target, source })} more={<MoreActions label={`More actions for ${w.title ?? 'this widget'}`} items={menuOf(w)} />} />)}</ul>}

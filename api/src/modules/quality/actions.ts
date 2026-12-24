@@ -9,7 +9,9 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { getRecord, invalidateAgencySetup, visibleIds } from '../../platform/engine.js';
+import { getRecord, invalidateAgencySetup, visibleIds, visibleNames } from '../../platform/engine.js';
+import { assertExport } from '../../platform/record-rights.js';
+import { measureReports, resultsCsv, type Result } from './submission.js';
 import { load, measure, MEASURES, rateOf, type Line, type Measure } from './measures.js';
 
 registerDdl(
@@ -36,6 +38,22 @@ defineAction({
     const s = settingsOfQuality(ctx); const now_ = await load(ctx, `${i.year}-01-01`, `${i.year}-12-31`); const before = await load(ctx, `${i.year - 1}-01-01`, `${i.year - 1}-12-31`);
     const measures = []; for (const m of MEASURES) { if (s.off.includes(m.key)) continue; measures.push({ ...facts(m), ...rateOf(m, await narrow(ctx, m.lines(now_), i)), last_year: rateOf(m, await narrow(ctx, m.lines(before), i)).rate, target: s.targets[m.key] ?? null }); }
     return { measures, all: MEASURES.map((m) => ({ key: m.key, name: m.name, id: m.id, on: !s.off.includes(m.key), target: s.targets[m.key] ?? null })), can_set: ctx.can('setup.agency') };
+  },
+});
+defineAction({
+  name: 'export_quality_results', title: 'Export quality results', effect: 'read', permission: ['reports.view', 'member.view', 'data.export'],
+  description: 'The results of the federal measures for a year and a program as a file for the program that receives them: fhir (one summary MeasureReport per measure, HL7 FHIR R4) or csv. Counts only, no members. Calculated by SupportSync; not certified.',
+  input: z.object({ ...filters, format: z.enum(['fhir', 'csv'], { error: 'Format is required.' }).describe('fhir or csv.'), measures: z.array(key).max(30).optional().describe('Only these measures. Left out: every measure the agency follows.') }),
+  run: async (ctx, i) => {
+    assertExport(ctx, 'member'); const s = settingsOfQuality(ctx); const d = await load(ctx, `${i.year}-01-01`, `${i.year}-12-31`); if (d.from > d.today) throw fieldError('year', 'This year has not started yet.');
+    const chosen = MEASURES.filter((m) => (i.measures?.length ? i.measures.includes(m.key) : !s.off.includes(m.key))); const results: Result[] = [];
+    for (const m of chosen) results.push({ measure: m, lines: await narrow(ctx, m.lines(d), i) });
+    if (i.format === 'fhir' && !results.some((r) => r.measure.id)) throw fieldError('measures', 'Choose at least one federal measure. The agency’s own measures have no published format.');
+    const period = { from: d.from, to: d.to }; const [org] = await query<{ npi: string | null }>(`select npi from o_billing_provider where agency_id = $1 and deleted_at is null and npi is not null order by is_default desc nulls last, created_at limit 1`, [ctx.agency.id]);
+    const program = i.program_id ? (await visibleNames(ctx, 'program', [i.program_id])).get(i.program_id) ?? null : null;
+    const content = i.format === 'fhir' ? JSON.stringify(measureReports({ name: ctx.agency.name, npi: org?.npi ?? null }, period, results, now()), null, 2) : resultsCsv(period, program, results);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'quality_measure', rows: results.length, summary: `Exported quality results for ${i.year}${program ? `, ${program}` : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
+    return { file_name: `quality-results-${i.year}.${i.format === 'fhir' ? 'json' : 'csv'}`, content, left_out: i.format === 'fhir' ? results.filter((r) => !r.measure.id).map((r) => r.measure.name) : [] };
   },
 });
 defineAction({

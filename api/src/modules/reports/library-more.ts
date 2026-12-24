@@ -1,6 +1,6 @@
 // More ready-made reports, one for each question that a supervisor, a biller, a privacy officer or a manager asks every week or month. Each is an ordinary report: it can be filtered, copied, exported and scheduled.
 // Another area adds its reports at the end of this list.
-import { ATTEMPT_COUNTS, chart, cols, count, DECIDED, dueCalc, f, FIRST_ANSWERED, g, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, TROUBLE, type LibraryReport } from './library-parts.js';
+import { ATTEMPT_COUNTS, chart, cols, count, DECIDED, dueCalc, f, FIRST_ANSWERED, FIRST_SENT, g, OPEN_STAGES, OPEN_WITH_PAYER, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, TROUBLE, type LibraryReport } from './library-parts.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import type { CalcSpec, MeasureSpec, RelatedSpec, ReportFilter } from './types.js';
 
@@ -11,6 +11,8 @@ const money = (id: string, field: string, label: string, filters?: ReportFilter[
 const median = (id: string, field: string, label: string) => measure(id, 'median', field, label, { format: 'days', decimals: 0 });
 const members = measure('members', 'count_distinct', 'member_id', 'Members');
 const APPEAL_WON = ['Overturned in full', 'Overturned in part']; const APPEAL_DECIDED = [...APPEAL_WON, 'Upheld'];
+/** The payer has the claim and did not turn it back. */
+const TAKEN_IN = ['accepted', 'adjudicated', 'closed', 'superseded'];
 const has = (calc: string) => [f(calc, 'is_not_empty')];
 
 /** A contact with a member that a signed note proves, and the case it counts for: the definitions of casework/standing.ts, read through the worked-out fields of sources.ts. */
@@ -218,7 +220,24 @@ export const MORE_REPORTS: LibraryReport[] = [
   report('claims_voided', 'Voided claims', 'Billing', 'Claims that were voided, before or after they were sent.', { object: 'claim', filters: [f('status', 'eq', 'voided')], rows: [g('payer_id')], measures: [count('Claims'), count('Voided after sending', has('submitted_at'), 'sent'), money('charge', 'total_charge', 'Billed')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'payer_id', 'service_from', 'total_charge', 'submitted_at', 'voided_at', 'void_reason', 'prepared_by'), showDetails: true, dashboardFields: { date: 'service_from' } }),
   report('first_pass_rate', 'First-pass rate', 'Billing', 'Original claims the payer decided without a rejection, a denial or a correction, by month sent. Claims still waiting are left out.', {
     object: 'claim', filters: FIRST_ANSWERED, related: [{ id: 'trouble', label: 'Denials and rejections', object: 'work_item', via: 'claim_id', fn: 'count', filters: TROUBLE }], rows: [g('submitted_at', 'month')],
-    measures: [count('Claims', undefined, 'claims'), count('Accepted the first time', [f('rel:trouble', 'without'), ...DECIDED], 'clean'), rate('rate', 'First-pass rate', 'clean', 'claims')], chart: chart('line', 'rate'), dashboardFields: { date: 'submitted_at' },
+    measures: [count('Claims', undefined, 'claims'), count('Accepted the first time', [f('rel:trouble', 'without'), ...DECIDED], 'clean'), rate('rate', 'First-pass rate', 'clean', 'claims')], chart: chart('line', 'rate'), dashboardFields: { date: 'submitted_at', careManager: 'staff_ids', site: 'site_ids' },
+  }),
+  // Clean claims: the figure of the revenue page (billing/figures.ts, firstPass), as a report. A claim turned back once stays turned back, also after it was sent again.
+  report('clean_claim_rate', 'Clean claim rate', 'Billing', 'Original claims the payer took in without a rejection, by month sent. Claims the payer has not taken in or turned back yet are left out.', {
+    object: 'claim', filters: [...FIRST_SENT, f('status', 'in', TAKEN_IN), f('status', 'eq', 'rejected'), f('rel:rejected', 'with'), f('rel:turned_back', 'with')], logic: '1 AND 2 AND 3 AND (4 OR 5 OR 6 OR 7)',
+    related: [{ id: 'rejected', label: 'Rejections', object: 'work_item', via: 'claim_id', fn: 'count', filters: [f('type', 'eq', 'rejection')] }, { id: 'turned_back', label: 'Rejected submissions', object: 'claim_submission', via: 'claim_id', fn: 'count', filters: [f('status', 'eq', 'rejected')] }],
+    rows: [g('submitted_at', 'month')], measures: [count('Claims', undefined, 'claims'), count('Accepted without a rejection', [f('rel:rejected', 'without'), f('rel:turned_back', 'without'), f('status', 'in', TAKEN_IN)], 'clean'), rate('rate', 'Clean claim rate', 'clean', 'claims')],
+    chart: chart('line', 'rate'), dashboardFields: { date: 'submitted_at', careManager: 'staff_ids', site: 'site_ids' },
+  }),
+  // The money of the practice in one table, by month of service: what the practice management dashboard shows.
+  report('charge_totals', 'Charges, payments and adjustments', 'Billing', 'What was charged, paid, adjusted and written off, by month of service, and what is still open.', {
+    object: 'service_line', filters: [f('voided_at', 'is_empty'), f('service_date', 'relative', 'last_12_months')], rows: [g('service_date', 'month')],
+    measures: [money('charge', 'charge', 'Charges'), money('paid', 'paid', 'Payments'), money('adjusted', 'adjusted', 'Adjustments'), money('written_off', 'written_off', 'Written off'), money('open', 'balance', 'Open with payers', OPEN_WITH_PAYER), count('Services')], chart: chart('column', 'charge'),
+    columns: cols('number', 'service_date', 'member_id', 'payer_id', 'service_code', 'charge', 'paid', 'adjusted', 'written_off', 'balance', 'status'), detailSort: [{ field: 'service_date', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
+  }),
+  report('cash_flow', 'Cash flow by month', 'Billing', 'Money posted each month from payers and members, less recoupments and refunds.', {
+    object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment', 'patient_payment', 'refund']), f('posted_on', 'relative', 'last_12_months')], rows: [g('posted_on', 'month')], cols: [g('type')], measures: [money('amount', 'amount', 'Amount'), count('Entries')],
+    chart: chart('stacked_column', 'amount'), columns: cols('number', 'posted_on', 'type', 'amount', 'payer_id', 'member_id', 'claim_id'), detailSort: [{ field: 'posted_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'posted_on', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' },
   }),
   report('underpayments', 'Paid compared with the contract', 'Billing', 'Contract rate compared with the amount paid, for charges paid in full or in part.', {
     object: 'service_line', filters: [f('result', 'in', ['paid', 'underpaid', 'overpaid']), f('status', 'ne', 'non_billable'), f('expected', 'gt', 0)], calcs: [{ id: 'gap', label: 'Difference', formula: '[paid] - [expected]', format: 'currency' }], rows: [g('payer_id'), g('service_code')],
@@ -226,7 +245,7 @@ export const MORE_REPORTS: LibraryReport[] = [
     highlights: [{ target: 'gap', op: 'lt', value: 0, color: 'red' }],
   }),
   report('charges_without_rate', 'Charges without a rate', 'Billing', 'Charges with no contract rate, so they’re excluded from expected amounts.', { object: 'service_line', filters: [f('expected', 'is_empty'), f('status', 'not_in', ['non_billable', 'encounter_only', 'written_off'])], rows: [g('payer_id'), g('service_code')], measures: [count('Charges'), measure('units', 'sum', 'units', 'Units')], chart: chart('bar', 'count'), columns: cols('number', 'member_id', 'payer_id', 'service_date', 'service_code', 'units'), showDetails: true, dashboardFields: { date: 'service_date' } }),
-  report('write_offs', 'Write-offs', 'Billing', 'Write-offs by reason and by the person who asked.', { object: 'billing_transaction', filters: [f('type', 'eq', 'write_off'), f('status', 'eq', 'posted')], rows: [g('write_off_reason'), g('requested_by')], measures: [count('Entries'), money('amount', 'amount', 'Amount')], chart: chart('bar', 'amount'), columns: cols('number', 'posted_on', 'amount', 'write_off_reason', 'claim_id', 'member_id', 'payer_id', 'requested_by', 'approved_by'), detailSort: [{ field: 'posted_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'posted_on' } }),
+  report('write_offs', 'Write-offs', 'Billing', 'Write-offs by reason and by the person who asked.', { object: 'billing_transaction', filters: [f('type', 'eq', 'write_off'), f('status', 'eq', 'posted')], rows: [g('write_off_reason'), g('requested_by')], measures: [count('Entries'), money('amount', 'amount', 'Amount')], chart: chart('bar', 'amount'), columns: cols('number', 'posted_on', 'amount', 'write_off_reason', 'claim_id', 'member_id', 'payer_id', 'requested_by', 'approved_by'), detailSort: [{ field: 'posted_on', dir: 'desc' }], showDetails: true, dashboardFields: { date: 'posted_on', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' } }),
   report('payer_mix', 'Payer mix', 'Billing', 'Share of services and charges by payer category and payer in the last 12 months. The charge to a second payer for the same service is not counted again.', {
     object: 'service_line', filters: [f('status', 'not_in', ['non_billable']), f('voided_at', 'is_empty'), f('service_date', 'relative', 'last_12_months')], rows: [g('payer_id.category'), g('payer_id')],
     measures: [members, count('Services'), { id: 'share', fn: 'count', label: 'Share of services', show: 'pct_total' }, money('charge', 'charge', 'Charged'), { ...money('charge_share', 'charge', 'Share of charges'), show: 'pct_total' }, money('paid', 'paid', 'Paid')], chart: chart('bar', 'charge'), dashboardFields: { date: 'service_date' } }),

@@ -383,13 +383,14 @@ class Builder {
         return parts.length ? `(${parts.join(' and ')})` : 'true';
       }
       case 'in_team': {
+        if (isArray) return `${col} && array(select user_id from membership where agency_id = ${p(this.ctx.agency.id)} and team_id = ${p(String(value))}::uuid)`;
         if (val.kind !== 'person') throw badRequest(`"${val.label}" is not a person.`);
         return `${col} in (select user_id from membership where agency_id = ${p(this.ctx.agency.id)} and team_id = ${p(String(value))}::uuid)`;
       }
       case 'in': case 'not_in': {
         const list = (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null && v !== '');
         if (!list.length) return 'true';
-        if (isArray) return filter.op === 'in' ? `${col} && ${p(list.map(String))}::text[]` : `not (coalesce(${col}, '{}') && ${p(list.map(String))}::text[])`;
+        if (isArray) { const named = list.map((v) => (v === 'me' ? this.ctx.user.id : String(v))); return filter.op === 'in' ? `${col} && ${p(named)}::text[]` : `not (coalesce(${col}, '{}') && ${p(named)}::text[])`; }
         if (val.kind === 'record') {
           const ids = list.filter(isUuid);
           if (!ids.length) return filter.op === 'in' ? 'false' : 'true';

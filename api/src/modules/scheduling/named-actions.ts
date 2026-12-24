@@ -10,6 +10,7 @@ import './day-route.js';
 import './calendar-setup.js';
 import './feedback.js';
 import './front-desk.js';
+import './booked-time.js';
 import './kiosk.js';
 import './import-export.js';
 import './group-roll.js';

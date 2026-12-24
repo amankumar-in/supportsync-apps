@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 17;
+export const LIBRARY_VERSION = 18;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -116,7 +116,7 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   report('ar_aging', 'Accounts receivable aging', 'Billing', 'What payers still have to pay, by age of the service date and by payer.', aging(g('payer_id'))),
   report('denial_rate', 'Denial rate', 'Billing', 'Share of the service lines a payer decided that it denied, by month of the remittance.', {
-    object: 'remittance_line', filters: ANSWERED, rows: [g('remittance_id.payment_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'remittance_id.payment_date' },
+    object: 'remittance_line', filters: ANSWERED, rows: [g('remittance_id.payment_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'remittance_id.payment_date', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' },
   }),
   report('top_denial_reasons', 'Top denial reasons', 'Billing', 'Denials and rejections by root cause, largest first.', {
     object: 'work_item', filters: [f('type', 'in', ['denial', 'rejection'])], rows: [g('root_cause')], measures: [count('Items'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount at risk' }], sort: { by: 'count', dir: 'desc' }, limit: 10, chart: chart('bar'),
@@ -124,7 +124,7 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   report('days_to_payment', 'Days to payment', 'Billing', 'Days from sending a claim to the payer’s payment, by payer.', {
     object: 'claim', filters: [...PAID_CLAIMS, f('calc:days', 'gte', 0)], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
-    measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
+    measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on', careManager: 'staff_ids', site: 'site_ids' },
   }),
   report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill, for the record only or on hold that are not on a claim yet.', {
     object: 'service_line', filters: [f('status', 'in', ['ready', 'encounter_only', 'held']), f('claim_id', 'is_empty')], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
@@ -166,11 +166,11 @@ const ALL_REPORTS: LibraryReport[] = [
   report('ar_aging_by_staff', 'Accounts receivable aging by provider', 'Billing', 'What payers still have to pay, by age of the service date and by rendering provider.', aging(g('rendering_user_id'))),
   report('payments_by_payer', 'Payments by payer', 'Billing', 'Payments posted each month, net of recoupments, by payer.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment']), f('posted_on', 'relative', 'last_12_months')], rows: [g('payer_id')], cols: [g('posted_on', 'month')],
-    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Payments' }], chart: chart('stacked_column', 'amount'), dashboardFields: { date: 'posted_on' },
+    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Payments' }], chart: chart('stacked_column', 'amount'), dashboardFields: { date: 'posted_on', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' },
   }),
   report('daily_payments', 'Daily payments', 'Billing', 'Money posted each day from payers and members in the last 30 days.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment', 'patient_payment', 'refund']), f('posted_on', 'relative', 'last_30_days')], rows: [g('posted_on', 'day')], cols: [g('type')],
-    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }, count('Entries')], chart: chart('column', 'amount'), dashboardFields: { date: 'posted_on' },
+    measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }, count('Entries')], chart: chart('column', 'amount'), dashboardFields: { date: 'posted_on', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' },
   }),
   report('payment_detail', 'Payment detail', 'Billing', 'Every payment, adjustment and write-off posted this month, one line each.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('posted_on', 'relative', 'this_month')], rows: [g('type')], measures: [count('Entries'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }], chart: chart('table'),
@@ -178,7 +178,7 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   report('adjustments_by_reason', 'Adjustments by reason code', 'Billing', 'Contract and other adjustments by the payer’s group and reason code.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['adjustment', 'other_adjustment', 'patient_responsibility'])], rows: [g('group_code'), g('reason_code')], measures: [count('Entries'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount' }],
-    sort: { by: 'amount', dir: 'desc' }, chart: chart('bar', 'amount'), dashboardFields: { date: 'posted_on' },
+    sort: { by: 'amount', dir: 'desc' }, chart: chart('bar', 'amount'), dashboardFields: { date: 'posted_on', careManager: 'service_line_id.rendering_user_id', site: 'service_line_id.site_id' },
   }),
   report('bank_deposits', 'Bank deposits', 'Billing', 'Deposits by month and whether each was matched to a remittance.', {
     object: 'bank_deposit', rows: [g('deposit_date', 'month')], cols: [g('status')], measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Deposited' }, count('Deposits')], chart: chart('stacked_column', 'amount'),
@@ -274,6 +274,8 @@ const metric = (title: string, object: string, filters: ReportFilter[], extra: P
   definition: normalizeDefinition({ object, filters, measures: [count(title)], chart: { type: 'metric' }, ...extra }),
 });
 const lib = (libraryKey: string, title?: string, type?: ChartType): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, kind: 'report', libraryKey, ...(title ? { title } : {}), ...(type ? { chart: type } : {}) });
+/** One figure of a ready-made report: its title opens the report behind it. */
+const figure = (libraryKey: string, title: string, measure: string, more: Partial<WidgetSpec> = {}): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, title, kind: 'metric', libraryKey, measure, ...more });
 const tasks = (): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, kind: 'tasks', title: 'My next tasks' });
 
 /** Lays widgets out left to right on a 12-column grid: metrics are 3 wide and 2 tall, everything else 6 wide and 5 tall. */
@@ -291,8 +293,8 @@ function layout(widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>): Widget
     return placed;
   });
 }
-const dashboard = (key: string, name: string, description: string, roles: string[], widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>, date: string | null = null): LibraryDashboard => ({
-  key, name, description, roles, definition: { widgets: layout(widgets), filters: date ? { date } : {}, refreshSeconds: null },
+const dashboard = (key: string, name: string, description: string, roles: string[], widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>, date: string | null = null, people?: 'provider'): LibraryDashboard => ({
+  key, name, description, roles, definition: { widgets: layout(widgets), filters: date ? { date } : {}, refreshSeconds: null, ...(people ? { people } : {}) },
 });
 
 const mine = f('care_manager_id', 'in', ['me']);
@@ -331,13 +333,13 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
-  dashboard('revenue', 'Revenue', 'Services, charges, payments and open balances.', [], [
-    metric('Services recorded', 'service_line', [f('voided_at', 'is_empty')], { dashboardFields: { date: 'service_date' } }, true),
-    metric('Charges without a rate', 'service_line', [f('voided_at', 'is_empty'), f('charge', 'is_empty'), f('status', 'not_in', ['non_billable', 'encounter_only'])], { dashboardFields: { date: 'service_date' } }),
-    metric('Paid', 'service_line', [f('voided_at', 'is_empty')], { measures: [{ id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }], dashboardFields: { date: 'service_date' } }, true),
-    metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
-    lib('revenue_by_status'), lib('charges_by_status'), lib('unbilled_charges'), lib('ar_aging'), lib('payments_by_payer'), lib('denial_rate'), lib('days_to_payment'), lib('write_offs'),
-  ], 'last_90_days'),
+  // The money of the practice for owners and billing leads, by site, provider and date of service. A goal is set on each figure (Edit, Change). Precedent: the practice
+  // management dashboards of athenaOne and AdvancedMD: charges, payments, adjustments, clean claims, cash flow and aging, each opening its report.
+  dashboard('revenue', 'Practice management', 'Charges, payments, adjustments, clean claims, cash flow and open balances.', [], [
+    figure('charge_totals', 'Charges', 'charge', { compare: true }), figure('charge_totals', 'Payments', 'paid', { compare: true }), figure('charge_totals', 'Adjustments', 'adjusted', { compare: true }), figure('clean_claim_rate', 'Clean claim rate', 'rate', { compare: true }),
+    figure('charge_totals', 'Open with payers', 'open'), figure('charge_totals', 'Written off', 'written_off'), figure('denial_rate', 'Denial rate', 'rate'), figure('days_to_payment', 'Median days to payment', 'median_days'),
+    lib('cash_flow'), lib('charge_totals'), lib('ar_aging'), lib('payments_by_payer'), lib('revenue_by_status'), lib('unbilled_charges'), lib('adjustments_by_reason'), lib('write_offs'),
+  ], 'last_90_days', 'provider'),
   dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
@@ -501,7 +503,7 @@ async function refreshUntouched(agencyId: string, live: Map<string, string>, at:
     const board = LIBRARY_DASHBOARDS.find((b) => b.key === row.library_key);
     if (!board) continue;
     const widgets = board.definition.widgets.map((widget) => (widget.libraryKey ? { ...widget, reportId: live.get(widget.libraryKey) } : widget)).filter((widget) => !widget.libraryKey || widget.reportId);
-    await query(`update dashboard set definition = $2 where id = $1`, [row.id, JSON.stringify({ ...board.definition, widgets })]);
+    await query(`update dashboard set definition = $2, name = $3, description = $4 where id = $1`, [row.id, JSON.stringify({ ...board.definition, widgets }), board.name, board.description]);
   }
 }
 

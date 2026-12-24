@@ -1,24 +1,26 @@
 // Reports › Quality measures. Precedent: athenaOne Quality Management and Azara DRVS measure lists: rate against target, last year, gaps.
 import { SettingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, InputNumber, Modal, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, InputNumber, Modal, Radio, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { LeftOut } from '../../platform/LeftOut';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
+import { saveBytes } from '../documents/api';
+import { useMeta } from '../../lib/meta';
 import { LoadError } from '../clinical/shared';
 import '../../styles/quality.css';
-import { onTarget, useMeasures, type Facts, type Rate } from './data';
+import { onTarget, useMeasures, type Facts, type Rate, type Scope } from './data';
 import { ScopeBar, useScope } from './Filters';
 
 type Row = Facts & Rate & { last_year: number | null };
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 export function QualityPage() {
-  const [scope, set, search] = useScope(); const { data, isLoading, error, refetch } = useMeasures(scope); const [settings, setSettings] = useState(false);
+  const [scope, set, search] = useScope(); const { data, isLoading, error, refetch } = useMeasures(scope); const [settings, setSettings] = useState(false); const [exporting, setExporting] = useState(false); const { can } = useMeta();
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Quality measures</Typography.Title>{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</header>
+      <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Quality measures</Typography.Title><div className="pg-actions">{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</div></header>
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
@@ -28,8 +30,29 @@ export function QualityPage() {
         { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{m.gap}</Tag> : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
       ]} />
       <p className="qm-note">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>
+      {exporting && <ExportResults scope={scope} onClose={() => setExporting(false)} />}
       {settings && data && <SettingsDialog all={data.all} onClose={() => setSettings(false)} />}
     </div>
+  );
+}
+/** The results as a file for the program that asked for them. */
+function ExportResults({ scope, onClose }: { scope: Scope; onClose: () => void }) {
+  const [format, setFormat] = useState<'fhir' | 'csv'>('fhir'); const [busy, setBusy] = useState(false); const { message } = App.useApp();
+  const save = async () => {
+    setBusy(true);
+    try {
+      const f = await act<{ file_name: string; content: string; left_out: string[] }>('export_quality_results', { ...scope, format }); saveBytes(new TextEncoder().encode(f.content).buffer as ArrayBuffer, format === 'fhir' ? 'application/fhir+json' : 'text/csv', f.file_name);
+      if (f.left_out.length) void message.info(`Not in the file, because they are your agency’s own measures: ${f.left_out.join(', ')}.`, 8); onClose();
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Not exported.'); setBusy(false); }
+  };
+  return (
+    <Modal open title={`Export results for ${scope.year}`} okText="Download" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={480} destroyOnHidden>
+      <Radio.Group className="qm-formats" value={format} onChange={(e) => setFormat(e.target.value as 'fhir' | 'csv')} aria-label="Format">
+        <Radio value="fhir"><strong>FHIR (JSON)</strong><small>A summary MeasureReport for each federal measure</small></Radio>
+        <Radio value="csv"><strong>CSV</strong><small>One row for each rate, also your agency’s own measures</small></Radio>
+      </Radio.Group>
+      <p className="qm-note">Uses the filters of this page. Contains counts only, no members. Not certified for submission to CMS.</p>
+    </Modal>
   );
 }
 function SettingsDialog({ all, onClose }: { all: Array<{ key: string; name: string; id: string | null; on: boolean; target: number | null }>; onClose: () => void }) {

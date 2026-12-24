@@ -82,4 +82,6 @@ card('POST /api/calendar/connections/start', 'connect_outside_calendar', 'Connec
 skip('by_itself', 'POST /api/calendar/connections/finish');
 card('POST /api/calendar/booking-pages/:id/link', 'make_booking_link', 'Make a personal booking link', 'A private link with which one member, lead or contact books on a booking page. id: the booking page.', { does: 'link', button: 'Make link', show: [{ key: ['url', 'path'], label: 'Booking link', kind: 'link' }] });
 actionCard('connect_caldav_calendar', { does: 'secret', button: 'Connect', asks: [{ key: 'app_password', label: 'App password from the provider’s site', kind: 'secret' }], tell: ['connection.id'] });
+card('POST /api/calendar/booked-time/export', 'export_booked_time', 'Export booked and available time', 'from, to: the period; site_id, team_id: optional; format: csv, xlsx or pdf.', { does: 'file', button: 'Download' });
+actionCard('export_quality_results', { does: 'file', button: 'Download', save: { name: 'file_name', text: 'content' } });
 actionCard('export_calendar', { does: 'file', button: 'Download', save: { name: 'file_name', text: 'ics' } });
