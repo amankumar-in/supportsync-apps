@@ -52,6 +52,7 @@ export const specialPermissions = [
   { key: 'eligibility.run', group: 'Billing', label: 'Run eligibility checks' },
   { key: 'reports.view', group: 'Reports', label: 'Open reports and dashboards' },
   { key: 'reports.build', group: 'Reports', label: 'Create and change reports and dashboards' },
+  { key: 'reports.run_as', group: 'Reports', label: 'Show a dashboard to everybody with one person’s numbers' },
   { key: 'reports.approve', group: 'Reports', label: 'Approve required reports' },
   { key: 'audit.view', group: 'Administration', label: 'See the audit trail' },
   { key: 'setup.agency', group: 'Administration', label: 'Manage agency details and branding' },

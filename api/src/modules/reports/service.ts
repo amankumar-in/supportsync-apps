@@ -206,23 +206,11 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   const applied = filters ?? board.definition.filters ?? {};
   const sections = []; let phi = false;
   for (const widget of board.definition.widgets ?? []) {
-    if (widget.kind === 'text' || widget.kind === 'tasks') continue;
+    if (widget.kind === 'text' || widget.kind === 'tasks' || widget.kind === 'image') continue;
     try {
-      let definition = widget.definition;
-      let title = widget.title;
-      let description: string | null = null;
-      let saved: ReportRow | null = null;
-      if (widget.reportId) {
-        const report = saved = await getReport(ctx, widget.reportId);
-        if (report.audience === 'outside') continue;
-        definition = report.definition;
-        title = title ?? fullName(report);
-        description = report.description;
-      }
-      if (!definition) continue;
-      const result = saved ? await runSaved(ctx, saved, { dashboard: applied, details: false }) : await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, details: false });
-      const about = await metaFor(ctx, title ?? 'Widget', description, definition, result, null, applied); phi ||= Boolean(about.phi);
-      sections.push({ title: title ?? 'Widget', description, filters: about.filters, notes: about.notes, result, def: definition });
+      const { runWidget } = await import('./widgets.js'); const { title, description, definition, result } = await runWidget(ctx, widget, { filters: applied, compare: board.definition.compare }, board);
+      const about = await metaFor(ctx, title, description, definition, result, null, applied); phi ||= Boolean(about.phi);
+      sections.push({ title, description, filters: about.filters, notes: about.notes, result, def: definition });
     } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }
   if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');

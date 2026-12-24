@@ -4,20 +4,14 @@ import { Button } from 'antd';
 import { useMemo, useRef, useState, type PointerEvent } from 'react';
 import { count } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
-import outlines from './california.json';
 import type { Mark } from './data';
+import { california, X, Y } from './shapes';
 
-const FLAT = Math.cos((36.5 * Math.PI) / 180); const X = (lon: number) => (lon + 125) * FLAT * 100; const Y = (lat: number) => (43 - lat) * 100;
-interface Shape { n: string; d: string; at: [number, number]; size: number }
-const shape = ({ n, p }: { n: string; p: number[][] }): Shape => {
-  let big = 0; let at: [number, number] = [0, 0]; const d = p.map((ring) => { let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity]; const pts: string[] = []; for (let i = 0; i < ring.length; i += 2) { const x = X(ring[i]! / 1000); const y = Y(ring[i + 1]! / 1000); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); pts.push(`${x.toFixed(1)} ${y.toFixed(1)}`); } if ((x1 - x0) * (y1 - y0) > big) { big = (x1 - x0) * (y1 - y0); at = [(x0 + x1) / 2, (y0 + y1) / 2]; } return `M${pts.join('L')}Z`; }).join('');
-  return { n, d, at, size: Math.sqrt(big) };
-};
 interface View { x: number; y: number; w: number }
 const WHOLE: View = { x: X(-124.6), y: Y(42.1), w: 940 };
 
 export function CountyMap({ marks, near, active, chosen, onPick, small }: { marks: Mark[]; near: { zip: string | null; place: { lat: number; lon: number } | null } | null; /** The listing under the pointer in the list. */ active?: string | null; chosen?: string | null; onPick?: (zip: string | null) => void; small?: boolean }) {
-  const HIGH = small ? 0.625 : 1.15; const counties = useMemo(() => (outlines.counties as Array<{ n: string; p: number[][] }>).map(shape), []); const around = useMemo(() => (outlines.around as Array<{ n: string; p: number[][] }>).map(shape), []);
+  const HIGH = small ? 0.625 : 1.15; const { counties, around } = useMemo(california, []);
   // The map starts on what was found, with some room around it, and goes back there when something else was found.
   const fit = useMemo((): View => {
     const at = [...marks, ...(near?.place ? [near.place] : [])]; if (!at.length) return WHOLE; const xs = at.map((m) => X(m.lon)); const ys = at.map((m) => Y(m.lat)); const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
