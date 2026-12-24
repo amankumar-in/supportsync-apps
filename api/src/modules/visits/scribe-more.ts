@@ -27,6 +27,8 @@ const DAY = 86_400_000;
 
 interface Dictation { id: string; agency_id: string; owner_id: string; owner_name: string; member_id: string | null; visit_id: string | null; name: string; mime: string; size: number; seconds: number | null; status: 'listening' | 'waiting' | 'failed' | 'used'; problem: string | null; simulated: boolean; made_at: Date; matched_at: Date | null }
 const COLUMNS = `id, agency_id, owner_id, owner_name, member_id, visit_id, name, mime, size, seconds, status, problem, simulated, made_at, matched_at`;
+/** Whether this person can dictate at all: the menu leaves the page out when not. */
+export const dictationOff = async (ctx: Ctx): Promise<boolean> => (await stopsFor(ctx, null)).length > 0;
 const stopsFor = async (ctx: Ctx, memberId: string | null): Promise<Stop[]> => (ctx.can('note.create') ? dictationStops(ctx.agency, memberId, await askerOf(ctx.agency.id, ctx.user.id)) : [{ key: 'role', text: 'Your role does not allow you to write notes.' }]);
 async function mine(ctx: Ctx, id: string): Promise<Dictation> { const [d] = await query<Dictation>(`select ${COLUMNS} from visit_dictation where id = $1 and agency_id = $2 and owner_id = $3 and deleted_at is null`, [id, ctx.agency.id, ctx.user.id]); if (!d) throw notFound('Dictation'); if (d.member_id) await getRecord(ctx, 'member', d.member_id, { audit: false }); return d; }
 const wordsFor = async (d: Pick<Dictation, 'id' | 'agency_id'>): Promise<Segment[]> => { const [r] = await query<{ words: Buffer | null }>(`select words from visit_dictation where id = $1`, [d.id]); return r?.words ? openJson<Segment[]>(d.agency_id, r.words) : []; };

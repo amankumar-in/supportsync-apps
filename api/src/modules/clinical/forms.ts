@@ -451,8 +451,11 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   if (JSON.stringify(current) !== JSON.stringify(next) && Object.keys(current).length && (!last || now().getTime() - Date.parse(last.at) >= minutes * 60_000)) {
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
+  // An answer about self-harm shows in the list of responses and on the chart while the form is still in progress: a supervisor who looks there must see it.
   const evaluation = evaluateResponse(ctx, def, next, facts, response.language);
+  const risk = evaluation.alerts.filter((a) => a.flag === 'suicide_risk' || a.severity === 'critical');
+  const riskNow = { alerts: risk.map((a) => ({ key: a.key, severity: a.severity, message: a.message, flag: a.flag })), flags: [...new Set(risk.map((a) => a.flag).filter((f): f is string => Boolean(f)))] };
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
   await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
   return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }

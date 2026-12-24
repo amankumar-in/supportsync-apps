@@ -48,7 +48,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'clinical', label: 'Clinical', icon: 'clinical', pages: [
     { label: 'Notes', path: '/notes', object: 'note' }, { label: 'Group sessions', path: '/notes/groups', object: 'group_session', more: true }, { label: 'Assessments', path: '/forms' }, { label: 'Form responses', path: '/forms/responses', more: true }, { label: 'Care plans', object: 'care_plan' },
-    { label: 'Group sessions', object: 'group_session', more: true }, { label: 'Transitions of care', path: '/clinical/hospital-follow-ups', more: true }, { label: 'Supervision', path: '/supervision', keywords: 'review queue co-sign caseload hours log BBS licensure supervisor of record supervisees trainee approve substitute' },
+    { label: 'Transitions of care', path: '/clinical/hospital-follow-ups', more: true }, { label: 'Supervision', path: '/supervision', keywords: 'review queue co-sign caseload hours log BBS licensure supervisor of record supervisees trainee approve substitute' },
     { label: 'Consents', object: 'consent', more: true }, { label: 'Medications', path: '/medications', permission: 'feature.medications', keywords: 'MAR eMAR medication pass administration doses controlled count' }, { label: 'Prescriptions', path: '/prescriptions', permission: 'feature.prescribing', keywords: 'e-prescribing eRx EPCS pharmacy renewal refill controlled substance' }, { label: 'Orders and results', path: '/orders', permission: 'clinical_order.view', keywords: 'lab imaging DME equipment results requisition', more: true }, { label: 'Immunization registry', path: '/clinical/immunization-registry', permission: 'immunization.view', keywords: 'CAIR CAIR2 vaccines state registry HL7 VXU reporting', more: true }, { label: 'Outside records', path: '/clinical/outside-records', object: 'outside_record', keywords: 'C-CDA CCD FHIR HL7 import hospital health summary care everywhere reconcile', more: true },
   ] },
   { key: 'billing', label: 'Billing', icon: 'billing', pages: [
@@ -72,7 +72,7 @@ const AREAS: AreaDef[] = [
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
   ] },
   { key: 'partners', label: 'Partners', icon: 'partners', pages: [
-    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true },
+    { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Opportunities', object: 'opportunity' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Gifts', object: 'crm_gift', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true },
   ] },
 ];
 
@@ -138,7 +138,7 @@ const routed = (path: string) => moduleRoutes().some((r) => { const rp = norm(r.
 
 /** Resolves a page to a path the person may open, or null. */
 function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) => boolean, off: string[] = []): NavPage | null {
-  const about = page.object ?? (typeof page.permission === 'string' && page.permission.endsWith('.view') ? page.permission.slice(0, -5) : ''); if (off.includes(about)) return null;
+  const about = page.object ?? (typeof page.permission === 'string' && page.permission.endsWith('.view') ? page.permission.slice(0, -5) : ''); if (off.includes(about) || (page.path && off.includes(page.path))) return null;
   const def = page.object ? objects.find((o) => o.key === page.object) : undefined;
   if (page.object && !def) return null;
   if (def && !can(`${def.key}.view`)) return null;
@@ -163,7 +163,7 @@ const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => 
 const SALES_AREAS: AreaDef[] = [
   ...AREAS.filter((a) => ['home', 'inbox', 'tasks'].includes(a.key)),
   { key: 'sales', label: 'Sales', icon: 'partners', pages: [
-    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Groups', path: '/member-groups', permission: 'contact.view', keywords: 'contact organization lead list segment audience', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
+    { label: 'Opportunities', object: 'opportunity' }, { label: 'Forecast', path: '/crm/forecast', permission: 'opportunity.view' }, { label: 'Leads', object: 'lead' }, { label: 'Organizations', object: 'organization' }, { label: 'Contacts', object: 'contact' }, { label: 'Activities', path: '/crm/activities', permission: 'lead.view', more: true }, { label: 'Requests', object: 'crm_request', more: true }, { label: 'Outreach campaigns', object: 'campaign', more: true }, { label: 'Web-to-lead forms', path: '/crm/lead-forms', more: true },
   ] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [{ label: 'Calendar', path: '/calendar', permission: 'calendar_event.view', own: true }, { label: 'Booking pages', path: '/calendar/booking-pages' }, { label: 'Working hours and time off', path: '/calendar/availability' }] },
   ...AREAS.filter((a) => ['documents', 'reports'].includes(a.key)),
